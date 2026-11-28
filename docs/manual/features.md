@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.126.0
+checked: 1.127.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
 -->
 # Feature reference
@@ -168,7 +168,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 **What it is.** Three ways to branch off a conversation without disturbing it.
 
 **How it works.**
-- **Side chat** (`/btw`, Ctrl/⌘ ;, the chip or **Conversation options → Side chat**) asks a quick question about the conversation from a copy of it; nothing is added to the conversation. It can read and search but not edit or run commands, and one side chat exists per conversation. A Claude side chat has a spend cap of $5 (`POCKET_SIDE_CHAT_BUDGET_USD`); it closes after 30 quiet minutes (`POCKET_SIDE_CHAT_IDLE_MS`); at most four are open at once (`POCKET_SIDE_CHAT_MAX`). `POCKET_SIDE_CHAT=0` turns it off.
+- **Side chat** (`/btw`, Ctrl/⌘ ;, the chip or **Conversation options → Side chat**) asks a quick question about the conversation from a copy of it; nothing is added to the conversation unless you send it a note. It can read and search but not edit or run commands, and one side chat exists per conversation. It can draft a **Note for the conversation**, or you can write one (**Write a note**); the note goes only when you press **Send now**, **After this reply** or **Send and start a reply** on its card ([Send a note from the side chat](conversation.md#send-a-note-from-the-side-chat)). A Claude side chat has a spend cap of $5 (`POCKET_SIDE_CHAT_BUDGET_USD`); it closes after 30 quiet minutes (`POCKET_SIDE_CHAT_IDLE_MS`); at most four are open at once (`POCKET_SIDE_CHAT_MAX`). `POCKET_SIDE_CHAT=0` turns it off.
 - **Branch** starts a new saved conversation that carries on from this one with everything said so far; the original stays as it is.
 - **Handoff** asks the agent to write a briefing and starts a new conversation that knows only that briefing. Past 200K tokens (150K in a Conductor conversation) Pocket suggests it under the latest reply; Pocket never hands off by itself. A handoff never has more permission than the conversation that wrote it.
 

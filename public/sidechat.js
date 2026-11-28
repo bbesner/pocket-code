@@ -27,21 +27,165 @@ const SideChat = (() => {
     v.send.setAttribute('aria-label', v.busy ? 'Stop the answer' : 'Ask in the side chat');
     v.status.textContent = v.busy ? 'Answering…' : v.total ? `${modelName(v.model)} · ${money(v.total)} so far` : v.model ? modelName(v.model) : '';
     v.sh.querySelector('[data-side-new]').hidden = !sides.get(v.parentId) && !v.list.querySelector('.m-user');
-    v.sh.querySelector('.side-empty').hidden = Boolean(v.list.children.length);
+    v.sh.querySelector('.side-empty').hidden = Boolean(v.list.children.length || v.own.children.length);
+  }
+
+  // ---------- 1.127: a note for the conversation ----------
+  // The side chat drafts a note (a {t:'note'} block) or you write one here; either is a card, and nothing reaches the
+  // conversation until you press one of its buttons. The buttons say what the press does for the conversation as it
+  // is: into the running reply, after it, or (when nothing is running) a new reply.
+  const NOTE_SENT = { steered: 'Sent. It reads this at its next step.', queued: 'Queued. It goes after the current reply.',
+    started: 'Sent. The conversation started a reply.', held: 'Saved in the conversation\'s queue.' };
+  const parentWorking = id => id === chatId ? composerWorking
+    : ['running', 'input'].includes(rowState((typeof allSessions !== 'undefined' ? allSessions : []).find(r => r.id === id) || {}).kind);
+  const noteText = card => (card.querySelector('textarea')?.value ?? card.querySelector('.side-note-text').textContent).trim();
+  function noteSay(card, text, err = false) {
+    const el = card.querySelector('.side-note-status');
+    el.textContent = text; el.hidden = !text; el.classList.toggle('side-error', Boolean(err && text));
+    if (err && text) el.scrollIntoView({ block: 'nearest' }); // a refusal under the buttons is not left below the fold
+  }
+  // working: what the buttons are drawn for; given after the server said the conversation is not as the card showed it.
+  // The card's name for a screen reader: which note this is, so two cards do not read alike.
+  function nameNote(card) {
+    const text = noteText(card).replace(/\s+/g, ' ');
+    card.setAttribute('aria-label', card.dataset.sent ? 'Note for the conversation, sent' : card.dataset.own ? 'Your note for the conversation'
+      : 'Note for the conversation' + (text ? ': ' + (text.length > 60 ? text.slice(0, 59) + '…' : text) : ''));
+  }
+  function paintNote(card, working = null) {
+    if (card.dataset.sent || !view) return;
+    const seen = parentWorking(view.parentId);
+    if (working !== null) card.dataset.told = working ? 'working' : 'idle';
+    else if (card.dataset.told && (card.dataset.told === 'working') !== seen) working = card.dataset.told === 'working'; // this device has not caught up yet
+    else { delete card.dataset.told; working = seen; }
+    const acts = card.querySelector('.side-note-actions'), busy = card.dataset.busy === '1', editing = Boolean(card.querySelector('textarea'));
+    // gone: the server no longer has this note's side chat (Pocket restarted), so it cannot say whether the note went.
+    const was = acts.dataset.for, now = card.dataset.gone ? 'gone' : working ? 'working' : 'idle';
+    if (was !== now) {
+      const hadFocus = acts.contains(document.activeElement);
+      acts.dataset.for = now;
+      acts.innerHTML = now === 'gone' ? '<button type="button" class="chip" data-note-copy>Copy to a new note</button>' : (working
+        ? '<button type="button" class="primary" data-note-send="now">Send now</button><button type="button" class="chip" data-note-send="after">After this reply</button>'
+        : '<button type="button" class="primary" data-note-send="start">Send and start a reply</button>')
+        + '<button type="button" class="chip" data-note-edit>Edit</button>' + (card.dataset.own ? '<button type="button" class="chip" data-note-drop>Discard</button>' : '');
+      acts.querySelectorAll('[data-note-send]').forEach(b => { b.onclick = () => sendNote(card, b.dataset.noteSend); });
+      const edit = acts.querySelector('[data-note-edit]'), drop = acts.querySelector('[data-note-drop]'), copy = acts.querySelector('[data-note-copy]');
+      if (edit) edit.onclick = () => editNote(card);
+      if (drop) drop.onclick = () => { const v = view; card.remove(); paintState(); v.sh.querySelector('[data-side-write]').focus(); };
+      if (copy) copy.onclick = () => { const text = noteText(card); card.remove(); writeNote(text); };
+      if (hadFocus) acts.querySelector('button').focus(); // the button under your finger changed: keep the keyboard on the card
+    }
+    const edit = acts.querySelector('[data-note-edit]'); if (edit) edit.hidden = editing;
+    acts.querySelectorAll('button').forEach(b => { b.disabled = busy; });
+  }
+  function paintNotes() { if (isOpen()) view.sh.querySelectorAll('.side-note').forEach(c => paintNote(c)); }
+  function editNote(card) {
+    if (card.dataset.sent || card.dataset.gone || card.querySelector('textarea')) return card.querySelector('textarea')?.focus();
+    const p = card.querySelector('.side-note-text'), box = document.createElement('textarea');
+    box.className = 'queue-editor side-note-edit'; box.setAttribute('aria-label', 'Note for the conversation');
+    box.placeholder = 'What should the conversation know or do?'; box.maxLength = 4000; box.value = p.textContent;
+    box.oninput = () => { noteSay(card, ''); nameNote(card); };
+    p.hidden = true; p.after(box);
+    paintNote(card); box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+  }
+  // side: the side chat that drafted it. The card keeps it, so the server checks this note and not a later side chat's.
+  function noteCard(id, text, { own = false, side = '' } = {}) {
+    const card = document.createElement('div');
+    card.className = 'side-note'; card.dataset.note = id; card.setAttribute('role', 'group'); if (side) card.dataset.side = side;
+    card.innerHTML = `<div class="side-note-head">${IC.up}<span>Note for the conversation</span></div><p class="side-note-text"></p><div class="side-note-actions"></div><p class="side-note-status" role="status" hidden></p>`;
+    card.querySelector('.side-note-text').textContent = text;
+    if (own) card.dataset.own = '1'; // before the buttons are drawn: a note you wrote can be discarded
+    nameNote(card); paintNote(card);
+    return card;
+  }
+  function markSent(card, { text, outcome, ts } = {}) {
+    if (card.dataset.sent) return;
+    card.dataset.sent = '1'; delete card.dataset.busy; card.classList.add('sent');
+    const p = card.querySelector('.side-note-text');
+    card.querySelector('textarea')?.remove(); p.hidden = false;
+    if (text) p.textContent = text;
+    card.querySelector('.side-note-actions').remove();
+    const at = ts && Date.parse(ts) ? timeLabel(Date.parse(ts)) : '';
+    noteSay(card, (NOTE_SENT[outcome] || 'Sent to the conversation.') + (at ? ' ' + at : ''));
+    card.querySelector('.side-note-status').insertAdjacentHTML('afterbegin', IC.tick); nameNote(card);
+    // a note you wrote joins the side chat's messages where it was sent, as it will be drawn after a reload
+    if (view && card.parentNode === view.own) { view.list.append(card); paintState(); }
+  }
+  // One identifier per text and button, so a second press of the same button is one delivery and an edited note is a new one.
+  function noteMessageId(card, key) {
+    if (card._mid?.key !== key) card._mid = { key, id: crypto.randomUUID() };
+    return card._mid.id;
+  }
+  async function sendNote(card, how) {
+    const v = view; if (!v || card.dataset.busy === '1' || card.dataset.sent) return;
+    const text = noteText(card);
+    if (!text) { noteSay(card, 'Write the note first.', true); editNote(card); return; }
+    const held = card.contains(document.activeElement); // the pressed button is switched off while the note goes
+    card.dataset.busy = '1'; paintNote(card); noteSay(card, 'Sending…');
+    // the settings the conversation's next message would use, as a typed message carries them
+    const opts = typeof tb !== 'undefined' && tb?.key === v.parentId ? (({ approvalMode, executionMode, model, effort }) => ({ approvalMode, executionMode, model, effort }))(turnOpts()) : {};
+    try {
+      const r = await api(`/session/${v.parentId}/side/note`, { method: 'POST', body: JSON.stringify({ text, how, note: card.dataset.note,
+        side: card.dataset.side || undefined, clientMessageId: noteMessageId(card, how + '\n' + text), ...opts }) });
+      markSent(card, { text: r.note || text, outcome: r.outcome, ts: r.sentAt });
+      if (view === v) v.box.focus();
+      if (chatId === v.parentId && typeof resyncChat === 'function') resyncChat(v.parentId).catch(() => { });
+      if (typeof refreshSessions === 'function') refreshSessions();
+    } catch (e) {
+      delete card.dataset.busy;
+      if (e.code === 'sent') { markSent(card, { text }); if (held && view === v) v.box.focus(); return; }
+      if (view !== v) return; // the panel closed while the note was on its way
+      if (e.code === 'gone') {
+        card.querySelector('textarea')?.remove(); card.querySelector('.side-note-text').textContent = text; card.querySelector('.side-note-text').hidden = false;
+        card.dataset.gone = '1'; paintNote(card);
+        noteSay(card, 'This note was not sent. Its side chat is no longer on this Pocket, so the card cannot send it. Copy it to a new note to send it yourself.', true);
+      } else if (e.code === 'idle' || e.code === 'working') {
+        paintNote(card, e.code === 'working'); noteSay(card, e.code === 'working' ? 'The conversation started working. Choose again.' : 'That reply has ended. Choose again.', true);
+        if (typeof refreshSessions === 'function') refreshSessions();
+      } else {
+        paintNote(card);
+        noteSay(card, e.code === 'secret_detected' ? 'That looks like a secret, so it was not sent. Store it in the Vault and use its name instead.' : e.message || 'Could not send the note.', true);
+      }
+      if (held) card.querySelector('.side-note-actions button:not([hidden])')?.focus(); // back on the card, not lost to the page
+    }
+  }
+  // A note you write yourself: a card that opens for typing. It sits under the side chat's messages, so a replay of
+  // the side chat (a new question starts one) does not take your draft with it. text: words to start it with.
+  function writeNote(text = '') {
+    const v = view; if (!v) return;
+    text = typeof text === 'string' ? text : ''; // the button's click hands over an event
+    let card = [...v.own.children].find(c => !c.dataset.sent && (!text || !noteText(c)));
+    if (!card) { card = noteCard('own-' + crypto.randomUUID(), text, { own: true }); v.own.append(card); }
+    else if (text) { const box = card.querySelector('textarea'); if (box) box.value = text; else card.querySelector('.side-note-text').textContent = text; }
+    editNote(card); paintState(); scrollEnd();
+  }
+  // The side chat's record of a sent note: marks its card on every device, and draws it again after a reload.
+  function onSent(v, d) {
+    let card = d.id ? [...v.sh.querySelectorAll('.side-note')].find(c => c.dataset.note === d.id) : null;
+    if (!card) { card = noteCard(d.id || 'sent-' + (d.ts || ''), d.text || ''); v.list.append(card); }
+    markSent(card, d);
+  }
+  // Streamed text up to a `note` fence that opens a line.
+  function beforeNote(t) {
+    for (let i = t.indexOf('```note'); i >= 0; i = t.indexOf('```note', i + 1)) if (!t.slice(t.lastIndexOf('\n', i) + 1, i).trim()) return t.slice(0, i).trimEnd();
+    return t;
   }
   function note(text, cls = '') { view.list.insertAdjacentHTML('beforeend', `<div class="turnmeta ${cls}" role="status">${esc(text)}</div>`); }
   function scrollEnd() { const s = view.list.closest('.side-scroll'); if (s) s.scrollTop = s.scrollHeight; }
   function onEvent(v, d) {
     if (view !== v || !isOpen()) { v.es?.close(); return; }
-    const dropLive = () => { v.live?.remove(); v.live = null; };
+    const dropLive = () => { v.live?.remove(); v.live = null; v.liveText = ''; };
     if (d.type === 'user') { v.busy = true; v.list.insertAdjacentHTML('beforeend', msgHTML({ role: 'user', text: d.msg.text, ts: d.msg.ts })); }
     else if (d.type === 'delta') {
       if (!v.live?.isConnected) { v.list.insertAdjacentHTML('beforeend', '<div class="m-asst live"></div>'); v.live = v.list.lastElementChild; }
-      v.live.textContent += d.text;
+      // a note being drafted streams as a code fence; the card replaces it when the reply is whole
+      v.liveText = (v.liveText || '') + d.text; v.live.textContent = beforeNote(v.liveText);
     } else if (d.type === 'assistant') {
       dropLive();
-      v.list.insertAdjacentHTML('beforeend', msgHTML({ ...d.msg, blocks: (d.msg.blocks || []).filter(b => b.t !== 'choices' && b.t !== 'done') }));
+      const blocks = (d.msg.blocks || []).filter(b => b.t !== 'choices' && b.t !== 'done'), rest = blocks.filter(b => b.t !== 'note');
+      if (rest.length) v.list.insertAdjacentHTML('beforeend', msgHTML({ ...d.msg, blocks: rest }));
       mergeToolFolds(v.list);
+      for (const b of blocks) if (b.t === 'note' && b.id && b.text) v.list.append(noteCard(b.id, b.text, { side: v.side }));
+    } else if (d.type === 'sent') { onSent(v, d);
     } else if (d.type === 'result') {
       dropLive(); v.busy = false; v.total = d.total || 0;
       if (d.error) note(d.error, d.error === 'Stopped' ? '' : 'side-error');
@@ -57,7 +201,7 @@ const SideChat = (() => {
   // Replays the side chat's events from the start, then follows it (EventSource resumes after the last event it saw).
   function connect(v, side) {
     v.es?.close();
-    v.side = side; v.ended = false; v.list.innerHTML = ''; v.live = null; v.busy = false; v.total = 0;
+    v.side = side; v.ended = false; v.list.innerHTML = ''; v.live = null; v.liveText = ''; v.busy = false; v.total = 0;
     const es = new EventSource(`/api/side/${encodeURIComponent(side)}/events?from=0`);
     v.es = es;
     es.onmessage = ev => { let d; try { d = JSON.parse(ev.data); } catch { return; } onEvent(v, d); };
@@ -85,7 +229,7 @@ const SideChat = (() => {
   async function startOver() {
     const v = view; if (!v) return;
     const side = sides.get(v.parentId); sides.delete(v.parentId);
-    v.es?.close(); v.es = null; v.side = null; v.ended = true; v.busy = false; v.total = 0; v.list.innerHTML = '';
+    v.es?.close(); v.es = null; v.side = null; v.ended = true; v.busy = false; v.total = 0; v.list.innerHTML = ''; // a note you are writing stays
     paintState(); v.box.focus();
     if (side) try { await api(`/side/${side}`, { method: 'DELETE' }); } catch { }
   }
@@ -99,11 +243,11 @@ const SideChat = (() => {
     const scrim = document.createElement('div'); scrim.className = 'scrim';
     const sh = document.createElement('div'); sh.className = 'sheet side-sheet';
     sh.innerHTML = `<h2>Side chat</h2>
-      <p class="sheet-help side-help">Ask about this conversation while it keeps going. Nothing here is saved or added to it, and the side chat can read but not change anything. <button type="button" class="text-link" data-side-branch>Need work done? Branch instead</button></p>
-      <div class="side-scroll"><p class="side-empty">Ask why something was decided, what a file does or where the work stands. Each answer takes in what the conversation has done up to that question.</p><div class="msgs side-msgs" role="log" aria-label="Side chat messages"></div></div>
-      <div class="side-foot"><span class="turnmeta side-status" role="status"></span><button type="button" class="chip" data-side-new hidden>New side chat</button></div>
+      <p class="sheet-help side-help">Ask about this conversation while it keeps going. Nothing here is saved, and the side chat can read but not change anything. It reaches the conversation only when you send it a note. <button type="button" class="text-link" data-side-branch>Need work done? Branch instead</button></p>
+      <div class="side-scroll"><p class="side-empty">Ask why something was decided, what a file does or where the work stands. Each answer takes in what the conversation has done up to that question.</p><div class="msgs side-msgs" role="log" aria-label="Side chat messages"></div><div class="side-own"></div></div>
+      <div class="side-foot"><span class="turnmeta side-status" role="status"></span><span class="side-foot-actions"><button type="button" class="chip" data-side-write>Write a note</button><button type="button" class="chip" data-side-new hidden>New side chat</button></span></div>
       <form class="composer side-compose"><textarea rows="1" aria-label="Ask in the side chat" placeholder="Ask about this conversation" enterkeyhint="send"></textarea><button class="primary side-send" type="submit">Ask</button></form>`;
-    view = { parentId, sh, list: sh.querySelector('.side-msgs'), box: sh.querySelector('textarea'), send: sh.querySelector('.side-send'), status: sh.querySelector('.side-status'), busy: false, total: 0, model: null, ended: true, live: null, es: null, side: null };
+    view = { parentId, sh, list: sh.querySelector('.side-msgs'), own: sh.querySelector('.side-own'), box: sh.querySelector('textarea'), send: sh.querySelector('.side-send'), status: sh.querySelector('.side-status'), busy: false, total: 0, model: null, ended: true, live: null, es: null, side: null };
     const v = view;
     workspaceMount(scrim, sh, 'side');
     watchClose(sh); paintButton();
@@ -111,6 +255,7 @@ const SideChat = (() => {
     v.box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && isWide()) { e.preventDefault(); ask(v.box.value); } };
     sh.querySelector('form').onsubmit = e => { e.preventDefault(); if (v.busy) stop(); else ask(v.box.value); };
     sh.querySelector('[data-side-new]').onclick = startOver;
+    sh.querySelector('[data-side-write]').onclick = writeNote;
     sh.querySelector('[data-side-branch]').onclick = () => { const text = v.box.value; close(); Branch.open(parentId, text); };
     paintState();
     if (question || draft) { v.box.value = question || draft; sizeBox(v.box); }
@@ -131,6 +276,7 @@ const SideChat = (() => {
   // 1.78.2: on a desktop the Side chat button sits with Add task and Add project (the header icon is for phones);
   // an icon in the Working row, a chip in the reply toolbar, pressed while this conversation's side chat is open.
   function paintButton() {
+    paintNotes(); // 1.127: this runs whenever the conversation starts or stops working, which is when a note's buttons change
     const head = document.getElementById('sideb'); if (head) head.dataset.tip = 'Side chat (Ctrl+;): ' + SIDE_WHAT;
     const b = document.getElementById('side-open'), br = document.getElementById('branch-open');
     const show = available(chatId) && isWide(); // phones: the header icon, and Branch in Conversation options

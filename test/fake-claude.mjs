@@ -53,7 +53,8 @@ if (process.argv.includes('--fork-session') && process.argv.includes('--no-sessi
     out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Side '}}});
     if(text.includes('__SIDEHANG__')){hanging=true;return;}
     // the real CLI's budget stop comes after the answer, with no text (is_error, result '')
-    setTimeout(()=>{const t='Side answer '+n+': '+text,budget=text.includes('__SIDEBUDGET__');out({type:'assistant',message:{role:'assistant',model:'claude-test',content:[{type:'text',text:t}]}});out({type:'result',subtype:budget?'error_max_budget_usd':'success',is_error:budget,result:budget?'':t,num_turns:1,total_cost_usd:(spent+=0.25),duration_ms:120,...since(0.25)});},slow?600:150);
+    // 1.127 __SIDEDRAFT__: the answer ends with a note drafted for the conversation (a fenced `note` block)
+    setTimeout(()=>{const t='Side answer '+n+': '+text+(text.includes('__SIDEDRAFT__')?'\n\n```note\nUse the staging database for this run, not production.\n```':''),budget=text.includes('__SIDEBUDGET__');out({type:'assistant',message:{role:'assistant',model:'claude-test',content:[{type:'text',text:t}]}});out({type:'result',subtype:budget?'error_max_budget_usd':'success',is_error:budget,result:budget?'':t,num_turns:1,total_cost_usd:(spent+=0.25),duration_ms:120,...since(0.25)});},slow?600:150);
   });
 } else
 // Session titles (titles.mjs): a one-shot -p call with no saved session. Answer like the real CLI's json output.

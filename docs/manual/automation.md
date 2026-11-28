@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.126.0
+checked: 1.127.0
 sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
@@ -23,7 +23,7 @@ The Settings page for this was called Automation before 1.124.9. It is now **Una
 - **Pauses Inbox Watch** (its checks, digests and look-aheads), unless you turned that off in the settings below.
 - **Keeps the follow-up queue still.** Queued messages stay in their queue and show **Queue paused**.
 - **Lets a coordination wake add its message** to the waiting conversation's queue without starting it.
-- **Does not stop your own messages.** A banner says so. Your own messages are the ones you send, a side chat, **Run next instruction**, and a message Pocket held for background jobs still on the earlier Claude login after you switched accounts (it starts when those jobs end). You can change this to **Blocked until you resume** in the settings below; then all of these wait.
+- **Does not stop your own messages.** A banner says so. Your own messages are the ones you send, a side chat and a note sent from one, **Run next instruction**, and a message Pocket held for background jobs still on the earlier Claude login after you switched accounts (it starts when those jobs end). You can change this to **Blocked until you resume** in the settings below; then all of these wait.
 
 Pausing again while paused changes nothing. Pause all can't be hidden or turned off: it is the emergency stop.
 

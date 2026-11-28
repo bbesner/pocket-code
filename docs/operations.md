@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.126.0
+checked: 1.127.0
 sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs
 -->
 # Operations, upgrades and recovery
@@ -97,6 +97,16 @@ answering. A Claude side chat stops at `POCKET_SIDE_CHAT_BUDGET_USD` (default 5;
 cap). The cap, the cost each answer shows and the `cost=` of the close log line count only the side
 chat's own spend, not what the conversation had spent before it (1.122.2). Side chats are not counted in `POCKET_MAX_PROCESSES` or in health. `POCKET_SIDE_CHAT=0`
 turns them off.
+
+A note from a side chat (1.127) is not sent by the side chat's process. The owner's press calls
+`POST /api/session/:id/side/note`, which hands a message to the message route's handler behind the same checks
+(sign-in, Pause all and restart, permissions and model, the secret check, delivery receipts), so it appears in the
+conversation, the queue and the delivery receipts exactly as a typed message does, with a first line that says it came
+from the side chat. The daemon logs `side chat note sent session=… side=… how=… outcome=… chars=…` and never the
+note's words. That a note goes once is kept by the daemon in memory, by side chat and note (a note the owner wrote: by
+conversation and card), so it holds after the side chat has ended. It does not survive a restart: after one, a note a
+side chat drafted is refused (410 `gone`) and the card offers to copy it to a new note. The conversation's transcript
+is the lasting record. With `POCKET_SIDE_CHAT=0` the route answers 404.
 
 With Inbox Watch on, the daemon also starts the watcher (`python3`, the `inbox-watch/` code) once a
 minute; a run still going after 30 minutes is killed. `POCKET_INBOX_RUNNER=0` stops Pocket from

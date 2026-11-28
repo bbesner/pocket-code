@@ -1505,3 +1505,31 @@ freely without opening each one. Design doc: `docs/plans/tasks-vault-sort-search
   that is the honest state, and the small dot keeps it from shouting.
 - **Filter sheet.** `.opt` toggle rows (`aria-pressed`, the existing `.dot.on`) in two groups, **Who can use it** and
   **Kind**, each with its count; **Clear filter** and a primary **Done**. Changes apply live behind the sheet.
+
+## Side chat note card (1.127)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 5; existing tokens, no new colour,
+type or motion. Read: the side chat has drafted something that will become an instruction to a working agent, and the
+person decides whether and when it goes. `.side-note` is the handoff card's sibling inside the side chat: `--surface`,
+`--line`, 12px radius, 640px at most, no side stripe. The head line is `--dim` beside the up arrow (the Send glyph, so
+the card reads as "this goes there"). The note is plain `--text` at 15.5px with its line breaks kept, never Markdown:
+what is drawn is what is sent. It scrolls inside the card past 40dvh.
+
+One `--clay` `.primary` per card, and the buttons name what the press does for the conversation as it is: **Send now**
+(primary) and **After this reply** while it works, **Send and start a reply** (primary) when it does not. **Edit** is a
+chip and swaps the text for the `.queue-editor` textarea in place; a note the person wrote has **Discard**. Every
+button is 44px tall and the row wraps at 344px. When the conversation's state changes under the card the buttons are
+redrawn and keyboard focus stays on the card; when the server says the press no longer fits, the line under the
+buttons says so in `--err` and the right buttons replace the wrong ones.
+
+A sent card drops its surface and its buttons and keeps one `--dim` line with the `--ok` tick and the time: a note goes
+once, so nothing on it can be pressed again. The status line is `role="status"`; the card is `role="group"`, named
+by its note (*Note for the conversation: Use the staging…*, *Your note for the conversation*, *…, sent*), because a
+side chat can hold several. After a refusal the keyboard goes back to the card's first button, since the pressed one
+was switched off while the note was on its way. A card the server can no longer vouch for (Pocket restarted) keeps its
+text, says in `--err` that it was not sent, and has one chip, **Copy to a new note**. **Write a note** sits with **New side chat**
+in the panel's foot; on a phone the model and cost beside them wrap to two lines rather than being cut.
+
+In the conversation the note is the person's own bubble with *Sent from the side chat* above the text (`.m-user.from-side::before`,
+12.5px, the bubble's time colour). It is CSS content, so Retry, Edit and copy carry only what was written.
+

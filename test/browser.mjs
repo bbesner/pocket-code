@@ -1,4 +1,5 @@
 import {clickControl} from './ui-controls.mjs';
+import {SIDE_NOTE_HEAD} from '../sidechat.mjs'; // 1.127
 import {runCoordinationRegressions} from './coordination-browser.mjs';
 import {automationFixture,automationRoute,pauseRefusal,runAutomationRegressions} from './automation-browser.mjs'; // 1.117
 import {checkbackFixture,checkbackRoute,runCheckbackRegressions} from './checkback-browser.mjs'; // 1.119
@@ -174,7 +175,7 @@ const messagesOf=id=>{const m=conversations.get(id);if(id!==rows[0].id||!fixture
 const report='## Inventory review\n\n| Product | On hand | Incoming | Supplier reference |\n|---|---:|---:|---|\n| Outdoor camera | 24 | 12 | WAREHOUSE-LONG-REFERENCE-001 |\n| Recorder | 8 | 4 | PURCHASE-ORDER-2026-10-03 |\n\n> Incoming stock is separate from the on-hand count.\n\n1. Review stock\n   - Exclude discontinued products\n   - Check expected delivery dates\n2. Confirm the order\n\n[Open the report](https://example.com/inventory)';
 const conversations=new Map(rows.map(r=>[r.id,[{role:'user',text:'Review the stock report.'},{role:'assistant',blocks:[{t:'text',text:report}]}]]));
 // 1.78 side chat: a scripted side chat that answers each question, streaming events the way the daemon does.
-const sideFixture={n:0,id:null,live:false,events:[],subs:new Set(),posts:[],total:0,turns:0,branchPosts:[],lineage:{},
+const sideFixture={n:0,id:null,live:false,events:[],subs:new Set(),posts:[],total:0,turns:0,branchPosts:[],lineage:{},notes:[],sentNotes:new Set(),noteSeq:0,noteWorking:null,noteGone:false, // 1.127: noteWorking overrides what the note route takes the conversation to be doing
  push(e){this.events.push(e);const i=this.events.length-1;for(const r of this.subs)r.write(`id: ${i}\ndata: ${JSON.stringify(e)}\n\n`);}};
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
@@ -187,6 +188,23 @@ const server=http.createServer(async(req,res)=>{
   sideFixture.lineage[child.id]={branchOf:{id:parent,title:p?.title||'Parent'}};sideFixture.lineage[parent]={branches:[{id:child.id,title:'Branch: '+b.text}]};
   return json({id:child.id},202);
  }
+ // 1.127: a note from the side chat, as the daemon answers it: refused when the button does not fit what the conversation
+ // is doing; otherwise the conversation gets the note behind the side chat's first line, and the side chat records it.
+ if(req.method==='POST'&&/^\/api\/session\/[^/]+\/side\/note$/.test(url.pathname)){
+  let raw='';for await(const c of req)raw+=c;const b=JSON.parse(raw||'{}'),id=decodeURIComponent(url.pathname.split('/')[3]),sc=sideFixture;
+  sc.notes.push({id,...b});
+  const held=secretRefusal({text:b.text});if(held)return json(held,422);
+  if(sc.noteGone)return json({error:'This note\'s side chat is no longer on this Pocket, so it cannot be sent from this card.',code:'gone'},410);
+  if(sc.sentNotes.has(b.note))return json({error:'This note was already sent.',code:'sent'},409);
+  const working=sc.noteWorking??(rows.find(x=>x.id===id)?.state.kind==='running');
+  if(b.how==='start'&&working)return json({error:'The conversation is working now. Choose Send now or After this reply.',code:'working'},409);
+  if(b.how!=='start'&&!working)return json({error:'That reply has ended. Choose Send and start a reply.',code:'idle'},409);
+  sc.sentNotes.add(b.note);
+  const outcome=b.how==='start'?'started':b.how==='after'?'queued':'steered',ts=new Date().toISOString();
+  if(outcome!=='queued')conversations.get(id).push({role:'user',text:SIDE_NOTE_HEAD+'\n\n'+b.text});
+  if(sc.live)sc.push({type:'sent',id:b.note,text:b.text,outcome,ts});
+  return json({ok:true,...(outcome==='steered'&&{steered:true}),...(outcome==='queued'&&{queued:true}),outcome,sentAt:ts,note:b.text},202);
+ }
  if(url.pathname.startsWith('/api/side/')||/^\/api\/session\/[^/]+\/side$/.test(url.pathname)){ // 1.78
   const sc=sideFixture,m=url.pathname.match(/^\/api\/side\/([^/]+)(\/events|\/stop)?$/);
   if(req.method==='GET'&&url.pathname.endsWith('/side'))return json({enabled:true,chat:sc.live?{side:sc.id,model:'claude-opus-5-5[1m]',busy:false,closed:null,total:sc.total,turns:sc.turns}:null});
@@ -195,7 +213,9 @@ const server=http.createServer(async(req,res)=>{
    if(!sc.live||b.side!==sc.id){sc.id='side-'+ ++sc.n;sc.events=[];sc.live=true;sc.total=0;sc.turns=0;}
    sc.turns++;sc.total+=0.25;const total=sc.total;
    sc.push({type:'user',msg:{role:'user',text:b.text,ts:new Date().toISOString()}});
-   setTimeout(()=>{sc.push({type:'delta',text:'Side '});sc.push({type:'assistant',msg:{role:'assistant',blocks:[{t:'text',text:'Side answer: **'+b.text+'**'}],ts:new Date().toISOString()}});sc.push({type:'result',ok:true,error:null,cost:0.25,total,duration_ms:1200});},120);
+   // 1.127: asked to draft a note, the answer ends with one (it streams as a code fence; the finished reply carries a note block)
+   const draft=/draft a note/i.test(b.text)?{t:'note',id:'n'+ ++sc.noteSeq,text:'Use the staging database for this run, not production.'}:null;
+   setTimeout(()=>{sc.push({type:'delta',text:'Side '});if(draft)sc.push({type:'delta',text:'answer.\n\n```note\nUse the staging'});sc.push({type:'assistant',msg:{role:'assistant',blocks:[{t:'text',text:'Side answer: **'+b.text+'**'},...(draft?[draft]:[])],ts:new Date().toISOString()}});sc.push({type:'result',ok:true,error:null,cost:0.25,total,duration_ms:1200});},120);
    return json({ok:true,side:sc.id,model:'claude-opus-5-5[1m]',busy:true,closed:null,total,turns:sc.turns},202);
   }
   if(m?.[2]==='/events'){
@@ -519,6 +539,7 @@ try{
  if(process.env.POCKET_JOBKEYS_ONLY){await runJobKeysRegressions({p,base,out,repo,scan,settings:fixtureSettings});assert.deepEqual(errors,[]);if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,jobKeysOnly:true,screenshots:out}));throw Object.assign(Error('job keys only'),{docsOnly:true});}
  if(process.env.POCKET_COORD_ONLY){await runCoordinationRegressions({p,base,out,repo,rows,settings:fixtureSettings,coord:coordFixture,scan});if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,coordinationOnly:true,screenshots:out}));throw Object.assign(Error('coordination only'),{docsOnly:true});}
  if(process.env.POCKET_INBOX_NEWS_ONLY){const {runInboxNewsRegressions}=await import('./inbox-news-browser.mjs');await runInboxNewsRegressions({browser,base,rows,out,settings:fixtureSettings,received,inboxStore,inboxCaughtUp,inboxSplits,conversations});console.log(JSON.stringify({ok:true,inboxNewsOnly:true,screenshots:out}));throw Object.assign(Error('inbox news only'),{docsOnly:true});}
+ if(process.env.POCKET_SIDE_ONLY){const {runSideChatRegressions}=await import('./sidechat-browser.mjs');await runSideChatRegressions({browser,base,rows,out,side:sideFixture,conversations});console.log(JSON.stringify({ok:true,sideOnly:true,screenshots:out}));throw Object.assign(Error('side only'),{docsOnly:true});}
  if(process.env.POCKET_COMPLETE_ONLY){const {runCompleteRegressions}=await import('./complete-browser.mjs');await runCompleteRegressions({browser,base,rows,out,conversations,releases,settings:fixtureSettings});console.log(JSON.stringify({ok:true,completeOnly:true,screenshots:out}));throw Object.assign(Error('complete only'),{docsOnly:true});}
  if(process.env.POCKET_PROJECT_MODE_ONLY){const {runProjectModeRegressions}=await import('./project-mode-browser.mjs');await runProjectModeRegressions({browser,base,rows,out,repo,settings:fixtureSettings,modes:uiModes,boardActs,conversations,scan:null});console.log(JSON.stringify({ok:true,projectModeOnly:true,screenshots:out}));throw Object.assign(Error('project mode only'),{docsOnly:true});}
  if(process.env.POCKET_SWEEP){ /* POCKET_SWEEP=all|<area>: the layout sweep in layout-sweep.mjs (every surface, six layouts, light and dark); reports, asserts nothing unless POCKET_SWEEP_STRICT */

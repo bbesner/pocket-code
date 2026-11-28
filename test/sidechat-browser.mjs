@@ -9,7 +9,8 @@ export async function runSideChatRegressions({browser,base,rows,out,side,convers
  const context=await browser.createBrowserContext(),page=await context.newPage();page.setDefaultTimeout(8000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
- const id=rows.find(r=>r.state.kind==='finished').id,cx=rows.find(r=>r.provider==='codex').id;
+ const kept=new Map([...conversations].map(([k,v])=>[k,v.length])); // the note tests add messages; the suites after this one get the fixtures back
+ const id=rows.find(r=>r.state.kind==='finished').id,cx=rows.find(r=>r.provider==='codex').id,running=rows.find(r=>r.state.kind==='running'&&r.provider==='claude').id;
  const scan=async(name,sel='.side-sheet')=>{const s=await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});await s.evaluate(e=>e.remove());const r=await page.evaluate(sel=>axe.run(sel,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','best-practice']}}),sel);assert.deepEqual(r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),[],name);await page.screenshot({path:path.join(out,'side-chat-'+name+'.png')});};
  const answers=()=>page.$$eval('.side-msgs .m-asst:not(.live)',es=>es.map(e=>e.textContent.trim()));
  const open=async(width,hash)=>{await page.setViewport({width,height:width<900?844:900});await page.goto(base+'/?side='+width+'#/chat/'+hash);await page.waitForSelector('#msgs .m-asst');};
@@ -105,6 +106,119 @@ export async function runSideChatRegressions({browser,base,rows,out,side,convers
   await page.type('#box','what is left on Codex?');await page.click('#send');
   await page.waitForFunction(()=>/what is left on Codex\?/.test(document.querySelector('.side-msgs')?.textContent||''));
   assert.equal(side.posts.at(-1).path,'/api/session/'+cx+'/side');assert.equal(side.posts.at(-1).text,'what is left on Codex?');
+
+  // ---------- 1.127: a note for the conversation ----------
+  console.log('Side chat note: a drafted note is a card; nothing is sent until its button is pressed');
+  const DRAFT='Use the staging database for this run, not production.';
+  const card=(sel='.side-note')=>page.$eval(sel,e=>({head:e.querySelector('.side-note-head').textContent.trim(),text:e.querySelector('.side-note-text').textContent,
+    buttons:[...e.querySelectorAll('.side-note-actions button')].filter(b=>!b.hidden).map(b=>b.textContent),status:e.querySelector('.side-note-status').hidden?'':e.querySelector('.side-note-status').textContent.trim(),sent:e.classList.contains('sent')}));
+  const press=(label,sel='.side-note')=>page.evaluate((label,sel)=>{const b=[...document.querySelectorAll(sel+' .side-note-actions button')].find(b=>!b.hidden&&b.textContent===label);if(!b)throw Error('no button '+label);b.click();},label,sel);
+  const openSide=async()=>{if(!await page.$('.side-sheet'))await page.click(await page.$eval('#side-open',e=>e.getClientRects().length>0)?'#side-open':'#sideb');await page.waitForSelector('.side-sheet .side-compose textarea');};
+  const shot=async name=>{for(const theme of ['dark','light']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.screenshot({path:path.join(out,`side-note-${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
+  await open(1440,id);await openSide();
+  if(await page.$eval('[data-side-new]',e=>!e.hidden)){await page.click('[data-side-new]');await page.waitForFunction(()=>!document.querySelector('.side-msgs').children.length);}
+  const convBefore=conversations.get(id).length,sentBefore=side.notes.length;
+  await page.type('.side-compose textarea','Please draft a note about the database');await page.keyboard.press('Enter');
+  await page.waitForSelector('.side-msgs .side-note');
+  assert.deepEqual(await card(),{head:'Note for the conversation',text:DRAFT,buttons:['Send and start a reply','Edit'],status:'',sent:false},'an idle conversation: one way to send');
+  assert.doesNotMatch(await page.$eval('.side-msgs',e=>[...e.querySelectorAll('.m-asst')].map(x=>x.textContent).join(' ')),/```|staging database/,'the note is a card, not text in the answer');
+  assert.equal(await page.$eval('.side-note',e=>e.getAttribute('role')+'|'+e.getAttribute('aria-label')),'group|Note for the conversation: '+DRAFT,'the card is named by its note');
+  assert.equal(side.notes.length,sentBefore,'drafting sends nothing');assert.equal(conversations.get(id).length,convBefore);
+  await shot('idle-1440');
+
+  console.log('Side chat note: Edit, then send; the conversation shows it as sent from the side chat');
+  await press('Edit');
+  assert.equal(await page.evaluate(()=>document.activeElement.matches('.side-note textarea')&&document.activeElement.value),DRAFT,'Edit opens the note for typing, with the keyboard in it');
+  assert.deepEqual((await card()).buttons,['Send and start a reply']);
+  await page.type('.side-note textarea',' Thanks.');
+  await press('Send and start a reply');await page.waitForSelector('.side-note.sent');
+  const first=side.notes.at(-1);
+  assert.deepEqual([first.id,first.how,first.note,first.text,first.side],[id,'start','n1',DRAFT+' Thanks.',side.id]);assert.match(first.clientMessageId,/^[a-zA-Z0-9-]{16,80}$/);
+  let c=await card();assert.equal(c.text,DRAFT+' Thanks.');assert.deepEqual(c.buttons,[]);assert.match(c.status,/^Sent\. The conversation started a reply\./);
+  assert.equal(await page.$eval('.side-note',e=>e.getAttribute('aria-label')),'Note for the conversation, sent');
+  assert.equal(await page.$('.side-note textarea'),null);
+  await page.waitForSelector('#msgs .m-user.from-side');
+  assert.equal(await page.$eval('#msgs .m-user.from-side',e=>e.textContent),DRAFT+' Thanks.','the bubble holds what was written');
+  assert.equal(await page.$eval('#msgs .m-user.from-side',e=>getComputedStyle(e,'::before').content),'"Sent from the side chat"','and says where it came from');
+  assert.equal(conversations.get(id).length,convBefore+1);
+
+  console.log('Side chat note: write one yourself; empty, discard, a conversation that changed under the button, a secret');
+  await page.click('[data-side-write]');await page.waitForSelector('.side-own .side-note textarea');
+  assert.equal(await page.evaluate(()=>document.activeElement.matches('.side-own .side-note textarea')),true);
+  const own='.side-own .side-note';
+  assert.deepEqual((await card(own)).buttons,['Send and start a reply','Discard']);
+  assert.equal(await page.$eval(own,e=>e.getAttribute('aria-label')),'Your note for the conversation');
+  await press('Send and start a reply',own);
+  assert.equal((await card(own)).status,'Write the note first.');
+  await press('Discard',own);await page.waitForFunction(()=>!document.querySelector('.side-own .side-note'));
+  assert.equal(await page.evaluate(()=>document.activeElement.matches('[data-side-write]')),true,'focus returns to Write a note');
+  await page.click('[data-side-write]');await page.type(own+' textarea','Also update the changelog.');
+  side.noteWorking=true; // the conversation started a reply after the card was drawn
+  const tries=side.notes.length;
+  await press('Send and start a reply',own);
+  await page.waitForFunction(sel=>/Choose again/.test(document.querySelector(sel+' .side-note-status').textContent),{},own);
+  c=await card(own);assert.deepEqual(c.buttons,['Send now','After this reply','Discard']);assert.equal(c.status,'The conversation started working. Choose again.');assert.equal(c.sent,false);
+  assert.equal(side.notes.length,tries+1);assert.equal(await page.$eval(own+' textarea',e=>e.value),'Also update the changelog.','what was typed is kept');
+  await press('After this reply',own);
+  await page.waitForFunction(()=>document.querySelectorAll('.side-msgs .side-note.sent').length===2);
+  assert.equal(await page.$('.side-own .side-note'),null,'a sent note joins the side chat\'s messages');
+  const second=side.notes.at(-1);assert.deepEqual([second.how,second.text],['after','Also update the changelog.']);assert.match(second.note,/^own-/);
+  assert.notEqual(second.clientMessageId,side.notes.at(-2).clientMessageId,'another button is another delivery');
+  assert.match(await page.$$eval('.side-msgs .side-note.sent .side-note-status',es=>es.at(-1).textContent.trim()),/^Queued\. It goes after the current reply\./);
+  side.noteWorking=null;
+  await page.click('[data-side-write]');await page.type(own+' textarea','Use sk-proj-abcDEF1234567890abcdefXYZ for the run');
+  await page.focus(own+' .side-note-actions .primary');await page.keyboard.press('Enter');
+  await page.waitForFunction(sel=>/looks like a secret/.test(document.querySelector(sel+' .side-note-status').textContent),{},own);
+  assert.equal(await page.evaluate(sel=>document.activeElement.closest(sel+' .side-note-actions')!==null&&document.activeElement.textContent,own),'Send and start a reply','a refusal leaves the keyboard on the card');
+  assert.equal((await card(own)).sent,false);assert.equal(conversations.get(id).some(m=>/sk-proj/.test(m.text||'')),false,'a secret is not sent');
+  await shot('states-1440');
+  await scan('note-1440');
+  await press('Discard',own);
+
+  console.log('Side chat note: a reload draws sent notes as sent');
+  await page.reload();await page.waitForFunction(()=>document.querySelectorAll('.workspace-dock.side-sheet .side-msgs .side-note.sent').length===2);
+  assert.equal(await page.$('.side-note .side-note-actions'),null,'no way to send them twice');
+  await page.click('.dock-tabs [data-close-dock]');
+
+  console.log('Side chat note: a working conversation at 344 offers Send now and After this reply');
+  await open(344,running);await openSide();
+  // the scripted side chat is one for every conversation, so the notes sent above are replayed here as sent
+  const fresh='.side-msgs .side-note:not(.sent)';
+  await page.type('.side-compose textarea','Please draft a note for it');await page.click('.side-send'); // Enter is a new line on a phone
+  await page.waitForSelector(fresh);
+  assert.deepEqual((await card(fresh)).buttons,['Send now','After this reply','Edit']);
+  const fit=await page.evaluate(sel=>{const sh=document.querySelector('.side-sheet'),cardEl=document.querySelector(sel),r=cardEl.getBoundingClientRect();
+    return {right:r.right,left:r.left,vw:innerWidth,overflow:sh.scrollWidth-sh.clientWidth,page:document.documentElement.scrollWidth-innerWidth,
+      small:[...sh.querySelectorAll('.side-note button, .side-foot button')].filter(b=>!b.hidden&&b.getClientRects().length).map(b=>{const x=b.getBoundingClientRect();return {t:b.textContent,h:Math.round(x.height),right:Math.round(x.right)};}).filter(b=>b.h<44||b.right>innerWidth)};},fresh);
+  assert.ok(fit.left>=0&&fit.right<=fit.vw&&fit.overflow<=0&&fit.page<=0,'the card fits a 344 px phone: '+JSON.stringify(fit));
+  assert.deepEqual(fit.small,[],'every button is at least 44 px tall and on the screen');
+  await shot('working-344');
+  await scan('note-344');
+  await press('Send now',fresh);await page.waitForFunction(sel=>!document.querySelector(sel),{},fresh);
+  assert.match(await page.$$eval('.side-msgs .side-note.sent .side-note-status',es=>es.at(-1).textContent.trim()),/^Sent\. It reads this at its next step\./);
+  assert.deepEqual([side.notes.at(-1).how,side.notes.at(-1).id],['now',running]);
+
+  console.log('Side chat note: a card whose side chat is gone from the server cannot send; New side chat keeps a note you are writing');
+  await page.type('.side-compose textarea','Please draft a note once more');await page.click('.side-send');
+  await page.waitForSelector(fresh);
+  side.noteGone=true; // Pocket restarted: the server no longer knows the side chat that drafted this
+  const goneTries=side.notes.length,goneConv=conversations.get(running).length;
+  await page.focus(fresh+' .side-note-actions .primary');await page.keyboard.press('Enter');
+  await page.waitForFunction(sel=>/was not sent/.test(document.querySelector(sel+' .side-note-status').textContent),{},fresh);
+  c=await card(fresh);assert.deepEqual(c.buttons,['Copy to a new note']);assert.equal(c.text,DRAFT);assert.equal(c.sent,false);
+  assert.match(c.status,/^This note was not sent\. Its side chat is no longer on this Pocket/);
+  assert.equal(side.notes.length,goneTries+1);assert.equal(side.notes.at(-1).side,side.id,'the card names the side chat that drafted it');
+  assert.equal(conversations.get(running).length,goneConv,'nothing reached the conversation');
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Copy to a new note','the keyboard is on the way forward');
+  const copy=await page.$eval(fresh+' [data-note-copy]',b=>{const r=b.getBoundingClientRect();return {h:Math.round(r.height),right:Math.round(r.right),vw:innerWidth};});
+  assert.ok(copy.h>=44&&copy.right<=copy.vw,JSON.stringify(copy));
+  await shot('gone-344');
+  side.noteGone=false;
+  await press('Copy to a new note',fresh);await page.waitForSelector(own+' textarea');
+  assert.equal(await page.$(fresh),null,'the old card is gone');assert.equal(await page.$eval(own+' textarea',e=>e.value),DRAFT,'its words are in a note of your own');
+  await page.click('[data-side-new]');await page.waitForFunction(()=>!document.querySelector('.side-msgs').children.length);
+  assert.equal(await page.$eval(own+' textarea',e=>e.value),DRAFT,'New side chat does not take a note you are writing');
+  await page.keyboard.press('Escape');
   assert.deepEqual(errors,[]);
- } finally { await context.close(); }
+ } finally { for(const [k,n] of kept)conversations.get(k).length=n;side.noteWorking=null;side.noteGone=false;await context.close(); }
 }

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.124.9
+checked: 1.127.0
 sources: checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -329,8 +329,8 @@ the next message.
 
 ### Ask a side question (side chat)
 
-A side chat asks a quick question about this conversation without adding anything to it. Nothing is saved and nothing in
-the conversation changes. Use it to ask why something was decided, what a file does, or where the work stands, even while
+A side chat asks a quick question about this conversation without adding anything to it. Nothing is saved, and nothing
+in the conversation changes unless you [send it a note](#send-a-note-from-the-side-chat). Use it to ask why something was decided, what a file does, or where the work stands, even while
 the main reply is still running.
 
 Open it with:
@@ -348,7 +348,8 @@ sheet.
 How it behaves:
 
 - It knows it is a side chat. It speaks about the conversation's agent as "it", reports what that agent did and is
-  doing, and says so when you ask for something it cannot do, such as an edit or a command.
+  doing, and says so when you ask for something it cannot do, such as an edit or a command. It can offer to draft a
+  note asking the conversation to do it.
 - It starts from a copy of the conversation taken at your first question and remembers its own questions and answers.
   With every question Pocket also tells it how the conversation stands at that moment: whether it is working and for
   how long, what it is waiting on (an approval, a question, a usage limit, Pause all), its background jobs, your
@@ -379,6 +380,51 @@ How it behaves:
 
 The side chat needs at least one message in the conversation first. Its messages go through the same
 [secret check](#the-secret-check-on-sending) as the message box.
+
+### Send a note from the side chat
+
+A note is the one way anything in the side chat reaches the conversation, and it goes only when you press a button.
+The side chat never sends one itself, and there is no setting that lets it.
+
+Get a note in either of two ways:
+
+- **Ask the side chat for one**, for example *tell it to use the staging database* or *remind it to run the tests when
+  it is done*. Its answer ends with a card, **Note for the conversation**, holding the note it drafted.
+- **Write a note** (beside **New side chat**) opens an empty card to type in. **Discard** removes it.
+
+Read the note, press **Edit** to change it, then choose when it goes. The buttons fit what the conversation is doing:
+
+| The conversation is | Button | What happens |
+|---|---|---|
+| working on a reply | **Send now** | The note goes into the running reply; the agent reads it at its next step. If the reply cannot take it, the note is queued to go after it. |
+| working on a reply | **After this reply** | The note joins the [queue](#manage-the-queue) and is sent when the reply ends. |
+| not working | **Send and start a reply** | The note is sent as your next message and the conversation answers it. |
+
+The card then says how it went (*Sent. It reads this at its next step.*, *Queued. It goes after the current reply.*,
+*Sent. The conversation started a reply.*) and its buttons are gone: a note goes once. In the conversation the note is
+one of your messages with **Sent from the side chat** above it, and the agent is told the same. The side chat is told
+too, so it can answer "did it get my note?".
+
+- If the conversation started or finished a reply after the card was drawn, the press sends nothing. The card says so
+  and shows the buttons that fit now; choose again.
+- A card stays on screen after its side chat has ended (a quiet spell, **New side chat** on another device), and it
+  still sends once: a second device showing the same card is told the note already went. After Pocket restarts, a card
+  the side chat drafted can no longer be sent, because Pocket cannot tell whether it already went. The card says so and
+  offers **Copy to a new note**, which puts its words in a note of your own to send.
+- **New side chat** clears the side chat's messages but keeps a note you are still writing.
+- A note is plain text, 4,000 characters at most, with no attachments. Characters that draw nothing (zero-width and
+  text-direction marks, control characters, the invisible marks that can carry hidden text) are taken out before the card is drawn and again before it is sent, so what
+  you read is what goes.
+- A note is a message from you in every other way: it goes through the [secret check](#the-secret-check-on-sending)
+  (a note that looks like it holds a secret is not sent, and a note has no **Send as is**), it uses the model and
+  permissions your next message would use, a second press or a retry is still one delivery, and Pause all treats it as
+  one of your own messages ([Automation](automation.md)).
+- The side chat writes a note only when you ask for one or agree to its offer. Text it reads in a file, on a web page
+  or in the conversation is not a reason to write one. Still read a drafted note before you send it: it becomes an
+  instruction to an agent that may be able to run commands.
+- **After this reply** needs a queue, which Antigravity and OpenRouter conversations do not have; there the button
+  says why and nothing is sent. (The side chat itself is for Claude and Codex conversations.)
+- An unsent card is kept only on the device and in the panel where it was drawn; **New side chat** clears it.
 
 ### Branch into a new conversation
 

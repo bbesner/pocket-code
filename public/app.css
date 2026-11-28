@@ -2192,6 +2192,28 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .side-msgs .turnmeta.side-error { color: var(--err); }
 .side-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 2px 4px; }
 .side-foot .side-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-foot-actions { display: flex; flex: none; gap: 8px; }
+@media (max-width: 480px) { .side-foot .side-status { white-space: normal; line-height: 1.3; } } /* 1.127: beside two buttons on a phone, the model and the cost take two lines rather than being cut */
+/* 1.127: a note for the conversation. Operate: variance 2, motion 2, density 5. The handoff card's surface, hairline
+   and single clay action; the note is plain text, drawn as it will arrive. */
+.side-note { display: flex; flex-direction: column; gap: 6px; max-width: 640px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.side-note.sent { background: none; }
+.side-note-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--dim); }
+.side-note-head .i { width: 18px; height: 18px; flex: none; }
+.side-note-text { margin: 0; max-height: 40dvh; overflow-y: auto; font-size: 15.5px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.side-note-text[hidden] { display: none; }
+.queue-editor.side-note-edit { min-height: 96px; background: var(--bg); }
+.side-note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.side-note-actions .primary { width: auto; min-height: 44px; padding: 0 20px; font-size: 15.5px; border-radius: 12px; }
+.side-note-actions button:disabled { opacity: .6; }
+.side-note-status { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--dim); }
+.side-note-status[hidden] { display: none; }
+.side-note-status .i { width: 16px; height: 16px; flex: none; color: var(--ok); }
+.side-note-status.side-error { color: var(--err); }
+.side-own { display: flex; flex-direction: column; gap: 14px; padding: 0 4px 12px; }
+.side-own:empty { display: none; }
+/* the conversation's side: a note that came from the side chat says so above what was written */
+.m-user.from-side::before { content: 'Sent from the side chat'; display: block; margin-bottom: 4px; font-size: 12.5px; line-height: 1.3; color: color-mix(in srgb, var(--bubble-text) 80%, var(--clay-deep)); }
 .composer.side-compose { padding: 10px 0 calc(12px + var(--sab)); background: none; border-top: 1px solid var(--line); }
 .side-compose .primary { flex: none; width: auto; min-height: 46px; padding: 11px 20px; font-size: 16px; }
 .side-compose .primary.side-stop { background: var(--raised); color: var(--err); }

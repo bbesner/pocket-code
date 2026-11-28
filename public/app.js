@@ -2912,9 +2912,14 @@ function appendDayDivider(msgs, ts) {
   const prev = [...msgs.querySelectorAll(':scope > [data-ts]')].at(-1), pt = prev ? Date.parse(prev.dataset.ts) : NaN;
   if (!pt || dayKey(pt) !== dayKey(t)) msgs.insertAdjacentHTML('beforeend', dayDividerHTML(t));
 }
+// 1.127: the first line of a note sent from the side chat (the same text as sidechat.mjs SIDE_NOTE_HEAD). The
+// conversation draws it as a label over the note (CSS, so Retry and Edit read only what was written).
+const SIDE_NOTE_HEAD = 'Note sent from Pocket Code\'s side chat, where I was asking about this conversation:';
+const sideNoteBody = text => typeof text === 'string' && text.startsWith(SIDE_NOTE_HEAD + '\n\n') ? text.slice(SIDE_NOTE_HEAD.length + 2) : null;
 function msgHTML(m) {
   if (m.role === 'user') {
-    let h = `<div class="m-user enter${m.pending ? ' pending' : ''}"${m.ts ? ` data-ts="${esc(m.ts)}"` : ''}${timeAttr(m.ts)}>${esc(m.text)}</div>`;   // pending: sent, not in the transcript yet
+    const side = sideNoteBody(m.text);
+    let h = `<div class="m-user enter${m.pending ? ' pending' : ''}${side != null ? ' from-side' : ''}"${m.ts ? ` data-ts="${esc(m.ts)}"` : ''}${timeAttr(m.ts)}>${esc(side ?? m.text)}</div>`;   // pending: sent, not in the transcript yet
     if (m.files?.length) h += `<div class="m-files">${m.files.map(fileChip).join('')}</div>`;
     return h;
   }
