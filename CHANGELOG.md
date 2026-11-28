@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.127.0] — Unreleased · build 238
+## [1.127.0] — 2026-11-28 · build 238
 
 Asked for by the owner (2026-11-28). Part 3 of the side chat plan. **A note from the side chat to the conversation, sent only by the owner's press.** Until now nothing said in a side chat could reach the conversation: the owner retyped it in the message box. Now the side chat drafts a note, or the owner writes one in the panel, and a card offers when to send it. The decision recorded with the plan stands: a note needs the owner's press every time, and there is no setting that lets the side chat send one.
 
