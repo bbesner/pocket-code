@@ -7,6 +7,10 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 - The SEO agent uses the same permissions as a regular conversation. Choose Review actions or Full access for a chat or assignment, or let it follow the agent or Pocket default.
 
+## [1.128.1] — 2026-11-29 · build 242
+
+The conversation usage panel shows the active agent’s limits. Gemini conversations show the weekly and five-hour usage that Antigravity reports for the model’s quota group, or an explanation when it is unavailable.
+
 ## [1.128.0] — 2026-11-29 · build 241
 
 - Opt-in SEO specialist pilot. Keep discussing the work while separate Search Console assignments run. See the assignment, next check and run history from Agents.

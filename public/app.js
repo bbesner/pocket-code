@@ -580,7 +580,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
       s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button><button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':'',
       s.id===chatId?'<button class="opt" id="so-handoff">'+IC.hand+'<span>Handoff<span class="sub">'+HANDOFF_WHAT+'</span></span></button>':'',
       `<button class="opt" id="so-agents">${IC.columns}<span>Subagents<span class="sub">What each one is doing, and work in the background</span></span></button>`,
-      s.id===chatId?'<button class="opt" id="so-usage">'+IC.gauge+'<span>Plan usage<span class="sub">5-hour and weekly limits, extra-usage status</span></span></button>':''])}
+      s.id===chatId?'<button class="opt" id="so-usage">'+IC.gauge+'<span>Plan usage<span class="sub">Usage for this conversation’s agent</span></span></button>':''])}
     ${optGroup('Organize', [
       s.pinned && pinnedIds().indexOf(s.id) > 0 ? '<button class="opt" id="so-pin-up">'+IC.up+'<span>Move pin up<span class="sub">Earlier among pinned conversations, in the list and the tabs, on every device</span></span></button>' : '',
       s.pinned && pinnedIds().indexOf(s.id) >= 0 && pinnedIds().indexOf(s.id) < pinnedIds().length - 1 ? '<button class="opt" id="so-pin-down">'+IC.down+'<span>Move pin down<span class="sub">Later among pinned conversations, in the list and the tabs, on every device</span></span></button>' : '',
@@ -614,7 +614,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.querySelector('#so-branch')?.addEventListener('click',()=>{close();Branch.open(s.id);});
   sh.querySelector('#so-handoff')?.addEventListener('click',()=>{close();Handoff.send(s.id);});
   sh.querySelector('#so-permissions').onclick=()=>{close();chooseApprovalMode(s.id);};
-  sh.querySelector('#so-usage')?.addEventListener('click',openUsagePanel);
+  sh.querySelector('#so-usage')?.addEventListener('click',openContextPanel);
   sh.querySelector('#so-version')?.addEventListener('click',()=>settingsSheet({about:true}));
   if (sh.querySelector('#so-version')) loadAppRelease().then(()=>{const sub=sh.querySelector('#so-version-sub');if(sub)sub.textContent=appVersionLabel();});
   mountSheet(scrim, sh);
@@ -3741,21 +3741,20 @@ function cacheBlockHTML(c) {
 }
 async function openContextPanel() {
   const id = chatId; if (!id) return;
-  const ctx = ctxCache.get(id), codexSession = String(id).startsWith('cx:');
+  const ctx = ctxCache.get(id), provider = providerOf(id);
   const scrim = document.createElement('div'); scrim.className = 'scrim';
   const sh = document.createElement('div'); sh.className = 'sheet usage-sheet';
-  const model = modelLabel(ctx?.model);
+  const modelId = provider === 'antigravity' && (!ctx?.model || ctx.model === 'default') ? agyModelNow() : ctx?.model;
+  const model = provider === 'antigravity' ? AGY_MODELS.find(([id]) => id === modelId)?.[1] || modelId : modelLabel(modelId);
   const ctxBlock = ctx?.window
     ? `<div class="usage-block"><h3>This conversation${model ? ' · ' + esc(model) : ''}</h3>${usageWindowRow('Context window', ctx.pct, null)}
        <dl class="ctx-facts"><div><dt>Window</dt><dd>${esc(fmtTokens(ctx.window))} tokens</dd></div><div><dt>Used</dt><dd>${esc(fmtTokens(ctx.used))} tokens</dd></div><div><dt>Free</dt><dd>${esc(fmtTokens(Math.max(0, ctx.window - ctx.used)))} tokens</dd></div></dl>
-       <p class="usage-asof">${ctx.estimated ? 'Estimated from the transcript. ' : ''}As of ${esc(fmtAsOf(ctx.lastAt))}</p></div>`
+       <p class="usage-asof">${ctx.estimated ? 'Estimated from the transcript. ' : ''}${ctx.lastAt ? 'As of ' + esc(fmtAsOf(ctx.lastAt)) : ''}</p></div>`
     : '<div class="usage-block"><h3>This conversation</h3><p class="usage-empty">Context use appears after the next reply reports it.</p></div>';
-  sh.innerHTML = `<h2>Usage</h2><p class="sheet-help">Only updates when a reply runs, not live.</p><div class="usage-body">${ctxBlock}${cacheBlockHTML(cacheData.get(id))}</div><div class="usage-body" id="usage-body">Loading plan usage…</div>`;
+  const help = provider === 'antigravity' ? 'Plan usage is checked when you open this panel.' : 'Only updates when a reply runs, not live.';
+  sh.innerHTML = `<h2>Usage</h2><p class="sheet-help">${help}</p><div class="usage-body">${ctxBlock}${cacheBlockHTML(cacheData.get(id))}</div><div class="usage-body" id="usage-body" role="status">Loading plan usage…</div>`;
   mountSheet(scrim, sh);
-  let d;
-  try { d = await api('/usage'); } catch (e) { sh.querySelector('#usage-body').innerHTML = `<p class="usage-empty">Plan usage could not be loaded: ${esc(e.message)}</p>`; return; }
-  if (!sh.isConnected) return;
-  sh.querySelector('#usage-body').innerHTML = codexSession ? (d.codex ? codexUsageBlockHTML(d.codex) : '<div class="usage-block"><h3>Codex</h3><p class="usage-empty">No Codex usage reported.</p></div>') : claudeUsageBlockHTML(d.claude || {});
+  await paintUsageBody(sh, provider, model);
 }
 document.addEventListener('click', e => { if (e.target.closest?.('#ctx-ring')) openContextPanel(); });
 // 1.77.6: the viewer's own time zone, named ("6:00 AM EST"), not Eastern for everyone.
@@ -3803,12 +3802,38 @@ function codexUsageBlockHTML(d) {
   if (!rows.length) return '<div class="usage-block"><h3>Codex</h3><p class="usage-empty">Rate limits aren’t available from this Codex build.</p></div>';
   return `<div class="usage-block"><h3>Codex</h3>${rows.join('')}<p class="usage-asof">As of ${esc(fmtAsOf(d.observedAt))}</p></div>`;
 }
-async function paintUsageBody(sh) {
-  const body = sh.querySelector('#usage-body'); if (!body) return;
-  let d;
-  try { d = await api('/usage'); } catch (e) { body.innerHTML = `<p class="usage-empty">Usage could not be loaded: ${esc(e.message)}</p>`; return; }
-  if (!sh.isConnected) return;
-  body.innerHTML = [claudeUsageBlockHTML(d.claude || {}), d.codex ? codexUsageBlockHTML(d.codex) : null].filter(Boolean).join('');
+function usageMessage(provider, message) {
+  return `<div class="usage-block"><h3>${esc(ENGINE_LABELS[provider])}</h3><p class="usage-empty">${esc(message)}</p></div>`;
+}
+function agyUsageBlockHTML(data, model) {
+  if (data.unavailable) return usageMessage('antigravity', data.unavailable);
+  if (!data.groups?.length) return usageMessage('antigravity', 'Antigravity did not report plan limits for this account.');
+  // Match a catalog label or a model id against the members the CLI actually names.
+  const modelKey = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const key = modelKey(model);
+  const group = key && data.groups.find(g => g.models.some(name => modelKey(name) === key));
+  if (!group) return usageMessage('antigravity', 'Plan usage is unavailable because Pocket could not match this model to an Antigravity quota group.');
+  const rows = group.windows.map(w => usageWindowRow(w.label + ' used', w.used, w.resetsAt));
+  if (!group.windows.some(w => w.label === 'Weekly')) rows.push('<p class="usage-empty">Weekly usage is unavailable for this group.</p>');
+  return `<div class="usage-block"><h3>Antigravity · ${esc(group.name)}</h3>${rows.join('')}
+    <p class="usage-asof">As of ${esc(fmtAsOf(data.observedAt))}</p></div>`;
+}
+async function paintUsageBody(sh, provider, model) {
+  const body = sh.querySelector('#usage-body');
+  if (provider === 'acp') {
+    body.innerHTML = usageMessage(provider, 'OpenRouter plan usage is unavailable in Pocket.');
+    return;
+  }
+  try {
+    const d = await api(provider === 'antigravity' ? '/antigravity/usage' : '/usage');
+    if (!sh.isConnected) return;
+    if (provider === 'antigravity') body.innerHTML = agyUsageBlockHTML(d, model);
+    else if (provider === 'claude') body.innerHTML = claudeUsageBlockHTML(d.claude || {});
+    else if (provider === 'codex') body.innerHTML = d.codex ? codexUsageBlockHTML(d.codex) : usageMessage(provider, 'No Codex usage reported.');
+    else body.innerHTML = claudeUsageBlockHTML(d.claude || {}) + (d.codex ? codexUsageBlockHTML(d.codex) : '');
+  } catch (e) {
+    body.innerHTML = provider ? usageMessage(provider, 'Plan usage could not be loaded.') : `<p class="usage-empty">Usage could not be loaded: ${esc(e.message)}</p>`;
+  }
 }
 async function openUsagePanel() {
   const scrim = document.createElement('div'); scrim.className = 'scrim';
@@ -3840,14 +3865,14 @@ const SLASH_POCKET = [
   { name: 'model', desc: 'Choose the model for the next reply', where: 'both', ok: () => $('#c-model'), act: () => modelPanel() },
   // 1.124.9: effort lives in the model panel; /effort opens it at the effort choices
   { name: 'effort', desc: 'Choose how much it thinks before answering', where: 'both', ok: () => $('#c-model') && !noEffortChip(), act: () => { modelPanel(); document.querySelector('.model-sheet [data-effort][aria-checked="true"]')?.focus(); } },
-  { name: 'usage', desc: 'See how much of your plan is used', where: 'both', working: true, act: () => openUsagePanel() },
+  { name: 'usage', desc: 'See how much of your plan is used', where: 'both', working: true, act: () => chatId ? openContextPanel() : openUsagePanel() },
 ];
 // 1.87: the Claude Code commands Codex has a counterpart for (the server runs them as Codex's own turns).
 const SLASH_CODEX = [
   { name: 'compact', desc: 'Summarize the conversation so far to free up context', where: 'chat', run: true },
   { name: 'review', arg: 'base branch', desc: 'Review the uncommitted changes, or the branch against a base branch', where: 'chat' },
   { name: 'recap', desc: 'Sum up where this conversation stands', where: 'chat', run: true },
-  { name: 'context', desc: 'Show what is filling the context window', where: 'chat', act: () => openUsagePanel() },
+  { name: 'context', desc: 'Show what is filling the context window', where: 'chat', act: openContextPanel },
 ];
 const SLASH_CLAUDE = [
   { name: 'compact', arg: 'focus', desc: 'Summarize the conversation so far to free up context', where: 'chat' },

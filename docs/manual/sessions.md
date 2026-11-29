@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.126.0
+checked: 1.128.1
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -232,8 +232,8 @@ control deletes the conversation; the next message resumes it.
   (minutes left, or *cold*).
 - Click the ring for **Usage**: the context window (window, used, free), the **Prompt cache** block for
   Claude conversations (status, expiry, cached tokens, lifetime, how the last reply started) and plan
-  usage for that agent.
-- **Plan usage** (in Conversation options and **Settings → Usage**) shows Claude Code's
+  usage for that agent. **Conversation options → Plan usage** and **/usage** open the same panel in a conversation.
+- **Plan usage** in **Settings → Usage** shows Claude Code's
   **5-hour**, **Weekly** and **Weekly + extra usage** windows with reset times and whether **Extra
   usage** is on, and Codex's windows when it reports them.
 - After each Claude reply a line shows its cost, duration and either *N% cached* or *cold start*.
@@ -241,7 +241,7 @@ control deletes the conversation; the next message resumes it.
 - On desktop tabs, a session with at least 100k cached tokens shows an hourglass when its cache is about
   to expire and a snowflake once it has.
 
-All of these change only when a reply runs. Each says *As of* a time; none is live.
+Claude and Codex show their last reported readings. Antigravity checks the signed-in Google plan when you open the conversation’s usage panel.
 
 When a Claude reply fails on a usage or rate limit, Pocket schedules the conversation to continue after
 the reset (plus `POCKET_RETRY_BUFFER_MS`, five minutes by default). The conversation shows **Waiting
@@ -463,8 +463,7 @@ It also lacks what OpenRouter lacks: **Side chat**, **Branch**, **While you were
 **Subagents** panel, the Gmail, Calendar and Drive connectors, Conductor starts, and picking up a reply
 that was running when Pocket restarted. **Pause all** stops a running Antigravity reply like any other.
 
-Google does not report how much of the plan is left, so Pocket's usage panel has no Antigravity meter;
-when the plan's limit is reached the reply says so.
+The conversation’s usage panel reads the Antigravity CLI’s **/usage** report on demand (CLI 1.1.11 or later). It shows the percentage used and reset times for the model’s shared quota group. If Pocket cannot match the model to a group or read the limits, the panel explains why.
 
 ## Claude Code, Codex, OpenRouter and Antigravity in Pocket
 

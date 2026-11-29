@@ -38,6 +38,22 @@ const STORE = process.env.FAKE_AGY_STORE;
 if (!STORE) throw new Error('FAKE_AGY_STORE required');
 fs.mkdirSync(STORE, { recursive: true });
 const argv = process.argv.slice(2);
+if (argv[0] === '--version') { console.log(process.env.FAKE_AGY_VERSION || '1.5.20'); process.exit(0); }
+if (argv.join(' ') === '-p /usage --output-format json') {
+  fs.appendFileSync(path.join(STORE, 'usage-reads'), '1\n');
+  if (process.env.FAKE_AGY_SIGNED_OUT && fs.existsSync(process.env.FAKE_AGY_SIGNED_OUT)) process.exit(1);
+  const groups = [
+    { name: 'Gemini Models', description: 'Models within this group: Gemini 4 Neon, Gemini 3.8 Flash', buckets: [
+      { window: 'weekly', remaining_fraction: 0.71, reset_time: '2099-01-01T00:00:00Z' },
+      { window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+    ] },
+    { name: 'Claude and GPT models', description: 'Models within this group: Claude Opus 5.5', buckets: [
+      { window: 'weekly', remaining_fraction: 0 }, { window: '5h', remaining_fraction: null },
+    ] },
+  ];
+  console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups } } }));
+  process.exit(0);
+}
 if (argv[0] !== 'acp') { process.stderr.write('fake agy: only `acp` is supported\n'); process.exit(2); }
 const launch = { argv, env: Object.fromEntries(['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'POCKET_RUNNER_TOKEN'].map(k => [k, Boolean(process.env[k])])) };
 const writeJson = (file, o) => { const tmp = `${STORE}.${process.pid}.${randomUUID()}.tmp`; fs.writeFileSync(tmp, JSON.stringify(o)); fs.renameSync(tmp, file); };

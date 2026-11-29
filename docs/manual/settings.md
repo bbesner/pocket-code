@@ -489,7 +489,7 @@ Read only. It reports; nothing here can be changed.
 
 | Item | What it shows |
 |---|---|
-| **Plan usage** | Your Claude and Codex 5-hour and weekly usage, and extra-usage status. Codex shows only when it is installed. It updates when a reply runs, not live. Also in **Conversation options** |
+| **Plan usage** | Your Claude and Codex 5-hour and weekly usage, and extra-usage status. Codex shows only when it is installed. It updates when a reply runs, not live. **Conversation options → Plan usage** shows the current agent’s usage |
 | **Unattended replies** | What ran without you: **Today**, and **Last 7 days** with replies, tokens and cost. Stored on the server (`automation-state.json`) |
 | **Limits reached today** | Which limits held work back today, and when |
 | **Answered away from the app** | Answers to action approvals from a notification, and answers Pocket refused, in the last 7 days, newest first: the time, the conversation, the kind of action, **Allowed**, **Not allowed** or **Refused** with the reason, and where (the push service the device uses, such as **Chrome or Android**, **Apple** or **Firefox**). Never the command. Read from `approval-decisions.jsonl`, up to its last 4 MB; when the record is longer and all of that is recent, a line says older answers from the 7 days are not listed. Shown in both modes, whether or not answers from notifications are on |
