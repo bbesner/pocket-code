@@ -2738,6 +2738,10 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .agent-chat-identity strong, .specialist-bar [data-agent-name] > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-chat-identity .specialist-avatar, .specialist-bar .specialist-avatar { width: 30px; height: 30px; }
 header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: .8rem; }
+/* Find and Side chat are also in conversation options. Keep the name readable on a narrow pane. */
+@container chathead (max-width: 480px) {
+  .chatcol[data-agent-id] #sideb, .chatcol[data-agent-id] #findb { display: none; }
+}
 @media (min-width: 900px) { .rail ~ .chatcol .agent-quick { display: none; } }
 .specialist-manage { margin-bottom: 14px; }
 .specialist-assignment, .specialist-run { overflow-wrap: anywhere; padding-block: 12px; }

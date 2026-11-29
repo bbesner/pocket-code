@@ -317,6 +317,7 @@ try {
   await go(agentRoute);
   await page.waitForSelector('.agent-chat-identity img.specialist-avatar');
   assert.ok(await page.$eval('.agent-chat-identity img', image => image.complete && image.naturalWidth === 80));
+  assert.ok(await page.$eval('.agent-chat-identity strong', name => name.scrollWidth <= name.clientWidth), 'the configured name fits at 344px');
   await scan('header.bar');
   await shot('phone-chat-avatar');
   await go('#/agents?assign=1&source=' + source + '&property=sc-domain%3Aexample.com&keywords=network%20camera');
