@@ -162,7 +162,7 @@ function taskBodyHTML(){
 }
 function taskListHTML(){
  const has=tasksSnap.tasks.length||dueReminders().length;
- return keptAsideHTML(tasksSnap.keptAside)+`<div class="session-home-head"><h2>Tasks</h2><span class="project-head-actions"><button class="chip" id="tk-add">${IC.plus}Add task</button></span></div>
+ return (samOn()?'<p><a href="#/agents?view=assignments">Agent assignments</a></p>':'')+keptAsideHTML(tasksSnap.keptAside)+`<div class="session-home-head"><h2>Tasks</h2><span class="project-head-actions"><button class="chip" id="tk-add">${IC.plus}Add task</button></span></div>
   ${has?`<div class="documents-tools list-tools">${ListTools.searchHTML({id:'tk-query',label:'Search tasks by text, context, conversation or workspace',placeholder:'Search tasks',value:taskQuery})}${ListTools.selectHTML({id:'tk-order',choices:TASK_ORDERS,value:taskOrder()})}</div>`:''}
   <div id="tk-list">${taskBodyHTML()}</div>`;
 }

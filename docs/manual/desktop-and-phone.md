@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.127.2
+checked: 1.128.0
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -309,3 +309,5 @@ both are per device and need the user's browser.
 | *Push not configured on server* | The server has no VAPID keys. | Set `VAPID_PUBLIC` and `VAPID_PRIVATE` and restart Pocket. |
 | *Notifications unavailable. Reload the app and try again.* | The app's service worker is not ready. | Reload the page or the installed app. |
 | Tabs or panes are gone on another device | They are kept per browser. | Open the conversations there; pins and names are shared. |
+
+On an install with the [named SEO agent pilot](automation.md#named-seo-agent-pilot), **Agents** opens the specialist. **Ask the SEO agent** in Conversation options opens a separate discussion.

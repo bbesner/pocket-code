@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.126.0
+checked: 1.128.0
 sources: skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
@@ -280,3 +280,5 @@ These come from Pocket's instructions and skills. Follow them in Pocket and outs
 | Codex conversations get none of Pocket's lines | Codex's `config.toml` sets `developer_instructions` | Tell the user; the installed skills still apply. |
 | An installed skill is not Pocket's version | A folder of the same name without `.pocket-managed` exists | Pocket leaves it alone. The user can remove it, and Pocket installs its own at the next start. |
 | `npx pocket-start` or `npx pocket-notify` fails | They are not package commands | Run `node scripts/pocket-start.mjs` or `node scripts/pocket-notify.mjs`. |
+
+On a pilot install, Pocket provides the named SEO specialist and the link format for proposing a keyword assignment. A proposed link opens an editable form. The assignment starts only after the owner submits it. See the [SEO pilot](automation.md#named-seo-agent-pilot).

@@ -830,3 +830,5 @@ the Whisper `small.en` and Kokoro models into `POCKET_VOICE_HOME` (default
 - **Disable or remove.** Set `POCKET_VOICE=off`, or delete `POCKET_VOICE_HOME`. Nothing else
   depends on it.
 - **Upgrades.** Rerun the setup script after a release that changes `voice/requirements.txt`.
+
+For an operator-enabled SEO trial, see the [named SEO agent pilot](manual/automation.md#named-seo-agent-pilot). Preserve `specialists.json` and the `agents/` folder with the normal Pocket data directory.

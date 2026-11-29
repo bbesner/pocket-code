@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.127.2
+checked: 1.128.0
 sources: context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
 -->
 # Settings
@@ -684,3 +684,5 @@ A change to `.env` takes effect after a restart from the Pocket Code directory
 | **Send a test notification** is disabled | **Push to this device** is off | Turn push on first |
 | **Automatic model choice** is on and nothing changes | It works in Assistant mode only | Switch **Layout** to Assistant mode |
 | A setting is not where this page used to say | Settings was reorganized in 1.124.9 | Use **Search settings**, or see [Where things moved](#where-things-moved-in-11249) |
+
+On an install with the [SEO agent pilot](automation.md#named-seo-agent-pilot), open **Agents → Settings** to change the specialist’s avatar, duties, engine, model and reasoning.

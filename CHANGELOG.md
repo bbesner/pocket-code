@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.128.0] — Unreleased · build 241
+
+- Opt-in SEO specialist pilot. Keep discussing the work while separate Search Console assignments run. See the assignment, next check and run history from Agents.
+
 ## [1.127.2] — 2026-11-28 · build 240
 
 Asked for by the owner (2026-11-28), following 1.127.1. **The Projects list comes without the cards' histories.** Every
