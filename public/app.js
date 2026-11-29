@@ -208,7 +208,11 @@ const providerDefaults = { claude: {}, codex: {}, acp: {}, antigravity: {} };
 // conversations rather than offered and failing. Until the server answers, OpenRouter's and Antigravity's known gaps are assumed.
 const ENGINE_FEATURES = { claude: {}, codex: {}, acp: { steer: false, sideChat: false, branch: false, autoModel: false, awaySummary: false, subagents: false, connectors: false, projectMode: false },
   antigravity: { sideChat: false, branch: false, autoModel: false, awaySummary: false, subagents: false, connectors: false, projectMode: false, unattended: false } };
-const providerOf = id => { const s = String(id || ''); return s.startsWith('cx:') ? 'codex' : s.startsWith('acp:') ? 'acp' : s.startsWith('agy:') ? 'antigravity' : 'claude'; };
+const providerOf = id => {
+  // Links can encode the colon after the engine prefix. Both forms identify the same provider.
+  const prefix = String(id || '').split(/:|%3[aA]/, 1)[0];
+  return prefix === 'cx' ? 'codex' : prefix === 'acp' ? 'acp' : prefix === 'agy' ? 'antigravity' : 'claude';
+};
 const START_PROVIDERS = ['claude', 'codex', 'acp', 'antigravity'];
 const engineHas = (provider, feature) => ENGINE_FEATURES[provider]?.[feature] !== false;
 const ENGINE_LABELS = { claude: 'Claude', codex: 'Codex', acp: 'OpenRouter', antigravity: 'Antigravity' };

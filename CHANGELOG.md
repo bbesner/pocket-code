@@ -3,11 +3,29 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.130.0] — Unreleased · build 245
+## [1.130.0] — Unreleased · build 246
 
 - Create, configure and archive agents. Each has a stable identity, a workspace and native conversations.
 - Ask an agent from a conversation and review assignment proposals before scheduling them. Inbox Watch can trigger an assignment on a matching title. Automation limits and permission choices apply to each run.
 - Enabling the framework upgrades the existing specialist store in place. Sam's assignment IDs, native conversations, job references and old assignment links carry forward.
+
+## [1.129.1] — 2026-11-29 · build 245
+
+- A decision asked while helpers are still working is no longer hidden. A Claude reply can end with reply buttons or
+  a closing question and leave subagents or background commands running on the parts that do not need the answer.
+  **Working in background** outranked everything about that reply: the conversation was missing from **Attention**,
+  its buttons were taken out of the reply (since 1.129.0), a tap on an old button was refused, and its notification
+  was held until the last job ended. A conversation could say it was waiting for the owner with nothing to answer.
+  The decision now comes first. The conversation reads **Needs your answer**, is in **Attention**, keeps its buttons
+  and still shows what is running; its notification goes out at once and reads *Needs your answer. The rest of the
+  work continues in the background*. A decision carried over a reply the agent started by itself is not announced
+  again. Answering or dismissing puts the conversation back to **Working in background**.
+- Known limit: while the agent writes a reply it started by itself (a job finished), the conversation reads
+  **Running** and the decision is out of **Attention** until that reply ends.
+- A Gemini conversation opened from a link that encodes the colon after its engine prefix (`agy%3A…`) was treated
+  as a Claude conversation by the app, so the usage window showed Claude's plan. The app now recognizes either
+  spelling of the separator for every engine.
+- No data change. Rollback: revert this release; saved outcomes are read the old way.
 
 ## [1.129.0] — 2026-11-29 · build 244
 

@@ -272,7 +272,9 @@ Tapping it opens the conversation.
 
 A conversation that is open in a browser when its reply finishes sends no push; the chime plays there
 instead. A reply you stopped sends none either. A Claude reply that leaves background jobs running holds its push; the
-notification comes when the agent reports back after those jobs. A reply that hands straight over to
+notification comes when the agent reports back after those jobs. A reply that asks you for a decision is the
+exception: its push goes out at once and reads *Needs your answer. The rest of the work continues in the
+background* (1.129.1). A reply that hands straight over to
 a queued message sends no push; the last reply of the queue does.
 
 Push needs the server's `VAPID_PUBLIC` and `VAPID_PRIVATE` keys and an HTTPS address; without the keys,

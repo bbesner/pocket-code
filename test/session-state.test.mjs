@@ -90,6 +90,22 @@ test('a Complete outcome reaches the list with its outcome line',()=>{
   assert.equal(sessionState({turn:null,outcome:done,mtimeMs:1000,background:[bash]}).kind,'background','background jobs still outrank it');
 });
 
+// 1.129.1: the reply asked for a decision and left helpers working on what does not need it
+test('a pending decision outranks background work, and only a decision does',()=>{
+  const card={t:'choices',options:['Approve','Hold'],question:'Do you approve the prices?'};
+  const asked={kind:'finished',label:'Response ready',at:1000,card};
+  const s=sessionState({turn:null,outcome:asked,mtimeMs:1000,background:[agent,bash]});
+  assert.equal(s.kind,'finished');assert.deepEqual(s.card,card);assert.equal(s.at,1000);assert.equal(s.confirmed,true);
+  assert.deepEqual(s.background,{count:2,summary:'1 agent, 1 job',jobs:[{kind:'agent',description:agent.description},{kind:'job',description:bash.description}]},'the job list stays on the state');
+  assert.equal(sessionState({turn:null,outcome:{...asked,card:{t:'question',question:'Which folder?'}},mtimeMs:1000,background:[agent]}).card.t,'question','a typed question too');
+  for(const other of [{t:'answer'},{t:'dismissed'},{t:'done',text:'x'},undefined])
+    assert.equal(sessionState({turn:null,outcome:{...asked,card:other},mtimeMs:1000,background:[agent]}).kind,'background',`${other?.t||'no card'}: Working in background`);
+  assert.equal(sessionState({turn:null,outcome:asked,mtimeMs:99000,background:[agent]}).kind,'background','a newer turn elsewhere may have answered it');
+  assert.equal(sessionState({turn:null,outcome:asked,mtimeMs:99000,background:[agent],quietSince:true}).card,card,'bookkeeping written since is not a newer turn');
+  assert.equal(sessionState({turn:{startedAt:5},outcome:asked,mtimeMs:1000,background:[agent]}).kind,'running','a running reply still comes first');
+  assert.equal(sessionState({turn:null,retryAt:5,outcome:asked,mtimeMs:1000,background:[agent]}).kind,'waiting','and a usage wait');
+});
+
 test('the last reply can request typed input or choices without provider markup', () => {
   const reply = text => finalReplyCard([{ blocks: [{ t: 'text', text }] }]);
   assert.deepEqual(reply('Which folder should I use?'), { t: 'question', question: 'Which folder should I use?' });

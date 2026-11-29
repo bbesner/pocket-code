@@ -23,10 +23,16 @@ export function sessionState({ turn, external = false, retryAt = null, outcome =
   };
   if (retryAt) return { kind: 'waiting', label: 'Waiting for usage reset', retryAt, confirmed: true };
   const bg = backgroundSummary(background);
-  if (bg) return { kind: 'background', label: `Working in background · ${bg.summary}`, confirmed: true, background: bg };
   // A newer external turn invalidates our older outcome. Filesystem flushes can
   // trail our completion callback, so tolerate a small bounded delay.
-  if (outcome && (mtimeMs <= outcome.at + 5000 || quietSince)) return { ...outcome, confirmed: true };
+  const current = Boolean(outcome) && (mtimeMs <= outcome.at + 5000 || quietSince);
+  // 1.129.1: a reply can ask for a decision and leave helpers working on the parts that do not need it. The
+  // decision is the owner's to make now, so it outranks the background work: the conversation reads Needs your
+  // answer, stays in Attention and keeps its buttons, and still carries the job list. Working in background
+  // used to win, and the question was nowhere to be found until every helper had finished.
+  if (bg && current && isDecision(outcome.card)) return { ...outcome, confirmed: true, background: bg };
+  if (bg) return { kind: 'background', label: `Working in background · ${bg.summary}`, confirmed: true, background: bg };
+  if (current) return { ...outcome, confirmed: true };
   if (external) return { kind: 'observed', label: 'Activity elsewhere', confirmed: false };
   return { kind: 'idle', label: 'Recent', confirmed: false };
 }

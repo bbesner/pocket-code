@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.129.0
+checked: 1.129.1
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -173,7 +173,13 @@ attention**, **Waiting** and **Recent**, with pinned conversations first in each
 background** is a Claude conversation whose reply has ended while a background shell job or subagent it
 started is still running; its finished-reply notification waits until the agent reports back. When such a
 subagent asks permission or a question, the conversation moves to **Needs approval** or **Needs your answer**
-until you answer, then back (see [Questions and approvals](approvals.md#what-happens-if-you-dont-answer)). Scheduled runs
+until you answer, then back (see [Questions and approvals](approvals.md#what-happens-if-you-dont-answer)). When the
+reply itself ended with a decision for you (reply buttons or a closing question) and left jobs running, the decision
+comes first: the conversation reads **Needs your answer**, is listed in **Attention** and keeps its buttons, its
+notification is sent at once and reads *Needs your answer. The rest of the work continues in the background*, and the
+line above the conversation still shows what is running. It goes back to **Working in background** when you answer or
+dismiss the decision. While the agent writes a reply it started by itself (a job finished), the conversation reads
+**Running**; the decision returns when that reply ends, unless the reply asked a new one. Scheduled runs
 (a first message starting `[cron:<id> Job name]`) are titled by the job name and sit in a collapsed
 **Automated** group at the end of All, unless they are pinned, running or need you.
 
