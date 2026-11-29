@@ -8100,6 +8100,13 @@ function receiveSpecialistEvents() {
   inboxStore.acknowledgeAgentEvents(events.length);
 }
 const specialistStarting = new Set();
+// An engine refusal is known in this daemon even when its final state cannot
+// be written. Retry that one write before the next scheduling pass.
+const failedSpecialistStarts = new Set();
+function finishFailedSpecialistStart(runId) {
+  jobStore.finishRun(runId, 'failed', 'not_started', { error: 'Could not start the agent run.' });
+  failedSpecialistStarts.delete(runId);
+}
 const slotSetting = Number(process.env.POCKET_SPECIALIST_INSTALL_SLOTS);
 const specialistInstallSlots = Number.isSafeInteger(slotSetting) && slotSetting > 0 ? slotSetting : 4;
 function specialistReportingTools(profile) {
@@ -8192,7 +8199,8 @@ async function runSpecialist(agentId, id, manual) {
     return conversation;
   } catch (e) {
     if (!started && run && jobStore.run(run.run)?.status === 'starting') {
-      jobStore.finishRun(run.run, 'failed', 'not_started', { error: 'Could not start the agent run.' });
+      failedSpecialistStarts.add(run.run);
+      finishFailedSpecialistStart(run.run);
       if (timed) update(x => { consumeOccurrence(x, event, scheduled); x.paused = true; x.held = 'Start failed. Review the last run.'; });
     }
     throw e;
@@ -8234,6 +8242,7 @@ if (specialistsOn()) setInterval(async () => {
   if (specialistTickBusy) return;
   specialistTickBusy = true;
   try {
+    for (const runId of failedSpecialistStarts) finishFailedSpecialistStart(runId);
     flushAgentChats();
     receiveSpecialistEvents();
     for (const agent of specialistStore.state.agents) for (const a of agent.assignments) {

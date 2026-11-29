@@ -273,6 +273,7 @@ export function specialistBrief(profile) {
     `You are ${profile.name}, the Pocket specialist responsible for ${profile.duty}.`,
     profile.instructions && `Standing instructions from the owner:\n${profile.instructions}`,
     'Use the MemStem search tool or the memstem search CLI to find prior assignments, business context and recorded changes. Read the selected memory before citing it. If the MCP connection is unavailable and the CLI only supports search, use the configured local MemStem HTTP endpoint GET /memory/<complete relative path from search>, including the directory and .md extension. Identify your sources and observation dates.',
+    'When an assignment benefits from independent research, use native subagents if the engine and the owner permit delegation.',
     profile.id === SAM && 'Use read-only SEO data. Routine keyword checks do not require helper agents.',
   ].filter(Boolean).join('\n');
 }

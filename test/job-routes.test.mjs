@@ -1291,38 +1291,43 @@ for (const [index, store] of ['specialists.json', 'session-meta.json'].entries()
   });
 }
 
-test('A failed scheduled launch whose failure record could not be written stays paused after restart', { timeout: 30_000 }, async t => {
-  const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) };
-  let h = await boot(t, 19787, { dir, env });
-  const agent = await createAgent(h);
-  const task = 'Invoice review must not silently disappear after an interrupted start.';
-  const turnLogs = path.join(h.data, 'turnlogs');
-  fs.renameSync(turnLogs, `${turnLogs}-fixture`);
-  fs.writeFileSync(turnLogs, 'Block start before a native process launches');
-  fault(dir, { store: 'job-keys.json', nth: 4, times: 0 });
-  const id = await createAgentAssignment(h, agent, { task, repeat: 'now' });
-  await h.until(() => h.logs().includes('ENOSPC'), 5_000, 'the failed launch could not record its settlement');
+for (const [when, port] of [['after restart', 19787], ['after storage recovers', 19791], ['after a native refusal', 19792]]) {
+  test(`A failed scheduled launch stays paused ${when}`, { timeout: 30_000 }, async t => {
+    const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) };
+    let h = await boot(t, port, { dir, env });
+    const agent = await createAgent(h);
+    const task = 'Invoice review must not silently disappear after an interrupted start.';
+    const turnLogs = path.join(h.data, 'turnlogs');
+    fs.renameSync(turnLogs, `${turnLogs}-fixture`);
+    fs.writeFileSync(turnLogs, 'Block start before a native process launches');
+    const settlementFails = when !== 'after a native refusal';
+    const restart = when === 'after restart';
+    if (settlementFails) fault(dir, { store: 'job-keys.json', nth: 4, times: 0 });
+    const id = await createAgentAssignment(h, agent, { task, repeat: 'now' });
 
-  const jobKeys = path.join(h.data, 'job-keys.json');
-  const run = JSON.parse(fs.readFileSync(jobKeys, 'utf8')).runs.find(item => item.keyId.endsWith(`:${id}`));
-  assert.equal(run.status, 'starting');
-  assert.equal(run.specialistPhase, 'launching');
-  assert.equal(h.claudeCalls().length, 0);
+    if (settlementFails) {
+      await h.until(() => h.logs().includes('ENOSPC'), 5_000, 'the failed launch could not record its settlement');
+      const jobKeys = path.join(h.data, 'job-keys.json');
+      const run = JSON.parse(fs.readFileSync(jobKeys, 'utf8')).runs.find(item => item.keyId.endsWith(`:${id}`));
+      assert.equal(run.status, 'starting');
+      assert.equal(run.specialistPhase, 'launching');
+      assert.equal(h.claudeCalls().length, 0);
 
-  await h.stop();
-  noFault(dir);
-  fs.unlinkSync(turnLogs);
-  fs.renameSync(`${turnLogs}-fixture`, turnLogs);
-  h = await boot(t, 19787, { dir, env });
-  const detail = await h.until(async () => {
-    const assignment = (await h.call(agent)).body.assignments.find(item => item.id === id);
-    return assignment.next === null && assignment;
+      if (restart) await h.stop();
+      fs.unlinkSync(turnLogs);
+      fs.renameSync(`${turnLogs}-fixture`, turnLogs);
+      noFault(dir);
+      if (restart) h = await boot(t, port, { dir, env });
+    }
+    const detail = await h.until(async () => {
+      const assignment = (await h.call(agent)).body.assignments.find(item => item.id === id);
+      return assignment.next === null && assignment.runs[0]?.status === 'failed' && assignment;
+    }, 5_000, 'the agent has settled the failed run');
+    assert.equal(detail.paused, true);
+    assert.match(detail.held || '', /start.+(failed|could not|unconfirmed)/i);
+    assert.equal(h.claudeCalls().length, 0, 'an uncertain launch is held for review');
   });
-  assert.equal(detail.paused, true);
-  assert.match(detail.held || '', /start.+(failed|could not|unconfirmed)/i);
-  assert.equal(detail.runs[0].status, 'failed');
-  assert.equal(h.claudeCalls().length, 0, 'an uncertain launch is held for review');
-});
+}
 
 test('An adopted agent run still holds its assignment when its working state could not be saved', { timeout: 30_000 }, async t => {
   const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) };
@@ -1351,3 +1356,34 @@ test('An adopted agent run still holds its assignment when its working state cou
   assert.equal(h.claudeCalls().length, 1);
   await h.stopTurn(conversation);
 });
+
+for (const [index, store] of ['specialists.json', 'inbox.json'].entries()) {
+  test(`Inbox event reaches the agent once after a failed ${store} handoff`, { timeout: 30_000 }, async t => {
+    const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) }, port = 19789 + index;
+    let h = await boot(t, port, { dir, env });
+    assert.equal((await h.call('/settings', { inbox: true })).status, 200);
+    const agent = await createAgent(h);
+    const id = await createAgentAssignment(h, agent, { repeat: 'inbox', next: null, eventKind: 'alert', eventMatch: 'Invoice handoff' });
+    const readStore = name => JSON.parse(fs.readFileSync(path.join(h.data, name), 'utf8'));
+    fault(dir, { store, nth: store === 'inbox.json' ? 3 : 1, times: 0 });
+
+    const event = { source: 'inbox-monitor', kind: 'alert', title: 'Invoice handoff 1209', text: 'Fixture invoice.', dedupe: 'handoff-1209', push: false };
+    const response = await h.call('/inbox', event, { authorization: 'Bearer ' + h.cliToken() });
+    assert.equal(response.status, 200, response.text);
+    await h.until(() => h.logs().includes('ENOSPC'), 5_000, 'handoff reached the injected write failure');
+    const pending = readStore('inbox.json').agentEvents;
+    assert.equal(pending.length, 1);
+    const assignment = readStore('specialists.json').agents.find(item => item.id === agent.split('/').at(-1)).assignments[0];
+    assert.deepEqual(assignment.eventReceipts || [], store === 'inbox.json' ? [pending[0].id] : []);
+    assert.equal(h.claudeCalls().length, 0);
+
+    await h.stop();
+    noFault(dir);
+    h = await boot(t, port, { dir, env });
+    const result = await waitForAgentRun(h, agent, id, 'done');
+    assert.deepEqual(readStore('inbox.json').agentEvents || [], []);
+    assert.deepEqual(h.claudeCalls().filter(call => call.text.includes(event.title)).map(call => call.id), [result.conversation]);
+    const saved = (await h.call(agent)).body.assignments.find(item => item.id === id);
+    assert.equal(saved.runs.length, 1);
+  });
+}

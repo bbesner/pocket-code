@@ -15,6 +15,7 @@ The files bug reviews target here: they hold secrets, write state, start or stop
 - `scripts/pocket-mcp-proxy.mjs` (reviewed 2026-11-23, 1.124.3)
 - `vault-pin.mjs` (reviewed 2026-11-23, 1.124.3)
 - `job-keys.mjs` and `checkbacks.mjs`, with their routes in `server.mjs` (reviewed 2026-11-23, 1.124.3)
+- `specialist.mjs`, the Inbox agent delivery queue, and the specialist launch paths in `server.mjs` (reviewed 2026-11-29)
 - `automation.mjs` (reviewed 2026-11-23, 1.124.3)
 - `self-update.mjs` and `scripts/pocket-self-update.sh` (reviewed 2026-11-23, 1.124.3)
 - Not yet reviewed this way: `acp.mjs`, the Claude runner and keeper in `server.mjs`, `store-file.mjs`, `inbox-watch`.
@@ -204,3 +205,16 @@ The three questions the UI/UX test (#298) left for the owner, answered in 1.124.
 | X on a New pane drops its unsent text. Keep it as a draft, ask, or leave? | Keep it. It moves to the main window's New conversation (`closePaneFromX` in `public/split.js`); when that holds a different draft, Pocket asks (keep the pane open, or discard). `closePane` itself still discards, for the programmatic closes. |
 | Assistant mode's home list draws running green and ready clay. Swap? | Swap. Running is clay and ready green, as everywhere else. |
 | `browser_storage_state` after a Vault fill: allow, or refuse like a screenshot? | Refuse, with the other cookie and storage reads (`STORAGE_TOOLS` in `scripts/pocket-mcp-proxy.mjs`). After a login they hold the session it opened. |
+
+## Agents and Inbox delivery review (2026-11-29)
+
+The blind review used a Codex Sol spec and independent Claude Opus test and verification passes. The route tests
+reproduced two faults. A launched chat could vanish from the agent's history when a metadata write failed. An
+unconfirmed scheduled launch could lose its pause after restart when writing the failed run also failed. The
+patched routes preserve the chat link if either metadata store saves it and keep an unconfirmed launch paused
+for review. A native turn adopted after restart keeps its assignment occupied. Fifteen direct contracts passed
+after correcting fixture formats. The patched tests caught nine of ten planted faults.
+
+| Finding | Ruling | Reason |
+|---|---|---|
+| An agent does not run again when the same Inbox producer event ID is delivered after 24 hours. | Deliberate | The 24-hour Inbox card deduplication window and the retained assignment event identity serve separate purposes. The assignment starts once per producer event ID across retry and restart. A distinct event ID can start another run with the same title. |

@@ -4,7 +4,7 @@ sources: specialist.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.
 -->
 # Pocket Agents
 
-Open **Agents** and choose **Create agent**. Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. Pocket creates its workspace. You can edit these details later in **Settings**. Links follow the agent across a rename.
+Open **Agents** and choose **Create agent**. Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. The engine default is the first available in the install’s standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket creates the workspace. You can edit these details later in **Settings**. Links follow the agent across a rename.
 
 Choose **Ask an agent** in an ordinary conversation to start a separate conversation with a specialist. The panel leaves your draft in place. Open the agent conversation as a tab to continue there. **Chat** and **History** take you back to earlier native conversations.
 
