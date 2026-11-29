@@ -73,6 +73,16 @@ test('playbook: one text, filled per engine and card',()=>{
   assert.match(c,/\n\n# Finishing work\nPlease avoid stopping/);assert.match(c,/\n\n# Communicating clearly\nWrite for an intelligent/);
   assert.doesNotMatch(c,/Keep going until the work is done/,'Claude gets the published block instead');
   assert.ok(c.indexOf('End with a report')<c.indexOf('# Finishing work'));
+  // working side by side: independent steps start together, each in its own worktree, and nobody sits on a long job
+  for(const t of [c,conductorPlaybook({engine:'codex',cli:'/x/b.mjs',project:card})]){
+    assert.match(t,/Start every step that needs nothing unfinished at the same time, in one message/);
+    assert.match(t,/finishes it in about half an hour, and split a larger one/);
+    assert.match(t,/works in its own worktree and branch/);
+    assert.match(t,/start it in the background, hand out or check other work while it runs/);
+    assert.match(t,/run only the tests for what it changed/);
+    assert.match(t,/once and not after each step/);
+    assert.ok(t.indexOf('Done when:')<t.indexOf('Then sort the steps')&&t.indexOf('Then sort the steps')<t.indexOf('Give each subagent a brief'),'the order of work follows the plan');
+  }
   const x=conductorPlaybook({engine:'codex',cli:'/x/pocket-board.mjs',sessionId:null,project:{id:'p',name:'P',directory:'',worksIn:[],doneWhen:''}});
   assert.match(x,/no "Done when" yet, so write one first/);assert.match(x,/newest GPT Sol at medium reasoning effort/);
   assert.match(x,/Keep going until the work is done/);assert.doesNotMatch(x,/# Finishing work|\n/);

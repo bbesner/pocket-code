@@ -189,6 +189,15 @@ Built as planned, with these points settled during the build and its review:
   starts unlinked with no mode and a notice says so.
 - **Card text** (Done when, Passes when, Works in) is stored on one line, because it reaches the lead's
   instructions.
+- **Working side by side (added November 29, 2026).** Two weeks of use were measured on 18 Conductor
+  conversations and 311 subagents. The lead spent 69% of its working time waiting. Three launches in four
+  were a single subagent, one subagent ran alone for 55% of the time subagents were running, and 74% of
+  that time was work (model, commands, tests), not a wait on a long job. Only 11 of 284 launches gave the
+  subagent its own worktree. Subagents longer than 30 minutes held three quarters of all subagent hours
+  and nearly all 190 context compactions, and the 23 longest (over two hours) spent most of their time
+  polling a long job. The playbook now tells the lead to start independent steps together, size a step
+  for about half an hour, give each file-changing subagent its own worktree, start long jobs in the
+  background, run the full tests once on the combined work and hold the top-model review once.
 - **Not in this version:** Works in does not change automatic approvals; OpenRouter conversations and
   Assistant mode do not run the mode; nothing measures cost per project yet (see "How we'll know it works").
 

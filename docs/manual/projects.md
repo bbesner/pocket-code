@@ -129,6 +129,8 @@ Edit the briefing if you like, then send it. The conversation is linked to the p
 
 Conductor mode is for a big piece of work you want an agent to carry a long way on its own. Turn on the **Conductor mode** switch on the card (or **Turn on Conductor mode** in the card's **⋯** options). A conversation in Conductor mode runs the newest top model on this server (Fable on Claude Code, GPT Astra on Codex) as the **lead**, at high effort. The lead plans the work, hands each piece to a cheaper model, checks what comes back against the steps' checks, and stops only for a decision from you.
 
+The lead is told to work side by side where it can. Steps that do not depend on each other start at the same time, each sized for about half an hour and, in a git repository, each in its own worktree and branch, which the lead then puts together. A job that runs for more than a few minutes (a build, a long test run) starts in the background while other work goes on, so no model sits waiting on it. Each piece runs the tests for what it changed, the full set runs once on the combined work, and the top-model review happens once, at the end.
+
 Which conversations the switch affects:
 
 - **Switching it on** applies to conversations started in the project, handed off within it, or linked to it from then on. Conversations that were already linked stay as they are.
