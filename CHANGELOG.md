@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.128.2] — 2026-11-29 · build 243
+
+- The SEO agent uses the same permissions as a regular conversation. Choose Review actions or Full access for a chat or assignment, or let it follow the agent or Pocket default.
+
 ## [1.128.0] — 2026-11-29 · build 241
 
 - Opt-in SEO specialist pilot. Keep discussing the work while separate Search Console assignments run. See the assignment, next check and run history from Agents.

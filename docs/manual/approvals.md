@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.128.0
+checked: 1.128.2
 sources: approvals.mjs, approval-push.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs
 -->
 # Questions and approvals
@@ -46,6 +46,8 @@ skip the questions…**. A message sent with **Steer now** goes to the running r
 answered "skipped": the agent reads your message instead and may ask again later. The delivery note says **Questions
 skipped. Your message went to the running reply.** A message sent with **After this reply** is queued and leaves the
 question waiting.
+
+The [SEO agent](automation.md#named-seo-agent-pilot) uses these permission modes for both chat and scheduled work.
 
 ### Choose Review actions or Full access
 
