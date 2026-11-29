@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.129.1] — Unreleased · build 245
+## [1.129.1] — 2026-11-29 · build 245
 
 - A decision asked while helpers are still working is no longer hidden. A Claude reply can end with reply buttons or
   a closing question and leave subagents or background commands running on the parts that do not need the answer.
