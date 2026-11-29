@@ -85,6 +85,28 @@ function samForm(title, fields, submit, save) {
     }
   };
 }
+function samPermissions(selected, inherited, inheritedLabel) {
+  const mode = nextApprovalMode({ approvalMode: inherited });
+  const value = selected === 'full' && !approvalPolicy.allowFullAccess ? 'review' : selected;
+  const choices = [['', inheritedLabel + ' (' + permissionLabel(mode) + ')'], ['review', permissionLabel('review')]];
+  if (approvalPolicy.allowFullAccess) choices.push(['full', permissionLabel('full')]);
+  return '<label>Permissions<select name="approvalMode">' + choices.map(([key, label]) =>
+    '<option value="' + key + '"' + (key === value ? ' selected' : '') + '>' + esc(label) + '</option>'
+  ).join('') + '</select></label>';
+}
+function samWorkPermissions(source) {
+  const prefs = getPrefs(source || NEW_KEY);
+  const mode = source ? nextApprovalMode(prefs) : (samSnapshot?.profile.approvalMode ? '' : prefs.approvalMode);
+  return samPermissions(mode, samSnapshot?.profile.approvalMode, 'Agent setting');
+}
+async function sendSamChat(form) {
+  const input = new FormData(form);
+  const result = await samPost('/chat', {
+    text: input.get('question'), approvalMode: input.get('approvalMode'), clientMessageId: crypto.randomUUID(),
+  });
+  setPrefs(result.id, { ...getPrefs(result.id), approvalMode: result.approvalMode, approvalModeSource: 'user' });
+  return result;
+}
 function samAssign(source, draft = {}) {
   const when = Date.parse(draft.next);
   const now = new Date(when > Date.now() ? when : Date.now() + 86400000);
@@ -99,7 +121,7 @@ function samAssign(source, draft = {}) {
       now.toISOString().slice(0, 16) +
       '"></label><label>Repeat<select name="repeat"><option value="once">Once</option><option value="daily" ' +
       (draft.repeat === 'daily' ? 'selected' : '') +
-      '>Every 24 hours</option></select></label>',
+      '>Every 24 hours</option></select></label>' + samWorkPermissions(source),
     'Assign',
     async (values) => {
       await samPost('/assignments', { ...values, next: new Date(values.next).toISOString(), source });
@@ -157,7 +179,7 @@ function samEdit(p) {
             '</option>',
         )
         .join('') +
-      '</select></label>',
+      '</select></label>' + samPermissions(p.approvalMode, null, 'Pocket default'),
     'Save',
     async ({ photo, resetPhoto, ...values }) =>
       samPost('/profile', {
@@ -181,6 +203,8 @@ async function refreshSamView() {
   if (!main || !data) return;
   const { profile: p, assignments, chats } = data,
     runs = activeSamRuns(data);
+  const inherited = main.querySelector('[data-sam-chat] option[value=""]');
+  if (inherited) inherited.textContent = 'Agent setting (' + permissionLabel(nextApprovalMode(p)) + ')';
   main.querySelector('[data-sam-name]').innerHTML = samIdentity(p);
   main.querySelector('[data-sam-duty]').textContent = p.duty;
   main.querySelector('[data-sam-status]').textContent = runs.length
@@ -262,9 +286,10 @@ async function refreshSamView() {
         if (action === 'reschedule')
           return samForm(
             'Reschedule check',
-            '<label>Next check, local time<input type="datetime-local" name="next" required></label>',
+            '<label>Next check, local time<input type="datetime-local" name="next" required></label>' +
+              samPermissions(assignments.find(a => a.id === b.dataset.id)?.approvalMode, p.approvalMode, 'Agent setting'),
             'Save',
-            (v) => samPost(path, { action, next: new Date(v.next).toISOString() }),
+            (v) => samPost(path, { action, next: new Date(v.next).toISOString(), approvalMode: v.approvalMode }),
           );
         b.disabled = true;
         try {
@@ -279,6 +304,7 @@ async function refreshSamView() {
   );
 }
 async function renderSam() {
+  if (!samSnapshot) await loadSam().catch(() => {});
   Voice.onLeave?.();
   const col =
     '<header class="bar"><a class="icon" href="#/" aria-label="Back to conversations">' +
@@ -287,7 +313,7 @@ async function renderSam() {
     ['Chat', 'Assignments', 'History']
       .map((t) => '<button class="chip" data-sam-section="' + t + '">' + t + '</button>')
       .join('') +
-    '</nav><form class="sam-form" data-sam-chat><label>Start a discussion<textarea required name="question" rows="2"></textarea></label><button class="chip primary">Send</button></form><div data-sam-items></div></main>';
+    '</nav><form class="sam-form" data-sam-chat><label>Start a discussion<textarea required name="question" rows="2"></textarea></label>' + samWorkPermissions(null) + '<button class="chip primary">Send</button></form><div data-sam-items></div></main>';
   app.innerHTML = withShell(col);
   wireShell();
   if (!PANE && !SOLO) rememberOpenView('agents', 'Agents');
@@ -314,10 +340,7 @@ async function renderSam() {
     const btn = e.target.querySelector('button');
     btn.disabled = true;
     try {
-      const r = await samPost('/chat', {
-        text: new FormData(e.target).get('question'),
-        clientMessageId: crypto.randomUUID(),
-      });
+      const r = await sendSamChat(e.target);
       location.hash = samUrl(r.id);
     } catch (err) {
       toast(err.message);
@@ -383,7 +406,7 @@ async function samPanel(source) {
     '</h2><p>' +
     esc(profile.duty) +
     '</p><button class="chip" data-assign>Assign a keyword check</button> <a class="chip" href="#/agents">Open agent</a>' +
-    '<form class="sam-form"><label>Ask a question<textarea name="question" required></textarea></label><button class="chip primary">Send</button></form><div data-thread></div>' +
+    '<form class="sam-form"><label>Ask a question<textarea name="question" required></textarea></label>' + samWorkPermissions(source) + '<button class="chip primary">Send</button></form><div data-thread></div>' +
     (chats[0] ? '<a href="' + esc(samUrl(chats[0].id)) + '">Resume last discussion</a>' : '');
   mountSheet(scrim, sh);
   sh.querySelector('[data-assign]').onclick = () => samAssign(source);
@@ -393,10 +416,7 @@ async function samPanel(source) {
       btn = form.querySelector('button');
     btn.disabled = true;
     try {
-      const r = await samPost('/chat', {
-        text: new FormData(form).get('question'),
-        clientMessageId: crypto.randomUUID(),
-      });
+      const r = await sendSamChat(form);
       form.hidden = true;
       const thread = sh.querySelector('[data-thread]'),
         url = samUrl(r.id);

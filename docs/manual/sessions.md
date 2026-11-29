@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.128.1
+checked: 1.129.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -151,9 +151,9 @@ The conversation list is the home screen on a phone and the rail on a desktop. C
   **New**, **Pinned** and **Hidden**; the summary line names the filters applied, and **Clear filters**
   resets them. Filters are saved on this browser.
 - **Attention** collects questions, approvals, failed replies and finished replies you have not opened.
-  In **Attention** and **New**, **Mark all reviewed** clears them on every device, with **Undo** for ten
-  seconds. It clears replies that end with a question for you too; **Settings → Conversations → Mark all
-  reviewed button** hides it (1.116.0).
+  A final decision reads **Needs your answer** until you reply or dismiss it. Opening the conversation on
+  another device or using **Mark all reviewed** preserves that decision. Mark all reviewed clears unread
+  replies and failures on every device, with **Undo** for ten seconds.
 - A reply that ends with a [Complete card](conversation.md#close-a-finished-conversation-the-complete-card) reads
   **Complete** in the list, with the agent's one-line outcome under it, until you open or close it. The tick on that
   row closes the conversation without opening it: it leaves **Attention** on every device, its tab closes and its

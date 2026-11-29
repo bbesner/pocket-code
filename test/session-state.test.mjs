@@ -2,7 +2,7 @@
 // are still running reads Working in background, ahead of Response ready and the transcript's age.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sessionState, backgroundSummary, prioritizeSessions} from '../session-state.mjs';
+import {sessionState, backgroundSummary, prioritizeSessions, finalReplyCard} from '../session-state.mjs';
 
 const bash={task_id:'b1',task_type:'local_bash',description:'Run the full test suites'};
 const agent={task_id:'a1',task_type:'local_agent',subagent_type:'general-purpose',description:'Audit the images'};
@@ -88,4 +88,20 @@ test('a Complete outcome reaches the list with its outcome line',()=>{
   const done={kind:'finished',label:'Complete',done:true,summary:'Released 2.4.1',at:1000};
   assert.deepEqual(sessionState({turn:null,outcome:done,mtimeMs:1000}),{...done,confirmed:true});
   assert.equal(sessionState({turn:null,outcome:done,mtimeMs:1000,background:[bash]}).kind,'background','background jobs still outrank it');
+});
+
+test('the last reply can request typed input or choices without provider markup', () => {
+  const reply = text => finalReplyCard([{ blocks: [{ t: 'text', text }] }]);
+  assert.deepEqual(reply('Which folder should I use?'), { t: 'question', question: 'Which folder should I use?' });
+  assert.deepEqual(reply('Which date should I use?\n- Monday\n- Friday'), {
+    t: 'choices', question: 'Which date should I use?', options: ['Monday', 'Friday'],
+  });
+  assert.deepEqual(reply('Should I use Monday or Friday?').options, ['Monday', 'Friday']);
+  assert.equal(reply('The FAQ asks “Which date should I use?”').t, 'answer');
+  assert.equal(reply('Which date should I use?\n\nThe schedule specifies Monday.').t, 'answer');
+  const done = { blocks: [{ t: 'done', text: 'Report filed' }] };
+  const bookkeeping = { blocks: [{ t: 'tool', name: 'Bash' }], endBookkeeping: true };
+  assert.equal(finalReplyCard([done, bookkeeping]).t, 'done');
+  assert.equal(finalReplyCard([done, { ...bookkeeping, endBookkeeping: false }]).t, 'answer');
+  assert.equal(finalReplyCard([done, { role: 'user', text: 'One more thing' }]).t, 'answer');
 });

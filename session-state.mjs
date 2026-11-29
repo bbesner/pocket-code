@@ -57,16 +57,50 @@ export function wrapUpRequest(text) {
   if (WHOLE.test(s)) { const reason = s.match(/[,;]\s+([^,;]{1,50})$/)?.[1] || ''; return !MORE.test(reason); }
   return LEAD.test(s) && !MORE.test(s.replace(LEAD, '').split(/\bto\b/)[0]);
 }
-// The turn's own assistant messages ({blocks}) -> true when the last reply is a short statement: no reply buttons,
-// no question in its closing paragraph, and not a report (over 1,500 characters) the owner would want to read.
-// 1.111: the turn's reply ended with a Complete card. -> the agent's outcome line ('' when it gave none), or null.
-// The done block must close the turn's last assistant message: anything the agent did after saying it was done
-// (another tool call, more text) withdraws the claim. choices.mjs has already refused a claim made beside reply
-// buttons or a closing question, so a done block here is one that held up.
+// Only the final user-facing part of the turn can request a decision. A real action
+// after it withdraws the claim. Adapters identify bookkeeping about earlier work.
+export function finalReplyCard(messages) {
+  let text = '', card = null, decision = null;
+  for (const msg of messages || []) {
+    if (msg.role === 'user') { text = ''; card = null; decision = null; continue; }
+    if (msg.endBookkeeping) continue;
+    for (const block of msg.blocks || []) {
+      if (block.t === 'text') { text = block.text || ''; card = null; }
+      else if (block.t === 'question') { text = block.text || text; card = decision = { t: 'question' }; }
+      else if (block.t === 'choices') {
+        card = decision = { t: 'choices', options: block.options, ...(Number.isInteger(block.rec) ? { rec: block.rec } : {}) };
+      } else if (block.t === 'done') {
+        card = decision || { t: 'done', text: block.text || '' };
+      } else { text = ''; card = null; decision = null; }
+    }
+  }
+  // Ordinary quoted questions, URLs, code samples and mid-reply examples are not requests.
+  // Prefer the agent's explicit signal. Recover a direct question in the final paragraph
+  // without guessing what answer (particularly what approval) the user would give.
+  const paragraph = text.trimEnd().split(/\n\s*\n/).at(-1) || '';
+  const question = paragraph.split(/(?<=[.!])\s+|\n/).at(-1)?.trim() || '';
+  const direct = /^(?:would you|do you|can you|could you|are you|will you|want me to|should (?:I|we)|shall (?:I|we)|which\b|when (?:should|would|do you)|where (?:should|would|do you)|what (?:would|should|do you|is your)|how (?:would|should|do you))\b/i;
+  // Use only explicitly listed short replies. Never manufacture "Yes" to an
+  // approval request. Code samples and explanatory lists stay plain text.
+  const pick = text.trimEnd().match(/(?:^|\n)([^\n`]{1,300}\?)\n\s*((?:(?:[-*]|\d+[.)])[ \t]+[^\n]{1,60}(?:\n|$)){2,4})$/);
+  if (!card && pick && direct.test(pick[1]) && !text.includes('```')) {
+    const options = pick[2].trim().split('\n').map(line => line.replace(/^(?:[-*]|\d+[.)])\s+/, '').trim());
+    if (new Set(options).size === options.length) return { t: 'choices', question: pick[1], options };
+  }
+  const alternatives = question.match(/^(?:would you prefer|do you prefer|should (?:I|we) use) ([\w][\w -]{0,44}) or ([\w][\w -]{0,44})\?$/i);
+  if (!card && alternatives && !/\bor\b/i.test(alternatives[1]) && alternatives[1] !== alternatives[2])
+    return { t: 'choices', question, options: alternatives.slice(1) };
+  if (!card && question.length <= 500 && question.endsWith('?') && direct.test(question)) card = { t: 'question' };
+  if (isDecision(card)) {
+    const asked = direct.test(question) ? question : text.split('\n').findLast(line => line.trimEnd().endsWith('?'));
+    return { ...card, question: (asked || paragraph).trim().slice(-500) };
+  }
+  return card || { t: 'answer' };
+}
+export const isDecision = card => card?.t === 'choices' || card?.t === 'question';
 export function replyDone(msgs) {
-  const last = (Array.isArray(msgs) ? msgs : []).filter(m => m && Array.isArray(m.blocks) && m.blocks.length).at(-1);
-  const b = last?.blocks.at(-1);
-  return b?.t === 'done' ? String(b.text || '') : null;
+  const card = finalReplyCard(msgs);
+  return card.t === 'done' ? card.text : null;
 }
 export function replyAsksNothing(msgs) {
   const list = (Array.isArray(msgs) ? msgs : []).filter(m => m && Array.isArray(m.blocks));

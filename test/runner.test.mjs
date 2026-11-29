@@ -180,11 +180,16 @@ test('release closes an idle process and asks before stopping a running turn',as
 test('turns carry the reply-suggestion instruction; a trailing choices block comes back as reply options',async t=>{
  const f=await fixture(t,18571);
  const id=(await f.call('/new',{cwd:repo,...msg('__CHOICES__ wrap up')})).body.id;
- assert.ok(await f.until(async()=>await f.state(id)==='finished'));
+ assert.ok(await f.until(async()=>await f.state(id)==='input'));
  assert.equal(f.calls()[0].choices,true,'the CLI was started with the instruction');
  assert.equal(f.calls()[0].google,true,'1.68: and the pocket-google line, which needs no feature switch');
  const last=(await f.call(`/session/${id}`)).body.messages.filter(m=>m.role==='assistant').at(-1);
  assert.deepEqual(last.blocks,[{t:'text',text:'Tests pass. Should I merge and deploy?'},{t:'choices',options:['Merge and deploy',"Don't merge yet"]}]);
+ await f.stop(); await f.start();
+ assert.equal(await f.state(id),'input','an unanswered final decision survives a daemon restart');
+ const restarted=(await f.call(`/session/${id}`)).body.state;
+ assert.equal((await f.call(`/session/${id}/message`,{...msg('Keep working'),decisionAt:restarted.at})).status,202);
+ assert.ok(await f.until(async()=>await f.state(id)==='finished'),'answer replaced the saved decision');
  assert.equal((await f.call(`/session/${id}/search?q=${encodeURIComponent("don't merge")}`)).status<500,true);
 });
 

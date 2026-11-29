@@ -3,6 +3,19 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.129.0] — 2026-11-29 · build 244
+
+- Final reply decisions stay in Attention across devices. Opening the conversation marks the reply read.
+  An answer or **Dismiss decision** resolves it. An old button cannot answer a newer decision.
+- Pocket stores the latest reply card with the turn outcome. Reloading uses the same result as the list.
+  A closing question can request a typed answer. A confirmed completion can survive late bookkeeping
+  about a Codex command that already ran. Unfinished work suppresses Complete.
+- Existing sessions keep their read markers. Opening an older finished reply can recover its last decision.
+
+## [1.128.2] — 2026-11-29 · build 243
+
+- The SEO agent uses the same permissions as a regular conversation. Choose Review actions or Full access for a chat or assignment, or let it follow the agent or Pocket default.
+
 ## [1.128.1] — 2026-11-29 · build 242
 
 The conversation usage panel shows the active agent’s limits. Gemini conversations show the weekly and five-hour usage that Antigravity reports for the model’s quota group, or an explanation when it is unavailable.

@@ -822,6 +822,11 @@ test('SEO specialist keeps chat available while a separate assignment is running
         await page.waitForFunction(()=>document.querySelector('[data-sam-duty]')?.textContent.includes('optimization'));
         await page.click('[data-sam-section="Assignments"]');
         await page.waitForSelector('[data-action="run"]');
+        await page.$eval('#sam-main [data-action="reschedule"]', b=>b.click());
+        assert.deepEqual(await page.$$eval('.sheet select[name=approvalMode] option', opts=>opts.map(o=>o.value)),['','review','full']);
+        await page.waitForFunction(()=>document.querySelector('.sheet[role=dialog]')?.getAnimations().every(a=>a.playState==='finished'));
+        await page.screenshot({path:path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-permissions-'+width+'.png')});
+        await page.$eval('.sheet [data-close]',b=>b.click());
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         await page.screenshot({path:path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.png')});
         const snapshot=await page.evaluate(()=>{
@@ -833,14 +838,16 @@ test('SEO specialist keeps chat available while a separate assignment is running
       }
       // Exercise the actual Markdown sanitizer and delegated click handler on a source message.
       await page.evaluate(()=>{
+        localStorage.setItem('pc-prefs-source-test', JSON.stringify({approvalMode:'full',approvalModeSource:'user'}));
         const box=document.createElement('div');box.className='msgs';box.id='msgs';
-        box.innerHTML=PocketFormat.render('[Ask Sam](/#/agents?assign=1&property=sc-domain%3Aexample.com&keywords=network%20camera)');
+        box.innerHTML=PocketFormat.render('[Ask Sam](/#/agents?assign=1&source=source-test&property=sc-domain%3Aexample.com&keywords=network%20camera)');
         document.querySelector('#sam-main').append(box);
         box.querySelector('a').click();
       });
       await page.waitForSelector('.sam-form input[name="property"]');
       assert.equal(await page.$eval('input[name="property"]',el=>el.value),'sc-domain:example.com');
       assert.equal(await page.$eval('textarea[name="keywords"]',el=>el.value),'network camera');
+      assert.equal(await page.$eval('.sheet select[name="approvalMode"]',el=>el.value),'full');
       assert.deepEqual(errors,[]);
     }finally{await browser.close();}
   }
@@ -862,7 +869,7 @@ test('SEO specialist keeps chat available while a separate assignment is running
 });
 
 test('due specialist assignment runs once through the unattended gate and persists its result',async t=>{
-  const h=await boot(t,19643,{env:{POCKET_SPECIALISTS:'1',POCKET_SPECIALIST_TICK_MS:'120'}});
+  const h=await boot(t,19643,{env:{POCKET_APPROVAL_MODE:'full',POCKET_SPECIALISTS:'1',POCKET_SPECIALIST_TICK_MS:'120'}});
   const root='/specialists/sam';
   await h.call('/pause',{});
   const next=new Date(Date.now()+200).toISOString();
@@ -876,7 +883,47 @@ test('due specialist assignment runs once through the unattended gate and persis
   const a=(await h.call(root)).body.assignments[0];
   assert.equal(a.runs.length,1);
   assert.equal(a.next,null);
+  assert.equal(h.claudeCalls().find(c=>c.id===a.runs[0].conversation)?.permissionMode,'bypassPermissions');
   assert.ok(a.runs[0].conversation);
   assert.equal(a.runs[0].engine,'claude');
   assert.ok(fs.existsSync(path.join(h.data,'specialists.json')));
+});
+
+
+test('Sam respects explicit conversation permissions, agent settings, and the installation limit', async t => {
+  const root='/specialists/sam';
+  const h=await boot(t,19644,{env:{POCKET_SPECIALISTS:'1', POCKET_APPROVAL_MODE:'full'}});
+  const {profile}=(await h.call(root)).body;
+  assert.equal((await h.call(root+'/profile',{...profile,approvalMode:'review'})).status,200);
+  const chat=await h.call(root+'/chat',{text:'Inherited mode'});
+  assert.equal(chat.body.approvalMode,'review');
+  const override=await h.call(root+'/chat',{text:'Explicit mode',approvalMode:'full'});
+  assert.equal(override.body.approvalMode,'full');
+  const assignment={property:'sc-domain:example.com',keywords:'poe',next:new Date(Date.now()+3600000).toISOString(),repeat:'once'};
+  const created=await h.call(root+'/assignments',{...assignment,approvalMode:'full'});
+  const action=root+'/assignments/'+created.body.id;
+  const run=await h.call(action,{action:'run'});
+  await h.idle(run.body.conversation);
+  assert.equal(h.claudeCalls().find(c=>c.id===run.body.conversation)?.permissionMode,'bypassPermissions');
+  assert.equal((await h.call(action,{action:'reschedule',next:assignment.next,approvalMode:'review'})).status,200);
+  const again=await h.call(action,{action:'run'});
+  await h.idle(again.body.conversation);
+  assert.equal(h.claudeCalls().find(c=>c.id===again.body.conversation)?.permissionMode,'default');
+
+  assert.equal((await h.call(root+'/profile',{...profile,engine:'codex',approvalMode:'full'})).status,200);
+  const cx=await h.call(root+'/chat',{text:'Review this discussion',approvalMode:'review'});
+  await h.idle(cx.body.id);
+  const threads=()=>h.lines(path.join(h.dir,'calls.threads')).filter(c=>c.method==='thread/start');
+  assert.equal(threads().at(-1).approvalPolicy,'untrusted');
+  const cxAssignment=await h.call(root+'/assignments',assignment);
+  const cxRun=await h.call(root+'/assignments/'+cxAssignment.body.id,{action:'run'});
+  await h.idle(cxRun.body.conversation);
+  assert.equal(threads().at(-1).sandbox,'danger-full-access');
+  assert.equal(threads().at(-1).approvalPolicy,'never');
+
+  const locked=await boot(t,19645,{env:{POCKET_SPECIALISTS:'1',POCKET_ALLOW_FULL_ACCESS:'0'}});
+  assert.equal((await locked.call(root+'/profile',{...profile,approvalMode:'full'})).status,403);
+  assert.equal((await locked.call(root+'/chat',{text:'No escalation',approvalMode:'full'})).status,403);
+  assert.equal((await locked.call(root+'/assignments',{...assignment,approvalMode:'full'})).status,403);
+  assert.equal((await locked.call(root+'/assignments',{...assignment,approvalMode:'invalid'})).status,400);
 });

@@ -147,3 +147,9 @@ test('choices in one text part and a done block in another: the reply gets the c
   const plain = [{ t: 'text', text: 'x' }, { t: 'done', text: 'y' }];
   assert.equal(exclusiveBlocks(plain), plain, 'a reply without choices keeps its card');
 });
+
+test('closing question and common formatting variations', () => {
+  const ask = 'Where should the report go?';
+  assert.deepEqual(textBlocks('```question\n' + ask + '\n```'), [{ t: 'text', text: ask }, { t: 'question', text: ask }]);
+  assert.equal(textBlocks('Which date?\r\n```choices\r\nMonday\r\nFriday\r\n```\r\nLet me know.').at(-1).t, 'choices');
+});

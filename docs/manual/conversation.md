@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.127.2
+checked: 1.129.0
 sources: checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -121,6 +121,8 @@ When a reply ends by asking you to choose between specific next steps, Pocket sh
   is sent.
 - The buttons show only under the latest reply, once it has finished, while the message box is empty. Typing hides
   them; the X dismisses them for that reply on this browser.
+- Opening a final decision leaves it in **Attention** until you answer or press **Dismiss decision**.
+  Dismissal applies across devices. **Type an answer** focuses the message box for an open question.
 - Questions an agent asks while it is still working use the question form instead (see
   [Questions and approvals](approvals.md#answer-a-question)).
 
@@ -578,7 +580,7 @@ every message, branch and side chat question, so a held message is never recorde
 | Branch links (Branch of …) | `session-meta.json` in `POCKET_DATA_DIR` |
 | File-card pictures | `artifact-thumbs/` in `POCKET_DATA_DIR` |
 | Side chats | Server memory only; nothing is written |
-| Drafts, unsent messages, attachment references, dismissed suggestions, queue edit drafts | This browser's storage |
+| Drafts, unsent messages, attachment references, queue edit drafts | This browser's storage |
 
 `POCKET_DATA_DIR` defaults to the Pocket Code directory.
 
@@ -601,10 +603,16 @@ and removes the tab. `POCKET_CHOICES=0` turns the card off together with suggest
 
 ### Suggested replies
 
+Pocket keeps the final question and options with the turn outcome. The transcript, Attention row and Complete
+card use that result after a reload. A final `question` block requests a typed answer. Pocket also recognizes a
+direct closing question and can display an explicit short list of options below it. It never infers completion
+from ordinary prose. For replies saved by older versions, opening a conversation can recover its last decision.
+
+
 Pocket adds an instruction to every conversation it runs (Claude through `--append-system-prompt`, Codex through the
 thread's developer instructions) asking the agent to end a closing question with a fenced block whose info string is `choices`,
 with 2 to 4 short options, one per line, the recommended one first and marked `(Recommended)`. Pocket strips the block
-from the reply and shows the options as buttons. Only a block at the very end of a reply counts, with one exception: a
+from the reply and shows the options as buttons. Only a block at the very end of a reply counts, apart from a short “Let me know” after a closing choice question, or a
 Sources or References list after it (a heading, then list items that each carry a link) stays in the reply above the
 buttons. Anything else after the block keeps it as text. Pocket reads at most 5
 options and cuts each at 120 characters. Conversations run from a terminal or code-server do not get the instruction. A Codex

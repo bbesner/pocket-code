@@ -24,6 +24,7 @@ export const CHOICE_INSTRUCTIONS = [
   'Write each option as the short reply the user would send, in their voice, under 60 characters (for example "Merge and deploy" or "Don\'t merge yet"). Ask the question in normal text above the block; the block must be the last thing in the reply, so put any sources list above the question.',
   'When you have a clear recommendation, list that option first and end it with "(Recommended)"; Pocket shows the marker as a tag on the button, not as part of the reply. Mark at most one option, and mark none when the choice is genuinely even.',
   'Do not add the block for open-ended questions, for questions that need a typed answer, or when nothing needs deciding.',
+  'When you need a typed answer, end with a fenced block named `question` containing just that question. When offering concrete choices, always include the buttons, even if you already listed the options in prose.',
   DONE_INSTRUCTIONS,
 ].join(' ');
 
@@ -57,7 +58,9 @@ function trailingBlock(s, end = FENCE, any = ANY_FENCE) {
   const last = [...s.matchAll(any)].pop();
   if (!last) return null;
   const after = s.slice(last.index + last[0].length);
-  return sourcesTail(after) ? { block: last[1] || '', before: s.slice(0, last.index), after: after.trim() } : null;
+  const courtesy = end === FENCE && /^let me know[.!]?$/i.test(after.trim()) &&
+    s.slice(0, last.index).trimEnd().endsWith('?');
+  return (sourcesTail(after) || courtesy) ? { block: last[1] || '', before: s.slice(0, last.index), after: after.trim() } : null;
 }
 
 // -> { text, options, recommended } ; options is null when the text has no trailing choices block;
@@ -112,8 +115,16 @@ export function exclusiveBlocks(blocks) {
 // The choices block carries `rec` (an option index) only when the agent marked a recommendation.
 // Choices win over done: a reply that asks the user to pick is not finished, whichever block came last.
 export function textBlocks(text) {
-  const d = splitDone(text);
+  const d = splitDone(String(text ?? '').replace(/\r\n/g, '\n'));
   const { text: left, options, recommended } = splitChoices(d.text);
+  if (!options && d.done === null) {
+    const question = left.match(/(?:^|\n)[ \t]*```question[ \t]*\n([^`\n]{1,500})\n[ \t]*```\s*$/);
+    if (question) {
+      const before = left.slice(0, question.index).trimEnd(), ask = question[1].trim();
+      if (ask && (before.match(/^[ \t]*```/gm) || []).length % 2 === 0)
+        return [{ t: 'text', text: [before, ask].filter(Boolean).join('\n\n') }, { t: 'question', text: ask }];
+    }
+  }
   const rest = options ? withoutDone(left) : left;          // a done block written above the choices goes too, wherever it is (1.124.5)
   const tail = options ? { t: 'choices', options, ...(recommended === null ? {} : { rec: recommended }) }
     : d.done !== null ? { t: 'done', text: d.done } : null;

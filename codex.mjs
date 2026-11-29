@@ -725,6 +725,12 @@ async function readCodexThreadNow(threadId, maxMsgs) {
   return { msgs: msgs.slice(-maxMsgs), total: msgs.length, itemCount: c.seen.size, complete: !c.olderCursor };
 }
 
+// A title or bookkeeping write changes updatedAt without starting another turn.
+export async function latestCodexTurnId(threadId) {
+  const r = await rpc('thread/items/list', { threadId, limit: 1, sortDirection: 'desc' }, 5000);
+  return r?.data?.[0]?.turnId || null;
+}
+
 export async function codexThreadMeta(threadId) {
   const r = await rpc('thread/read', { threadId }, 30_000).catch(() => null);
   const t = r?.thread || r;
@@ -965,6 +971,12 @@ function finish(turn, ev) {
   ownedFinishedAt.set(turn.threadId,Date.now());
   if(ownedFinishedAt.size>1000)ownedFinishedAt.delete(ownedFinishedAt.keys().next().value);
   const priorActivity=extSeen.get(turn.threadId);if(priorActivity)priorActivity.at=0;
+  turn.unfinishedTools = Boolean(turn.questions?.list().length || turn.approvals?.list().length || turn.inFlightItems?.size);
+  if (turn.agentItems?.size) {
+    const activity = new AgentActivity();
+    for (const item of turn.agentItems.values()) activity.codex(item);
+    turn.unfinishedTools ||= activity.snapshot({ confirmed: true }).running > 0;
+  }
   turn.questions?.clear();
   turn.approvals?.clear();
   turn.emit(ev);
@@ -1300,6 +1312,10 @@ function onTurnNotify(turn, method, params) {
       break;
     }
     case 'item/started':
+      if (params.item?.id && ['commandExecution', 'fileChange', 'mcpToolCall'].includes(params.item.type)) {
+        (turn.inFlightItems ||= new Set()).add(params.item.id);
+        turn.beforeFinal?.delete(params.item.id);
+      }
       if(params.item?.type==='fileChange')turn.approvalItems.set(params.item.id,params.item);
       break;
     case 'item/completed': {
@@ -1308,7 +1324,12 @@ function onTurnNotify(turn, method, params) {
       // our own prompt comes back as a userMessage item ~2s later; we already echoed it
       if (it?.type === 'userMessage') break;
       const msg = normalizeItem(it, new Date().toISOString());
-      if (msg) turn.emit({ type: 'assistant', msg: forClient(msg) });
+      if (it.type === 'agentMessage') turn.lastMessageId = it.id;
+      if (it.type === 'agentMessage' && it.phase === 'final_answer') turn.beforeFinal = new Set(turn.inFlightItems);
+      const wasRunning = turn.beforeFinal?.delete(it.id);
+      turn.inFlightItems?.delete(it.id);
+      const succeeded = it.status === 'completed' && (it.type !== 'commandExecution' || it.exitCode === 0) && !it.error;
+      if (msg) turn.emit({ type: 'assistant', msg: { ...forClient(msg), ...(wasRunning && succeeded ? { endBookkeeping: true } : {}) } });
       break;
     }
     case 'turn/plan/updated': { // 1.87: the plan checklist, live and in the transcript (one entry per turn, updated in place)
@@ -1353,6 +1374,12 @@ function onTurnNotify(turn, method, params) {
       if (!params?.willRetry && isCodexLimit(params?.error?.codexErrorInfo)) turn.limit = { message: params.error.message || 'Usage limit reached' };
       break;
     case 'turn/completed': {
+      // Some app-server versions deliver the final answer only in the terminal
+      // snapshot. Use it when it closes that snapshot and was not streamed.
+      const final = params.turn?.items?.at(-1);
+      if (final?.type === 'agentMessage' && final.id && final.id !== turn.lastMessageId && final.text?.trim()) {
+        onTurnNotify(turn, 'item/completed', { threadId: turn.threadId, turnId: turn.turnId, item: final });
+      }
       const u = params?.usage || turn.usage || {};
       if (!turn.limit && isCodexLimit(params?.turn?.error?.codexErrorInfo)) turn.limit = { message: params.turn.error.message || 'Usage limit reached' };
       finish(turn, {
