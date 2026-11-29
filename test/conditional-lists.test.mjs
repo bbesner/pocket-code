@@ -65,10 +65,14 @@ test('the four lists answer 304 while unchanged', { timeout: 90_000 }, async t =
   assert.equal((await post('/tasks/act', { action: 'remove', task: added.body.task.id, revision: added.body.task.revision })).status, 200, logs);
   assert.equal((await get('/tasks', { 'if-none-match': tags['/tasks'].etag })).status, 304);
 
-  // An agent's CLI gets a different list (no check-backs or jobs groups), so the app's tag does not match it.
-  const cli = await get('/tasks', bearer); assert.equal(cli.status, 200);
-  if (cli.headers.get('etag') !== tags['/tasks'].etag) assert.equal((await get('/tasks', { ...bearer, 'if-none-match': tags['/tasks'].etag })).status, 200);
-  assert.equal((await get('/tasks', { ...bearer, 'if-none-match': cli.headers.get('etag') })).status, 304);
+  // An agent's CLI gets a different Files list (no requests waiting for the owner), so the app's tag does not match it.
+  const cli = await get('/documents', bearer); assert.equal(cli.status, 200);
+  const cliTag = cli.headers.get('etag'), cliBody = await cli.json();
+  assert.ok(!('requests' in cliBody) && 'requests' in tags['/documents'].body, 'the two lists differ');
+  assert.notEqual(cliTag, tags['/documents'].etag, 'and so do their tags');
+  assert.equal((await get('/documents', { ...bearer, 'if-none-match': tags['/documents'].etag })).status, 200, 'the app\'s tag gets the CLI its own list, whole');
+  assert.equal((await get('/documents', { ...bearer, 'if-none-match': cliTag })).status, 304);
+  assert.equal((await get('/documents', { 'if-none-match': cliTag })).status, 200, 'and the CLI\'s tag gets the app its own');
   // A different question is a different answer.
   const onlyNew = await get('/inbox?state=new'); assert.equal(onlyNew.status, 200);
   assert.equal((await get('/inbox?state=bogus', { 'if-none-match': tags['/inbox?state=all'].etag })).status, 400, 'a refused request is refused, tag or not');
