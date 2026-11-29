@@ -50,6 +50,14 @@ function openLinkPreferred(a,e){
  if(!plainClick(e))return false;
  let u;try{u=new URL(a.href,location.href);}catch{return false;}
  if(!['http:','https:'].includes(u.protocol)||u.origin!==location.origin)return false; // an outside website is the browser's
+ if(['/','/index.html'].includes(u.pathname) && u.hash.startsWith('#/agents?') && typeof samOn==='function' && samOn()){
+  const args=new URLSearchParams(u.hash.slice(u.hash.indexOf('?')+1));
+  if(args.get('assign')==='1'){
+   e.preventDefault();
+   samAssign(chatId || args.get('source') || null,Object.fromEntries(args));
+   return true;
+  }
+ }
  const vf=typeof vaultFocusOf==='function'&&['/','/index.html'].includes(u.pathname)?vaultFocusOf(u.hash):null; // 1.93: one secret or request in the Vault
  if(vf){e.preventDefault();openVaultLink(vf);return true;}
  // 1.107: a start link (a handoff card's Review first, or one written in a reply) is New conversation with its briefing,

@@ -831,6 +831,16 @@ test('SEO specialist keeps chat available while a separate assignment is running
         });
         fs.writeFileSync(path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.html'),snapshot);
       }
+      // Exercise the actual Markdown sanitizer and delegated click handler on a source message.
+      await page.evaluate(()=>{
+        const box=document.createElement('div');box.className='msgs';box.id='msgs';
+        box.innerHTML=PocketFormat.render('[Ask Sam](/#/agents?assign=1&property=sc-domain%3Aexample.com&keywords=network%20camera)');
+        document.querySelector('#sam-main').append(box);
+        box.querySelector('a').click();
+      });
+      await page.waitForSelector('.sam-form input[name="property"]');
+      assert.equal(await page.$eval('input[name="property"]',el=>el.value),'sc-domain:example.com');
+      assert.equal(await page.$eval('textarea[name="keywords"]',el=>el.value),'network camera');
       assert.deepEqual(errors,[]);
     }finally{await browser.close();}
   }
