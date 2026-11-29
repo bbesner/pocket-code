@@ -104,9 +104,11 @@ try {
   await shot('roster-desktop');
   await page.click('[data-create-agent]');
   assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Tab');
   assert.ok(await page.evaluate(() => document.activeElement.matches('.sheet-close')));
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.up('Shift');
   assert.ok(await page.evaluate(() => document.activeElement.matches('.specialist-sheet [type="submit"]')));
   await close();
   assert.ok(await page.evaluate(() => document.activeElement.matches('[data-create-agent]')));
