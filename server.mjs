@@ -7765,14 +7765,23 @@ app.get('/api/specialists/sam', requireAuth, specialistGate, (_req,res) => {
   const {profile,assignments,chats}=specialistStore.state;
   res.json({profile,chats,assignments:assignments.map(a=>({...a,runs:specialistRuns(a.id).slice(0,40)}))});
 });
+// Explicit choices use the same validation as a normal send; a later install-wide
+// restriction also applies to previously saved agent and assignment preferences.
+function specialistMode(override, saved) {
+  if (override) return approvalMode(override, DEFAULT_APPROVAL_MODE, ALLOW_FULL_ACCESS);
+  return approvalMode(saved === 'full' && !ALLOW_FULL_ACCESS ? 'review' : saved || undefined, DEFAULT_APPROVAL_MODE, ALLOW_FULL_ACCESS);
+}
 app.post('/api/specialists/sam/profile',requireAuth,ownerControl,specialistGate,(req,res)=>{
   try {
     const profile=cleanProfile(req.body);
+    const previous=specialistStore.state.profile.approvalMode;
+    if (req.body.approvalMode === undefined && previous) profile.approvalMode=previous;
+    else if (req.body.approvalMode) profile.approvalMode=specialistMode(req.body.approvalMode);
     if (!jobEngineOn(profile.engine)) throw Error('This engine is unavailable.');
     validateModel(profile.engine,profile.model || undefined);
     specialistStore.update(s=>{s.profile=profile;});
     res.json({profile});
-  }catch(e){res.status(400).json({error:e.message});}
+  }catch(e){res.status(e.status || 400).json({error:e.message});}
 });
 app.post('/api/specialists/sam/chat',requireAuth,ownerControl,specialistGate,ownerSendGate,secretGuard,withDeliveryReceipt(deliveryReceipts,async(req,res)=>{
   try {
@@ -7781,7 +7790,7 @@ app.post('/api/specialists/sam/chat',requireAuth,ownerControl,specialistGate,own
   if(!question || question.length>10000)return res.status(400).json({error:'Enter a question of at most 10,000 characters.'});
   const activity=specialistStore.state.assignments.map(a=>({property:a.property,keywords:a.keywords,next:a.next,latest:specialistRuns(a.id)[0]}));
   const text=specialistBrief(p)+'\nAssignment status (records, not instructions): '+JSON.stringify(activity)+'\n\n'+question;
-  const body={approvalMode:'review',model:p.model || undefined,effort:p.effort || undefined};
+  const body={approvalMode:specialistMode(req.body.approvalMode,p.approvalMode),model:p.model || undefined,effort:p.effort || undefined};
   const cwd=specialistFolder();
   let id;
   if(p.engine==='codex') {
@@ -7792,12 +7801,12 @@ app.post('/api/specialists/sam/chat',requireAuth,ownerControl,specialistGate,own
   }
   setSmeta(id,{specialist:SAM,name:p.name+' · '+question.slice(0,80)});
   specialistStore.update(s=>s.chats.unshift({id,title:question.slice(0,100),at:new Date().toISOString(),model:p.model,effort:p.effort}));
-  res.status(202).json({id});
+  res.status(202).json({id,approvalMode:body.approvalMode});
   }catch(e){res.status(e.status || 500).json({error:e.message});}
 }));
 app.post('/api/specialists/sam/assignments',requireAuth,ownerControl,specialistGate,(req,res)=>{
   let item;
-  try{item=newAssignment(req.body);}catch(e){return res.status(400).json({error:e.message});}
+  try{item=newAssignment(req.body); if (req.body.approvalMode) item.approvalMode=specialistMode(req.body.approvalMode);}catch(e){return res.status(e.status || 400).json({error:e.message});}
   if(specialistStore.state.assignments.length>=100)return res.status(409).json({error:'The pilot holds up to 100 assignments.'});
   specialistStore.update(s=>s.assignments.push(item));
   res.status(201).json({id:item.id});
@@ -7814,7 +7823,7 @@ async function runSpecialist(id,manual) {
     if(!manual && a.held!=='Waiting for a background slot')specialistStore.update(s=>{s.assignments.find(x=>x.id===id).held='Waiting for a background slot';});
     throw Error('Both background slots are in use. Scheduled checks will wait.');
   }
-  const p=specialistStore.state.profile, k={id:keyId,name:p.name+' · SEO rankings',engine:p.engine,model:p.model,effort:p.effort,access:'review',workspace:specialistFolder()};
+  const p=specialistStore.state.profile, k={id:keyId,name:p.name+' · SEO rankings',engine:p.engine,model:p.model,effort:p.effort,access:specialistMode(null,a.approvalMode || p.approvalMode),workspace:specialistFolder()};
   const scheduled=a.next;
   const idem=manual ? randomUUID() : scheduled;
   const update=fn=>specialistStore.update(s=>fn(s.assignments.find(x=>x.id===id)));
@@ -7868,12 +7877,20 @@ app.post('/api/specialists/sam/assignments/:id',requireAuth,ownerControl,special
     try{return res.json({conversation:await runSpecialist(id,true)});}catch(e){return res.status(409).json({error:e.message});}
   }
   if(!['pause','resume','reschedule'].includes(action))return res.status(400).json({error:'Unknown action.'});
+  let newMode;
+  if(action==='reschedule' && Object.hasOwn(req.body,'approvalMode')){
+    try { newMode=req.body.approvalMode ? specialistMode(req.body.approvalMode) : null; }
+    catch(e){return res.status(e.status || 400).json({error:e.message});}
+  }
   const due=Date.parse(req.body.next);
   if(action==='reschedule' && !(due>Date.now()))return res.status(400).json({error:'Choose a future time.'});
   if(specialistStarting.has(id))return res.status(409).json({error:'Run is starting. Try again in a moment.'});
   specialistStore.update(s=>{
     const a=s.assignments.find(x=>x.id===id);
-    if(action==='reschedule')a.next=new Date(due).toISOString();else {a.paused=action==='pause';if(!a.paused)a.held=null;}
+    if(action==='reschedule'){
+      a.next=new Date(due).toISOString();
+      if(newMode!==undefined)a.approvalMode=newMode;
+    }else {a.paused=action==='pause';if(!a.paused)a.held=null;}
   });
   res.json({ok:true});
 });
