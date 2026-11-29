@@ -1,6 +1,6 @@
 /* Pocket Code SW — cache the shell, never the API; handle push notifications */
-const V = 'pc-v239';
-const SHELL = ['/theme.js?v=239', '/', '/release.json?v=239', '/app.css?v=239', '/app.js?v=239', '/cli-updates.js?v=239', '/workspace.js?v=239', '/sidechat.js?v=239', '/projects.js?v=239', '/documents.js?v=239', '/links.js?v=239', '/listtools.js?v=239', '/tasks.js?v=239', '/coordination.js?v=239', '/inbox.js?v=239', '/vault.js?v=239', '/secret-detect.js?v=239', '/phrases.js?v=239', '/approvals.js?v=239', '/automation.js?v=239', '/checkbacks.js?v=239', '/jobs.js?v=239', '/split.js?v=239', '/tips.js?v=239', '/format.js?v=239', '/voice-text.js?v=239', '/voice.js?v=239', '/voice-worklet.js?v=239', '/vendor/marked.js?v=239', '/vendor/purify.js?v=239', '/manifest.webmanifest', '/icon-192.png'];
+const V = 'pc-v240';
+const SHELL = ['/theme.js?v=240', '/', '/release.json?v=240', '/app.css?v=240', '/app.js?v=240', '/cli-updates.js?v=240', '/workspace.js?v=240', '/sidechat.js?v=240', '/projects.js?v=240', '/documents.js?v=240', '/links.js?v=240', '/listtools.js?v=240', '/tasks.js?v=240', '/coordination.js?v=240', '/inbox.js?v=240', '/vault.js?v=240', '/secret-detect.js?v=240', '/phrases.js?v=240', '/approvals.js?v=240', '/automation.js?v=240', '/checkbacks.js?v=240', '/jobs.js?v=240', '/split.js?v=240', '/tips.js?v=240', '/format.js?v=240', '/voice-text.js?v=240', '/voice.js?v=240', '/voice-worklet.js?v=240', '/vendor/marked.js?v=240', '/vendor/purify.js?v=240', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

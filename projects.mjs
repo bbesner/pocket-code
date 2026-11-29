@@ -131,12 +131,17 @@ export class ProjectStore {
   }
 
   // The card as the UI and CLI see it: open reminders carry `due`, the project carries `dueCount`.
-  view(p, now = this.now()) {
+  // 1.127.2: `history: false` leaves the history out and names its length in `historyCount`; historyOf() reads it for one card.
+  view(p, now = this.now(), { history = true } = {}) {
     const reminders = p.reminders.filter(r => r.state === 'open').map(r => ({ ...r, due: Date.parse(r.dueAt) <= now }));
-    return { ...p, reminders, dueCount: reminders.filter(r => r.due).length, openTasks: p.tasks.filter(t => !t.done).length };
+    const out = { ...p, reminders, dueCount: reminders.filter(r => r.due).length, openTasks: p.tasks.filter(t => !t.done).length };
+    if (!history) { delete out.history; out.historyCount = p.history.length; }
+    return out;
   }
-  snapshot({ now = this.now(), dir } = {}) {
-    const projects = this.projects.map(p => this.view(p, now));
+  // One card's history, with the revision and time of the change it is current to.
+  historyOf(id) { const p = this.get(String(id ?? '').slice(0, 80)); return { project: p.id, revision: p.revision, updated: p.updated, history: p.history }; }
+  snapshot({ now = this.now(), dir, history = true } = {}) {
+    const projects = this.projects.map(p => this.view(p, now, { history }));
     const order = { active: 0, waiting: 1, done: 2 };
     projects.sort((a, b) => order[a.status] - order[b.status] || b.dueCount - a.dueCount || Date.parse(b.updated) - Date.parse(a.updated));
     const scheduled = projects.flatMap(p => p.reminders.map(r => ({ ...r, project: p.id, projectName: p.name, projectStatus: p.status, taskText: r.task ? p.tasks.find(t => t.id === r.task)?.text || '' : '' })))

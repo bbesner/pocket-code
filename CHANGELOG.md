@@ -3,6 +3,56 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.127.2] — 2026-11-29 · build 240
+
+Asked for by the owner (2026-11-28), following 1.127.1. **The Projects list comes without the cards' histories.** Every
+card in `GET /api/board` carried its whole history (up to 200 entries), and the app reads a history in two places
+only: the History section of an open card, and the recent notes in a Start conversation briefing. On the owner's 27
+cards the histories were 634 KB of the list's 819 KB. Since 1.127.1 the list is downloaded only when it changed, but
+it changes whenever any agent notes or updates any card, and each change sent all 27 histories again.
+
+### Changed
+
+- **`GET /api/board?history=0`** answers the same list with each card's `history` left out and its length in
+  `historyCount` (`ProjectStore.view` and `snapshot`, `projects.mjs`). The app asks this way (`loadBoard`,
+  `public/projects.js`). On the owner's cards: 185 KB instead of 819 KB, and 62 KB instead of 212 KB compressed.
+- **`GET /api/board/history?project=<id>`** answers `{ project, revision, updated, history }` for one card
+  (`ProjectStore.historyOf`). Same sign-in as the list (the owner's cookie, or `pocket-board`'s loopback token), 404
+  with Projects off or for a project that does not exist, `private, no-store`, gzipped when the client accepts it. On
+  the owner's cards a history is 18 KB at the median (5 KB compressed) and 78 KB at the largest.
+- **The app reads a card's history when the card opens** (`loadHistory`, `showProjectHistory`) and keeps it, in
+  memory, until the card's revision or last-change time moves. The count beside History comes with the list, so it is
+  there with the card; the rows arrive a moment later, while the section is still closed. When they land only the
+  rows are replaced: the card is not repainted, so a box being typed in and an open History stay as they are. A card
+  that changed elsewhere shows the rows it had until the new ones arrive.
+- **A change made on the card needs no read.** `POST /api/board/act` still answers with the whole card, history
+  included, and the app keeps that history.
+- **Start a conversation from the list** (a card that was never opened) reads the history first, so the briefing
+  still quotes the last three notes. If that read fails the conversation starts without them; if you went somewhere
+  else, or were signed out, while it waited, nothing starts.
+- **A history answer that arrives late never replaces a newer one.** A read that left before a change made on the card
+  is compared with the history that change came back with, by time of change and then revision, and dropped.
+
+### Not changed
+
+- `GET /api/board` without `history=0` is what it was, so `pocket-board` (`status --json` prints each card whole),
+  scripts, and a page loaded before this release are unaffected. A page from this release behind an older server gets
+  cards with their histories and shows them without a second read.
+- The card looks as it did. One addition: opening History while its read has failed tries again, and a second failure
+  says "The history could not load." in the usual message bar. A failed read with History closed says nothing and is
+  tried again on the next repaint.
+- What a history holds, its 200-entry limit, and the stored file.
+
+### Tests
+
+`test/board-history.test.mjs`: the store with and without histories, then the real server: the list both ways with
+nothing else differing, a tag and 304 for each, the history read (content, compression, refusals, sign-in, the CLI
+token, Projects off), and a change moving the count. `test/board-history-browser.mjs` in the browser suite
+(`POCKET_HISTORY_ONLY=1 node test/browser.mjs` runs it alone): no history read for the list, one for an opened card,
+none on a repaint or after a change made on the card, one after a change made elsewhere with a typed box left alone,
+a failed read (quiet while closed, said when opened, read on the next open), the briefing from the list, and a card
+from an older server.
+
 ## [1.127.1] — 2026-11-28 · build 239
 
 Asked for by the owner (2026-11-28), after a check of why conversations felt slow to open. **Opening a conversation

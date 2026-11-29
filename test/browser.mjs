@@ -37,6 +37,7 @@ const rows=[
 ];
 const idle=rows.at(-1);let dispatches=0,failNext=false,stale=false;const receipts=new Map();const received=[];const releases=[]; // releases: 1.111, each close of a conversation's process
 const uploads=[];let uploadDelay=0;
+const boardHistoryReads=[],boardHistoryFails={n:0,old:false,slow:0}; // 1.127.2: each read of a card's history, by project. n above 0: a read fails; old: the list ignores history=0, as a server before 1.127.2 does; slow: a read waits that many ms
 const listTags={on:false,full:0,same:0}; // 1.127.1: when on, the Tasks list answers with a tag and 304, as the server does
 const uiModes={aboutFailed:false,workerFailed:false,voice:true,voiceText:'Please review the incoming quantities again.'};
 let loginState={status:'idle'},loginSequence=0;const loginCodes=[];
@@ -379,7 +380,8 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname.startsWith('/api/board')){
   if(!fixtureSettings.projects)return json({error:'Projects is off. Turn it on in Settings → Features.',code:'projects_off'},404);
-  if(url.pathname==='/api/board'){const snap=board.snapshot({dir:url.searchParams.get('dir')||''});return json({...snap,projects:snap.projects.map(withMode),conductor:uiModes.conductor||{claude:'Fable 5.2',codex:'GPT-6 Astra'},conductorStart:uiModes.conductorStart||{solo:{claude:'Opus 5.5',codex:'GPT-6 Sol'},effort:{claude:'high',codex:'high'}},push:{enabled:false},hook:false,email:Boolean(fixtureSettings.notifyEmail)});} // 1.106: conductor names each agent's lead
+  if(url.pathname==='/api/board'){const snap=board.snapshot({dir:url.searchParams.get('dir')||'',history:boardHistoryFails.old||url.searchParams.get('history')!=='0'});return json({...snap,projects:snap.projects.map(withMode),conductor:uiModes.conductor||{claude:'Fable 5.2',codex:'GPT-6 Astra'},conductorStart:uiModes.conductorStart||{solo:{claude:'Opus 5.5',codex:'GPT-6 Sol'},effort:{claude:'high',codex:'high'}},push:{enabled:false},hook:false,email:Boolean(fixtureSettings.notifyEmail)});} // 1.106: conductor names each agent's lead
+  if(url.pathname==='/api/board/history'){boardHistoryReads.push(url.searchParams.get('project'));let answer;try{answer=structuredClone(board.historyOf(url.searchParams.get('project')));}catch(e){return json({error:e.message},e.status||400);}if(boardHistoryFails.slow)await new Promise(r=>setTimeout(r,boardHistoryFails.slow));if(boardHistoryFails.n>0){boardHistoryFails.n--;return json({error:'The history is not available right now.'},503);}return json(answer);} // the answer is the card as it was when asked, however late it leaves // 1.127.2
   if(url.pathname==='/api/board/act'){let raw='';for await(const c of req)raw+=c;try{return json({ok:true,project:actOnBoard(JSON.parse(raw))});}catch(e){return json({error:e.message,...(e.project?{project:withMode(e.project)}:{})},e.status||400);}}
   if(url.pathname==='/api/board/reset'){seedBoard();return json({ok:true});}
  }
@@ -534,6 +536,7 @@ const scan=async label=>{
  scans.push({label,result:await p.evaluate(()=>window.impeccableDetectAsync({scrollOffscreen:false}))});
 };
 try{
+ if(process.env.POCKET_HISTORY_ONLY){ /* the card-history checks only */const {runBoardHistoryRegressions}=await import('./board-history-browser.mjs');await runBoardHistoryRegressions({browser,base,settings:fixtureSettings,board,reads:boardHistoryReads,fails:boardHistoryFails});throw Object.assign(Error('history only'),{docsOnly:true});}
  if(process.env.POCKET_LISTS_ONLY){ /* the conditional-list checks only */const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs');await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});throw Object.assign(Error('lists only'),{docsOnly:true});}
  if(process.env.POCKET_SLASH_ONLY){ /* POCKET_SLASH_ONLY=n: the / picker checks only, n times over, to shake out a flake */const {runSlashRegressions}=await import('./slash-browser.mjs');for(let k=0;k<Number(process.env.POCKET_SLASH_ONLY);k++){console.log('iteration',k);await runSlashRegressions({browser,base,rows,received,out});}throw Object.assign(Error('slash only'),{docsOnly:true});}
  if(process.env.POCKET_CLI_UPDATES_ONLY){const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');await runCliUpdateRegressions({browser,base,out});throw Object.assign(Error('CLI updates only'),{docsOnly:true});}
@@ -1109,6 +1112,8 @@ try{
  await runSlashRegressions({browser,base,rows,received,out});
  const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs'); // 1.127.1
  await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});
+ const {runBoardHistoryRegressions}=await import('./board-history-browser.mjs'); // 1.127.2
+ await runBoardHistoryRegressions({browser,base,settings:fixtureSettings,board,reads:boardHistoryReads,fails:boardHistoryFails});
  const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');
  await runCliUpdateRegressions({browser,base,out});
  const {runCleanupRegressions}=await import('./cleanup-ui.mjs');

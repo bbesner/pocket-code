@@ -13,10 +13,33 @@ const projectById=id=>boardSnap?.projects.find(p=>p.id===id)||null;
 async function loadBoard(force){
  if(!force&&boardSnap&&Date.now()-boardAt<4000)return boardSnap;
  if(boardLoading)return boardLoading;
- boardLoading=apiList('/board',{signal:AbortSignal.timeout(8000)}).then(s=>{boardSnap=s;boardAt=Date.now();return s;}).finally(()=>{boardLoading=null;});
+ boardLoading=apiList('/board?history=0',{signal:AbortSignal.timeout(8000)}).then(s=>{boardSnap=s;boardAt=Date.now();return s;}).finally(()=>{boardLoading=null;});
  return boardLoading;
 }
+// 1.127.2: the list comes without the cards' histories (three quarters of its size) and names each one's length in
+// historyCount. A card's history is read when the card opens and kept until the card changes; the card /board/act answers
+// with still carries its own, and so does every card from a server older than this.
+const historyKept=new Map(); // project id -> {key, revision, updated, history}
+const historyLoading=new Map(); // project id -> {key, promise}
+const historyKey=p=>p.revision+'|'+p.updated; // every change to a card moves both
+const keepHistory=p=>{if(Array.isArray(p?.history))historyKept.set(p.id,{key:historyKey(p),revision:p.revision,updated:p.updated,history:p.history});};
+const historyNewer=(a,b)=>(Date.parse(a.updated)-Date.parse(b.updated)||a.revision-b.revision)>0; // by time of change, then by revision
+const historyOf=p=>p.history||historyKept.get(p.id)?.history||null; // the kept one can be a change behind until the read lands
+const historyCurrent=p=>Array.isArray(p.history)||historyKept.get(p.id)?.key===historyKey(p);
+function loadHistory(p){
+ if(historyCurrent(p))return Promise.resolve(historyOf(p));
+ const key=historyKey(p),going=historyLoading.get(p.id);
+ if(going?.key===key)return going.promise;
+ const promise=api('/board/history?project='+encodeURIComponent(p.id),{signal:AbortSignal.timeout(8000)})
+  .then(r=>{ // an answer that left before a change made here must not replace the history that change came back with
+   const kept=historyKept.get(p.id);if(!(kept&&historyNewer(kept,r)))keepHistory(r.history&&{id:p.id,revision:r.revision,updated:r.updated,history:r.history});
+   return historyOf(p);})
+  .finally(()=>{if(historyLoading.get(p.id)?.promise===promise)historyLoading.delete(p.id);});
+ historyLoading.set(p.id,{key,promise});
+ return promise;
+}
 function mergeProject(p){
+ keepHistory(p);
  if(!boardSnap)return;const i=boardSnap.projects.findIndex(x=>x.id===p.id);
  if(i<0)boardSnap.projects.push(p);else boardSnap.projects[i]=p;
  const now=Date.now();
@@ -142,7 +165,7 @@ function projectCardHTML(p){
    :'<p class="project-empty">No conversations linked. From a conversation\'s toolbar or options, choose Add project.</p>'}</section>
   ${typeof projectDocumentsHTML==='function'?projectDocumentsHTML(p.id):''}
   <section class="project-notes"><form class="task-add" data-note-add><input name="text" maxlength="600" required placeholder="Add a note" aria-label="New note" autocomplete="off"><button class="chip" type="submit">Note</button></form></section>
-  <details class="settings-details project-history"><summary>History<span class="summary-meta">${p.history.length}</span></summary><ul>${p.history.slice().reverse().map(h=>`<li><span class="ledger"><span class="name">${esc(fmtDue(h.at))}</span><span class="det">${esc(historyLine(h))}</span></span></li>`).join('')}</ul></details>
+  <details class="settings-details project-history"><summary>History<span class="summary-meta">${p.history?p.history.length:p.historyCount??''}</span></summary><ul>${historyRowsHTML(historyOf(p))}</ul></details>
   <div class="project-actions">${done?'<button class="chip set" data-resume>Resume project</button>':`<button class="chip set" data-start>Start conversation</button><button class="chip" data-edit>Edit</button><button class="chip" data-remind>Remind me</button><button class="chip" data-finish>Finish project</button>`}</div>
  </article>`;
 }
@@ -181,6 +204,17 @@ function projectModeHTML(p,field){
   ${p.doneWhen||on?field('Done when',p.doneWhen,'Not set.'):''}
   ${works.length||on?`<section class="project-field project-works"><h2>Works in</h2>${works.length?`<div class="project-links">${works.map(place).join('')}</div>`:'<p class="project-empty">Not set.</p>'}</section>`:''}`;
 }
+const historyRowsHTML=rows=>(rows||[]).slice().reverse().map(h=>`<li><span class="ledger"><span class="name">${esc(fmtDue(h.at))}</span><span class="det">${esc(historyLine(h))}</span></span></li>`).join('');
+// The open card's history, read once the card is painted. Only the rows are replaced when it lands: the card is not
+// repainted, so a box being typed in and an open History stay as they are. Opening History while the read has failed
+// tries again and says so if it fails again.
+function showProjectHistory(p,main,say){
+ if(historyCurrent(p))return;
+ loadHistory(p).then(()=>{
+  const box=main.isConnected&&boardView==='projects/'+p.id?main.querySelector('.project-history ul'):null;
+  if(box)box.innerHTML=historyRowsHTML(historyOf(projectById(p.id)||p));
+ },e=>{if(say&&e.message!=='login'&&main.isConnected&&boardView==='projects/'+p.id)toast('The history could not load. '+(e.message||''));});
+}
 function historyLine(h){
  const who=h.actor==='cli'?'agent':h.actor==='import'?'import':'you';
  let d=h.detail;try{const o=JSON.parse(d);if(o&&typeof o==='object')d=Object.entries(o).map(([k,v])=>`${k}: ${typeof v==='string'?v:JSON.stringify(v)}`).join('; ');}catch{}
@@ -194,6 +228,8 @@ function bindProjectsView(main){
  const id=boardView?.startsWith('projects/')&&boardView!=='projects/scheduled'?boardView.slice(9):null;if(!id)return;
  const p=projectById(id);if(!p)return;
  const act=(body,msg)=>boardAct({...body,project:id,expected_revision:p.revision},msg);
+ showProjectHistory(p,main);
+ main.querySelector('.project-history')?.addEventListener('toggle',e=>{if(e.currentTarget.open)showProjectHistory(p,main,true);});
  main.querySelectorAll('[data-task]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;if(!await act({action:'task-update',task:cb.dataset.task,done:cb.checked},cb.checked?'Step done':'Step reopened'))cb.checked=!cb.checked;cb.disabled=false;});
  main.querySelectorAll('[data-task-more]').forEach(b=>b.onclick=()=>taskOptions(id,b.dataset.taskMore));
  // 1.124.2: a step or a note only adds to the card, so it goes with the current revision (the card is not repainted while
@@ -268,7 +304,7 @@ function projectOptions(id){
 // briefing, and New adds it to the first message of a project made with Start a project (1.107).
 const projectNote=id=>`(Pocket project ${id}; this conversation is linked to it. When the work reaches a stopping point, keep the card current: pocket-board update -p ${id} --summary "…" --next "…", pocket-board task done <step> -p ${id}, pocket-board note "…" -p ${id}. Record what finished means with pocket-board update -p ${id} --done-when "…", and a step with its check with pocket-board task add "…" --check "…" -p ${id}.)`;
 function projectBriefing(p){
- const open=p.tasks.filter(t=>!t.done),shown=open.slice(0,20),notes=p.history.filter(h=>h.action==='note').slice(-3),sessions=p.sessions.slice(-3);
+ const open=p.tasks.filter(t=>!t.done),shown=open.slice(0,20),notes=(historyOf(p)||[]).filter(h=>h.action==='note').slice(-3),sessions=p.sessions.slice(-3);
  const lines=[`Pick up the project "${p.name}" where it left off.`,''];
  if(p.summary)lines.push('Where we left off: '+p.summary);
  if(p.next)lines.push('Next step: '+p.next);
@@ -283,7 +319,15 @@ function projectBriefing(p){
  lines.push('',projectNote(p.id));
  return lines.join('\n');
 }
+// The briefing quotes the card's recent notes, so a card whose history is not here yet (started from the list) waits for it;
+// a failed read starts the conversation without the notes rather than not at all. Nothing starts if the user went
+// somewhere else, or was signed out, while it waited.
 function startProject(p){
+ if(historyCurrent(p))return startProjectNow(p);
+ const from=location.hash;
+ return loadHistory(p).then(()=>true,e=>e.message!=='login').then(go=>{if(go&&location.hash===from)startProjectNow(p);});
+}
+function startProjectNow(p){
  saveBriefing(projectBriefing(p));
  // 1.106: a Conductor project's start carries the mode and the lead per agent, so New offers Conductor or Solo without a fetch.
  writeLocal(newStartKeyOf(NEW_BASE),{project:p.id,projectName:p.name,cwd:p.directory||'',...(p.mode==='conductor'?conductorStartFields({mode:'conductor'}):{})});
