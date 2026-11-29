@@ -15,17 +15,21 @@ function agentViewTitle(id) {
 }
 function clearSpecialistRoster() {
   rosterSnapshot = null;
+  rosterRequest = null;
   rosterAt = 0;
 }
 async function loadSpecialistRoster(fresh = false) {
   if (rosterRequest) return rosterRequest;
   if (!fresh && rosterSnapshot && Date.now() - rosterAt < 8000) return rosterSnapshot;
-  rosterRequest = api('/specialists').then(data => {
-    rosterSnapshot = data;
-    rosterAt = Date.now();
+  const request = api('/specialists').then(data => {
+    if (rosterRequest === request) {
+      rosterSnapshot = data;
+      rosterAt = Date.now();
+    }
     return data;
-  }).finally(() => { rosterRequest = null; });
-  return rosterRequest;
+  }).finally(() => { if (rosterRequest === request) rosterRequest = null; });
+  rosterRequest = request;
+  return request;
 }
 async function discoverSpecialists() {
   try {
@@ -179,20 +183,28 @@ function agentRosterRow(p) {
 function paintAgentsRoster(main, roster) {
   const active = roster.agents.filter(p => !p.archived);
   const archived = roster.agents.filter(p => p.archived);
-  main.innerHTML = `<div class="specialist-head"><h2>Agent roster</h2><button class="chip primary" type="button" data-create-agent>${IC.plus}Create agent</button></div>
-    ${active.length ? `<ul class="specialist-list">${active.map(agentRosterRow).join('')}</ul>` : '<p class="specialist-note">Create an agent to give it a standing job and its own conversations.</p>'}
+  main.innerHTML = `<div class="specialist-head"><h2>Agent roster</h2>
+    ${roster.createBlocked ? '' : `<button class="chip primary" type="button" data-create-agent>${IC.plus}Create agent</button>`}</div>
+    ${roster.createBlocked ? `<p class="specialist-note specialist-notice">${esc(roster.createBlocked)}</p>` : ''}
+    ${active.length ? `<ul class="specialist-list">${active.map(agentRosterRow).join('')}</ul>` : !roster.createBlocked ? '<p class="specialist-note">Create an agent to give it a standing job and its own conversations.</p>' : ''}
     ${archived.length ? `<details class="specialist-details"><summary>Archived agents (${archived.length})</summary>
       <ul class="specialist-list">${archived.map(agentRosterRow).join('')}</ul></details>` : ''}`;
-  main.querySelector('[data-create-agent]').onclick = event => createSpecialist(roster, event.currentTarget);
+  const create = main.querySelector('[data-create-agent]');
+  if (create) create.onclick = event => createSpecialist(roster, event.currentTarget);
 }
 function paintAgentSettings(main, p, roster) {
   main.innerHTML = `<form class="specialist-form">${profileFields(p, roster)}${agentFormActions('Save settings')}</form>
     <div class="specialist-lifecycle"><button class="chip" type="button" data-archive-agent>${p.archived ? 'Restore agent' : 'Archive agent'}</button>
       <p class="specialist-note">${p.archived ? 'After restoring, resume any assignments you want to run again.' : 'Archiving pauses assignments and keeps conversations and run history.'}</p></div>`;
   const form = main.querySelector('form');
+  const original = new FormData(form);
   bindAgentModel(form, roster);
   bindAgentForm(form, async values => {
-    const { profile } = await agentPost(p.id, '/profile', await profileValues(values));
+    const patch = await profileValues(values);
+    for (const field of Object.keys(patch)) {
+      if (original.has(field) && values[field] === original.get(field)) delete patch[field];
+    }
+    const { profile } = await agentPost(p.id, '/profile', patch);
     clearSpecialistRoster();
     if (form.isConnected) {
       paintAgentIdentity(main.closest('#specialists-main'), profile);
@@ -296,6 +308,7 @@ async function renderSpecialists(id = '', view = 'chat') {
     main.querySelector('p').textContent = error.message;
     main.querySelector('button').onclick = () => renderSpecialists(id, view);
   }
+  if (main.isConnected && document.activeElement === document.body) main.focus({ preventScroll: true });
   return main;
 }
 
@@ -412,7 +425,8 @@ function agentTimeFields(draft) {
   const zones = new Set([timeZone, agentLocalZone(), 'UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]);
   let next;
   try {
-    if (draft.next && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.next)) next = draft.next;
+    const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d{1,3})?)?$/.exec(draft.next || '');
+    if (local) next = local[1] + 'T' + local[2];
     else next = agentWallTime(draft.next ? new Date(draft.next) : new Date(Date.now() + 86400000), timeZone);
   } catch { next = ''; }
   return `<div class="specialist-fields">
@@ -428,7 +442,7 @@ function agentScheduleFields(draft) {
       <label class="voice-field">Inbox Watch entry<select name="eventKind">${Object.entries(agentInboxKinds)
         .map(([key, label]) => agentOption(key, label, draft.eventKind)).join('')}</select></label>
       <label class="voice-field">Words in the entry title<input name="eventMatch" required maxlength="160" value="${esc(draft.eventMatch || '')}"></label>
-      <p class="specialist-note">The title must contain these words in this order.</p>
+      <p class="specialist-note">Matches the exact phrase in the title, ignoring case.</p>
     </fieldset>`;
 }
 async function openAgentAssignment(draft = {}, source = null, trigger = document.activeElement) {
@@ -533,7 +547,10 @@ function agentWhen(value, timeZone) {
 }
 const agentTaskName = item => item.type === 'seo' || item.keywords ? item.keywords.join(', ') : item.task;
 function assignmentState(a) {
-  if (a.held) return (a.paused ? 'Paused · ' : 'Waiting · ') + a.held;
+  const held = { paused: 'Pause all is on', busy: 'Another run is in progress', plan_ceiling: 'Plan ceiling reached',
+    daily_limit: 'Daily limit reached', attended_only: 'This engine requires a person to send each message',
+  };
+  if (a.held) return (a.paused ? 'Paused · ' : 'Waiting · ') + (held[a.held] || a.held);
   if (a.paused) return 'Paused';
   if (a.repeat === 'inbox') return 'Waiting for a matching Inbox Watch entry';
   if (a.next) {

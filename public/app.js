@@ -4916,7 +4916,7 @@ async function route() {
     const view = Object.hasOwn(agentSections, params.view) ? params.view : 'chat';
     const draft = params.assign === '1' ? { ...params, agent: params.agent || id } : null;
     const agent = id || (params.view === 'assignments' && !draft ? samId : '');
-    if (draft) history.replaceState(history.state, '', agent ? agentHref(agent, view) : agentsHome);
+    if (draft || (agent && !id)) history.replaceState(history.state, '', agent ? agentHref(agent, view) : agentsHome);
     const main = await renderSpecialists(agent, view);
     if (draft && main?.isConnected) await openAgentAssignment(draft, draft.source).catch(e => toast(e.message));
     return;

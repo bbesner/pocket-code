@@ -2669,6 +2669,7 @@ a.job-run:hover { background: var(--raised); }
 .specialist-identity { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
 .specialist-avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--raised); }
 span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; font-weight: 650; line-height: 1; overflow: hidden; }
+.specialist-notice { margin-bottom: 14px; }
 .specialist-note { color: var(--dim); font-size: 0.875rem; overflow-wrap: anywhere; }
 .specialist-note a, .specialist-run a, .specialist-details a { color: var(--clay); }
 .specialist-list { list-style: none; padding: 0; border-top: 1px solid var(--line); }
@@ -2723,6 +2724,7 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .specialist-assignment > .specialist-actions:not(:empty) { margin-top: 12px; }
 .specialist-run-list { list-style: none; padding: 0; margin-top: 8px; }
 .specialist-run-list .specialist-run { padding: 0; }
+.specialist-run > a, [data-specialist-source] li > a { display: inline-flex; align-items: center; min-height: 44px; }
 .specialist-run[data-run-status="failed"] > a { color: var(--err); }
 .specialist-run[data-run-status="needs_you"] > a { color: var(--warn); }
 .specialist-run[data-run-status="done"] > a { color: var(--ok); }

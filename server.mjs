@@ -3176,7 +3176,7 @@ app.post('/api/logout/everywhere', ownPageJson, requireAuth, (_req, res) => {
 
 // 1.20.1: a signed-out browser asks this first; answering 200 { ok: false } keeps the console free of a 401 error.
 // 1.73.3: signed out, the reply names only the mode (the sign-in page says Pocket Assistant or Pocket Code); which modules are on is for the owner.
-app.get('/api/me', async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), ...(specialistsOn() ? { specialists: true } : {}) } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
+app.get('/api/me', async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn() } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
 
 // One list, both providers. Codex threads carry their own recency and titles, so the
 // merge is just a sort — pins still float, and a Codex failure never costs the Claude
@@ -7931,6 +7931,7 @@ function specialistRuns(agentId, id) {
 const specialistEngines = () => Object.keys(ENGINES).filter(e =>
   e === 'claude' ? claudeInstalled() : e === 'antigravity' ? acpOn(e) : jobEngineOn(e));
 const specialistDefaultEngine = () => specialistEngines()[0];
+const specialistCreateBlock = () => LOCK_CWD ? 'This installation pins conversations to one folder. Creating another agent requires a separate workspace.' : null;
 function profileView(agent) {
   return { ...agent.profile, id: agent.id, archived: agent.archived, assignmentTypes: specialistTypes(agent.id) };
 }
@@ -7942,7 +7943,7 @@ app.get('/api/specialists', requireAuth, (req, res) => {
     agentId: agent.id, name: agent.profile.name, assignment: visibleAssignment(agent.id, a, 1) }))) : [];
   const activeRuns = specialistStore ? jobActive().filter(r => specialistJobKey(r.keyId)).length : 0;
   res.json({ enabled: specialistsOn(), ...(source ? {} : { agents: agents.map(profileView) }), sourceAssignments, activeRuns,
-    engines: specialistEngines(), defaultEngine: specialistDefaultEngine() });
+    engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), createBlocked: specialistCreateBlock() });
 });
 function getSpecialist(req, res, next) {
   req.specialist = specialistStore.get(req.params.agent);
@@ -8006,12 +8007,15 @@ function readSpecialistProfile(input, existing) {
   validateModel(engine, profile.model || undefined);
   if (engine === 'claude' && profile.model && profile.model !== 'default' && !MODELS.has(profile.model))
     throw Error('Choose a model from the Claude model menu.');
-  if (profile.effort && !(engine === 'codex' ? CODEX_EFFORTS : EFFORTS).has(profile.effort))
+  // ACP runtimes negotiate their own model-specific reasoning levels at session start.
+  const efforts = engine === 'codex' ? CODEX_EFFORTS : engine === 'claude' ? EFFORTS : null;
+  if (profile.effort && efforts && !efforts.has(profile.effort))
     throw Error('Choose a reasoning level supported by this engine.');
   return profile;
 }
 app.post('/api/specialists', requireAuth, ownerControl, specialistGate, (req, res) => {
   try {
+    if (specialistCreateBlock()) return res.status(409).json({ error: specialistCreateBlock() });
     const agent = specialistStore.create(readSpecialistProfile(req.body));
     res.status(201).json({ id: agent.id, profile: profileView(agent) });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
@@ -8096,7 +8100,8 @@ function receiveSpecialistEvents() {
   inboxStore.acknowledgeAgentEvents(events.length);
 }
 const specialistStarting = new Set();
-const specialistInstallSlots = Math.max(1, Math.floor(Number(process.env.POCKET_SPECIALIST_INSTALL_SLOTS) || 4));
+const slotSetting = Number(process.env.POCKET_SPECIALIST_INSTALL_SLOTS);
+const specialistInstallSlots = Number.isSafeInteger(slotSetting) && slotSetting > 0 ? slotSetting : 4;
 function specialistReportingTools(profile) {
   if (profile.id !== SAM) return '';
   const reader = path.join(import.meta.dirname, 'scripts', 'pocket-seo-performance.mjs');
@@ -8138,10 +8143,17 @@ async function runSpecialist(agentId, id, manual) {
   const occurrence = event ? 'inbox:' + event.id : due ? scheduled : randomUUID();
   if (specialistStarting.has(keyId) || jobActive(keyId).length) throw Error('This assignment already has a run in progress.');
   const update = change => changeAssignment(agentId, id, change);
-  if (timed && jobStore.runsFor(keyId).some(r => r.idempotencyKey === occurrence &&
-    !(r.outcome === 'not_started' && r.specialistPhase === 'reserved'))) {
-    update(x => consumeOccurrence(x, event, scheduled));
-    return;
+  const prior = timed && jobStore.runsFor(keyId).find(r => r.idempotencyKey === occurrence &&
+    !(r.outcome === 'not_started' && r.specialistPhase === 'reserved'));
+  if (prior) {
+    update(x => {
+      consumeOccurrence(x, event, scheduled);
+      if (prior.outcome === 'not_started') {
+        x.paused = true;
+        x.held = 'Start could not be confirmed. Review the last run before resuming.';
+      }
+    });
+    return prior.conversation;
   }
   const active = jobActive().filter(r => specialistJobKey(r.keyId));
   const prefix = specialistKey(agentId, '');

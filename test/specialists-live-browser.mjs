@@ -104,6 +104,10 @@ try {
   await shot('roster-desktop');
   await page.click('[data-create-agent]');
   assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.sheet-close')));
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.specialist-sheet [type="submit"]')));
   await close();
   assert.ok(await page.evaluate(() => document.activeElement.matches('[data-create-agent]')));
   await page.click('[data-create-agent]');
@@ -209,6 +213,20 @@ try {
   await page.click(assignment + ' [data-agent-action="pause"]');
   await waitForText(assignment, 'Paused');
   assert.equal((await call(agentApi)).assignments[0].runs.length, 1);
+  await page.click(assignment + ' [data-agent-action="resume"]');
+  await page.waitForSelector(assignment + ' [data-agent-action="run"]:enabled');
+  await page.click(assignment + ' [data-agent-action="run"]');
+  await waitForText(assignment, 'Completed');
+  assert.equal((await call(agentApi)).assignments[0].runs.length, 2);
+  await page.click('[data-agent-assign]');
+  await page.waitForSelector(dialog + ' [name=task]', { visible: true });
+  await fill(dialog + ' [name=task]', 'Check inventory counts each morning.');
+  await page.select(dialog + ' [name=repeat]', 'daily');
+  await page.select(dialog + ' [name=timeZone]', 'America/Chicago');
+  await page.click(dialog + ' [type=submit]');
+  await page.waitForSelector(dialog, { hidden: true });
+  await waitForText('[data-agent-rows]', 'America/Chicago');
+  assert.equal((await call(agentApi)).assignments[1].repeat, 'daily');
   await page.click('a[href$="view=history"]');
   await waitForText('[data-agent-rows]', 'What are you working on?');
   await waitForText('[data-agent-rows]', 'Audit the inventory fixture');
@@ -233,6 +251,9 @@ try {
   assert.equal(await valueOf(dialog + ' [name=keywords]'), 'network camera');
   assert.equal(await valueOf(dialog + ' [name=agent]'), 'sam-seo');
   await close();
+  await go('#/agents?view=assignments');
+  await waitForText('[data-agent-name]', 'Sam');
+  assert.equal(new URL(page.url()).hash, '#/agents/sam-seo?view=assignments');
 
   await go(agentRoute + '?view=settings');
   await page.waitForSelector('[data-archive-agent]');
