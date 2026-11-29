@@ -7768,7 +7768,7 @@ app.get('/api/specialists/sam', requireAuth, specialistGate, (_req,res) => {
 // Explicit choices use the same validation as a normal send; a later install-wide
 // restriction also applies to previously saved agent and assignment preferences.
 function specialistMode(override, saved) {
-  if (override) return approvalMode(override, DEFAULT_APPROVAL_MODE, ALLOW_FULL_ACCESS);
+  if (override != null && override !== '') return approvalMode(override, DEFAULT_APPROVAL_MODE, ALLOW_FULL_ACCESS);
   return approvalMode(saved === 'full' && !ALLOW_FULL_ACCESS ? 'review' : saved || undefined, DEFAULT_APPROVAL_MODE, ALLOW_FULL_ACCESS);
 }
 app.post('/api/specialists/sam/profile',requireAuth,ownerControl,specialistGate,(req,res)=>{
@@ -7776,7 +7776,7 @@ app.post('/api/specialists/sam/profile',requireAuth,ownerControl,specialistGate,
     const profile=cleanProfile(req.body);
     const previous=specialistStore.state.profile.approvalMode;
     if (req.body.approvalMode === undefined && previous) profile.approvalMode=previous;
-    else if (req.body.approvalMode) profile.approvalMode=specialistMode(req.body.approvalMode);
+    else if (req.body.approvalMode != null && req.body.approvalMode !== '') profile.approvalMode=specialistMode(req.body.approvalMode);
     if (!jobEngineOn(profile.engine)) throw Error('This engine is unavailable.');
     validateModel(profile.engine,profile.model || undefined);
     specialistStore.update(s=>{s.profile=profile;});
@@ -7806,7 +7806,7 @@ app.post('/api/specialists/sam/chat',requireAuth,ownerControl,specialistGate,own
 }));
 app.post('/api/specialists/sam/assignments',requireAuth,ownerControl,specialistGate,(req,res)=>{
   let item;
-  try{item=newAssignment(req.body); if (req.body.approvalMode) item.approvalMode=specialistMode(req.body.approvalMode);}catch(e){return res.status(e.status || 400).json({error:e.message});}
+  try{item=newAssignment(req.body); if (req.body.approvalMode != null && req.body.approvalMode !== '') item.approvalMode=specialistMode(req.body.approvalMode);}catch(e){return res.status(e.status || 400).json({error:e.message});}
   if(specialistStore.state.assignments.length>=100)return res.status(409).json({error:'The pilot holds up to 100 assignments.'});
   specialistStore.update(s=>s.assignments.push(item));
   res.status(201).json({id:item.id});
@@ -7879,7 +7879,7 @@ app.post('/api/specialists/sam/assignments/:id',requireAuth,ownerControl,special
   if(!['pause','resume','reschedule'].includes(action))return res.status(400).json({error:'Unknown action.'});
   let newMode;
   if(action==='reschedule' && Object.hasOwn(req.body,'approvalMode')){
-    try { newMode=req.body.approvalMode ? specialistMode(req.body.approvalMode) : null; }
+    try { newMode=req.body.approvalMode == null || req.body.approvalMode === '' ? null : specialistMode(req.body.approvalMode); }
     catch(e){return res.status(e.status || 400).json({error:e.message});}
   }
   const due=Date.parse(req.body.next);

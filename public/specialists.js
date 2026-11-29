@@ -304,6 +304,7 @@ async function refreshSamView() {
   );
 }
 async function renderSam() {
+  if (!samSnapshot) await loadSam().catch(() => {});
   Voice.onLeave?.();
   const col =
     '<header class="bar"><a class="icon" href="#/" aria-label="Back to conversations">' +

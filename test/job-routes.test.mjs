@@ -847,7 +847,7 @@ test('SEO specialist keeps chat available while a separate assignment is running
       await page.waitForSelector('.sam-form input[name="property"]');
       assert.equal(await page.$eval('input[name="property"]',el=>el.value),'sc-domain:example.com');
       assert.equal(await page.$eval('textarea[name="keywords"]',el=>el.value),'network camera');
-      assert.equal(await page.$eval('.sam-form select[name="approvalMode"]',el=>el.closest('.sheet') ? el.value : document.querySelector('.sheet [name=approvalMode]').value),'full');
+      assert.equal(await page.$eval('.sheet select[name="approvalMode"]',el=>el.value),'full');
       assert.deepEqual(errors,[]);
     }finally{await browser.close();}
   }
@@ -909,6 +909,17 @@ test('Sam respects explicit conversation permissions, agent settings, and the in
   const again=await h.call(action,{action:'run'});
   await h.idle(again.body.conversation);
   assert.equal(h.claudeCalls().find(c=>c.id===again.body.conversation)?.permissionMode,'default');
+
+  assert.equal((await h.call(root+'/profile',{...profile,engine:'codex',approvalMode:'full'})).status,200);
+  const cx=await h.call(root+'/chat',{text:'Review this discussion',approvalMode:'review'});
+  await h.idle(cx.body.id);
+  const threads=()=>h.lines(path.join(h.dir,'calls.threads')).filter(c=>c.method==='thread/start');
+  assert.equal(threads().at(-1).approvalPolicy,'untrusted');
+  const cxAssignment=await h.call(root+'/assignments',assignment);
+  const cxRun=await h.call(root+'/assignments/'+cxAssignment.body.id,{action:'run'});
+  await h.idle(cxRun.body.conversation);
+  assert.equal(threads().at(-1).sandbox,'danger-full-access');
+  assert.equal(threads().at(-1).approvalPolicy,'never');
 
   const locked=await boot(t,19645,{env:{POCKET_SPECIALISTS:'1',POCKET_ALLOW_FULL_ACCESS:'0'}});
   assert.equal((await locked.call(root+'/profile',{...profile,approvalMode:'full'})).status,403);
