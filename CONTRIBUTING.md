@@ -65,10 +65,17 @@ replaces the first one's token and the commands stop working against it.
 
 ## Automated checks
 
-The GitHub Actions workflow runs on pull requests and pushes to main using a Linux
-runner, Node 22 and the runner's Chrome. It checks release metadata and local Markdown
+The GitHub Actions workflow runs on pull requests and pushes to main using Linux
+runners, Node 22 and the runner's Chrome. It checks release metadata and local Markdown
 links, runs the repository tests, and executes the browser suite including axe scans.
 Browser evidence is retained as a short-lived CI artifact. Fixtures must remain synthetic.
+
+The parts run side by side on separate runners, so a change waits for the slowest part and
+not for the sum: release metadata with the manual and Inbox Watch checks, the repository
+tests in four shards (`POCKET_TEST_SHARD=2/4 npm test` runs one of them), and the browser
+suite in two (`npm run test:browser:app` and `npm run test:browser:live`; `npm run
+test:browser` still runs both). `validate` is the one result to read. It passes only when
+every part passed. A new browser script goes into `test:browser:live` in `package.json`.
 
 The workflow follows GitHub's [Node.js CI guidance](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs);
 Chrome availability comes from the [Ubuntu runner image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md).

@@ -45,8 +45,10 @@
   "scripts": {
     "start": "node server.mjs",
     "init": "node scripts/pocket-init.mjs",
-    "test": "POCKET_SKILLS=0 node --test test/*.test.mjs",
-    "test:browser": "node test/browser.mjs && node test/acp-browser.mjs && node test/antigravity-browser.mjs && node test/automation-live-browser.mjs && node test/checkback-live-browser.mjs && node test/jobkeys-live-browser.mjs && node test/jobrequest-live-browser.mjs && node test/approval-push-live-browser.mjs && node test/decision-background-live-browser.mjs",
+    "test": "POCKET_SKILLS=0 node --test ${POCKET_TEST_SHARD:+--test-shard=$POCKET_TEST_SHARD} test/*.test.mjs",
+    "test:browser": "npm run -s test:browser:app && npm run -s test:browser:live",
+    "test:browser:app": "node test/browser.mjs",
+    "test:browser:live": "node test/acp-browser.mjs && node test/antigravity-browser.mjs && node test/automation-live-browser.mjs && node test/checkback-live-browser.mjs && node test/jobkeys-live-browser.mjs && node test/jobrequest-live-browser.mjs && node test/approval-push-live-browser.mjs && node test/decision-background-live-browser.mjs",
     "vendor": "node scripts/vendor.mjs",
     "check:release": "node scripts/check-release.mjs",
     "check:manual": "node scripts/check-manual.mjs"

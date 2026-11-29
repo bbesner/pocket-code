@@ -13,10 +13,13 @@ concurrency:
   group: pocket-checks-${{ github.ref }}
   cancel-in-progress: true
 
+# The checks run side by side on separate runners, so a change waits for the slowest part and not for the sum.
+# `validate` at the end is the one result to read: it passes only when every part passed.
 jobs:
-  validate:
+  metadata:
+    name: release metadata, manual, Inbox Watch
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -30,7 +33,6 @@ jobs:
       - name: Manual pages whose sources this change touched
         if: github.event_name == 'pull_request'
         run: node scripts/check-manual.mjs --base "origin/${{ github.base_ref }}" --github
-      - run: npm test
       - run: python3 inbox-watch/tests/test_schedule.py
       - run: python3 inbox-watch/tests/test_connector.py
       - run: python3 inbox-watch/tests/test_label.py
@@ -38,18 +40,67 @@ jobs:
       - run: python3 inbox-watch/tests/test_delivery.py
       - run: python3 inbox-watch/tests/test_archive.py
       - run: python3 inbox-watch/tests/test_list.py
+
+  unit:
+    name: tests (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # Node deals the test files out by position, so the four shards together run every file exactly once.
+      - run: npm test
+        env:
+          POCKET_TEST_SHARD: ${{ matrix.shard }}/4
+
+  browser:
+    name: browser (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app, live]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
       - name: Browser and accessibility tests
         shell: bash
         run: |
           export PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)"
           test -x "$PUPPETEER_EXECUTABLE_PATH"
           export POCKET_SCREENSHOTS="$RUNNER_TEMP/pocket-browser"
-          npm run test:browser
+          npm run test:browser:${{ matrix.part }}
       - name: Browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pocket-browser-evidence
+          name: pocket-browser-evidence-${{ matrix.part }}
           path: ${{ runner.temp }}/pocket-browser
           if-no-files-found: ignore
           retention-days: 7
+
+  validate:
+    needs: [metadata, unit, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "metadata, tests, browser: $RESULTS"
+          for r in $RESULTS; do test "$r" = success; done
