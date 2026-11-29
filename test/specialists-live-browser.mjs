@@ -144,6 +144,8 @@ try {
     const session = await call('/session/' + id);
     return !session.active && session.messages.some(message => message.role === 'assistant');
   }, 'source fixture conversation to settle');
+  // Pocket omits scratch conversations from its source list unless the owner pins them.
+  for (const id of [source, other]) await call('/session/' + id + '/pin', { pinned: true });
   await go('#/chat/' + source);
   await page.waitForSelector('#msgs a[href*="assign=1"]', { visible: true });
   await page.evaluate(source => setPrefs(source, { ...getPrefs(source), approvalMode: 'full', approvalModeSource: 'user' }), source);
