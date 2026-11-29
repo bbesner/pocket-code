@@ -2660,3 +2660,15 @@ a.job-run:hover { background: var(--raised); }
 .vault-who.who-owner::before { border-radius: 2px; }
 .list-filter-head { margin: 0; padding: 12px 14px 4px; font-size: 13px; font-weight: 600; color: var(--dim); }
 .vault-filter-sheet > .primary { margin-top: 10px; }
+
+#sam-main { max-width: 54rem; padding: 1rem; }
+.sam-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .8rem; }
+.sam-actions [aria-pressed=true] { font-weight: 700; text-decoration: underline; }
+.sam-form label { display: grid; gap: .35rem; margin-block: .75rem; }
+.sam-form input,.sam-form select,.sam-form textarea { width: 100%; font: inherit; }
+.sam-assignment { padding-block: .8rem; border-top: 1px solid var(--line); overflow-wrap:anywhere; }
+#sam-main li { margin-block: .5rem; }
+.sam-thread { display:block; width:100%; height:min(58dvh,40rem); border:0; margin-top:.6rem; }
+
+.sam-avatar { width:2rem;height:2rem;object-fit:cover;border-radius:50%;vertical-align:middle; }
+.sam-form input[type=checkbox] { width:auto;justify-self:start; }

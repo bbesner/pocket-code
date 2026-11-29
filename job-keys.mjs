@@ -153,7 +153,7 @@ export class JobKeyStore {
   // A change is computed on copies, written, and installed only once the file holds it; a failed write changes nothing.
   commit(keys, runs, proposals = this.proposals) {
     const now = this.now(), keep = Math.max(KEEP.minMs, Number(this.keepMs()) || 0), ids = new Set(keys.map(k => k.id));
-    const finished = runs.filter(r => !ACTIVE.has(r.status) && ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)
+    const finished = runs.filter(r => !ACTIVE.has(r.status) && (r.keyId.startsWith('sam:') || (ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)))
       .reverse().sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, KEEP.runs); // a tie keeps the later start
     const kept = new Set(finished);
     const next = runs.filter(r => ACTIVE.has(r.status) || kept.has(r));

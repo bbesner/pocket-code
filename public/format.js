@@ -5,6 +5,7 @@ const PocketFormat = (() => {
   const imageFile = p => /\.(png|jpe?g|gif|webp)$/i.test(p);
   function href(value, sessionId) {
     const v = String(value || '').trim();
+    if (v.startsWith('/#/agents?') && v.length <= 4000 && new URLSearchParams(v.slice(v.indexOf('?') + 1)).get('assign') === '1') return v;
     if (/^https?:\/\//i.test(v)) {
       try { const u = new URL(v); return ['http:','https:'].includes(u.protocol) && !u.username && !u.password ? u.href : null; } catch { return null; }
     }

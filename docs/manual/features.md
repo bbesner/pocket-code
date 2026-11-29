@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.127.2
+checked: 1.128.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
 -->
 # Feature reference
@@ -648,3 +648,5 @@ Pocket sets two variables for the agents it starts: `POCKET_SESSION_ID` (the con
 **Unattended work.** Replies that start without you: check-backs, job runs, queued messages, retries and coordination wakes. Controlled by **Settings → Unattended work**.
 
 **Vault.** The encrypted store of credentials that agents use by name.
+
+The optional [named SEO agent pilot](automation.md#named-seo-agent-pilot) runs keyword checks alongside an independent chat and shows each assignment and its history in Agents.

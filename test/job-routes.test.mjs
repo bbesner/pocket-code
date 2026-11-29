@@ -800,3 +800,83 @@ test('1.124.4: a run whose reply started is answered as started when saving it a
   const more = await s.job(secret, { data: 'and now?', conversation: first.body.conversation, wait: 20 });
   assert.equal(more.body.status, 'done', 'the conversation is the key\'s: ' + JSON.stringify(more.body));
 });
+
+test('SEO specialist keeps chat available while a separate assignment is running',async t=>{
+  const h=await boot(t,19642,{env:{POCKET_SPECIALISTS:'1'}});
+  const root='/specialists/sam';
+  assert.equal((await h.call(root)).body.profile.name,'Sam');
+  const added=await h.call(root+'/assignments',{property:'https://example.com/',keywords:'poe camera',next:new Date(Date.now()+3600000).toISOString(),repeat:'once'});
+  assert.equal(added.status,201,JSON.stringify(added.body));
+  const action=root+'/assignments/'+added.body.id;
+  if(process.env.POCKET_SPECIALIST_BROWSER){
+    const {default:puppeteer}=await import('puppeteer-core');
+    const browser=await puppeteer.launch({executablePath:'/opt/google/chrome/chrome',headless:true,args:['--no-sandbox']});
+    try {
+      const page=await browser.newPage(), origin='http://127.0.0.1:19642';
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.setCookie({name:'pc_auth',value:h.cookie.slice('pc_auth='.length),url:origin});
+      for(const width of [1440,390]){
+        await page.setViewport({width,height:844});
+        await page.goto(origin+'/#/agents');
+        await page.waitForSelector('[data-sam-duty]');
+        await page.waitForFunction(()=>document.querySelector('[data-sam-duty]')?.textContent.includes('optimization'));
+        await page.click('[data-sam-section="Assignments"]');
+        await page.waitForSelector('[data-action="run"]');
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await page.screenshot({path:path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.png')});
+        const snapshot=await page.evaluate(()=>{
+          const tree=document.documentElement.cloneNode(true);
+          tree.querySelectorAll('script').forEach(el=>el.remove());
+          return tree.outerHTML;
+        });
+        fs.writeFileSync(path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.html'),snapshot);
+      }
+      // Exercise the actual Markdown sanitizer and delegated click handler on a source message.
+      await page.evaluate(()=>{
+        const box=document.createElement('div');box.className='msgs';box.id='msgs';
+        box.innerHTML=PocketFormat.render('[Ask Sam](/#/agents?assign=1&property=sc-domain%3Aexample.com&keywords=network%20camera)');
+        document.querySelector('#sam-main').append(box);
+        box.querySelector('a').click();
+      });
+      await page.waitForSelector('.sam-form input[name="property"]');
+      assert.equal(await page.$eval('input[name="property"]',el=>el.value),'sc-domain:example.com');
+      assert.equal(await page.$eval('textarea[name="keywords"]',el=>el.value),'network camera');
+      assert.deepEqual(errors,[]);
+    }finally{await browser.close();}
+  }
+  fs.writeFileSync(path.join(h.dir,'hang'),'1');
+  const bg=await h.call(action,{action:'run'});
+  assert.equal(bg.status,200,JSON.stringify(bg.body));
+  await h.until(async()=>(await h.call(root)).body.assignments[0].runs[0]?.status==='working');
+  assert.equal((await h.call(action,{action:'run'})).status,409);
+  fs.unlinkSync(path.join(h.dir,'hang'));
+  const chat=await h.call(root+'/chat',{text:'What is the active assignment?',clientMessageId:'specialist-chat-test-001'});
+  assert.equal(chat.status,202,JSON.stringify(chat.body));
+  assert.notEqual(chat.body.id,bg.body.conversation);
+  assert.equal((await h.call(root)).body.chats[0].id,chat.body.id);
+  await h.call('/session/'+bg.body.conversation+'/stop',{});
+  await h.until(async()=>(await h.call(root)).body.assignments[0].runs[0]?.status==='failed');
+  await h.call('/pause',{});
+  assert.equal((await h.call(action,{action:'run'})).status,409);
+  assert.match((await h.call(root)).body.assignments[0].held,/paused/);
+});
+
+test('due specialist assignment runs once through the unattended gate and persists its result',async t=>{
+  const h=await boot(t,19643,{env:{POCKET_SPECIALISTS:'1',POCKET_SPECIALIST_TICK_MS:'120'}});
+  const root='/specialists/sam';
+  await h.call('/pause',{});
+  const next=new Date(Date.now()+200).toISOString();
+  const created=await h.call(root+'/assignments',{property:'sc-domain:example.com',keywords:'network camera',repeat:'once',next});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  await h.until(async()=>(await h.call(root)).body.assignments[0].held==='paused');
+  assert.equal((await h.call(root)).body.assignments[0].runs.length,0);
+  await h.call('/resume',{});
+  await h.until(async()=>(await h.call(root)).body.assignments[0].runs[0]?.status==='done');
+  await sleep(250);
+  const a=(await h.call(root)).body.assignments[0];
+  assert.equal(a.runs.length,1);
+  assert.equal(a.next,null);
+  assert.ok(a.runs[0].conversation);
+  assert.equal(a.runs[0].engine,'claude');
+  assert.ok(fs.existsSync(path.join(h.data,'specialists.json')));
+});

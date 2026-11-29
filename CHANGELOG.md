@@ -3,9 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.127.3] — 2026-11-29 · build 241
+## [1.128.1] — 2026-11-29 · build 242
 
 The conversation usage panel shows the active agent’s limits. Gemini conversations show the weekly and five-hour usage that Antigravity reports for the model’s quota group, or an explanation when it is unavailable.
+
+## [1.128.0] — 2026-11-29 · build 241
+
+- Opt-in SEO specialist pilot. Keep discussing the work while separate Search Console assignments run. See the assignment, next check and run history from Agents.
 
 ## [1.127.2] — 2026-11-28 · build 240
 
