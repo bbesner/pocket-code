@@ -1,433 +1,714 @@
-// The named SEO pilot. The open assignment lives on the server even after this view closes.
-let specialistRoster=null;
-async function discoverSpecialists(){
-  if(!specialistRoster){
-    specialistRoster=api('/specialists').then(r=>Array.isArray(r.agents)?r.agents:[]).catch(()=>{specialistRoster=null;return [];});
-  }
-  const agents=await specialistRoster;
-  return agents.some(a=>a.id==='sam-seo');
+const specialistsOn = () => Boolean(window.pocketFeatures?.specialists);
+const agentsHome = '#/agents';
+const samId = 'sam-seo';
+const agentHref = (id, view = 'chat') => agentsHome + '/' + encodeURIComponent(id) +
+  (view === 'chat' ? '' : '?view=' + view);
+const agentPath = id => '/specialists/' + encodeURIComponent(id);
+const specialistPost = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
+const agentPost = (id, path, body) => specialistPost(agentPath(id) + path, body);
+const agentSections = { chat: 'Chat', assignments: 'Assignments', history: 'History', settings: 'Settings' };
+
+let rosterSnapshot, rosterRequest, rosterAt = 0;
+function agentViewTitle(id) {
+  return rosterSnapshot?.agents.find(profile => profile.id === id)?.name
+    || openSessions.find(tab => tab.id === 'agents/' + id)?.title || 'Agent';
 }
-const samOn = () => Boolean(window.pocketFeatures?.specialists);
-const samPath = '/specialists/sam';
-const samHome = '#/agents';
-const samPost = (path, body) => api(samPath + path, { method: 'POST', body: JSON.stringify(body) });
-let samSnapshot = null,
-  samRefresh = null,
-  samSection = 'Chat';
-const samUrl = (id) => '#/chat/' + encodeURIComponent(id);
-const samWhen = (date) =>
-  date
-    ? new Date(date).toLocaleString([], {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      })
-    : 'Finished';
-const samStatus = (run) =>
-  ({ working: 'Working in background', needs_you: 'Needs your input', done: 'Finished', failed: 'Failed' })[
-    run.status
-  ] || run.status;
-function activeSamRuns(data) {
-  return data.assignments.flatMap((a) => a.runs.filter((r) => ['working', 'needs_you'].includes(r.status)));
+function clearSpecialistRoster() {
+  rosterSnapshot = null;
+  rosterRequest = null;
+  rosterAt = 0;
 }
-function samBadge(data) {
-  const runs = activeSamRuns(data);
-  document.querySelectorAll('[data-sam-badge]').forEach((el) => {
-    el.hidden = !runs.length;
-    el.textContent = String(runs.length);
-    el.title = runs.length + ' active background runs';
-    el.parentElement.setAttribute('aria-label', runs.length ? 'Agents · ' + el.title : 'Agents');
-  });
+async function loadSpecialistRoster(fresh = false) {
+  if (rosterRequest) return rosterRequest;
+  if (!fresh && rosterSnapshot && Date.now() - rosterAt < 8000) return rosterSnapshot;
+  const request = api('/specialists').then(data => {
+    if (rosterRequest === request) {
+      rosterSnapshot = data;
+      rosterAt = Date.now();
+    }
+    return data;
+  }).finally(() => { if (rosterRequest === request) rosterRequest = null; });
+  rosterRequest = request;
+  return request;
 }
-async function loadSam() {
-  if (!samOn()) return null;
-  if (!samRefresh)
-    samRefresh = api(samPath)
-      .then((data) => {
-        samSnapshot = data;
-        samBadge(data);
-        paintSourceAssignments(data);
-        return data;
-      })
-      .finally(() => {
-        samRefresh = null;
-      });
-  return samRefresh;
+async function discoverSpecialists() {
+  try {
+    const { agents, enabled } = await loadSpecialistRoster();
+    return enabled ?? Boolean(agents?.length);
+  } catch { return false; }
 }
-function samForm(title, fields, submit, save) {
-  const scrim = document.createElement('div'),
-    sh = document.createElement('div');
+
+function agentAvatar(p) {
+  return p.avatarImage
+    ? `<img class="specialist-avatar" alt="" src="${esc(p.avatarImage)}">`
+    : `<span class="specialist-avatar" aria-hidden="true">${esc(p.avatar)}</span>`;
+}
+function agentOption(value, label, selected) {
+  return `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(label)}</option>`;
+}
+function agentPermissions(selected, inherited, label) {
+  const mode = nextApprovalMode({ approvalMode: inherited });
+  const saved = selected === 'full' && !approvalPolicy.allowFullAccess ? 'review' : selected;
+  const choices = [['', label + ' · ' + permissionLabel(mode)], ['review', permissionLabel('review')]];
+  if (approvalPolicy.allowFullAccess) choices.push(['full', permissionLabel('full')]);
+  return `<label class="voice-field">Permissions<select name="approvalMode">${choices.map(([value, name]) =>
+    agentOption(value, name, saved)).join('')}</select></label>`;
+}
+function agentSheet(title, body, trigger) {
+  const scrim = document.createElement('div');
+  const element = document.createElement('div');
   scrim.className = 'scrim';
-  sh.className = 'sheet';
-  sh.innerHTML =
-    '<h2>' +
-    esc(title) +
-    '</h2><form class="sam-form">' +
-    fields +
-    '<p role="alert"></p><button class="chip" type="button" data-close>Cancel</button> <button class="chip primary" type="submit">' +
-    esc(submit) +
-    '</button></form>';
-  mountSheet(scrim, sh);
-  sh.querySelector('[data-close]').onclick = () => closeCurrentSheet?.();
-  const form = sh.querySelector('form');
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = form.querySelector('[type=submit]');
-    btn.disabled = true;
+  element.className = 'sheet specialist-sheet';
+  element.innerHTML = `<h2>${esc(title)}</h2>${body}`;
+  const close = mountSheet(scrim, element, trigger);
+  return { element, close };
+}
+function agentFormActions(submit, cancel = false) {
+  return `<p class="specialist-error" role="alert"></p><div class="specialist-actions">${cancel
+    ? '<button class="chip" type="button" data-agent-cancel>Cancel</button>' : ''
+  }<button class="chip primary" type="submit">${esc(submit)}</button></div>`;
+}
+function bindAgentForm(form, save) {
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const button = event.submitter || form.querySelector('[type=submit]');
+    if (button.disabled) return;
+    const feedback = form.querySelector('[role=alert]');
+    feedback.textContent = '';
+    button.disabled = true;
     try {
       await save(Object.fromEntries(new FormData(form)));
-      closeCurrentSheet?.();
-      await refreshSamView();
-    } catch (err) {
-      form.querySelector('[role=alert]').textContent = err.message;
-      btn.disabled = false;
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      button.disabled = false;
     }
   };
 }
-function samPermissions(selected, inherited, inheritedLabel) {
-  const mode = nextApprovalMode({ approvalMode: inherited });
-  const value = selected === 'full' && !approvalPolicy.allowFullAccess ? 'review' : selected;
-  const choices = [['', inheritedLabel + ' (' + permissionLabel(mode) + ')'], ['review', permissionLabel('review')]];
-  if (approvalPolicy.allowFullAccess) choices.push(['full', permissionLabel('full')]);
-  return '<label>Permissions<select name="approvalMode">' + choices.map(([key, label]) =>
-    '<option value="' + key + '"' + (key === value ? ' selected' : '') + '>' + esc(label) + '</option>'
-  ).join('') + '</select></label>';
-}
-function samWorkPermissions(source) {
-  const prefs = getPrefs(source || NEW_KEY);
-  const mode = source ? nextApprovalMode(prefs) : (samSnapshot?.profile.approvalMode ? '' : prefs.approvalMode);
-  return samPermissions(mode, samSnapshot?.profile.approvalMode, 'Agent setting');
-}
-async function sendSamChat(form) {
-  const input = new FormData(form);
-  const result = await samPost('/chat', {
-    text: input.get('question'), approvalMode: input.get('approvalMode'), clientMessageId: crypto.randomUUID(),
-  });
-  setPrefs(result.id, { ...getPrefs(result.id), approvalMode: result.approvalMode, approvalModeSource: 'user' });
-  return result;
-}
-function samAssign(source, draft = {}) {
-  const when = Date.parse(draft.next);
-  const now = new Date(when > Date.now() ? when : Date.now() + 86400000);
-  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  samForm(
-    'Assign a keyword check',
-    '<label>Search Console property<input name="property" required value="' +
-      esc(draft.property || '') +
-      '" placeholder="https://example.com/"></label><label>Keywords<textarea name="keywords" required placeholder="One per line">' +
-      esc(draft.keywords || '') +
-      '</textarea></label><label>First check, local time<input type="datetime-local" name="next" required value="' +
-      now.toISOString().slice(0, 16) +
-      '"></label><label>Repeat<select name="repeat"><option value="once">Once</option><option value="daily" ' +
-      (draft.repeat === 'daily' ? 'selected' : '') +
-      '>Every 24 hours</option></select></label>' + samWorkPermissions(source),
-    'Assign',
-    async (values) => {
-      await samPost('/assignments', { ...values, next: new Date(values.next).toISOString(), source });
-      toast('Assigned to ' + (samSnapshot?.profile.name || 'Sam'));
-    },
-  );
-}
-function samIdentity(p) {
-  const avatar = p.avatarImage
-    ? '<img class="sam-avatar" alt="" src="' + esc(p.avatarImage) + '">'
-    : esc(p.avatar);
-  return avatar + ' ' + esc(p.name);
-}
-async function samPhoto(file) {
-  if (!file || !file.size) return null;
+
+async function agentPhoto(file) {
+  if (!file?.size) return null;
   if (file.size > 5 * 1024 * 1024) throw Error('Choose an image under 5 MB.');
-  const image = await createImageBitmap(file);
+  const image = await createImageBitmap(file).catch(() => { throw Error('Choose a JPEG, PNG or WebP image.'); });
   try {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 80;
     const side = Math.min(image.width, image.height);
-    canvas
-      .getContext('2d')
-      .drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 80, 80);
+    canvas.getContext('2d').drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 80, 80);
     return canvas.toDataURL('image/png');
   } finally {
     image.close();
   }
 }
-function samEdit(p) {
-  samForm(
-    'Agent settings',
-    '<label>Name<input name="name" required maxlength="40" value="' +
-      esc(p.name) +
-      '"></label><label>Avatar (emoji or initials)<input name="avatar" maxlength="16" required value="' +
-      esc(p.avatar) +
-      '"></label><label>Avatar photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label><input type="checkbox" name="resetPhoto"> Use emoji only</label><label>Duties<textarea name="duty" required>' +
-      esc(p.duty) +
-      '</textarea></label><label>Engine<select name="engine">' +
-      ['claude', 'codex']
-        .map((e) => '<option ' + (e === p.engine ? 'selected' : '') + '>' + e + '</option>')
-        .join('') +
-      '</select></label><label>Model<input name="model" placeholder="Engine default" value="' +
-      esc(p.model) +
-      '"></label><label>Reasoning<select name="effort">' +
-      ['', 'low', 'medium', 'high', 'xhigh', 'max']
-        .map(
-          (e) =>
-            '<option value="' +
-            e +
-            '" ' +
-            (e === p.effort ? 'selected' : '') +
-            '>' +
-            (e || 'Engine default') +
-            '</option>',
-        )
-        .join('') +
-      '</select></label>' + samPermissions(p.approvalMode, null, 'Pocket default'),
-    'Save',
-    async ({ photo, resetPhoto, ...values }) =>
-      samPost('/profile', {
-        ...values,
-        avatarImage: resetPhoto ? null : (await samPhoto(photo)) || p.avatarImage,
-      }),
-  );
+function profileFields(p, { engines, defaultEngine }) {
+  const settings = [
+    ['', `Pocket default (${ENGINE_LABELS[defaultEngine] || 'Claude'})`],
+    ...engines.map(engine => [engine, engine === 'claude' ? 'Claude Code' : ENGINE_LABELS[engine] || engine]),
+  ];
+  if (p.engine && !engines.includes(p.engine)) settings.push([p.engine, (ENGINE_LABELS[p.engine] || p.engine) + ' (unavailable)']);
+  return `<div class="specialist-fields">
+    <label class="voice-field">Name<input name="name" required maxlength="40" value="${esc(p.name || '')}"></label>
+    <label class="voice-field">Avatar (emoji or initials)<input name="avatar" maxlength="16" value="${esc(p.avatar || '')}"></label>
+  </div>
+  <label class="voice-field">Role<input name="duty" required maxlength="300" value="${esc(p.duty || '')}"></label>
+  <label class="voice-field">Standing instructions<textarea name="instructions" rows="4" maxlength="10000"${p.id === samId ? '' : ' required'}>${esc(p.instructions || '')}</textarea></label>
+  <details class="specialist-details"><summary>Avatar photo</summary>
+    <label class="voice-field">Upload an image<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+    ${p.avatarImage ? '<label class="specialist-checkbox"><input type="checkbox" name="resetPhoto"> Remove current photo</label>' : ''}
+  </details>
+  <fieldset class="specialist-fields"><legend>Run settings</legend>
+    <label class="voice-field">Engine<select name="engine">${settings.map(([key, label]) => agentOption(key, label, p.engine || '')).join('')}</select></label>
+    <label class="voice-field">Model<select name="model">${agentOption('', 'Engine default', p.model)}${p.model ? agentOption(p.model, p.model, p.model) : ''}</select></label>
+    <label class="voice-field">Reasoning<select name="effort">${agentOption('', 'Engine default', p.effort)}${p.effort ? agentOption(p.effort, EFFORT_NAMES[p.effort] || p.effort, p.effort) : ''}</select></label>
+    ${agentPermissions(p.approvalMode, null, 'Pocket default')}
+  </fieldset>`;
 }
-function samRunRow(r) {
-  const label = samStatus(r) + ' · ' + samWhen(r.startedAt);
-  return (
-    '<li>' +
-    (r.conversation ? '<a href="' + esc(samUrl(r.conversation)) + '">' + esc(label) + '</a>' : esc(label)) +
-    (r.summary ? '<p>' + esc(r.summary) + '</p>' : '') +
-    '</li>'
-  );
-}
-async function refreshSamView() {
-  const data = await loadSam(),
-    main = document.querySelector('#sam-main');
-  if (!main || !data) return;
-  const { profile: p, assignments, chats } = data,
-    runs = activeSamRuns(data);
-  const inherited = main.querySelector('[data-sam-chat] option[value=""]');
-  if (inherited) inherited.textContent = 'Agent setting (' + permissionLabel(nextApprovalMode(p)) + ')';
-  main.querySelector('[data-sam-name]').innerHTML = samIdentity(p);
-  main.querySelector('[data-sam-duty]').textContent = p.duty;
-  main.querySelector('[data-sam-status]').textContent = runs.length
-    ? runs.length +
-      ' background run' +
-      (runs.length === 1 ? '' : 's') +
-      ' · ' +
-      (runs.some((r) => r.status === 'needs_you') ? 'Needs your input' : 'Working')
-    : 'No background work running';
-  const body = main.querySelector('[data-sam-items]');
-  const list = assignments
-    .map(
-      (a) =>
-        '<article class="sam-assignment"><strong>' +
-        esc(a.keywords.join(', ')) +
-        '</strong><p>' +
-        esc(a.property) +
-        '</p><p>' +
-        esc(
-          a.paused
-            ? 'Paused'
-            : a.held
-              ? 'Held · ' + a.held
-              : (a.next ? (a.repeat === 'daily' ? 'Every 24 hours · Next ' : 'Next ') : '') + samWhen(a.next),
-        ) +
-        '</p>' +
-        (a.runs.length ? '<ul>' + samRunRow(a.runs[0]) + '</ul>' : '') +
-        '<button class="chip" data-action="run" ' +
-        (a.paused ? 'disabled' : '') +
-        ' data-id="' +
-        a.id +
-        '">Run now</button> <button class="chip" data-action="' +
-        (a.paused ? 'resume' : 'pause') +
-        '" data-id="' +
-        a.id +
-        '">' +
-        (a.paused ? 'Resume' : 'Pause') +
-        '</button> <button class="chip" data-action="reschedule" data-id="' +
-        a.id +
-        '">Reschedule</button>' +
-        (a.source ? ' <a href="' + esc(samUrl(a.source)) + '">Source conversation</a>' : '') +
-        '</article>',
-    )
-    .join('');
-  const history = assignments
-    .flatMap((a) =>
-      a.runs.map((r) => ({
-        at: r.startedAt,
-        html: samRunRow({ ...r, summary: a.keywords.join(', ') + (r.summary ? ' · ' + r.summary : '') }),
-      })),
-    )
-    .concat(
-      chats.map((c) => ({
-        at: c.at,
-        html: '<li><a href="' + esc(samUrl(c.id)) + '">' + esc(c.title) + '</a> · Chat</li>',
-      })),
-    )
-    .sort((a, b) => b.at.localeCompare(a.at));
-  const html =
-    samSection === 'Assignments'
-      ? list || '<p>No assignments yet.</p>'
-      : samSection === 'History'
-        ? '<ul>' +
-          history.map((x) => x.html).join('') +
-          '</ul>' +
-          (history.length ? '' : '<p>No conversations or runs yet.</p>')
-        : '<ul>' +
-          chats
-            .slice(0, 8)
-            .map((c) => '<li><a href="' + esc(samUrl(c.id)) + '">' + esc(c.title) + '</a></li>')
-            .join('') +
-          '</ul>';
-  if (body.innerHTML !== html) body.innerHTML = html;
-  body.querySelectorAll('[data-action]').forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const path = '/assignments/' + b.dataset.id,
-          action = b.dataset.action;
-        if (action === 'reschedule')
-          return samForm(
-            'Reschedule check',
-            '<label>Next check, local time<input type="datetime-local" name="next" required></label>' +
-              samPermissions(assignments.find(a => a.id === b.dataset.id)?.approvalMode, p.approvalMode, 'Agent setting'),
-            'Save',
-            (v) => samPost(path, { action, next: new Date(v.next).toISOString(), approvalMode: v.approvalMode }),
-          );
-        b.disabled = true;
-        try {
-          await samPost(path, { action });
-          await refreshSamView();
-        } catch (e) {
-          toast(e.message);
-        } finally {
-          b.disabled = false;
-        }
-      }),
-  );
-}
-async function renderSam() {
-  if (!samSnapshot) await loadSam().catch(() => {});
-  Voice.onLeave?.();
-  const col =
-    '<header class="bar"><a class="icon" href="#/" aria-label="Back to conversations">' +
-    IC.back +
-    '</a><h1>Agents</h1></header><main class="scroll projects-view" id="sam-main"><h2 data-sam-name>Sam</h2><p data-sam-duty></p><p role="status" data-sam-status>Loading…</p><div class="sam-actions"><button class="chip" data-sam-assign>Assign work</button><button class="chip" data-sam-edit>Settings</button></div><nav class="sam-actions" aria-label="Agent views">' +
-    ['Chat', 'Assignments', 'History']
-      .map((t) => '<button class="chip" data-sam-section="' + t + '">' + t + '</button>')
-      .join('') +
-    '</nav><form class="sam-form" data-sam-chat><label>Start a discussion<textarea required name="question" rows="2"></textarea></label>' + samWorkPermissions(null) + '<button class="chip primary">Send</button></form><div data-sam-items></div></main>';
-  app.innerHTML = withShell(col);
-  wireShell();
-  if (!PANE && !SOLO) rememberOpenView('agents', 'Agents');
-  const main = $('#sam-main');
-  const select = () => {
-    main.querySelector('[data-sam-chat]').hidden = samSection !== 'Chat';
-    main
-      .querySelectorAll('[data-sam-section]')
-      .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.samSection === samSection)));
+function bindAgentModel(form, roster) {
+  const { engine, model, effort } = form.elements;
+  const engineForForm = () => engine.value || roster.defaultEngine || 'claude';
+  const reasoning = () => {
+    const provider = engineForForm();
+    const current = effort.value;
+    const levels = provider === 'acp'
+      ? acpEfforts.get(model.value || providerDefaults.acp.model) || []
+      : provider === 'codex'
+        ? codexEfforts.get(model.value || providerDefaults.codex.model) || EFFORTS.map(([key]) => key)
+        : provider === 'antigravity'
+          ? agyEfforts.get(model.value || providerDefaults.antigravity.model) || []
+          : EFFORTS.slice(Math.max(0, EFFORTS.findIndex(([key]) => key === providerDefaults.claude.maxEffort))).map(([key]) => key);
+    const choices = [...new Set([...levels, ...(current ? [current] : [])])];
+    effort.innerHTML = agentOption('', 'Engine default', current) +
+      choices.map(key => agentOption(key, EFFORT_NAMES[key] || key, current)).join('');
   };
-  main.querySelectorAll('[data-sam-section]').forEach(
-    (b) =>
-      (b.onclick = () => {
-        samSection = b.dataset.samSection;
-        select();
-        refreshSamView().catch((e) => toast(e.message));
-      }),
-  );
-  select();
-  main.querySelector('[data-sam-assign]').onclick = () => samAssign(null);
-  main.querySelector('[data-sam-edit]').onclick = () => samSnapshot && samEdit(samSnapshot.profile);
-  main.querySelector('[data-sam-chat]').onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = e.target.querySelector('button');
-    btn.disabled = true;
+  const update = async () => {
+    const provider = engineForForm();
+    await loadModelsFor(provider);
+    if (!form.isConnected || provider !== engineForForm()) return;
+    const current = model.value;
+    const catalog = modelsOf(provider).filter(([key]) => key !== 'default');
+    if (current && !catalog.some(([key]) => key === current)) catalog.push([current, current]);
+    model.innerHTML = agentOption('', 'Engine default', current) +
+      catalog.map(([key, label]) => agentOption(key, label, current)).join('');
+    reasoning();
+  };
+  engine.onchange = () => { model.value = ''; effort.value = ''; update(); };
+  model.onchange = () => { effort.value = ''; reasoning(); };
+  update();
+}
+async function profileValues({ photo, resetPhoto, ...values }) {
+  const avatarImage = resetPhoto ? null : await agentPhoto(photo);
+  if (avatarImage || resetPhoto) values.avatarImage = avatarImage;
+  if (!values.avatar.trim()) values.avatar = values.name.trim().split(/\s+/).slice(0, 2)
+    .map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
+  return values;
+}
+function createSpecialist(roster, trigger) {
+  const { element, close } = agentSheet('Create agent', `<form class="specialist-form">${profileFields({}, roster)}
+    ${agentFormActions('Create agent', true)}</form>`, trigger);
+  const form = element.querySelector('form');
+  form.querySelector('[data-agent-cancel]').onclick = close;
+  bindAgentModel(form, roster);
+  bindAgentForm(form, async values => {
+    const { id, profile } = await specialistPost('/specialists', await profileValues(values));
+    clearSpecialistRoster();
+    if (!element.isConnected) return;
+    close();
+    location.hash = agentHref(id || profile.id);
+  });
+}
+function agentRosterRow(p) {
+  return `<li><a class="specialist-row" href="${agentHref(p.id)}">${agentAvatar(p)}
+    <span><strong>${esc(p.name)}</strong><span class="specialist-note">${esc(p.duty)}</span></span></a></li>`;
+}
+function paintAgentsRoster(main, roster) {
+  const active = roster.agents.filter(p => !p.archived);
+  const archived = roster.agents.filter(p => p.archived);
+  main.innerHTML = `<div class="specialist-head"><h2>Agent roster</h2>
+    ${roster.createBlocked ? '' : `<button class="chip primary" type="button" data-create-agent>${IC.plus}Create agent</button>`}</div>
+    ${roster.createBlocked ? `<p class="specialist-note specialist-notice">${esc(roster.createBlocked)}</p>` : ''}
+    ${active.length ? `<ul class="specialist-list">${active.map(agentRosterRow).join('')}</ul>` : !roster.createBlocked ? '<p class="specialist-note">Create an agent to give it a standing job and its own conversations.</p>' : ''}
+    ${archived.length ? `<details class="specialist-details"><summary>Archived agents (${archived.length})</summary>
+      <ul class="specialist-list">${archived.map(agentRosterRow).join('')}</ul></details>` : ''}`;
+  const create = main.querySelector('[data-create-agent]');
+  if (create) create.onclick = event => createSpecialist(roster, event.currentTarget);
+}
+function paintAgentSettings(main, p, roster) {
+  main.innerHTML = `<form class="specialist-form">${profileFields(p, roster)}${agentFormActions('Save settings')}</form>
+    <div class="specialist-lifecycle"><button class="chip" type="button" data-archive-agent>${p.archived ? 'Restore agent' : 'Archive agent'}</button>
+      <p class="specialist-note">${p.archived ? 'After restoring, resume any assignments you want to run again.' : 'Archiving pauses assignments and keeps conversations and run history.'}</p></div>`;
+  const form = main.querySelector('form');
+  const original = new FormData(form);
+  bindAgentModel(form, roster);
+  bindAgentForm(form, async values => {
+    const patch = await profileValues(values);
+    for (const field of Object.keys(patch)) {
+      if (original.has(field) && values[field] === original.get(field)) delete patch[field];
+    }
+    const { profile } = await agentPost(p.id, '/profile', patch);
+    clearSpecialistRoster();
+    if (form.isConnected) {
+      paintAgentIdentity(main.closest('#specialists-main'), profile);
+      paintAgentSettings(main, profile, roster);
+      main.querySelector('[type=submit]').focus({ preventScroll: true });
+      toast('Settings saved');
+    }
+  });
+  main.querySelector('[data-archive-agent]').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
     try {
-      const r = await sendSamChat(e.target);
-      location.hash = samUrl(r.id);
-    } catch (err) {
-      toast(err.message);
+      await agentPost(p.id, '/profile', { archived: !p.archived });
+      clearSpecialistRoster();
+      if (button.isConnected) {
+        await renderSpecialists(p.id, 'settings');
+        document.querySelector('[data-archive-agent]')?.focus();
+      }
+    } catch (error) {
+      toast(error.message);
     } finally {
-      btn.disabled = false;
+      button.disabled = false;
     }
   };
+}
+function paintAgentIdentity(main, p) {
+  const name = main.querySelector('[data-agent-name]');
+  name.innerHTML = `${agentAvatar(p)}<span>${esc(p.name)}</span>`;
+  main.querySelector('[data-agent-duty]').textContent = p.duty;
+  main.querySelector('[data-agent-archived]').hidden = !p.archived;
+  const tab = 'agents/' + p.id;
+  if (PANE) paneSay('route', { id: tab, title: p.name });
+  else if (SOLO) document.title = p.name + ' · ' + appName();
+  else rememberOpenView(tab, p.name);
+}
+function paintAgentDetail(main, data, roster, view) {
+  const { profile } = data;
+  main.innerHTML = `<div class="specialist-head"><h2 class="specialist-identity" data-agent-name></h2></div>
+    <p class="specialist-note" data-agent-duty></p><p class="specialist-note" data-agent-archived hidden>Archived</p>
+    <nav class="specialist-actions specialist-nav" aria-label="Agent views">${Object.entries(agentSections).map(([key, label]) =>
+      `<a class="chip" href="${agentHref(profile.id, key)}"${key === view ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
+    </nav><div data-agent-body></div>`;
+  paintAgentIdentity(main, profile);
+  const body = main.querySelector('[data-agent-body]');
+  if (view === 'settings') return paintAgentSettings(body, profile, roster);
+  if (view === 'chat') {
+    body.innerHTML = profile.archived
+      ? '<p class="specialist-note">Restore this agent in Settings to start a conversation.</p>'
+      : agentChatForm(profile);
+    bindAgentChat(body.querySelector('form'), profile, result => { location.hash = tabHref(result.id); });
+  }
+  if (view === 'assignments') {
+    const canAssign = agentCanRun(profile, roster);
+    body.innerHTML = `<div class="specialist-actions specialist-manage">
+      ${canAssign && !profile.archived ? '<button class="chip primary" type="button" data-agent-assign>Assign work</button>' : ''}
+      ${Automation.on() ? '<button class="chip" type="button" data-agent-unattended>Unattended work</button>' : ''}
+      </div>${!profile.archived && !canAssign ? '<p class="specialist-note">Choose an engine in Settings that supports background work to add assignments.</p>' : ''}`;
+    const assign = body.querySelector('[data-agent-assign]');
+    if (assign) assign.onclick = () => openAgentAssignment({ agent: profile.id }, null, assign).catch(error => toast(error.message));
+    const unattended = body.querySelector('[data-agent-unattended]');
+    if (unattended) unattended.onclick = Automation.moreMenu;
+  }
+  const rows = document.createElement('div');
+  rows.dataset.agentRows = view;
+  body.append(rows);
+  paintAgentRows(rows, data, view);
+  if (view === 'assignments') bindAgentAssignments(rows, profile);
+}
+async function renderSpecialists(id = '', view = 'chat') {
+  Voice.onLeave?.();
+  const back = id ? agentsHome : '#/';
+  const paneButtons = PANE ? `<button class="icon" id="pane-main" aria-label="Make this the main view">${IC.swap}</button>` : '';
+  const paneClose = PANE ? `<button class="icon" id="pane-close" aria-label="Close this pane">${IC.x}</button>` : '';
+  const column = `<header class="bar specialist-bar">${paneButtons}<a class="icon" href="${back}" aria-label="${id ? 'Back to agent roster' : 'Back to conversations'}">${IC.back}</a><h1>Agents</h1>${paneClose}</header>
+    <main class="scroll specialists-view" id="specialists-main" tabindex="-1"><p class="specialist-note" role="status">Loading agents…</p></main>`;
+  app.innerHTML = withShell(column);
+  wireShell();
+  const main = $('#specialists-main');
+  const viewId = id ? 'agents/' + id : 'agents';
+  if (PANE) {
+    $('#pane-main').onclick = () => paneSay('main', { view: viewId });
+    $('#pane-close').onclick = () => paneSay('close');
+  }
+  main.dataset.agentId = id;
   try {
-    await refreshSamView();
-  } catch (e) {
-    main.querySelector('[data-sam-status]').textContent = e.message;
+    const [roster, detail] = await Promise.all([
+      loadSpecialistRoster(),
+      id ? loadAgent(id) : null,
+    ]);
+    if (!main.isConnected) return;
+    paintAgentBadge(roster.activeRuns);
+    if (detail) paintAgentDetail(main, detail, roster, agentSections[view] ? view : 'chat');
+    else {
+      paintAgentsRoster(main, roster);
+      if (PANE) paneSay('route', { id: 'agents', title: 'Agents' });
+      else if (SOLO) document.title = 'Agents · ' + appName();
+      else rememberOpenView('agents', 'Agents');
+    }
+  } catch (error) {
+    main.innerHTML = '<p class="specialist-error" role="alert"></p><button class="chip" type="button">Try again</button>';
+    main.querySelector('p').textContent = error.message;
+    main.querySelector('button').onclick = () => renderSpecialists(id, view);
+  }
+  if (main.isConnected && document.activeElement === document.body) main.focus({ preventScroll: true });
+  return main;
+}
+
+const agentLoads = new Map();
+function loadAgent(id) {
+  if (!agentLoads.has(id)) agentLoads.set(id, api(agentPath(id)).finally(() => agentLoads.delete(id)));
+  return agentLoads.get(id);
+}
+const linkedAgentId = id => /^[\w:-]{1,100}$/.test(id || '') ? id : null;
+const agentCanRun = (profile, roster) => {
+  const engine = profile.engine || roster.defaultEngine;
+  return roster.engines.includes(engine) && engineHas(engine, 'unattended');
+};
+function agentWorkPermissions(profile, source) {
+  const selected = source ? nextApprovalMode(getPrefs(source)) : '';
+  return agentPermissions(selected, profile.approvalMode, 'Agent setting');
+}
+function agentChatForm(profile, source) {
+  return `<form class="specialist-form">
+    <label class="voice-field">Message to ${esc(profile.name)}<textarea name="question" rows="3" maxlength="10000" required></textarea></label>
+    ${agentWorkPermissions(profile, source)}${agentFormActions('Send')}</form>`;
+}
+function bindAgentChat(form, profile, open, source = null) {
+  if (!form) return;
+  let clientMessageId, lastBody;
+  bindAgentForm(form, async values => {
+    const body = { text: values.question, approvalMode: values.approvalMode, source: linkedAgentId(source) };
+    const serialized = JSON.stringify(body);
+    if (serialized !== lastBody) {
+      clientMessageId = crypto.randomUUID();
+      lastBody = serialized;
+    }
+    const result = await agentPost(profile.id, '/chat', { ...body, clientMessageId });
+    try {
+      setPrefs(result.id, { ...getPrefs(result.id), approvalMode: result.approvalMode, approvalModeSource: 'user' });
+    } catch { /* The server accepted the message even if this browser cannot save its settings. */ }
+    if (form.isConnected) open(result);
+  });
+}
+async function openAgentPicker(source, trigger = document.activeElement) {
+  const hash = location.hash, currentSheet = closeCurrentSheet;
+  const roster = await loadSpecialistRoster(true);
+  if (hash !== location.hash || currentSheet !== closeCurrentSheet) return;
+  const active = roster.agents.filter(profile => !profile.archived);
+  const body = active.length
+    ? active.map(profile => `<button class="opt" type="button" data-ask-agent="${esc(profile.id)}">${agentAvatar(profile)}
+        <span>${esc(profile.name)}<span class="sub">${esc(profile.duty)}</span></span></button>`).join('')
+    : '<p class="sheet-help">Create or restore an agent to start a conversation.</p><a class="opt" href="#/agents">Open Agents</a>';
+  const { element } = agentSheet('Ask an agent', body, trigger);
+  element.querySelectorAll('[data-ask-agent]').forEach(button => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const data = await loadAgent(button.dataset.askAgent);
+        if (element.isConnected) openAgentChatPanel(data, roster, source, button);
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    };
+  });
+}
+function openAgentChatPanel({ profile, chats }, roster, source, trigger) {
+  const { element, close } = agentSheet(profile.name, `
+    <p class="sheet-help">${esc(profile.duty)}</p>
+    <div class="specialist-inset">
+      <div class="specialist-actions specialist-panel-actions"><a class="chip" href="${agentHref(profile.id)}">Open agent</a>
+        ${agentCanRun(profile, roster) ? '<button class="chip" type="button" data-agent-assign>Assign work</button>' : ''}
+        ${chats.length ? '<button class="chip" type="button" data-resume-agent>Resume last conversation</button>' : ''}
+      </div>
+      ${profile.archived ? '<p class="specialist-note">This agent was archived. Restore it in Settings to chat.</p>' : agentChatForm(profile, source)}
+      <div data-agent-thread hidden></div>
+    </div>`, trigger);
+  const thread = element.querySelector('[data-agent-thread]');
+  const form = element.querySelector('form');
+  const showThread = id => {
+    if (form) form.hidden = true;
+    thread.hidden = false;
+    thread.innerHTML = `<iframe title="${esc(profile.name)} conversation" class="specialist-thread" tabindex="0"></iframe>
+      <div class="specialist-actions"><a class="chip" href="${esc(tabHref(id))}">Open conversation in tab</a>
+        <button class="chip" type="button" data-close-agent-chat>Close agent chat</button></div>`;
+    const iframe = thread.querySelector('iframe');
+    iframe.addEventListener('load', () => iframe.contentDocument?.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.defaultPrevented) close();
+    }));
+    iframe.src = '/?solo=1' + tabHref(id);
+    thread.querySelector('a').focus();
+    thread.querySelector('a').onclick = event => {
+      if (!plainClick(event) || (!PANE && !SOLO)) return;
+      event.preventDefault();
+      window.open('/' + tabHref(id), '_blank', 'noopener');
+    };
+    thread.querySelector('[data-close-agent-chat]').onclick = close;
+  };
+  bindAgentChat(form, profile, result => showThread(result.id), source);
+  const resume = element.querySelector('[data-resume-agent]');
+  if (resume) resume.onclick = () => showThread(chats[0].id);
+  const assign = element.querySelector('[data-agent-assign]');
+  if (assign) assign.onclick = () => openAgentAssignment({ agent: profile.id }, source, assign).catch(error => toast(error.message));
+}
+
+const agentInboxKinds = { alert: 'Alert', digest: 'Digest', lookahead: 'Look-ahead' };
+const agentRepeats = { now: 'Run now', once: 'Once', daily: 'Daily', inbox: 'Inbox Watch event' };
+const agentLocalZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+function agentWallTime(date, timeZone) {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const { year, month, day, hour, minute } = Object.fromEntries(fmt.formatToParts(date).map(part => [part.type, part.value]));
+  return year + '-' + month + '-' + day + 'T' + hour + ':' + minute;
+}
+function agentTimeFields(draft) {
+  const timeZone = draft.timeZone || agentLocalZone();
+  const zones = new Set([timeZone, agentLocalZone(), 'UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]);
+  let next;
+  try {
+    const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d{1,3})?)?$/.exec(draft.next || '');
+    if (local) next = local[1] + 'T' + local[2];
+    else next = agentWallTime(draft.next ? new Date(draft.next) : new Date(Date.now() + 86400000), timeZone);
+  } catch { next = ''; }
+  return `<div class="specialist-fields">
+    <label class="voice-field">First run<input type="datetime-local" name="next" required value="${esc(next)}"></label>
+    <label class="voice-field">Time zone<select name="timeZone">${[...zones].map(zone => agentOption(zone, zone, timeZone)).join('')}</select></label>
+  </div>`;
+}
+function agentScheduleFields(draft) {
+  const repeats = Object.entries(agentRepeats).filter(([key]) => key !== 'inbox' || inboxOn() || draft.repeat === key);
+  return `<label class="voice-field">When<select name="repeat">${repeats.map(([key, label]) => agentOption(key, label, draft.repeat)).join('')}</select></label>
+    <fieldset class="specialist-schedule" aria-label="Scheduled time" data-agent-time>${agentTimeFields(draft)}</fieldset>
+    <fieldset class="specialist-schedule" aria-label="Inbox Watch rule" data-agent-event>
+      <label class="voice-field">Inbox Watch entry<select name="eventKind">${Object.entries(agentInboxKinds)
+        .map(([key, label]) => agentOption(key, label, draft.eventKind)).join('')}</select></label>
+      <label class="voice-field">Words in the entry title<input name="eventMatch" required maxlength="160" value="${esc(draft.eventMatch || '')}"></label>
+      <p class="specialist-note">Matches the exact phrase in the title, ignoring case.</p>
+    </fieldset>`;
+}
+async function openAgentAssignment(draft = {}, source = null, trigger = document.activeElement) {
+  const hash = location.hash, currentSheet = closeCurrentSheet;
+  const sourceId = linkedAgentId(source);
+  const canSelectSource = Boolean(sourceId || draft.assign === '1');
+  const [roster] = await Promise.all([
+    loadSpecialistRoster(true),
+    canSelectSource ? refreshSessions() : null,
+  ]);
+  if (location.hash !== hash || closeCurrentSheet !== currentSheet) return;
+  const active = roster.agents.filter(p => !p.archived && agentCanRun(p, roster));
+  const preferred = draft.agent || (draft.property || draft.keywords ? samId : '');
+  const initial = active.find(p => p.id === preferred) || active[0];
+  if (!initial) throw Error('Create or restore an agent with a background-capable engine to assign work.');
+
+  const type = draft.type || (draft.property || draft.keywords ? 'seo' : 'task');
+  const keywords = Array.isArray(draft.keywords) ? draft.keywords.join('\n') : draft.keywords || '';
+  const sources = new Map(allSessions.filter(row => linkedAgentId(row.id)).map(row => [row.id, row.title || row.id]));
+  if (sourceId && !sources.has(sourceId)) sources.set(sourceId, sourceId === chatId ? chatTitle || sourceId : sourceId);
+  const unavailable = Boolean(preferred && preferred !== initial.id);
+  const { element, close } = agentSheet('Assign work', `<form class="specialist-form">
+    ${unavailable ? '<p class="specialist-note">The proposed agent is unavailable. Choose who should handle the work.</p>' : ''}
+    <label class="voice-field">Agent<select name="agent">${active.map(p => agentOption(p.id, p.name, initial.id)).join('')}</select></label>
+    <label class="voice-field" data-agent-type>Assignment type<select name="type"></select></label>
+    <fieldset class="specialist-schedule" aria-label="Task details" data-agent-task>
+      <label class="voice-field">Task<textarea name="task" rows="4" required maxlength="10000">${esc(draft.task || '')}</textarea></label>
+    </fieldset>
+    <fieldset class="specialist-schedule" aria-label="Search Console keyword check" data-agent-seo>
+      <label class="voice-field">Search Console property<input name="property" required maxlength="300" value="${esc(draft.property || '')}" placeholder="sc-domain:example.com"></label>
+      <label class="voice-field">Keywords<textarea name="keywords" rows="3" required placeholder="One per line">${esc(keywords)}</textarea></label>
+    </fieldset>
+    ${agentScheduleFields({ ...draft, repeat: draft.repeat || (type === 'seo' ? 'once' : 'now') })}
+    ${canSelectSource ? `<label class="voice-field">Source conversation<select name="source">
+      ${agentOption('', 'No linked conversation', sourceId || '')}
+      ${[...sources].map(([id, title]) => agentOption(id, title, sourceId)).join('')}
+      </select></label>` : ''}
+    <div data-agent-access>${agentWorkPermissions(initial, sourceId)}</div>
+    ${agentFormActions('Assign', true)}</form>`, trigger);
+
+  const form = element.querySelector('form');
+  const enabled = (selector, show) => {
+    const fieldset = form.querySelector(selector);
+    fieldset.hidden = !show;
+    fieldset.disabled = !show;
+  };
+  const showType = () => {
+    const seo = form.elements.type.value === 'seo';
+    enabled('[data-agent-task]', !seo);
+    enabled('[data-agent-seo]', seo);
+  };
+  const showSchedule = () => {
+    const when = form.elements.repeat.value;
+    enabled('[data-agent-time]', when === 'once' || when === 'daily');
+    enabled('[data-agent-event]', when === 'inbox');
+  };
+  const currentRecipient = () => active.find(p => p.id === form.elements.agent.value);
+  let permissionChanged = false;
+  const access = form.querySelector('[data-agent-access]');
+  access.onchange = () => { permissionChanged = true; };
+  const showRecipient = previousType => {
+    const recipient = currentRecipient();
+    const types = recipient.assignmentTypes || ['task'];
+    form.elements.type.innerHTML = types.map(key => agentOption(key, key === 'seo' ? 'Search Console keyword check' : 'Task', previousType)).join('');
+    form.querySelector('[data-agent-type]').hidden = types.length < 2;
+    const selected = form.elements.approvalMode.value;
+    access.innerHTML = agentPermissions(selected, recipient.approvalMode, 'Agent setting');
+    showType();
+  };
+  form.elements.agent.onchange = () => showRecipient(form.elements.type.value);
+  if (form.elements.source) form.elements.source.onchange = event => {
+    if (!permissionChanged) access.innerHTML = agentWorkPermissions(currentRecipient(), event.target.value);
+  };
+  form.elements.type.onchange = showType;
+  form.elements.repeat.onchange = showSchedule;
+  showRecipient(type);
+  showSchedule();
+  form.querySelector('[data-agent-cancel]').onclick = close;
+  bindAgentForm(form, async ({ agent, source, ...values }) => {
+    await agentPost(agent, '/assignments', { ...values, source: linkedAgentId(source), timeZone: values.timeZone || agentLocalZone() });
+    if (!element.isConnected) return;
+    close();
+    toast('Assigned to ' + active.find(p => p.id === agent).name);
+    refreshAgentRows().catch(() => {});
+    refreshAgentActivity().catch(() => {});
+  });
+}
+
+const liveAgentRun = run => ['working', 'needs_you', 'waiting', 'starting'].includes(run.status);
+function agentRunStatus(run) {
+  if (['cancelled', 'canceled', 'stopped'].includes(run.outcome)) return 'Cancelled';
+  return ({
+    working: 'Running', starting: 'Starting', needs_you: 'Needs your input', waiting: 'Waiting',
+    done: 'Completed', failed: 'Failed', cancelled: 'Cancelled', canceled: 'Cancelled',
+  })[run.status] || run.status;
+}
+function agentWhen(value, timeZone) {
+  const time = new Date(value);
+  if (!value || !Number.isFinite(time.valueOf())) return '';
+  return time.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric',
+    minute: '2-digit', timeZone });
+}
+const agentTaskName = item => item.type === 'seo' || item.keywords ? item.keywords.join(', ') : item.task;
+function assignmentState(a) {
+  const held = { paused: 'Pause all is on', busy: 'Another run is in progress', plan_ceiling: 'Plan ceiling reached',
+    daily_limit: 'Daily limit reached', attended_only: 'This engine requires a person to send each message',
+  };
+  if (a.held) return (a.paused ? 'Paused · ' : 'Waiting · ') + (held[a.held] || a.held);
+  if (a.paused) return 'Paused';
+  if (a.repeat === 'inbox') return 'Waiting for a matching Inbox Watch entry';
+  if (a.next) {
+    const repeat = a.repeat === 'daily' ? (a.timeZone ? 'Daily · ' : 'Every 24 hours · ') : '';
+    return repeat + 'Next ' + agentWhen(a.next, a.timeZone) + (a.timeZone ? ' · ' + a.timeZone : '');
+  }
+  return a.runs?.length ? 'No next run' : 'Waiting';
+}
+function agentRunRow(run, title = '') {
+  const status = agentRunStatus(run);
+  const label = run.conversation ? `<a href="${esc(tabHref(run.conversation))}">${esc(title || status)}</a>` : esc(title || status);
+  const meta = [title ? status : '', agentWhen(run.startedAt)].filter(Boolean).join(' · ');
+  const summary = run.summary?.trim();
+  return `<li class="specialist-run" data-run-status="${esc(run.status)}">${label}
+    ${meta ? `<p class="specialist-note">${esc(meta)}</p>` : ''}
+    ${summary ? `<p class="specialist-note">${esc(summary.length > 280 ? summary.slice(0, 277) + '…' : summary)}</p>` : ''}</li>`;
+}
+const specialistButton = (action, label, disabled = false) =>
+  `<button type="button" class="chip" data-agent-action="${action}"${disabled ? ' disabled' : ''}>${label}</button>`;
+function agentAssignmentRow(item, profile) {
+  const latest = item.runs[0], running = item.runs.some(liveAgentRun);
+  const property = item.property ? `<p class="specialist-note">${esc(item.property)}</p>` : '';
+  const rule = item.repeat === 'inbox'
+    ? `<p class="specialist-note">${esc(agentInboxKinds[item.eventKind] || 'Inbox Watch')} titled with “${esc(item.eventMatch)}”</p>` : '';
+  const controls = profile.archived ? '' : [
+    specialistButton('run', 'Run now', item.paused || running),
+    item.next || item.repeat === 'daily' || item.repeat === 'inbox' || item.paused
+      ? specialistButton(item.paused ? 'resume' : 'pause', item.paused ? 'Resume' : 'Pause') : '',
+    item.repeat === 'once' || item.repeat === 'daily' ? specialistButton('reschedule', 'Reschedule') : '',
+  ].join('');
+  return `<li class="specialist-assignment" data-agent-item="${esc(item.id)}">
+    <h3>${esc(agentTaskName(item))}</h3>${property}${rule}
+    <p class="specialist-note">${esc(assignmentState(item))}</p>
+    ${latest ? `<ul class="specialist-run-list">${agentRunRow(latest)}</ul>` : ''}
+    <div class="specialist-actions">${controls}
+      ${running ? specialistButton('cancel', 'Cancel run', !item.runs.some(run => liveAgentRun(run) && run.conversation)) : ''}
+      ${item.source ? `<a class="chip" href="${esc(tabHref(item.source))}">Source conversation</a>` : ''}
+    </div>
+  </li>`;
+}
+function paintAgentRows(element, { profile, assignments, chats }, view, updateFocused = false) {
+  let html;
+  if (view === 'assignments') {
+    const paused = Automation.isPaused() ? '<p class="specialist-note" role="status">Pause all is on. Scheduled runs are held.</p>' : '';
+    html = paused + (assignments.length
+      ? `<ul class="specialist-list">${assignments.map(item => agentAssignmentRow(item, profile)).join('')}</ul>`
+      : '<p class="specialist-note">No assignments yet.</p>');
+  } else if (view === 'history') {
+    const entries = assignments.flatMap(item => item.runs.map(run => [run.startedAt, agentRunRow(run, agentTaskName(item))]));
+    entries.push(...chats.map(chat => [chat.at,
+      `<li class="specialist-run"><a href="${esc(tabHref(chat.id))}">${esc(chat.title)}</a><p class="specialist-note">Chat · ${esc(agentWhen(chat.at))}</p></li>`]));
+    entries.sort(([a], [b]) => Date.parse(b) - Date.parse(a));
+    html = entries.length ? `<ul class="specialist-list">${entries.map(([, row]) => row).join('')}</ul>`
+      : '<p class="specialist-note">Chats and assignment runs will appear here.</p>';
+  } else {
+    html = chats.length ? `<h3>Recent conversations</h3><ul class="specialist-list">${chats.slice(0, 8)
+      .map(chat => `<li><a class="specialist-row" href="${esc(tabHref(chat.id))}">${esc(chat.title)}</a></li>`).join('')}</ul>` : '';
+  }
+  element.agentData = { profile, assignments, chats };
+  if (html === element.agentHTML) return;
+  // A refresh can change a run's status while the owner is using its controls.
+  const focused = document.activeElement;
+  if (element.contains(focused) && !updateFocused) return;
+  const item = focused.closest('[data-agent-item]')?.dataset.agentItem;
+  const action = focused.dataset.agentAction;
+  element.agentHTML = html;
+  element.innerHTML = html;
+  if (item && action) element.querySelector(`[data-agent-item="${CSS.escape(item)}"] [data-agent-action="${action}"]:not([disabled])`)?.focus({ preventScroll: true });
+}
+function rescheduleAgentAssignment(item, profile, trigger) {
+  const { element, close } = agentSheet('Reschedule assignment', `<form class="specialist-form">
+    ${agentTimeFields(item)}${agentPermissions(item.approvalMode, profile.approvalMode, 'Agent setting')}
+    ${agentFormActions('Save schedule', true)}</form>`, trigger);
+  const form = element.querySelector('form');
+  form.querySelector('[data-agent-cancel]').onclick = close;
+  bindAgentForm(form, async values => {
+    await agentPost(profile.id, '/assignments/' + encodeURIComponent(item.id), { ...values, action: 'reschedule' });
+    if (!element.isConnected) return;
+    close();
+    toast('Schedule saved');
+    await refreshAgentRows(true);
+  });
+}
+function bindAgentAssignments(element, profile) {
+  element.onclick = async event => {
+    const button = event.target.closest('[data-agent-action]');
+    if (!button || button.disabled) return;
+    const id = button.closest('[data-agent-item]').dataset.agentItem;
+    const item = element.agentData.assignments.find(a => a.id === id);
+    const action = button.dataset.agentAction;
+    if (!item) return;
+    if (action === 'reschedule') return rescheduleAgentAssignment(item, profile, button);
+    button.disabled = true;
+    try {
+      await agentPost(profile.id, '/assignments/' + encodeURIComponent(id), { action });
+      await refreshAgentRows(true);
+      refreshAgentActivity().catch(() => {});
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      button.disabled = false;
+      if (!button.isConnected && element.isConnected) {
+        const row = element.querySelector(`[data-agent-item="${CSS.escape(id)}"]`);
+        row?.querySelector(`[data-agent-action="${action === 'pause' ? 'resume' : action === 'resume' ? 'pause' : action}"]:not([disabled])`)?.focus();
+      }
+    }
+  };
+}
+async function refreshAgentRows(force = false) {
+  const main = document.querySelector('#specialists-main[data-agent-id]');
+  const rows = main?.querySelector('[data-agent-rows]');
+  if (!rows) return;
+  const data = await loadAgent(main.dataset.agentId);
+  if (rows.isConnected) paintAgentRows(rows, data, rows.dataset.agentRows, force);
+}
+function paintAgentBadge(count) {
+  if (!Number.isInteger(count)) return;
+  document.querySelectorAll('[data-specialist-badge]').forEach(element => {
+    element.hidden = count === 0;
+    element.textContent = String(count);
+    element.title = count === 1 ? '1 active agent run' : count + ' active agent runs';
+    element.parentElement.setAttribute('aria-label', count ? 'Agents · ' + element.title : 'Agents');
+  });
+}
+let activityRequest;
+async function refreshAgentActivity() {
+  if (!specialistsOn() || document.hidden) return;
+  const sourceContainer = document.querySelector('[data-specialist-source]');
+  const source = sourceContainer ? linkedAgentId(chatId) : null;
+  if (!source && !document.querySelector('[data-specialist-badge]')) return;
+  if (!activityRequest || activityRequest.source !== source) {
+    const request = { source, data: source ? api('/specialists?source=' + encodeURIComponent(source)) : loadSpecialistRoster(true) };
+    activityRequest = request;
+    request.data.finally(() => { if (activityRequest === request) activityRequest = null; }).catch(() => {});
+  }
+  const { activeRuns, sourceAssignments } = await activityRequest.data;
+  paintAgentBadge(activeRuns);
+  if (!sourceContainer?.isConnected || chatId !== source) return;
+  const entries = (sourceAssignments || []).map(({ agentId, name, assignment }) => {
+    const latest = assignment.runs?.[0];
+    const destination = latest?.conversation ? tabHref(latest.conversation) : agentHref(agentId, 'assignments');
+    const note = latest ? agentRunStatus(latest) : assignmentState(assignment);
+    return `<li><a href="${esc(destination)}">${esc(name + ' · ' + agentTaskName(assignment))}</a>
+      <span class="specialist-note">${esc(note)}</span></li>`;
+  });
+  const wasOpen = sourceContainer.querySelector('details')?.open;
+  const html = entries.length ? `<details class="specialist-details">
+    <summary>Agent assignments (${entries.length})</summary><ul>${entries.join('')}</ul></details>` : '';
+  if (sourceContainer.agentHTML !== html && !sourceContainer.contains(document.activeElement)) {
+    sourceContainer.agentHTML = html;
+    sourceContainer.innerHTML = html;
+    const details = sourceContainer.querySelector('details');
+    if (details) details.open = wasOpen ?? entries.length === 1;
   }
 }
 setInterval(() => {
-  if (!document.hidden && samOn()) refreshSamView().catch(() => {});
+  if (!document.hidden && specialistsOn()) {
+    refreshAgentRows().catch(() => {});
+    refreshAgentActivity().catch(() => {});
+  }
 }, 8000);
-
-function paintSourceAssignments(data) {
-  const el = document.querySelector('[data-sam-source]');
-  if (!el) return;
-  const assigned = data.assignments.filter((a) => a.source === chatId);
-  const active = activeSamRuns(data);
-  const elsewhere =
-    active.length && !assigned.some((a) => a.runs.some((r) => active.some((w) => w.run === r.run)))
-      ? '<a class="chip" href="#/agents?view=assignments">' +
-        esc(
-          data.profile.avatar +
-            ' ' +
-            data.profile.name +
-            ' · ' +
-            active.length +
-            ' active background ' +
-            (active.length === 1 ? 'run' : 'runs'),
-        ) +
-        '</a>'
-      : '';
-  const html =
-    elsewhere +
-    assigned
-      .map((a) => {
-        const r = a.runs[0],
-          label = r ? samStatus(r.status) : a.paused ? 'Paused' : samWhen(a.next);
-        return (
-          '<a class="chip" href="' +
-          esc(r?.conversation ? samUrl(r.conversation) : samHome) +
-          '">' +
-          esc(data.profile.avatar + ' ' + data.profile.name + ' · ' + a.keywords.join(', ') + ' · ' + label) +
-          '</a>'
-        );
-      })
-      .join('');
-  if (el.innerHTML !== html) el.innerHTML = html;
-}
-async function samPanel(source) {
-  const { profile, chats } = await loadSam();
-  const scrim = document.createElement('div'),
-    sh = document.createElement('div');
-  scrim.className = 'scrim';
-  sh.className = 'sheet';
-  sh.innerHTML =
-    '<h2>' +
-    samIdentity(profile) +
-    '</h2><p>' +
-    esc(profile.duty) +
-    '</p><button class="chip" data-assign>Assign a keyword check</button> <a class="chip" href="#/agents">Open agent</a>' +
-    '<form class="sam-form"><label>Ask a question<textarea name="question" required></textarea></label>' + samWorkPermissions(source) + '<button class="chip primary">Send</button></form><div data-thread></div>' +
-    (chats[0] ? '<a href="' + esc(samUrl(chats[0].id)) + '">Resume last discussion</a>' : '');
-  mountSheet(scrim, sh);
-  sh.querySelector('[data-assign]').onclick = () => samAssign(source);
-  sh.querySelector('form').onsubmit = async (e) => {
-    e.preventDefault();
-    const form = e.target,
-      btn = form.querySelector('button');
-    btn.disabled = true;
-    try {
-      const r = await sendSamChat(form);
-      form.hidden = true;
-      const thread = sh.querySelector('[data-thread]'),
-        url = samUrl(r.id);
-      thread.innerHTML =
-        '<a class="chip" href="' +
-        esc(url) +
-        '">Open conversation in tab</a><iframe title="Agent conversation" class="sam-thread"></iframe>';
-      thread.querySelector('iframe').src = '/?solo=1' + url;
-    } catch (err) {
-      toast(err.message);
-      btn.disabled = false;
-    }
-  };
-}

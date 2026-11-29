@@ -12,7 +12,7 @@
 // unread again. Neither reaches the worker: they are the owner's bookkeeping, not decisions about the alert.
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { shellArg } from './skills.mjs';
 import { readStore } from './store-file.mjs';
 
@@ -213,6 +213,12 @@ export function inboxInstructions(cli, sessionId) {
 
 const listedLast = e => e.kind === 'digest' ? [...e.items.filter(i => i.section !== 'listed'), ...e.items.filter(i => i.section === 'listed')] : e.items; // the watcher's order otherwise; a look-ahead stays in its order, most pressing first
 
+const agentTarget = target => typeof target?.agentId === 'string' && typeof target.assignmentId === 'string';
+const agentEvent = event => typeof event?.id === 'string' && /^[a-f0-9]{64}$/.test(event.id) &&
+  Array.isArray(event.targets) && event.targets.length > 0 && event.targets.every(agentTarget) &&
+  typeof event.source === 'string' && KINDS.includes(event.kind) && typeof event.title === 'string' &&
+  typeof event.text === 'string' && typeof event.entry === 'string' && ENTRY_RE.test(event.entry);
+
 export class InboxStore {
   constructor(file, { write, now, log } = {}) {
     this.file = file;
@@ -220,6 +226,7 @@ export class InboxStore {
     this.write = write || ((f, data) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data, null, 1), { mode: 0o600 }); fs.renameSync(tmp, f); });
     const d = readStore(file, { log, now: this.now }); // 1.124.3: one that does not parse is kept aside and logged, as the other stores are
     this.entries = Array.isArray(d.entries) ? d.entries.filter(e => e && typeof e.id === 'string' && typeof e.title === 'string' && !Number.isNaN(ms(e.at))).map(e => this.normalize(e)) : [];
+    this.agentEvents = Array.isArray(d.agentEvents) ? d.agentEvents.filter(agentEvent) : [];
     this.sources = {};
     if (d.sources && typeof d.sources === 'object') for (const [k, v] of Object.entries(d.sources)) if (v && !Number.isNaN(ms(v.lastReportAt))) this.sources[source(k)] = { lastReportAt: v.lastReportAt };
     this.profiles = {}; this.watch = {}; this.checks = {};
@@ -245,17 +252,17 @@ export class InboxStore {
       news: checkNews(e.news), newsN: Number.isInteger(e.newsN) && e.newsN > 0 ? e.newsN : 0,
       splitFrom: typeof e.splitFrom === 'string' && ENTRY_RE.test(e.splitFrom) ? e.splitFrom : '', fromStory: line(e.fromStory, LIMITS.story), splitAt: e.splitAt || null, splitAcked: e.splitAcked || null };
   }
-  save() { this.write(this.file, { version: 1, entries: this.entries, sources: this.sources, profiles: this.profiles, watch: this.watch, checks: this.checks }); }
+  save() { this.write(this.file, { version: 1, entries: this.entries, sources: this.sources, profiles: this.profiles, watch: this.watch, checks: this.checks, ...(this.agentEvents.length ? { agentEvents: this.agentEvents } : {}) }); }
   get(id) { const e = this.entries.find(x => x.id === id); if (!e) throw fail('That Inbox entry does not exist.', 404, { code: 'inbox_missing' }); return e; }
   view(e) { return { ...e, new: e.state === 'new' }; }
   lastReportAt() { let best = null; for (const s of Object.values(this.sources)) if (!best || ms(s.lastReportAt) > ms(best)) best = s.lastReportAt; return best; }
 
   // Old entries go: everything after keepDays, a dismissed one after dismissedDays (counted from when it was dismissed).
   prune(now = this.now()) {
-    const before = this.entries.length;
+    const before = this.entries;
     this.entries = this.entries.filter(e => ms(e.at) >= now - LIMITS.keepDays * DAY && !(e.state === 'dismissed' && ms(e.actedAt || e.at) < now - LIMITS.dismissedDays * DAY));
-    const gone = before - this.entries.length;
-    if (gone) this.save();
+    const gone = before.length - this.entries.length;
+    if (gone) try { this.save(); } catch (err) { this.entries = before; throw err; }
     return gone;
   }
   // Over the cap, the oldest entries the owner has already seen go first; unread ones only when nothing else is left.
@@ -268,7 +275,7 @@ export class InboxStore {
   }
 
   // `actor` is 'ui' or 'cli'. A `dedupe` key seen in the last 24 hours returns that entry, marked duplicate, and changes nothing.
-  add(input = {}, { actor = 'cli' } = {}) {
+  add(input = {}, { actor = 'cli', agentTargets } = {}) {
     const now = this.now();
     this.prune(now);
     const title = line(input.title, LIMITS.title);
@@ -287,9 +294,28 @@ export class InboxStore {
     // 1.113 (owner request): an alert on a story that already has an open alert entry updates that entry instead of adding a second one.
     // `merge: false` keeps the old behaviour for a job that wants separate entries.
     const host = input.merge === false ? null : this.splitOn(e) || this.openOnStory(e);
-    if (host) return this.update(host, e, now);
-    this.entries.push(e); this.foldCards(e); this.cap(); this.save();
-    return this.view(e);
+    const targets = actor === 'cli' ? agentTargets?.(e) || [] : [];
+    // Commit matching deliveries with the entry itself. A restart between this save and
+    // the scheduler's acknowledgement must still deliver the original event.
+    const before = e.kind === 'alert' && (e.story || e.gmail) ? structuredClone(this.entries) : this.entries.slice();
+    if (targets.length) {
+      const id = createHash('sha256').update(JSON.stringify([e.source, e.dedupe || e.id])).digest('hex');
+      this.agentEvents.push({ id, targets, source: e.source, kind: e.kind, title: e.title, text: e.text, at: e.at, entry: host?.id || e.id });
+    }
+    try {
+      if (host) return this.update(host, e, now);
+      this.entries.push(e); this.foldCards(e); this.cap(); this.save();
+      return this.view(e);
+    } catch (err) {
+      this.entries = before;
+      if (targets.length) this.agentEvents.pop();
+      throw err;
+    }
+  }
+  acknowledgeAgentEvents(count) {
+    const before = this.agentEvents;
+    this.agentEvents = before.slice(count);
+    try { this.save(); } catch (err) { this.agentEvents = before; throw err; }
   }
 
   // The open alert entry (new or seen) from the same source on the same story, newest first. Only alerts: a digest or look-ahead

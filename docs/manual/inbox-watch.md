@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.127.1
+checked: 1.130.0
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -695,3 +695,5 @@ always have **Start a conversation**: they use a path inside Pocket and need no 
 
 **Digests show no Open in Files.** Files is off. Turn it on in **Settings → Features → Files**;
 the text is in the entry either way.
+
+An owner can configure an [agent assignment](agents.md#assign-work) for future watcher entries matching a source, kind and title. The entry continues through Inbox Watch normally.

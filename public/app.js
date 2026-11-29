@@ -575,7 +575,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.innerHTML = `
     <h2>Conversation options</h2>
     <p class="sheet-name">${esc(s.title)}</p>
-    ${samOn()?'<button class="opt" id="so-specialist"><span>Ask the SEO agent</span></button>':''}
+    ${specialistsOn()?'<button class="opt" id="so-specialist" aria-haspopup="dialog">' + IC.chat + '<span>Ask an agent</span></button>':''}
     <button class="opt" id="so-pin">${IC.pin}<span>${s.pinned ? 'Unpin conversation' : 'Pin conversation'}<span class="sub">${s.pinned ? 'Back to its place by recency' : 'Keep it at the top of the list'}</span></span></button>
     ${s.state?.kind==='input' && s.state.card ? '<button class="opt" id="so-dismiss-decision">'+IC.x+'<span>Dismiss decision</span></button>' : ''}
     ${s.id!==chatId&&canMarkReviewed(allSessions.find(r=>r.id===s.id)||s)?'<button class="opt" id="so-reviewed">'+IC.tick+'<span>Mark as reviewed<span class="sub">Clear '+(s.state?.kind==='failed'?'the failed reply':'Response ready')+' on all your devices without opening it</span></span></button>':''}
@@ -599,7 +599,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
     ${optGroup('Display and version', [chatTextControlsHTML(), s.id===chatId?'<button class="opt" id="so-version">'+IC.info+'<span>Version & updates<span class="sub" id="so-version-sub">'+esc(appVersionLabel())+'</span></span></button>':''])}`;
   const close = () => closeCurrentSheet?.();
   scrim.onclick = close;
-  sh.querySelector('#so-specialist')?.addEventListener('click',()=>{close();samPanel(s.id).catch(e=>toast(e.message));});
+  sh.querySelector('#so-specialist')?.addEventListener('click',event=>openAgentPicker(s.id, event.currentTarget).catch(e=>toast(e.message)));
   sh.querySelector('#so-pin').onclick = () => { close(); togglePin(s, refresh); };
   sh.querySelector('#so-pin-up')?.addEventListener('click',()=>{close();movePin(s.id,-1);});
   sh.querySelector('#so-pin-down')?.addEventListener('click',()=>{close();movePin(s.id,1);});
@@ -2143,7 +2143,7 @@ function paintAssistantHome() {
   if (recent) {
     const beside = isWide() && railOpen() && !SOLO;
     const latest = rows.slice().sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0)).slice(0, 5);
-    const links = [samOn() ? '<a class="chip" href="#/agents">Agents</a>' : '', documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : '', tasksOn() ? '<a class="chip" href="#/tasks">Tasks</a>' : '', projectsOn() ? '<a class="chip" href="#/projects">Projects</a>' : '', vaultOn() ? '<a class="chip" href="#/vault">Vault</a>' : '', inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : '', coordOn() ? '<a class="chip" href="#/coordination">Coordination</a>' : ''].join('');
+    const links = [specialistsOn() ? '<a class="chip" href="#/agents">Agents</a>' : '', documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : '', tasksOn() ? '<a class="chip" href="#/tasks">Tasks</a>' : '', projectsOn() ? '<a class="chip" href="#/projects">Projects</a>' : '', vaultOn() ? '<a class="chip" href="#/vault">Vault</a>' : '', inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : '', coordOn() ? '<a class="chip" href="#/coordination">Coordination</a>' : ''].join('');
     recent.innerHTML = (beside || !latest.length ? '' : `<h2 class="home-h" id="home-recent-h">Recent</h2><div class="home-list">${latest.map(homeRowHTML).join('')}</div><a class="home-all" href="#/all">See all conversations</a>`)
       + (links ? `<nav class="home-links" aria-label="Your things">${links}</nav>` : '');
     if (beside || !latest.length) { recent.removeAttribute('aria-labelledby'); recent.setAttribute('aria-label', 'Your things'); recent.hidden = !links; }
@@ -2418,7 +2418,7 @@ async function renderList() {
   app.innerHTML = `<header class="bar">${assistantMode() ? `<button class="icon" id="back" aria-label="Back">${IC.back}</button><h1>Conversations</h1>` : '<h1>Pocket Code</h1>'}
     <button class="icon bell" id="bell" aria-pressed="false" aria-label="Notifications off for this device">${IC.bellOff}</button>
     ${Automation.on() ? `<button class="icon bell" id="listmore" aria-label="More: Pause all and unattended work" aria-haspopup="dialog">${IC.more}</button>` : ''}<button class="icon bell" id="settings" aria-label="Settings and version">${IC.cog}</button></header>
-    <main class="scroll session-home"><div class="session-home-head"><h2>Your conversations</h2><span class="project-head-actions">${samOn() ? '<a class="chip" href="#/agents">Agents</a>' : ''}${projectsOn() ? '<a class="chip" href="#/projects" data-projects-home>Projects</a>' : ''}${documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : ''}${tasksOn() ? '<a class="chip" href="#/tasks" data-tasks-home>Tasks</a>' : ''}${vaultOn() ? '<a class="chip" href="#/vault" data-vault-home>Vault</a>' : ''}${inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : ''}${coordOn() ? '<a class="chip" href="#/coordination" data-coord-home>Coordination</a>' : ''}<button class="chip" id="refresh-sessions">Refresh</button></span></div>
+    <main class="scroll session-home"><div class="session-home-head"><h2>Your conversations</h2><span class="project-head-actions">${specialistsOn() ? '<a class="chip" href="#/agents">Agents</a>' : ''}${projectsOn() ? '<a class="chip" href="#/projects" data-projects-home>Projects</a>' : ''}${documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : ''}${tasksOn() ? '<a class="chip" href="#/tasks" data-tasks-home>Tasks</a>' : ''}${vaultOn() ? '<a class="chip" href="#/vault" data-vault-home>Vault</a>' : ''}${inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : ''}${coordOn() ? '<a class="chip" href="#/coordination" data-coord-home>Coordination</a>' : ''}<button class="chip" id="refresh-sessions">Refresh</button></span></div>
     <div id="resume-last"></div>${sessionPanelHTML()}</main><button class="fab" id="new" aria-label="New conversation">${IC.plus}</button>`;
   $('#new').onclick = () => openFreshNew(assistantMode() ? '#/' : '#/new');
   if (assistantMode()) $('#back').onclick = () => { location.hash = '#/'; };
@@ -3282,7 +3282,7 @@ function mainAreaView() {
   return m ? m[1] : null;
 }
 function railSwitchHTML() {
-  if (!samOn() && !projectsOn() && !documentsOn() && !tasksOn() && !vaultOn() && !inboxOn()) return '<span>Conversations</span>';
+  if (!specialistsOn() && !projectsOn() && !documentsOn() && !tasksOn() && !vaultOn() && !inboxOn()) return '<span>Conversations</span>';
   const v = railView();
   // 1.69: each entry is an icon with its name; with five or more entries the rail shows the name only on the pressed one
   // (the icon, aria-label and title carry it for the rest), so Inbox fits beside the other four.
@@ -3290,15 +3290,15 @@ function railSwitchHTML() {
   // differ), so Files opened in a tab is marked while the rail keeps listing chats. Reported by a colleague.
   const main = mainAreaView();
   const seg = (key, icon, label, badge) => `<button data-rail-view="${key}" aria-pressed="${v === key}"${main === key ? ' aria-current="page"' : ''} aria-label="${label}" title="${label}">${icon}<span class="rail-label">${label}</span>${badge ? `<span class="badge" ${badge} hidden></span>` : ''}</button>`;
-  const segs = [seg('sessions', IC.railChats, 'Chats'), samOn() ? seg('agents', IC.railChats, 'Agents', 'data-sam-badge') : '', projectsOn() ? seg('projects', IC.railProjects, 'Projects', 'data-projects-badge') : '', documentsOn() ? seg('documents', IC.railFiles, 'Files') : '', tasksOn() ? seg('tasks', IC.railTasks, 'Tasks', 'data-tasks-badge') : '', vaultOn() ? seg('vault', IC.vault, 'Vault', 'data-vault-badge') : '', inboxOn() ? seg('inbox', IC.railInbox, 'Inbox', 'data-inbox-badge') : ''].filter(Boolean);
+  const segs = [seg('sessions', IC.railChats, 'Chats'), specialistsOn() ? seg('agents', IC.railChats, 'Agents', 'data-specialist-badge') : '', projectsOn() ? seg('projects', IC.railProjects, 'Projects', 'data-projects-badge') : '', documentsOn() ? seg('documents', IC.railFiles, 'Files') : '', tasksOn() ? seg('tasks', IC.railTasks, 'Tasks', 'data-tasks-badge') : '', vaultOn() ? seg('vault', IC.vault, 'Vault', 'data-vault-badge') : '', inboxOn() ? seg('inbox', IC.railInbox, 'Inbox', 'data-inbox-badge') : ''].filter(Boolean);
   return `<div class="rail-switch${segs.length >= 5 ? ' many' : ''}" role="group" aria-label="Browse conversations, projects, files, tasks, the vault or the inbox">${segs.join('')}</div>`;
 }
 function withShell(colHtml) { // desktop: session rail + resize grip beside the content column
-  const inputId = colHtml.includes('id="first"') ? 'first' : colHtml.includes('id="projects-main"') ? 'projects-main' : colHtml.includes('id="documents-main"') ? 'documents-main' : colHtml.includes('id="tasks-main"') ? 'tasks-main' : colHtml.includes('id="vault-main"') ? 'vault-main' : colHtml.includes('id="inbox-main"') ? 'inbox-main' : 'box'; // 1.29/1.30: project and document views have no composer; 1.69: inbox
+  const inputId = colHtml.includes('id="first"') ? 'first' : colHtml.includes('id="projects-main"') ? 'projects-main' : colHtml.includes('id="specialists-main"') ? 'specialists-main' : colHtml.includes('id="documents-main"') ? 'documents-main' : colHtml.includes('id="tasks-main"') ? 'tasks-main' : colHtml.includes('id="vault-main"') ? 'vault-main' : colHtml.includes('id="inbox-main"') ? 'inbox-main' : 'box'; // 1.29/1.30: project and document views have no composer; 1.69: inbox
   if (PANE || SOLO) return `<div class="split"><div class="chatcol">${colHtml}</div></div>`; // the outer window has the rail and tabs; a solo window shows one view
   if (!railOpen()) return `<div class="split"><div class="chatcol"><nav id="open-sessions" class="open-sessions" aria-label="Open conversations"></nav>${colHtml}</div></div>`;
   return `<div class="split">
-    <aside class="rail" style="width:${railW()}px"><a class="skip-chat" href="#${inputId}">${inputId==='first'?'Skip to task':inputId==='projects-main'?'Skip to projects':inputId==='documents-main'?'Skip to files':inputId==='tasks-main'?'Skip to tasks':inputId==='vault-main'?'Skip to the vault':inputId==='inbox-main'?'Skip to the inbox':'Skip to message'}</a>
+    <aside class="rail" style="width:${railW()}px"><a class="skip-chat" href="#${inputId}">${inputId==='first'?'Skip to task':inputId==='projects-main'?'Skip to projects':inputId==='specialists-main'?'Skip to agents':inputId==='documents-main'?'Skip to files':inputId==='tasks-main'?'Skip to tasks':inputId==='vault-main'?'Skip to the vault':inputId==='inbox-main'?'Skip to the inbox':'Skip to message'}</a>
       <div class="railhead">${railSwitchHTML()}<div class="rail-actions"><button id="rail-filter-toggle" class="density-toggle" aria-expanded="true" aria-controls="rail-filter-controls" title="Collapse conversation filters">Filters ${IC.up1}</button>${Automation.on() ? `<button class="icon" id="railmore" aria-label="More: Pause all and unattended work" aria-haspopup="dialog">${IC.more}</button>` : ''}<button class="icon" id="railsettings" aria-label="App settings">${IC.cog}</button><button class="icon" id="railnew" aria-label="New conversation">${IC.plus}</button></div></div>
       <div id="rail"></div>
     </aside>
@@ -3405,7 +3405,7 @@ async function renderChat(id, { away = false } = {}) {
       <button class="icon" id="fclose" aria-label="Close find">${IC.x}</button>
     </div>
     <div class="fmore" id="fmore" hidden></div></section>
-    <main class="scroll">${samOn()?'<div data-sam-source></div>':''}<div class="msgs" id="msgs"></div></main>
+    <main class="scroll">${specialistsOn()?'<div data-specialist-source></div>':''}<div class="msgs" id="msgs"></div></main>
     <section class="composerwrap" aria-label="Message composer"><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div class="voice-strip" id="voice-strip" role="status" aria-live="polite" hidden></div><div class="composer" id="comp"></div></section>`;
   app.innerHTML = withShell(chatCol) + '<input type="file" id="fpick" multiple hidden>';
   wireShell();
@@ -3475,6 +3475,7 @@ async function renderChat(id, { away = false } = {}) {
   restoreDock();
   refreshAgents(id);
   paintContextMeter(id);
+  refreshAgentActivity().catch(() => {});
   openES(); // always: daemon turns stream events, idle sessions mirror the transcript live
 }
 
@@ -3526,6 +3527,7 @@ async function resyncChat(id) {
   refreshApprovals(id);
   refreshAgents(id);
   paintContextMeter(id);
+  refreshAgentActivity().catch(() => {});
   openES();
 }
 
@@ -3921,7 +3923,8 @@ const SLASH_POCKET = [
   { name: 'btw', desc: 'Ask in a side chat, without adding to this conversation', where: 'chat', working: true, insert: true, ok: () => SideChat.available(chatId) },
   { name: 'branch', desc: 'Start a saved conversation that carries on from here', where: 'chat', working: true, ok: () => Boolean(chatId) && engineHas(providerOf(chatId), 'branch'), act: () => Branch.open(chatId) },
   { name: 'handoff', desc: 'Have the agent write a briefing and offer a fresh conversation', where: 'chat', ok: () => Boolean(chatId), act: () => Handoff.send(chatId) },
-  { name: 'assign-seo', desc: 'Assign a keyword check to the SEO agent', where: 'chat', working: true, ok: () => samOn(), act: () => samAssign(chatId) },
+  { name: 'ask-agent', desc: 'Ask another agent', where: 'chat', working: true, ok: specialistsOn, act: () => openAgentPicker(chatId).catch(e => toast(e.message)) },
+  { name: 'assign-seo', desc: 'Assign a keyword check to the SEO agent', where: 'chat', working: true, ok: () => specialistsOn(), act: () => openAgentAssignment({ agent: samId, type: 'seo' }, chatId).catch(e => toast(e.message)) },
   { name: 'new', desc: 'Start a new conversation in this folder', where: 'chat', working: true, act: () => { writeLocal(newStartKeyOf(NEW_BASE), { cwd: slashCwd }); localStorage.setItem('pc-provider', START_PROVIDERS.includes(tb?.provider) ? tb.provider : 'claude'); location.hash = '#/new'; } },
   { name: 'model', desc: 'Choose the model for the next reply', where: 'both', ok: () => $('#c-model'), act: () => modelPanel() },
   // 1.124.9: effort lives in the model panel; /effort opens it at the effort choices
@@ -4894,7 +4897,7 @@ async function route() {
   rememberViewNavigation(location.hash || '#/');
   rememberReading();stashAttachments(); closeCurrentSheet?.(); ++chatRenderVersion;
   closeES(); chatId = null;
-  try { const [me] = await Promise.all([api('/me'), scriptsIn]); window.pocketFeatures = me.features || {}; applyAssistantMode(); if (me.ok === false) { specialistRoster=null; renderLogin(); reportWorkspaceChrome(); return; } window.pocketFeatures.specialists=await discoverSpecialists(); loadSecretGuard(); reportTimezone(); Automation.fromMe(me); } // 1.20.1: 200 {ok:false} when signed out
+  try { const [me] = await Promise.all([api('/me'), scriptsIn]); window.pocketFeatures = me.features || {}; applyAssistantMode(); if (me.ok === false) { clearSpecialistRoster(); renderLogin(); reportWorkspaceChrome(); return; } window.pocketFeatures.specialists ??= await discoverSpecialists(); loadSecretGuard(); reportTimezone(); Automation.fromMe(me); } // 1.20.1: 200 {ok:false} when signed out
   catch (e) { // 401 rendered the login; anything else (offline, deploy restart) gets a retry view
     if (e.message !== 'login') renderUnreachable(e);
     reportWorkspaceChrome(); return;
@@ -4909,14 +4912,19 @@ async function route() {
   if (typeof coordView !== 'undefined') coordView = null; // 1.99: and for Coordination
   if (typeof linkView !== 'undefined') linkView = null; // 1.54: and for a linked page
   if (typeof inboxView !== 'undefined') inboxView = null; // 1.69: and for the inbox
-  if (h.startsWith('#/agents?') && samOn()) {
-    const draft=Object.fromEntries(new URLSearchParams(h.slice(h.indexOf('?')+1)));
-    if(draft.view==='assignments')samSection='Assignments';
-    history.replaceState(history.state,'','#/agents');await renderSam();
-    if(draft.assign==='1')samAssign(draft.source || null,draft);
+  const agentRoute = /^#\/agents(?:\/([a-z0-9-]{1,80}))?(?:\?(.*))?$/.exec(h);
+  if (agentRoute) {
+    if (!specialistsOn()) { location.replace('#/'); return; }
+    const [, id, query] = agentRoute;
+    const params = Object.fromEntries(new URLSearchParams(query));
+    const view = Object.hasOwn(agentSections, params.view) ? params.view : 'chat';
+    const draft = params.assign === '1' ? { ...params, agent: params.agent || id } : null;
+    const agent = id || (params.view === 'assignments' && !draft ? samId : '');
+    if (draft || (agent && !id)) history.replaceState(history.state, '', agent ? agentHref(agent, view) : agentsHome);
+    const main = await renderSpecialists(agent, view);
+    if (draft && main?.isConnected) await openAgentAssignment(draft, draft.source).catch(e => toast(e.message));
     return;
   }
-  if (h === '#/agents') { if(samOn())return renderSam();location.replace('#/');return; }
   if (h.startsWith('#/chat/')) return renderChat(h.slice(7), { away: true });
   if (typeof docView !== 'undefined') docView = null;
   if (h === '#/projects/scheduled' && tasksOn()) { location.replace('#/tasks'); return; } // 1.50: with Tasks on, reminders are listed there

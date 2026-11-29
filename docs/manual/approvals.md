@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.129.1
+checked: 1.130.0
 sources: approvals.mjs, approval-push.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs
 -->
 # Questions and approvals
@@ -428,3 +428,5 @@ Deeper reference, including restart handling and rollback: [Action approvals](..
 [Operations](../operations.md#restarted-questions-and-approvals).
 
 A [specialist assignment](automation.md#named-seo-agent-pilot) that needs input links to its own conversation. Open the run to answer the request and leave the specialist’s other discussions available.
+
+[Agent assignments and chats](agents.md) resolve the owner’s permission choice through the ordinary session policy. Each Vault item keeps its own approval requirements.

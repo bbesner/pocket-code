@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.129.1
+checked: 1.130.0
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -312,4 +312,4 @@ both are per device and need the user's browser.
 | *Notifications unavailable. Reload the app and try again.* | The app's service worker is not ready. | Reload the page or the installed app. |
 | Tabs or panes are gone on another device | They are kept per browser. | Open the conversations there; pins and names are shared. |
 
-On an install with the [named SEO agent pilot](automation.md#named-seo-agent-pilot), **Agents** opens the specialist. **Ask the SEO agent** in Conversation options opens a separate discussion.
+With [Pocket Agents](agents.md) enabled, **Agents** opens the roster. Choose **Ask an agent** in a conversation to open a separate discussion alongside your draft.

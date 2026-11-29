@@ -1,0 +1,279 @@
+// The owner flows use the real routes and static frontend, with a fake CLI and fresh data.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import puppeteer from 'puppeteer-core';
+import { freePort } from './free-port.mjs';
+import { killStrays } from './stray-runners.mjs';
+
+const repo = path.resolve(import.meta.dirname, '..');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pocket-agents-browser-'));
+const data = path.join(temp, 'data');
+const home = path.join(temp, 'home');
+const sessions = path.join(temp, 'sessions');
+for (const dir of [data, home, sessions]) fs.mkdirSync(dir);
+const base = 'http://127.0.0.1:' + await freePort();
+const secret = 'local-agents-browser-test';
+const expires = String(Date.now() + 3_600_000);
+const cookie = expires + '.' + createHmac('sha256', secret).update(expires).digest('hex');
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+  !/^(POCKET|VAPID|CODEX|CLAUDE|OPENCODE|FAKE|AGY)_/.test(key)));
+const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
+  ...env, HOME: home, PORT: new URL(base).port, POCKET_SKILLS: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0',
+  POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_SESSION_ROOT: sessions, POCKET_APPROVAL_MODE: 'review',
+  POCKET_DATA_DIR: data, POCKET_TEST_CALLS: path.join(temp, 'calls'), POCKET_UPDATE_CHECK: '0',
+  POCKET_CODEX: '0', POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '150',
+  CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
+} });
+const serverExit = new Promise(resolve => server.once('exit', resolve));
+let serverLog = '';
+server.stdout.on('data', chunk => { serverLog += chunk; });
+server.stderr.on('data', chunk => { serverLog += chunk; });
+
+const call = async (route, body, headers = { cookie: 'pc_auth=' + cookie }) => {
+  const res = await fetch(base + '/api' + route, { method: body ? 'POST' : 'GET', headers: {
+    'content-type': 'application/json', ...headers,
+  }, body: body ? JSON.stringify(body) : undefined });
+  const answer = await res.json();
+  assert.ok(res.ok, route + ' ' + res.status + ' ' + JSON.stringify(answer));
+  return answer;
+};
+async function until(check, description) {
+  for (let i = 0; i < 200; i++) {
+    const result = await check();
+    if (result) return result;
+    await sleep(50);
+  }
+  throw Error('Timed out waiting for ' + description);
+}
+const shots = process.env.POCKET_SPECIALIST_BROWSER;
+let browser;
+try {
+  await until(() => fetch(base + '/api/health').then(res => res.ok).catch(() => false), 'fixture server');
+  await call('/settings', { inbox: true });
+  browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/opt/google/chrome/chrome',
+    headless: true, args: ['--no-sandbox'] });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setBypassCSP(true); // axe is test-only and injected by Puppeteer.
+  await page.setCookie({ name: 'pc_auth', value: cookie, url: base });
+  await page.emulateTimezone('America/New_York');
+  await page.setViewport({ width: 1440, height: 900 });
+  const go = hash => page.goto(base + '/' + hash);
+  const dialog = '.specialist-sheet[role="dialog"]';
+  const waitForText = (selector, value) => page.waitForFunction((selector, value) =>
+    document.querySelector(selector)?.innerText.includes(value), {}, selector, value);
+  const fill = (selector, value) => page.$eval(selector, (field, value) => {
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+  const valueOf = selector => page.$eval(selector, field => field.value);
+  const close = async () => { await page.keyboard.press('Escape'); await page.waitForSelector(dialog, { hidden: true }); };
+  const scan = async selector => {
+    await page.waitForFunction(selector => document.querySelector(selector)?.getAnimations().every(animation =>
+      animation.playState === 'finished'), {}, selector);
+    if (!await page.evaluate(() => Boolean(window.axe)))
+      await page.addScriptTag({ path: path.join(repo, 'node_modules/axe-core/axe.min.js') });
+    const violations = await page.evaluate(async selector => (await axe.run(selector)).violations
+      .map(violation => ({ id: violation.id, targets: violation.nodes.map(node => node.target) })), selector);
+    assert.deepEqual(violations, [], 'axe ' + selector);
+  };
+  const shot = async name => {
+    if (!shots) return;
+    fs.mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: path.join(shots, name + '.png') });
+    const detector = process.env.POCKET_DESIGN_SCANNER_BIN;
+    if (detector) {
+      const port = new URL(browser.wsEndpoint()).port;
+      const scan = spawnSync(detector, ['detect', '--cdp', port, '--target', base, '--json'], { encoding: 'utf8' });
+      if (scan.error || scan.status === 1) throw scan.error || Error(scan.stderr);
+      fs.writeFileSync(path.join(shots, 'design-' + name + '.json'), scan.stdout);
+    }
+  };
+
+  await go('#/agents');
+  await page.waitForSelector('[data-create-agent]');
+  await waitForText('#specialists-main', 'Sam');
+  await scan('#specialists-main');
+  await shot('roster-desktop');
+  await page.click('[data-create-agent]');
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Tab');
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.sheet-close')));
+  await page.keyboard.press('Tab');
+  await page.keyboard.up('Shift');
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.specialist-sheet [type="submit"]')));
+  await close();
+  assert.ok(await page.evaluate(() => document.activeElement.matches('[data-create-agent]')));
+  await page.click('[data-create-agent]');
+  await scan(dialog);
+  await shot('create-desktop');
+  await fill(dialog + ' [name=name]', 'Mira');
+  await fill(dialog + ' [name=duty]', 'Inventory checks');
+  await fill(dialog + ' [name=instructions]', 'Summarize the inventory fixture and cite the source.');
+  const model = await page.$eval(dialog + ' [name=model]', select => select.options[1]?.value);
+  assert.ok(model, 'an offered Claude model is available');
+  await page.select(dialog + ' [name=model]', model);
+  await page.click(dialog + ' [type=submit]');
+  await waitForText('[data-agent-name]', 'Mira');
+  const agentRoute = new URL(page.url()).hash;
+  const agent = agentRoute.split('/').at(-1);
+  assert.match(agent, /^[a-f\d-]{36}$/);
+  const agentApi = '/specialists/' + agent;
+  assert.ok(fs.statSync(path.join(data, 'agents', agent)).isDirectory());
+  await page.click('a[href$="view=settings"]');
+  await page.waitForSelector('[data-archive-agent]');
+  await fill('main [name=name]', 'Mira Inventory');
+  await page.select('main [name=model]', '');
+  await page.click('main [type=submit]');
+  await waitForText('[data-agent-name]', 'Mira Inventory');
+  assert.equal(new URL(page.url()).hash, agentRoute + '?view=settings');
+  assert.equal((await call(agentApi)).profile.model, '');
+
+  const proposal = new URLSearchParams({ assign: '1', agent, task: 'Audit the inventory fixture' });
+  const source = (await call('/new', { text: '__FILE__ /#/agents?' + proposal, cwd: home })).id;
+  const other = (await call('/new', { text: 'Backup source for this test', cwd: home })).id;
+  for (const id of [source, other]) await until(async () => {
+    const session = await call('/session/' + id);
+    return !session.active && session.messages.some(message => message.role === 'assistant');
+  }, 'source fixture conversation to settle');
+  // Pocket omits scratch conversations from its source list unless the owner pins them.
+  for (const id of [source, other]) await call('/session/' + id + '/pin', { pinned: true });
+  await go('#/chat/' + source);
+  await page.waitForSelector('#msgs a[href*="assign=1"]', { visible: true });
+  await page.evaluate(source => setPrefs(source, { ...getPrefs(source), approvalMode: 'full', approvalModeSource: 'user' }), source);
+  await fill('#box', 'Keep this unfinished draft.');
+  assert.equal(await page.evaluate(source => loadDraft(source), source), 'Keep this unfinished draft.');
+  await page.locator('#msgs a[href*="assign=1"]').click();
+  await page.waitForSelector(dialog + ' [name=source]');
+  assert.equal(new URL(page.url()).hash, '#/chat/' + source);
+  assert.equal(await valueOf(dialog + ' [name=agent]'), agent);
+  assert.equal(await valueOf(dialog + ' [name=task]'), 'Audit the inventory fixture');
+  assert.equal(await valueOf(dialog + ' [name=source]'), source);
+  assert.equal(await valueOf(dialog + ' [name=approvalMode]'), 'full');
+  await page.waitForSelector(dialog + ' [name=source] option[value="' + other + '"]');
+  await page.select(dialog + ' [name=source]', other);
+  assert.equal(await valueOf(dialog + ' [name=approvalMode]'), 'review');
+  await page.select(dialog + ' [name=approvalMode]', 'full');
+  await page.select(dialog + ' [name=source]', source);
+  await page.select(dialog + ' [name=repeat]', 'daily');
+  await page.select(dialog + ' [name=timeZone]', 'America/New_York');
+  await scan(dialog);
+  await shot('daily-desktop');
+  await page.select(dialog + ' [name=repeat]', 'inbox');
+  await fill(dialog + ' [name=eventMatch]', 'Inventory fixture 17');
+  await scan(dialog);
+  await page.click(dialog + ' [type=submit]');
+  await page.waitForSelector(dialog, { hidden: true });
+  await waitForText('[data-specialist-source]', 'Waiting for a matching Inbox Watch entry');
+  assert.equal(await valueOf('#box'), 'Keep this unfinished draft.');
+  const inboxAssignment = (await call(agentApi)).assignments[0];
+  assert.equal(inboxAssignment.source, source);
+  assert.equal(inboxAssignment.approvalMode, 'full');
+
+  // The linked source stays on screen while the new chat and the event-triggered run use independent native conversations.
+  const token = fs.readFileSync(path.join(data, 'cli-token'), 'utf8').trim();
+  const entry = { title: 'Inventory fixture 17 from the watcher', text: 'Read-only fixture mail. __HANG__', kind: 'alert',
+    source: 'inbox-monitor', story: 'fixture-inventory', dedupe: 'fixture-inventory-17', gmail: 'https://mail.google.com/mail/u/0/#all/abc123', push: false };
+  await call('/inbox', entry, { authorization: 'Bearer ' + token });
+  const run = await until(async () => (await call(agentApi)).assignments[0].runs.find(run => run.status === 'working'),
+    'the event-triggered background conversation');
+  assert.equal((await call('/inbox', entry, { authorization: 'Bearer ' + token })).duplicate, true);
+
+  await page.click('#chatmore');
+  await waitForText('#so-specialist', 'Ask an agent');
+  await page.click('#so-specialist');
+  await page.waitForSelector(dialog + ' [data-ask-agent="' + agent + '"]');
+  await page.click(dialog + ' [data-ask-agent="' + agent + '"]');
+  await page.waitForSelector(dialog + ' [name=question]');
+  assert.equal(await valueOf(dialog + ' [name=approvalMode]'), 'full');
+  await fill(dialog + ' [name=question]', 'What are you working on?');
+  await page.click(dialog + ' [type=submit]');
+  await page.waitForSelector(dialog + ' iframe');
+  const frame = await (await page.$(dialog + ' iframe')).contentFrame();
+  await frame.waitForSelector('#box');
+  const chat = (await call(agentApi)).chats[0];
+  assert.notEqual(chat.id, run.conversation);
+  assert.equal(new URL(page.url()).hash, '#/chat/' + source);
+  await waitForText('[data-specialist-source]', 'Running');
+  await shot('agent-panel-desktop');
+  await page.click(dialog + ' a[href="#/chat/' + chat.id + '"]');
+  await waitForText('#ctitle', 'Mira Inventory');
+  await go('#/chat/' + source);
+  await page.waitForFunction(() => document.querySelector('#box')?.value === 'Keep this unfinished draft.');
+
+  await go(agentRoute + '?view=assignments');
+  const assignment = '[data-agent-item="' + inboxAssignment.id + '"]';
+  await waitForText(assignment, 'Running');
+  await page.click(assignment + ' [data-agent-action="cancel"]');
+  await until(async () => (await call(agentApi)).assignments[0].runs[0].status === 'failed', 'cancelled run to settle');
+  await page.click(assignment + ' [data-agent-action="pause"]');
+  await waitForText(assignment, 'Paused');
+  assert.equal((await call(agentApi)).assignments[0].runs.length, 1);
+  await page.click(assignment + ' [data-agent-action="resume"]');
+  await page.waitForSelector(assignment + ' [data-agent-action="run"]:enabled');
+  await page.click(assignment + ' [data-agent-action="run"]');
+  await waitForText(assignment, 'Completed');
+  assert.equal((await call(agentApi)).assignments[0].runs.length, 2);
+  await page.click('[data-agent-assign]');
+  await page.waitForSelector(dialog + ' [name=task]', { visible: true });
+  await fill(dialog + ' [name=task]', 'Check inventory counts each morning.');
+  await page.select(dialog + ' [name=repeat]', 'daily');
+  await page.select(dialog + ' [name=timeZone]', 'America/Chicago');
+  await page.click(dialog + ' [type=submit]');
+  await page.waitForSelector(dialog, { hidden: true });
+  await waitForText('[data-agent-rows]', 'America/Chicago');
+  assert.equal((await call(agentApi)).assignments[1].repeat, 'daily');
+  await page.click('a[href$="view=history"]');
+  await waitForText('[data-agent-rows]', 'What are you working on?');
+  await waitForText('[data-agent-rows]', 'Audit the inventory fixture');
+  assert.ok(await page.$('a[href="#/chat/' + run.conversation + '"]'));
+  assert.equal((await call('/specialists/sam')).assignments.length, 0);
+
+  await page.setViewport({ width: 344, height: 760, isMobile: true, hasTouch: true });
+  for (const theme of ['light', 'dark']) {
+    await go('#/agents');
+    await page.waitForSelector('[data-create-agent]');
+    await page.evaluate(theme => PocketTheme.setPreference(theme), theme);
+    await scan('#specialists-main');
+    await page.click('[data-create-agent]');
+    await scan(dialog);
+    await shot('create-phone-' + theme);
+    assert.ok(await page.$eval(dialog, el => el.scrollWidth <= el.clientWidth));
+    await close();
+  }
+  await go('#/agents?assign=1&source=' + source + '&property=sc-domain%3Aexample.com&keywords=network%20camera');
+  await page.waitForSelector(dialog + ' [name=property]', { visible: true });
+  assert.equal(await valueOf(dialog + ' [name=property]'), 'sc-domain:example.com');
+  assert.equal(await valueOf(dialog + ' [name=keywords]'), 'network camera');
+  assert.equal(await valueOf(dialog + ' [name=agent]'), 'sam-seo');
+  await close();
+  await go('#/agents?view=assignments');
+  await waitForText('[data-agent-name]', 'Sam');
+  assert.equal(new URL(page.url()).hash, '#/agents/sam-seo?view=assignments');
+
+  await go(agentRoute + '?view=settings');
+  await page.waitForSelector('[data-archive-agent]');
+  await page.click('[data-archive-agent]');
+  await waitForText('[data-archive-agent]', 'Restore agent');
+  await page.click('a[aria-label="Back to agent roster"]');
+  await waitForText('.specialists-view details summary', 'Archived agents (1)');
+  assert.deepEqual(errors, []);
+  console.log('Agent roster, profile, source proposals, concurrent chat and Inbox run, history, archive, legacy Sam links and accessibility passed.');
+} catch (error) {
+  console.error(serverLog.slice(-4000));
+  throw error;
+} finally {
+  await browser?.close();
+  server.kill('SIGKILL');
+  await serverExit;
+  killStrays(data);
+  fs.rmSync(temp, { recursive: true, force: true });
+}

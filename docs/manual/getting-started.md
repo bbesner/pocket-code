@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.129.1
+checked: 1.130.0
 sources: docs/install.md, scripts/pocket-init.mjs, access.mjs, public/manifest.webmanifest, public/sw.js, public/workspace.js
 -->
 # Getting started
@@ -207,4 +207,4 @@ When a user asks you to set up or explain Pocket Code:
 | No mic beside Send | The voice engine is not installed, or `POCKET_VOICE=off` | See [Voice](voice.md) |
 | **You're offline.** or **The server didn't answer** | The phone has no connection, or the daemon or tunnel is down | **Try again**; on the server check `pm2 status` and `curl -s http://127.0.0.1:3610/api/health` |
 
-An installation running the [SEO specialist pilot](automation.md#named-seo-agent-pilot) also has **Agents**. You can talk to a specialist there without choosing a working directory.
+On an installation with [Pocket Agents](agents.md) enabled, open **Agents** to create a specialist or start a chat. Pocket provisions the workspace.

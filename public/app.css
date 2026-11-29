@@ -2661,14 +2661,81 @@ a.job-run:hover { background: var(--raised); }
 .list-filter-head { margin: 0; padding: 12px 14px 4px; font-size: 13px; font-weight: 600; color: var(--dim); }
 .vault-filter-sheet > .primary { margin-top: 10px; }
 
-#sam-main { max-width: 54rem; padding: 1rem; }
-.sam-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .8rem; }
-.sam-actions [aria-pressed=true] { font-weight: 700; text-decoration: underline; }
-.sam-form label { display: grid; gap: .35rem; margin-block: .75rem; }
-.sam-form input,.sam-form select,.sam-form textarea { width: 100%; font: inherit; }
-.sam-assignment { padding-block: .8rem; border-top: 1px solid var(--line); overflow-wrap:anywhere; }
-#sam-main li { margin-block: .5rem; }
-.sam-thread { display:block; width:100%; height:min(58dvh,40rem); border:0; margin-top:.6rem; }
-
-.sam-avatar { width:2rem;height:2rem;object-fit:cover;border-radius:50%;vertical-align:middle; }
-.sam-form input[type=checkbox] { width:auto;justify-self:start; }
+/* Agents use the same list rows and sheets as the rest of the workbench. */
+.specialists-view { width: 100%; max-width: 58rem; margin-inline: auto; padding: 24px 20px calc(28px + var(--sab)); }
+.specialists-view:focus { outline: none; }
+.specialist-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-block-end: 12px; }
+.specialist-head h2 { font-size: 1.35rem; line-height: 1.25; }
+.specialist-identity { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.specialist-avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--raised); }
+span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; font-weight: 650; line-height: 1; overflow: hidden; }
+.specialist-notice { margin-bottom: 14px; }
+.specialist-note { color: var(--dim); font-size: 0.875rem; overflow-wrap: anywhere; }
+.specialist-note a, .specialist-run a, .specialist-details a { color: var(--clay); }
+.specialist-list { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+.specialist-list > li { border-bottom: 1px solid var(--line); }
+.specialist-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.specialist-row:hover { background: var(--surface); }
+.specialist-row:focus-visible { outline-offset: -2px; }
+.specialist-row .specialist-note { display: block; }
+.specialist-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.specialist-actions .chip, .specialist-head .chip { min-height: 44px; }
+.specialist-nav { margin-block: 16px 24px; }
+.specialist-nav [aria-current] { background: var(--raised); color: var(--text); border-color: var(--clay); }
+.specialist-sheet { --sheet-w: 620px; }
+.specialist-sheet .specialist-form, .specialist-sheet .specialist-inset { margin-inline: 14px; }
+.specialist-form { display: grid; gap: 12px; max-width: 42rem; }
+.specialist-form :is(input, textarea, select) { min-width: 0; width: 100%; font-size: 16px; }
+.specialist-form :is(input, select) { min-height: 44px; }
+.specialist-form :is(input[type="file"], select) { max-width: 100%; }
+.specialist-form textarea { font: inherit; font-size: 16px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; resize: vertical; }
+.specialist-sheet .specialist-form :is(textarea, input, select) { background: var(--bg); }
+.specialist-form textarea:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
+.specialist-form > .specialist-fields { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 10px; }
+.specialist-form fieldset { margin: 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
+.specialist-form legend { padding: 0 6px 0 0; font-size: 0.875rem; font-weight: 650; }
+.specialist-details { margin-block: 12px 2px; }
+.specialist-form .specialist-details { margin: 0; }
+.specialist-details summary { padding-block: 9px; min-height: 44px; cursor: pointer; font-size: 0.875rem; }
+.specialist-checkbox { display: flex; align-items: center; min-height: 44px; gap: 8px; font-size: 0.875rem; }
+.specialist-checkbox input { min-height: 0; width: 17px; height: 17px; accent-color: var(--clay); }
+.specialist-error { color: var(--err); }
+.specialist-error:empty { margin-block: -6px; }
+.specialist-lifecycle { display: flex; align-items: start; flex-direction: column; gap: 8px; margin-top: 24px; border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 420px) {
+  .specialists-view { padding-inline: 14px; }
+}
+.specialist-bar > a.icon { color: var(--dim); min-width: 44px; min-height: 44px; display: grid; place-items: center; margin: -8px -4px -8px -8px; }
+.specialist-actions .chip.primary, .specialist-head .chip.primary { width: auto; background: var(--clay); color: var(--on-accent); border-color: transparent; }
+.specialist-actions .chip.primary:hover, .specialist-head .chip.primary:hover { background: var(--accent-hover); }
+.specialist-actions .chip.primary:disabled, .specialist-actions .chip.primary:disabled:hover { background: var(--raised); color: var(--dim); cursor: wait; }
+.specialist-row:visited, .specialist-details .specialist-row { color: var(--text); }
+.specialist-form [hidden], .specialist-form[hidden] { display: none; }
+.specialist-form select { font-size: 0.875rem; }
+.specialist-form .specialist-schedule { border: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.specialist-form .specialist-schedule[hidden] { display: none; }
+.specialist-schedule .specialist-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.specialist-panel-actions { margin-bottom: 12px; }
+.specialist-thread { display: block; width: 100%; height: min(52dvh, 40rem); border: 1px solid var(--line); border-radius: 10px; background: var(--bg); margin-bottom: 8px; }
+.specialist-thread:focus-visible, .specialist-details summary:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
+.specialist-manage { margin-bottom: 14px; }
+.specialist-assignment, .specialist-run { overflow-wrap: anywhere; padding-block: 12px; }
+.specialist-assignment h3, [data-agent-rows] > h3 { font-size: 1rem; }
+.specialist-assignment > .specialist-actions:not(:empty) { margin-top: 12px; }
+.specialist-run-list { list-style: none; padding: 0; margin-top: 8px; }
+.specialist-run-list .specialist-run { padding: 0; }
+.specialist-run > a, [data-specialist-source] li > a { display: inline-flex; align-items: center; min-height: 44px; }
+.specialist-run[data-run-status="failed"] > a { color: var(--err); }
+.specialist-run[data-run-status="needs_you"] > a { color: var(--warn); }
+.specialist-run[data-run-status="done"] > a { color: var(--ok); }
+.specialist-run[data-run-status="working"] > a,
+.specialist-run[data-run-status="starting"] > a { color: var(--clay); }
+[data-agent-rows="chat"] { margin-top: 24px; }
+[data-specialist-source]:not(:empty) { margin: 12px auto; max-width: 74ch; padding-inline: 18px; }
+[data-specialist-source] ul { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+[data-specialist-source] li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+[data-specialist-source] li a { min-width: 0; }
+@media (max-width: 460px) {
+  [data-specialist-source] li { display: block; }
+  [data-specialist-source] li .specialist-note { display: block; }
+}

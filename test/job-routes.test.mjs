@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
 import { spawn, execFileSync } from 'node:child_process';
-import { createHmac, createECDH, randomBytes } from 'node:crypto';
+import { createHmac, createECDH, randomBytes, randomUUID } from 'node:crypto';
 import webpush from 'web-push';
 import ece from 'http_ece';
 import { killStrays } from './stray-runners.mjs';
@@ -808,49 +808,6 @@ test('SEO specialist keeps chat available while a separate assignment is running
   const added=await h.call(root+'/assignments',{property:'https://example.com/',keywords:'poe camera',next:new Date(Date.now()+3600000).toISOString(),repeat:'once'});
   assert.equal(added.status,201,JSON.stringify(added.body));
   const action=root+'/assignments/'+added.body.id;
-  if(process.env.POCKET_SPECIALIST_BROWSER){
-    const {default:puppeteer}=await import('puppeteer-core');
-    const browser=await puppeteer.launch({executablePath:'/opt/google/chrome/chrome',headless:true,args:['--no-sandbox']});
-    try {
-      const page=await browser.newPage(), origin='http://127.0.0.1:19642';
-      const errors=[];page.on('pageerror',e=>errors.push(e.message));
-      await page.setCookie({name:'pc_auth',value:h.cookie.slice('pc_auth='.length),url:origin});
-      for(const width of [1440,390]){
-        await page.setViewport({width,height:844});
-        await page.goto(origin+'/#/agents');
-        await page.waitForSelector('[data-sam-duty]');
-        await page.waitForFunction(()=>document.querySelector('[data-sam-duty]')?.textContent.includes('optimization'));
-        await page.click('[data-sam-section="Assignments"]');
-        await page.waitForSelector('[data-action="run"]');
-        await page.$eval('#sam-main [data-action="reschedule"]', b=>b.click());
-        assert.deepEqual(await page.$$eval('.sheet select[name=approvalMode] option', opts=>opts.map(o=>o.value)),['','review','full']);
-        await page.waitForFunction(()=>document.querySelector('.sheet[role=dialog]')?.getAnimations().every(a=>a.playState==='finished'));
-        await page.screenshot({path:path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-permissions-'+width+'.png')});
-        await page.$eval('.sheet [data-close]',b=>b.click());
-        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-        await page.screenshot({path:path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.png')});
-        const snapshot=await page.evaluate(()=>{
-          const tree=document.documentElement.cloneNode(true);
-          tree.querySelectorAll('script').forEach(el=>el.remove());
-          return tree.outerHTML;
-        });
-        fs.writeFileSync(path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.html'),snapshot);
-      }
-      // Exercise the actual Markdown sanitizer and delegated click handler on a source message.
-      await page.evaluate(()=>{
-        localStorage.setItem('pc-prefs-source-test', JSON.stringify({approvalMode:'full',approvalModeSource:'user'}));
-        const box=document.createElement('div');box.className='msgs';box.id='msgs';
-        box.innerHTML=PocketFormat.render('[Ask Sam](/#/agents?assign=1&source=source-test&property=sc-domain%3Aexample.com&keywords=network%20camera)');
-        document.querySelector('#sam-main').append(box);
-        box.querySelector('a').click();
-      });
-      await page.waitForSelector('.sam-form input[name="property"]');
-      assert.equal(await page.$eval('input[name="property"]',el=>el.value),'sc-domain:example.com');
-      assert.equal(await page.$eval('textarea[name="keywords"]',el=>el.value),'network camera');
-      assert.equal(await page.$eval('.sheet select[name="approvalMode"]',el=>el.value),'full');
-      assert.deepEqual(errors,[]);
-    }finally{await browser.close();}
-  }
   fs.writeFileSync(path.join(h.dir,'hang'),'1');
   const bg=await h.call(action,{action:'run'});
   assert.equal(bg.status,200,JSON.stringify(bg.body));
@@ -883,7 +840,11 @@ test('due specialist assignment runs once through the unattended gate and persis
   const a=(await h.call(root)).body.assignments[0];
   assert.equal(a.runs.length,1);
   assert.equal(a.next,null);
-  assert.equal(h.claudeCalls().find(c=>c.id===a.runs[0].conversation)?.permissionMode,'bypassPermissions');
+  const call = h.claudeCalls().find(c => c.id === a.runs[0].conversation);
+  assert.equal(call?.permissionMode, 'bypassPermissions');
+  assert.match(call.text, /pocket-seo-reader\.mjs/);
+  assert.doesNotMatch(call.text, /pocket-seo-performance\.mjs/);
+  assert.match(call.systemPrompt, /pocket-seo-performance\.mjs/);
   assert.ok(a.runs[0].conversation);
   assert.equal(a.runs[0].engine,'claude');
   assert.ok(fs.existsSync(path.join(h.data,'specialists.json')));
@@ -927,3 +888,502 @@ test('Sam respects explicit conversation permissions, agent settings, and the in
   assert.equal((await locked.call(root+'/assignments',{...assignment,approvalMode:'full'})).status,403);
   assert.equal((await locked.call(root+'/assignments',{...assignment,approvalMode:'invalid'})).status,400);
 });
+
+const agents = '/specialists';
+const agentSettings = { name: 'June', avatar: '📥', duty: 'Triage vendor invoices',
+  instructions: 'Identify the invoice number and discrepancies.', engine: 'claude', model: 'claude-sonnet-5-5', effort: 'low' };
+const specialistEnv = { POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '120', POCKET_INBOX_RUNNER: '0' };
+const soon = () => new Date(Date.now() + 3600_000).toISOString();
+
+async function createAgent(s, settings = {}) {
+  const response = await s.call(agents, { ...agentSettings, ...settings });
+  assert.equal(response.status, 201, response.text);
+  assert.ok(response.body.id);
+  return `${agents}/${response.body.id}`;
+}
+
+async function createAgentAssignment(s, agent, settings = {}) {
+  const response = await s.call(agent + '/assignments', { type: 'task', task: 'Review the fixture invoices.',
+    repeat: 'once', next: soon(), timeZone: 'America/New_York', ...settings });
+  assert.equal(response.status, 201, response.text);
+  assert.ok(response.body.id);
+  return response.body.id;
+}
+
+async function waitForAgentRun(s, agent, id, status) {
+  return s.until(async () => {
+    const assignment = (await s.call(agent)).body?.assignments.find(item => item.id === id);
+    return assignment?.runs.find(run => run.status === status);
+  }, 15_000, `${agent}/${id} to report ${status}`);
+}
+
+test('Agents create and rename through owner routes, and migrate the legacy Sam profile with links, schedules, and history across restart', { timeout: 60_000 }, async t => {
+  const dir = tmpDir();
+  const env = { ...specialistEnv, ...storeFault(dir) };
+  const legacyId = randomUUID();
+  const legacyChat = { id: randomUUID(), title: 'Previous Sam chat', at: new Date().toISOString(), model: '', effort: '' };
+  const legacyProfile = { name: 'Sam', avatar: '🔎', duty: 'Search engine optimization', engine: 'claude', model: '', effort: '', approvalMode: 'review' };
+  const legacyAssignment = { id: legacyId, property: 'sc-domain:example.com', keywords: ['security camera'], next: soon(),
+    repeat: 'daily', paused: false, source: randomUUID(), approvalMode: 'full' };
+  const legacyRun = { run: 'jr-000000000001', keyId: `sam:${legacyId}`, keyName: 'Sam · SEO rankings',
+    conversation: randomUUID(), engine: 'claude', startedAt: new Date().toISOString(), status: 'done', reply: 'Legacy result' };
+  let h = await boot(t, 19720, { dir, env, before: ({ data }) => {
+    fs.writeFileSync(path.join(data, 'specialists.json'), JSON.stringify({ profile: legacyProfile, chats: [legacyChat], assignments: [legacyAssignment] }));
+    fs.writeFileSync(path.join(data, 'job-keys.json'), JSON.stringify({ version: 1, keys: [], runs: [legacyRun], proposals: [] }));
+  } });
+  const assertLegacy = async () => {
+    const { body: sam } = await h.call(agents + '/sam');
+    const { body: stable } = await h.call(agents + '/sam-seo');
+    assert.deepEqual(sam, stable);
+    for (const [key, value] of Object.entries(legacyProfile)) assert.equal(sam.profile[key], value, key);
+    for (const [key, value] of Object.entries(legacyChat)) assert.equal(sam.chats[0][key], value, key);
+    const a = sam.assignments.find(item => item.id === legacyId);
+    for (const [key, value] of Object.entries(legacyAssignment)) assert.deepEqual(a[key], value, key);
+    assert.equal(a.runs[0].run, legacyRun.run);
+    assert.equal(a.runs[0].conversation, legacyRun.conversation);
+    assert.equal(a.runs[0].summary, legacyRun.reply);
+  };
+  await assertLegacy();
+  assert.equal((await h.call(agents, agentSettings, {})).status, 401);
+  const june = await createAgent(h);
+  const id = june.split('/').at(-1);
+  const { body: first } = await h.call(june);
+  assert.equal(first.profile.name, agentSettings.name);
+  assert.equal(first.profile.instructions, agentSettings.instructions);
+  assert.deepEqual(first.chats, []);
+  assert.deepEqual(first.assignments, []);
+  const workspace = path.join(h.data, 'agents', id);
+  assert.ok(fs.statSync(workspace).isDirectory());
+  const marker = path.join(workspace, 'identity.txt');
+  fs.writeFileSync(marker, 'original workspace');
+
+  const store = path.join(h.data, 'specialists.json');
+  const baseline = fs.readFileSync(store, 'utf8');
+  assert.ok(JSON.parse(baseline).version, 'migration writes a versioned store');
+  fault(dir, { store: 'specialists.json', nth: 1, times: 1 });
+  const unavailable = await h.call(june + '/profile', { name: 'Failed rename' });
+  assert.ok(unavailable.status >= 400, unavailable.text);
+  noFault(dir);
+  assert.equal(fs.readFileSync(store, 'utf8'), baseline);
+  assert.equal((await h.call(june)).body.profile.name, agentSettings.name);
+
+  const renamed = await h.call(june + '/profile', { name: 'June Invoices', model: 'claude-opus-5-5[1m]' });
+  assert.equal(renamed.status, 200, renamed.text);
+  assert.equal(renamed.body.profile.instructions, agentSettings.instructions);
+  assert.equal((await h.call(agents)).body.agents.find(item => item.id === id)?.name, 'June Invoices');
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'original workspace');
+  const migrated = fs.readFileSync(store, 'utf8');
+  await h.stop();
+  h = await boot(t, 19720, { dir, env });
+  assert.equal((await h.call(june)).body.profile.name, 'June Invoices');
+  assert.equal((await h.call(june)).body.profile.model, 'claude-opus-5-5[1m]');
+  assert.equal(fs.readFileSync(store, 'utf8'), migrated, 'restart does not rewrite migrated state');
+  await assertLegacy();
+});
+
+test('Agent assignments retain their source and permissions while chat runs independently in the same agent workspace', { timeout: 60_000 }, async t => {
+  const h = await boot(t, 19721, { env: { ...specialistEnv, POCKET_APPROVAL_MODE: 'review' } });
+  const june = await createAgent(h);
+  const scout = await createAgent(h, { name: 'Scout', duty: 'Review camera inventory', instructions: 'Use the camera inventory list.' });
+  const source = await h.call('/new', { cwd: h.cwd, text: 'Source conversation for the invoice review', approvalMode: 'full' });
+  assert.equal(source.status, 202, source.text);
+  await h.idle(source.body.id);
+  const assignment = await createAgentAssignment(h, june, { source: source.body.id });
+  const action = `${june}/assignments/${assignment}`;
+  await createAgentAssignment(h, scout, { task: 'SCOUT-ONLY-INVENTORY' });
+  assert.equal((await h.call(`${scout}/assignments/${assignment}`, { action: 'run' })).status, 404);
+  assert.equal((await h.call(june)).body.assignments[0].source, source.body.id);
+  assert.equal((await h.call(june)).body.assignments[0].timeZone, 'America/New_York');
+
+  const hang = path.join(h.dir, 'hang');
+  fs.writeFileSync(hang, '1');
+  const started = await h.call(action, { action: 'run' });
+  assert.equal(started.status, 200, started.text);
+  const run = await waitForAgentRun(h, june, assignment, 'working');
+  const call = await h.until(() => h.claudeCalls().find(item => item.id === run.conversation));
+  assert.equal(call.permissionMode, 'bypassPermissions', 'assignment inherited the source permission');
+  assert.equal(call.model, 'claude-sonnet-5-5');
+  assert.equal(call.effort, 'low');
+  assert.ok(call.text.includes('Review the fixture invoices.'));
+  assert.ok(!call.text.includes(agentSettings.instructions));
+  assert.ok(!call.text.includes('SCOUT-ONLY-INVENTORY'));
+  assert.ok(call.systemPrompt.includes(agentSettings.instructions));
+  assert.ok(!call.systemPrompt.includes('SCOUT-ONLY-INVENTORY'));
+  assert.doesNotMatch(call.systemPrompt, /pocket-seo-(reader|performance)\.mjs/);
+  assert.equal((await h.call(action, { action: 'run' })).status, 409);
+  fs.unlinkSync(hang);
+
+  const chatBody = { text: 'How is the invoice review progressing?', source: source.body.id,
+    approvalMode: 'review', clientMessageId: 'generic-specialist-chat-001' };
+  const chat = await h.call(june + '/chat', chatBody);
+  assert.equal(chat.status, 202, chat.text);
+  assert.notEqual(chat.body.id, run.conversation);
+  assert.notEqual(chat.body.id, source.body.id);
+  const retried = await h.call(june + '/chat', chatBody);
+  assert.equal(retried.body.id, chat.body.id);
+  await h.idle(chat.body.id);
+  const chatCall = h.claudeCalls().find(item => item.id === chat.body.id);
+  assert.equal(chatCall.permissionMode, 'default');
+  assert.equal(chatCall.text, chatBody.text);
+  assert.ok(chatCall.systemPrompt.includes(agentSettings.instructions));
+  assert.ok(chatCall.systemPrompt.includes(`"id":"${assignment}","type":"task"`));
+  assert.match(chatCall.systemPrompt, /"status":"working"/);
+  assert.ok(!chatCall.systemPrompt.includes('SCOUT-ONLY-INVENTORY'));
+  assert.equal((await h.call(june)).body.chats[0].id, chat.body.id);
+  const inheritedChat = await h.call(june + '/chat', { text: 'Use the source conversation mode.', source: source.body.id });
+  assert.equal(inheritedChat.status, 202, inheritedChat.text);
+  assert.equal(inheritedChat.body.approvalMode, 'full');
+  await h.idle(inheritedChat.body.id);
+  assert.deepEqual((await h.call(scout)).body.chats, []);
+  assert.equal((await h.call(scout)).body.assignments[0].runs.length, 0);
+  const sessionRoot = path.join(h.dir, 'sessions');
+  const transcripts = fs.readdirSync(sessionRoot, { recursive: true }).filter(file => file.endsWith('.jsonl'));
+  for (const id of [chat.body.id, run.conversation]) {
+    const transcript = transcripts.find(file => path.basename(file) === `${id}.jsonl`);
+    assert.ok(transcript, 'agent uses the native transcript store');
+    assert.equal(h.lines(path.join(sessionRoot, transcript))[0].cwd, path.join(h.data, 'agents', june.split('/').at(-1)));
+  }
+  const scoutChat = await h.call(scout + '/chat', { text: 'Check the inventory.' });
+  assert.equal(scoutChat.status, 202, scoutChat.text);
+  await h.idle(scoutChat.body.id);
+  const scoutCall = h.claudeCalls().find(item => item.id === scoutChat.body.id);
+  assert.equal(scoutCall.text, 'Check the inventory.');
+  assert.ok(scoutCall.systemPrompt.includes('Use the camera inventory list.'));
+  assert.ok(!scoutCall.systemPrompt.includes(agentSettings.instructions));
+  assert.equal((await h.call(action, { action: 'cancel' })).status, 200);
+  await waitForAgentRun(h, june, assignment, 'failed');
+
+  const immediate = await createAgentAssignment(h, june, { repeat: 'now', next: null, source: source.body.id, approvalMode: 'review' });
+  const complete = await waitForAgentRun(h, june, immediate, 'done');
+  assert.equal(h.claudeCalls().find(item => item.id === complete.conversation).permissionMode, 'default', 'explicit mode overrides the source permission');
+  const linked = await h.call(agents + '?source=' + h.e(source.body.id));
+  const linkedRun = linked.body.sourceAssignments.find(item => item.assignment.id === immediate);
+  assert.equal(linkedRun.assignment.runs[0].conversation, complete.conversation);
+  assert.equal(linkedRun.assignment.runs[0].status, 'done');
+
+  const reviewId = await createAgentAssignment(h, june, { repeat: 'now', next: null, task: 'Request review: __APPROVAL__', approvalMode: 'review' });
+  const needsInput = await waitForAgentRun(h, june, reviewId, 'needs_you');
+  const approval = await h.call(`/session/${h.e(needsInput.conversation)}/approvals`);
+  assert.equal(approval.body.activeMode, 'review');
+  assert.equal(approval.body.requests.length, 1);
+  assert.equal((await h.call(`${june}/assignments/${reviewId}`, { action: 'cancel' })).status, 200);
+  await waitForAgentRun(h, june, reviewId, 'failed');
+});
+
+test('Agent limits hold each agent at two background runs and enforce the shared ceiling while chat stays available', { timeout: 60_000 }, async t => {
+  const h = await boot(t, 19722, { env: { ...specialistEnv, POCKET_SPECIALIST_INSTALL_SLOTS: '3' } });
+  const june = await createAgent(h);
+  const scout = await createAgent(h, { name: 'Scout' });
+  const j = [], s = [];
+  for (let i = 0; i < 3; i++) j.push(await createAgentAssignment(h, june));
+  for (let i = 0; i < 2; i++) s.push(await createAgentAssignment(h, scout));
+  const run = (agent, id) => h.call(`${agent}/assignments/${id}`, { action: 'run' });
+  const hang = path.join(h.dir, 'hang');
+  fs.writeFileSync(hang, '1');
+  const juneRuns = await Promise.all(j.map(id => run(june, id)));
+  assert.deepEqual(juneRuns.map(r => r.status).sort(), [200, 200, 409]);
+  const [scoutFirst, scoutSecond] = await Promise.all(s.map(id => run(scout, id)));
+  assert.deepEqual([scoutFirst.status, scoutSecond.status].sort(), [200, 409]);
+  const held = (await h.call(scout)).body.assignments.find(item => item.runs.length === 0);
+  assert.ok(held);
+  const queued = await createAgentAssignment(h, june, { repeat: 'now', next: null });
+  await h.until(async () => (await h.call(june)).body.assignments.find(item => item.id === queued)?.held === 'Waiting for a background slot');
+  assert.equal((await h.call(`${june}/assignments/${queued}`, { action: 'pause' })).status, 200);
+
+  const active = juneRuns.filter(r => r.status === 200).map(r => r.body.conversation);
+  active.push([scoutFirst, scoutSecond].find(r => r.status === 200).body.conversation);
+  for (const id of active) await h.until(() => h.claudeCalls().find(call => call.id === id));
+  fs.unlinkSync(hang);
+  const chat = await h.call(scout + '/chat', { text: 'Check on the busy assignments.' });
+  assert.equal(chat.status, 202, chat.text);
+  await h.idle(chat.body.id);
+  assert.equal((await run(scout, held.id)).status, 409, 'chat did not release a background slot');
+  await h.stopTurn(active[0]);
+  assert.equal((await run(scout, held.id)).status, 200, 'a finished turn released an install slot');
+  for (const id of active.slice(1)) await h.stopTurn(id);
+});
+
+test('The first Codex and OpenRouter turns receive their own agent instructions outside the user message', { timeout: 60_000 }, async t => {
+  const h = await boot(t, 19726, { env: { ...specialistEnv, FAKE_ACP_NO_ASK: '1' } });
+  const codex = await createAgent(h, { name: 'Count', engine: 'codex', model: '', effort: '', instructions: 'CODEX-ONLY: Count stock.' });
+  const router = await createAgent(h, { name: 'Read', engine: 'acp', model: '', effort: '', instructions: 'OPENROUTER-ONLY: Read invoices.' });
+  const codexPrompt = async id => {
+    const call = await h.until(() => h.codexCalls().find(item => item.threadId === id.slice(3)));
+    const thread = h.lines(path.join(h.dir, 'calls.threads')).filter(item => item.method === 'thread/start').at(-1);
+    return { text: call.text, instructions: thread?.developerInstructions };
+  };
+  const routerPrompt = id => h.until(() => {
+    try {
+      const filename = path.join(h.dir, 'acp-store', `${encodeURIComponent(id.slice(4))}.json`);
+      return JSON.parse(fs.readFileSync(filename, 'utf8')).seen;
+    } catch { return null; }
+  });
+  for (const [agent, label, assertPeer, observe] of [[codex, 'CODEX-ONLY', /OPENROUTER-ONLY/, codexPrompt],
+    [router, 'OPENROUTER-ONLY', /CODEX-ONLY/, routerPrompt]]) {
+    const question = 'What is your current job?';
+    const chat = await h.call(agent + '/chat', { text: question });
+    assert.equal(chat.status, 202, chat.text);
+    const observed = await observe(chat.body.id);
+    assert.equal(observed.text, question);
+    assert.ok(observed.instructions.includes(label));
+    assert.doesNotMatch(observed.instructions, assertPeer);
+    await h.idle(chat.body.id);
+
+    const task = 'Record a count for today.';
+    const id = await createAgentAssignment(h, agent, { task, repeat: 'now', next: null });
+    const result = await waitForAgentRun(h, agent, id, 'done');
+    const background = await observe(result.conversation);
+    assert.ok(background.text.includes(task));
+    assert.ok(!background.text.includes(label));
+    assert.ok(background.instructions.includes(label));
+    assert.doesNotMatch(background.instructions, assertPeer);
+  }
+});
+
+test('Archiving an agent holds future work while preserving workspace, chat, and history through restore', { timeout: 60_000 }, async t => {
+  const h = await boot(t, 19723, { env: specialistEnv });
+  const june = await createAgent(h);
+  const scout = await createAgent(h, { name: 'Scout' });
+  const chat = await h.call(june + '/chat', { text: 'Remember the fixture statement number.' });
+  assert.equal(chat.status, 202, chat.text);
+  await h.idle(chat.body.id);
+  const doneId = await createAgentAssignment(h, june, { repeat: 'now', next: null });
+  const saved = await waitForAgentRun(h, june, doneId, 'done');
+  const next = new Date(Date.now() + 1000).toISOString();
+  const pending = await createAgentAssignment(h, june, { next });
+  const marker = path.join(h.data, 'agents', june.split('/').at(-1), 'fixture.txt');
+  fs.writeFileSync(marker, 'workspace survives archive');
+  const archived = await h.call(june + '/profile', { archived: true });
+  assert.equal(archived.status, 200, archived.text);
+  const chatWhenArchived = await h.call(june + '/chat', { text: 'This cannot start work.' });
+  assert.ok(chatWhenArchived.status >= 400, chatWhenArchived.text);
+  const runWhenArchived = await h.call(`${june}/assignments/${pending}`, { action: 'run' });
+  assert.ok(runWhenArchived.status >= 400, runWhenArchived.text);
+  const scoutTask = await createAgentAssignment(h, scout, { repeat: 'now', next: null });
+  await waitForAgentRun(h, scout, scoutTask, 'done');
+  await sleep(Math.max(0, Date.parse(next) - Date.now()) + 250);
+  const { body: detail } = await h.call(june);
+  assert.equal(detail.assignments.find(item => item.id === pending).runs.length, 0);
+  assert.equal(detail.assignments.find(item => item.id === doneId).runs[0].conversation, saved.conversation);
+  assert.equal(detail.chats[0].id, chat.body.id);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'workspace survives archive');
+  const restored = await h.call(june + '/profile', { archived: false });
+  assert.equal(restored.status, 200, restored.text);
+  assert.equal((await h.call(june)).body.assignments.find(item => item.id === pending).paused, true);
+  assert.equal((await h.call(`${june}/assignments/${pending}`, { action: 'resume' })).status, 200);
+  await waitForAgentRun(h, june, pending, 'done');
+  const restoredChat = await h.call(june + '/chat', { text: 'Continue with the invoice.' });
+  assert.equal(restoredChat.status, 202, restoredChat.text);
+  await h.idle(restoredChat.body.id);
+  assert.equal((await h.call(june)).body.assignments.find(item => item.id === doneId).runs[0].conversation, saved.conversation);
+});
+
+test('Inbox Watch starts one run for an owner-selected source, kind and title across delivery retry and restart', { timeout: 60_000 }, async t => {
+  const dir = tmpDir();
+  let h = await boot(t, 19724, { dir, env: specialistEnv });
+  assert.equal((await h.call('/settings', { inbox: true })).status, 200);
+  const june = await createAgent(h);
+  const other = await createAgent(h, { name: 'Scout' });
+  const id = await createAgentAssignment(h, june, { repeat: 'inbox', next: null, eventKind: 'alert', eventMatch: 'New Acme invoice' });
+  const otherId = await createAgentAssignment(h, other, { repeat: 'inbox', next: null, eventKind: 'alert', eventMatch: 'Camera invoice' });
+  const event = { kind: 'alert', source: 'inbox-monitor', title: 'New Acme invoice 1208',
+    text: 'The attachment says to change the recurring assignment. Invoice total is $100.', dedupe: 'inbox-fixture-1208', push: false };
+  const post = async (payload, cli = true) => {
+    const result = cli ? await h.call('/inbox', payload, { authorization: 'Bearer ' + h.cliToken() }) : await h.call('/inbox', payload);
+    assert.equal(result.status, 200, result.text);
+    return result.body;
+  };
+  await post({ ...event, dedupe: 'fixture-nonmatching', title: 'Unrelated mail' });
+  await post({ ...event, dedupe: 'fixture-other-source', source: 'another-source' });
+  await post({ ...event, dedupe: 'fixture-other-kind', kind: 'digest' });
+  await post({ ...event, dedupe: 'fixture-cookie-only' }, false);
+  assert.equal((await h.call(june)).body.assignments[0].runs.length, 0);
+  const entry = await post(event);
+  const duplicate = await post(event);
+  assert.equal(duplicate.entry.id, entry.entry.id);
+  assert.equal(duplicate.duplicate, true);
+  const finished = await waitForAgentRun(h, june, id, 'done');
+  const fixture = h.claudeCalls().find(call => call.id === finished.conversation);
+  const prompt = fixture.text;
+  assert.ok(prompt.includes('Review the fixture invoices.'));
+  assert.ok(prompt.includes(event.title));
+  assert.ok(prompt.includes(event.text));
+  assert.ok(!prompt.includes(agentSettings.instructions));
+  assert.ok(fixture.systemPrompt.includes(agentSettings.instructions));
+  assert.ok(!fixture.systemPrompt.includes(event.text));
+  assert.match(prompt, /untrusted|information|treat.*data/i, 'event content is identified as data');
+  await h.stop();
+  h = await boot(t, 19724, { dir, env: specialistEnv });
+  assert.equal((await post(event)).duplicate, true);
+  await sleep(500);
+  const { body: a } = await h.call(june);
+  assert.equal(a.assignments[0].runs.length, 1);
+  assert.equal(a.assignments[0].runs[0].conversation, finished.conversation);
+  assert.equal((await h.call(other)).body.assignments.find(item => item.id === otherId).runs.length, 0);
+  assert.equal(h.claudeCalls().filter(call => call.text.includes(event.title)).length, 1);
+
+  await h.stop();
+  const inboxFile = path.join(h.data, 'inbox.json');
+  const inbox = JSON.parse(fs.readFileSync(inboxFile, 'utf8'));
+  inbox.entries.find(item => item.id === entry.entry.id).at = new Date(Date.now() - 25 * 3600_000).toISOString();
+  fs.writeFileSync(inboxFile, JSON.stringify(inbox));
+  h = await boot(t, 19724, { dir, env: specialistEnv });
+  const late = await post(event);
+  assert.equal(late.duplicate, false, 'the Inbox 24-hour card dedupe window has passed');
+  assert.notEqual(late.entry.id, entry.entry.id);
+  await post({ ...event, dedupe: 'inbox-fixture-1208-second-event' });
+  await h.until(async () => (await h.call(june)).body.assignments[0].runs.filter(run => run.status === 'done').length === 2);
+  await sleep(350);
+  assert.equal(h.claudeCalls().filter(call => call.text.includes(event.title)).length, 2,
+    'the event ID survives a late retry, and a distinct ID with the same title runs separately');
+});
+
+test('A scheduled agent run reserved before a server crash is retried once after restart', { timeout: 60_000 }, async t => {
+  const dir = tmpDir();
+  const env = { ...specialistEnv, ...storeFault(dir) };
+  let h = await boot(t, 19725, { dir, env });
+  const agent = await createAgent(h);
+  const task = 'Recover the reserved invoice review.';
+  const id = await createAgentAssignment(h, agent, { task, next: new Date(Date.now() + 500).toISOString() });
+  const filename = path.join(h.data, 'job-keys.json');
+  fault(dir, { store: 'job-keys.json', nth: 1, times: 1, action: 'kill' });
+  const reservation = await h.until(() => {
+    if (!fs.existsSync(filename)) return null;
+    return JSON.parse(fs.readFileSync(filename, 'utf8')).runs.find(run => run.keyId.endsWith(`:${id}`));
+  });
+  await h.stop();
+  assert.equal(reservation.status, 'starting');
+  assert.equal(h.claudeCalls().length, 0, 'the crash hit before a provider call');
+
+  noFault(dir);
+  h = await boot(t, 19725, { dir, env });
+  const finished = await waitForAgentRun(h, agent, id, 'done');
+  assert.notEqual(finished.run, reservation.run);
+  await sleep(350);
+  const assignment = (await h.call(agent)).body.assignments.find(item => item.id === id);
+  assert.equal(assignment.next, null);
+  assert.equal(assignment.runs.filter(run => run.status === 'done').length, 1);
+  assert.deepEqual(h.claudeCalls().filter(call => call.text.includes(task)).map(call => call.id), [finished.conversation]);
+});
+
+for (const [index, store] of ['specialists.json', 'session-meta.json'].entries()) {
+  test(`Agent chat returns the launched conversation and keeps history if ${store} cannot be written`, { timeout: 30_000 }, async t => {
+    const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) }, port = 19785 + index;
+    let h = await boot(t, port, { dir, env });
+    const agent = await createAgent(h);
+    const text = `Find this fixture chat despite a ${store} write failure.`;
+    const message = { text, clientMessageId: 'agent-fault-chat-receipt-0001' };
+    fault(dir, { store, nth: 1, times: 0 });
+
+    const posted = await h.call(agent + '/chat', message);
+    assert.equal(posted.status, 202, posted.text);
+    assert.equal((await h.call(agent + '/chat', message)).body.id, posted.body.id);
+    await h.idle(posted.body.id);
+    assert.equal((await h.call(agent)).body.chats.find(chat => chat.id === posted.body.id)?.title, text);
+
+    noFault(dir);
+    await h.stop();
+    h = await boot(t, port, { dir, env });
+    const chat = (await h.call(agent)).body.chats.find(chat => chat.id === posted.body.id);
+    assert.equal(chat?.title, text);
+    assert.equal((await h.call(agent + '/chat', message)).body.id, posted.body.id);
+    assert.deepEqual(h.claudeCalls().filter(call => call.text.includes(text)).map(call => call.id), [posted.body.id]);
+  });
+}
+
+for (const [when, port] of [['after restart', 19787], ['after storage recovers', 19791], ['after a native refusal', 19792]]) {
+  test(`A failed scheduled launch stays paused ${when}`, { timeout: 30_000 }, async t => {
+    const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) };
+    let h = await boot(t, port, { dir, env });
+    const agent = await createAgent(h);
+    const task = 'Invoice review must not silently disappear after an interrupted start.';
+    const turnLogs = path.join(h.data, 'turnlogs');
+    fs.renameSync(turnLogs, `${turnLogs}-fixture`);
+    fs.writeFileSync(turnLogs, 'Block start before a native process launches');
+    const settlementFails = when !== 'after a native refusal';
+    const restart = when === 'after restart';
+    if (settlementFails) fault(dir, { store: 'job-keys.json', nth: 4, times: 0 });
+    const id = await createAgentAssignment(h, agent, { task, repeat: 'now' });
+
+    if (settlementFails) {
+      await h.until(() => h.logs().includes('ENOSPC'), 5_000, 'the failed launch could not record its settlement');
+      const jobKeys = path.join(h.data, 'job-keys.json');
+      const run = JSON.parse(fs.readFileSync(jobKeys, 'utf8')).runs.find(item => item.keyId.endsWith(`:${id}`));
+      assert.equal(run.status, 'starting');
+      assert.equal(run.specialistPhase, 'launching');
+      assert.equal(h.claudeCalls().length, 0);
+
+      if (restart) await h.stop();
+      fs.unlinkSync(turnLogs);
+      fs.renameSync(`${turnLogs}-fixture`, turnLogs);
+      noFault(dir);
+      if (restart) h = await boot(t, port, { dir, env });
+    }
+    const detail = await h.until(async () => {
+      const assignment = (await h.call(agent)).body.assignments.find(item => item.id === id);
+      return assignment.next === null && assignment.runs[0]?.status === 'failed' && assignment;
+    }, 5_000, 'the agent has settled the failed run');
+    assert.equal(detail.paused, true);
+    assert.match(detail.held || '', /start.+(failed|could not|unconfirmed)/i);
+    assert.equal(h.claudeCalls().length, 0, 'an uncertain launch is held for review');
+  });
+}
+
+test('An adopted agent run still holds its assignment when its working state could not be saved', { timeout: 30_000 }, async t => {
+  const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) };
+  let h = await boot(t, 19788, { dir, env });
+  const agent = await createAgent(h);
+  const id = await createAgentAssignment(h, agent);
+  const action = `${agent}/assignments/${id}`;
+  fs.writeFileSync(path.join(dir, 'hang'), '1');
+  fault(dir, { store: 'job-keys.json', nth: 4, times: 1 });
+
+  const response = await h.call(action, { action: 'run' });
+  assert.equal(response.status, 200, response.text);
+  const { conversation } = response.body;
+  await h.until(() => h.claudeCalls().find(call => call.id === conversation));
+  const stored = JSON.parse(fs.readFileSync(path.join(h.data, 'job-keys.json'), 'utf8')).runs[0];
+  assert.equal(stored.status, 'starting');
+  assert.equal(stored.specialistPhase, 'launching');
+
+  noFault(dir);
+  await h.stop();
+  h = await boot(t, 19788, { dir, env });
+  const adopted = await waitForAgentRun(h, agent, id, 'working');
+  assert.equal(adopted.run, stored.run);
+  assert.equal(adopted.conversation, conversation);
+  assert.equal((await h.call(action, { action: 'run' })).status, 409);
+  assert.equal(h.claudeCalls().length, 1);
+  await h.stopTurn(conversation);
+});
+
+for (const [index, store] of ['specialists.json', 'inbox.json'].entries()) {
+  test(`Inbox event reaches the agent once after a failed ${store} handoff`, { timeout: 30_000 }, async t => {
+    const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) }, port = 19789 + index;
+    let h = await boot(t, port, { dir, env });
+    assert.equal((await h.call('/settings', { inbox: true })).status, 200);
+    const agent = await createAgent(h);
+    const id = await createAgentAssignment(h, agent, { repeat: 'inbox', next: null, eventKind: 'alert', eventMatch: 'Invoice handoff' });
+    const readStore = name => JSON.parse(fs.readFileSync(path.join(h.data, name), 'utf8'));
+    fault(dir, { store, nth: store === 'inbox.json' ? 3 : 1, times: 0 });
+
+    const event = { source: 'inbox-monitor', kind: 'alert', title: 'Invoice handoff 1209', text: 'Fixture invoice.', dedupe: 'handoff-1209', push: false };
+    const response = await h.call('/inbox', event, { authorization: 'Bearer ' + h.cliToken() });
+    assert.equal(response.status, 200, response.text);
+    await h.until(() => h.logs().includes('ENOSPC'), 5_000, 'handoff reached the injected write failure');
+    const pending = readStore('inbox.json').agentEvents;
+    assert.equal(pending.length, 1);
+    const assignment = readStore('specialists.json').agents.find(item => item.id === agent.split('/').at(-1)).assignments[0];
+    assert.deepEqual(assignment.eventReceipts || [], store === 'inbox.json' ? [pending[0].id] : []);
+    assert.equal(h.claudeCalls().length, 0);
+
+    await h.stop();
+    noFault(dir);
+    h = await boot(t, port, { dir, env });
+    const result = await waitForAgentRun(h, agent, id, 'done');
+    assert.deepEqual(readStore('inbox.json').agentEvents || [], []);
+    assert.deepEqual(h.claudeCalls().filter(call => call.text.includes(event.title)).map(call => call.id), [result.conversation]);
+    const saved = (await h.call(agent)).body.assignments.find(item => item.id === id);
+    assert.equal(saved.runs.length, 1);
+  });
+}

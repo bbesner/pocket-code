@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.128.0
+checked: 1.130.0
 sources: tasks.mjs, checkbacks.mjs, job-keys.mjs, public/tasks.js, public/listtools.js, public/jobs.js, scripts/pocket-tasks.mjs, scripts/owner-zone.mjs, skills/pocket-tasks/SKILL.md
 -->
 # Tasks
@@ -235,4 +235,4 @@ pocket-tasks done 1c2d3e4f5a6b
 | `No CLI token at …`, `not reachable`, exit 4 | The same causes as for `pocket-board`. | See [Projects troubleshooting](projects.md#troubleshooting). |
 | Every task is gone after a restart, and the server log says `tasks.json could not be read` | `tasks.json` did not hold valid JSON when Pocket started (a hand edit, or a file damaged by a power cut). Since 1.124.2 Pocket keeps it beside the original as `tasks.json.corrupt-<time>`, says so in the server log, and starts with an empty list. | Stop Pocket, fix the kept copy (or take `tasks.json` from your backup), move it back to `tasks.json`, then start Pocket. Tasks added since then are replaced by the old file. |
 
-When the [SEO agent pilot](automation.md#named-seo-agent-pilot) is available, **Agent assignments** opens the specialist’s schedule. Agent checks run separately from your personal to-dos.
+When [Pocket Agents](agents.md) is enabled, **Agent assignments** opens the roster. Choose an agent to see its schedule and run history. Personal to-dos stay in Tasks.

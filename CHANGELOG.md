@@ -3,6 +3,27 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.130.1] — 2026-11-29 · build 247
+
+- Conductor mode works side by side. Two weeks of Conductor conversations were measured (18 conversations, 311 subagents):
+  the lead spent 69% of its working time waiting, three launches in four were a single subagent, and one subagent ran
+  alone for more than half the time subagents were running, most of it real work and not a wait on a long job. Only 11 of
+  284 launches gave the subagent its own worktree.
+- The lead's playbook now tells it to sort the steps by what each one needs and start the independent ones in one message,
+  size a step for about half an hour, and give each file-changing subagent its own worktree and branch, which the lead puts
+  together.
+- A job of more than a few minutes (a build, a long test run) starts in the background while other work goes on. Subagents
+  run only the tests for what they changed, the full set runs once on the combined work, results are checked while the
+  other subagents keep working, and the top-model review happens once, at the end.
+- Text only, the same for Claude Code and Codex leads. It applies to a Conductor conversation the next time its process
+  starts. Nothing is stored differently.
+
+## [1.130.0] — 2026-11-29 · build 246
+
+- Create, configure and archive agents. Each has a stable identity, a workspace and native conversations.
+- Ask an agent from a conversation and review assignment proposals before scheduling them. Inbox Watch can trigger an assignment on a matching title. Automation limits and permission choices apply to each run.
+- Enabling the framework upgrades the existing specialist store in place. Sam's assignment IDs, native conversations, job references and old assignment links carry forward.
+
 ## [1.129.1] — 2026-11-29 · build 245
 
 - A decision asked while helpers are still working is no longer hidden. A Claude reply can end with reply buttons or

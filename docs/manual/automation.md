@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.129.1
+checked: 1.130.0
 sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
@@ -794,12 +794,6 @@ See [For agents](for-agents.md).
 
 ## Named SEO agent pilot
 
-On a pilot install (the operator sets `POCKET_SPECIALISTS=1`), open **Agents** for the SEO specialist. **Settings** changes the name, avatar, duties, engine, model and reasoning for future runs. **Chat** starts a normal Pocket conversation. Reopen it from History to continue the same discussion. The engine's ordinary transcript capture and MemStem connection apply to both discussions and assignment runs.
-
-Use **Assign work** or type `/assign-seo` inside a conversation. Choose the exact Search Console property, the keywords, the first check in your local time, and once or every 24 hours. A conversation can offer an assignment link with those fields filled in. Review it and tap **Assign** to save it. **Assignments** shows its next run and lets you pause, reschedule, or run it now. Open the run to inspect progress, answer an approval or stop it. A link in the source conversation leads back to the result.
-
-Sam uses the same **Review actions** and **Full access** modes as a regular conversation. In **Agents → Settings → Permissions**, choose the Pocket default or a mode for Sam. A handoff from a conversation starts with its next-reply mode. You can change the choice in the chat or assignment form. **Agent setting** follows Sam’s preference when the work starts. **Reschedule** can change a saved assignment’s mode. A running reply keeps the mode it started with. Vault requests follow the credential’s own policy.
-
-Pocket allows two simultaneous background assignments for this specialist, each in its own conversation. One assignment cannot overlap itself. A due check waits while both slots are occupied. Pause all and the installation's unattended limits apply. A restart coalesces overdue daily checks into one run. The schedule does not depend on an open browser or a user-managed job key.
+Sam appears in the [Agents roster](agents.md) when the operator enables Pocket Agents. Existing keyword checks and links open the same assignments. Use **Assign work** to choose a Search Console property and exact keywords. The legacy `/assign-seo` conversation command still opens Sam’s form.
 
 For the included Google reader the operator sets `POCKET_GSC_VAULT` to a service-account credential in Pocket Vault with `client_email` and `private_key` fields. For Workspace delegation set `POCKET_GSC_SUBJECT` to the account with property access. The reader defaults to Google's Search Console read-only scope. An installation already delegated the webmasters scope can set `POCKET_GSC_EXISTING_GRANT=webmasters` to use its existing grant. In either case the reader only queries Search Analytics. The reader measures exact queries over 28 days ending three days before the check and reports a missing query as unreported. Any Vault approval appears through the usual Pocket controls.
