@@ -1,4 +1,12 @@
 // The named SEO pilot. The open assignment lives on the server even after this view closes.
+let specialistRoster=null;
+async function discoverSpecialists(){
+  if(!specialistRoster){
+    specialistRoster=api('/specialists').then(r=>Array.isArray(r.agents)?r.agents:[]).catch(()=>{specialistRoster=null;return [];});
+  }
+  const agents=await specialistRoster;
+  return agents.some(a=>a.id==='sam-seo');
+}
 const samOn = () => Boolean(window.pocketFeatures?.specialists);
 const samPath = '/specialists/sam';
 const samHome = '#/agents';

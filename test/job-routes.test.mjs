@@ -824,7 +824,11 @@ test('SEO specialist keeps chat available while a separate assignment is running
         await page.waitForSelector('[data-action="run"]');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         await page.screenshot({path:path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.png')});
-        const snapshot=await page.evaluate(()=>document.documentElement.outerHTML.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
+        const snapshot=await page.evaluate(()=>{
+          const tree=document.documentElement.cloneNode(true);
+          tree.querySelectorAll('script').forEach(el=>el.remove());
+          return tree.outerHTML;
+        });
         fs.writeFileSync(path.join(process.env.POCKET_SPECIALIST_BROWSER,'sam-'+width+'.html'),snapshot);
       }
       assert.deepEqual(errors,[]);

@@ -4805,7 +4805,7 @@ async function route() {
   rememberViewNavigation(location.hash || '#/');
   rememberReading();stashAttachments(); closeCurrentSheet?.(); ++chatRenderVersion;
   closeES(); chatId = null;
-  try { const [me] = await Promise.all([api('/me'), scriptsIn]); window.pocketFeatures = me.features || {}; applyAssistantMode(); if (me.ok === false) { renderLogin(); reportWorkspaceChrome(); return; } loadSecretGuard(); reportTimezone(); Automation.fromMe(me); } // 1.20.1: 200 {ok:false} when signed out
+  try { const [me] = await Promise.all([api('/me'), scriptsIn]); window.pocketFeatures = me.features || {}; applyAssistantMode(); if (me.ok === false) { specialistRoster=null; renderLogin(); reportWorkspaceChrome(); return; } window.pocketFeatures.specialists=await discoverSpecialists(); loadSecretGuard(); reportTimezone(); Automation.fromMe(me); } // 1.20.1: 200 {ok:false} when signed out
   catch (e) { // 401 rendered the login; anything else (offline, deploy restart) gets a retry view
     if (e.message !== 'login') renderUnreachable(e);
     reportWorkspaceChrome(); return;
