@@ -1,7 +1,8 @@
 {
- "version": "1.129.0",
- "assetV": 244,
+ "version": "1.129.1",
+ "assetV": 245,
  "notes": [
+  "A decision asked while helpers are still working is no longer hidden. When a reply ends with reply buttons or a closing question and leaves subagents or background commands running, the conversation reads Needs your answer, is listed in Attention, keeps its buttons and sends its notification at once. It used to read Working in background until every helper had finished.",
   "A final decision stays in Attention until you answer or dismiss it, even after you read it on another device. The conversation and Close button use the saved turn outcome across Claude, Codex and Gemini. A question that needs typed input offers Type an answer.",
   "The SEO agent uses the same permissions as a regular conversation. Choose Review actions or Full access for a chat or assignment, or let it follow the agent or Pocket default.",
   "The conversation usage panel shows the active agent’s limits. Gemini conversations show the weekly and five-hour usage that Antigravity reports for the model’s quota group, or an explanation when it is unavailable.",

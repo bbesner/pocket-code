@@ -193,6 +193,44 @@ test('turns carry the reply-suggestion instruction; a trailing choices block com
  assert.equal((await f.call(`/session/${id}/search?q=${encodeURIComponent("don't merge")}`)).status<500,true);
 });
 
+// 1.129.1: a reply asked for a decision and left a helper working. Working in background used to win: the conversation
+// was missing from Attention and its buttons were taken out of the reply until every helper had finished.
+test('a decision asked while a background job still runs reads Needs your answer, keeps its buttons and can be answered',async t=>{
+ const f=await fixture(t,18651);
+ const id=(await f.call('/new',{cwd:repo,...msg('__BG_LONG__ __CHOICES__ build and ask')})).body.id;
+ assert.ok(await f.until(async()=>await f.state(id)==='input'),'the row needs the owner, not Working in background');
+ const row=(await f.call('/sessions')).body.sessions.find(s=>s.id===id).state;
+ assert.equal(row.label,'Needs your answer');
+ assert.deepEqual(row.card.options,['Publish it','Hold it']);
+ assert.equal(row.card.question,'Should I publish when it is done?');
+ assert.deepEqual(row.background,{count:1,summary:'1 job',jobs:[{kind:'job',description:'sleep'}]},'the job list is still reported');
+ const open=(await f.call(`/session/${id}`)).body;
+ assert.equal(open.state.kind,'input');
+ assert.deepEqual(open.messages.filter(m=>m.role==='assistant').at(-1).blocks.at(-1),{t:'choices',options:['Publish it','Hold it']},'the buttons are in the reply');
+ assert.equal((await f.health()).processes,1,'the process and its job are untouched');
+ assert.match(f.logs(),new RegExp(`notification not held: the reply asks for a decision, 1 background job\\(s\\) still running session=${id}`),'its push goes out now');
+ assert.doesNotMatch(f.logs(),/notification held/);
+ // the answer is accepted against this decision, while the job still runs
+ assert.equal((await f.call(`/session/${id}/message`,{...msg('Publish it'),decisionAt:row.at})).status,202);
+ assert.ok(await f.until(async()=>f.calls().length===2&&await f.state(id)==='background'),'answered: back to Working in background');
+ assert.equal((await f.call(`/session/${id}`)).body.state.card,undefined);
+ assert.equal((f.logs().match(/notification held/g)||[]).length,1,'the answer\'s reply asks nothing, so its push waits for the job as before');
+});
+
+test('a decision asked before a background job is still waiting after the job ends and its own reply asks nothing',async t=>{
+ const f=await fixture(t,18691,{POCKET_TEST_BG_MS:'900'});
+ const id=(await f.call('/new',{cwd:repo,...msg('__BG__ __CHOICES__ build and ask')})).body.id;
+ assert.ok(await f.until(async()=>await f.state(id)==='input'),'waiting on the owner while the job runs');
+ const asked=(await f.call('/sessions')).body.sessions.find(s=>s.id===id).state;
+ assert.equal(asked.background?.count,1);
+ assert.ok(await f.until(async()=>f.transcript(id).includes('The background job finished.')&&(await f.call('/sessions')).body.sessions.find(s=>s.id===id).state.at>asked.at),'the reply the job started has ended');
+ const after=(await f.call('/sessions')).body.sessions.find(s=>s.id===id).state;
+ assert.equal(after.kind,'input','still Needs your answer');
+ assert.deepEqual(after.card.options,['Publish it','Hold it']);
+ assert.equal(after.background,undefined,'no job left');
+ assert.equal((f.logs().match(/notification not held/g)||[]).length,1,'announced once, when it was asked');
+});
+
 test('POCKET_CHOICES=0 starts the CLI without the instruction',async t=>{
  const f=await fixture(t,18611,{POCKET_CHOICES:'0'});
  const id=(await f.call('/new',{cwd:repo,...msg('plain')})).body.id;

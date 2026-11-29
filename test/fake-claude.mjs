@@ -153,7 +153,8 @@ lines.on('line',line=>{
     // __BG__: start a background job, end the turn, then (like the real CLI) start a
     // turn by itself when the job finishes. __BG_LONG__ keeps the job running.
     if(text.includes('__BG')){
-      reply('Started a background job.',()=>console.log(JSON.stringify({type:'system',subtype:'background_tasks_changed',tasks:[{task_id:'bg1',task_type:'local_bash',description:'sleep'}]})));
+      // 1.129.1: with __CHOICES__ the reply that leaves the job running also ends with a decision
+      reply(text.includes('__CHOICES__')?'A helper is still building. Should I publish when it is done?\n\n```choices\nPublish it\nHold it\n```':'Started a background job.',()=>console.log(JSON.stringify({type:'system',subtype:'background_tasks_changed',tasks:[{task_id:'bg1',task_type:'local_bash',description:'sleep'}]})));
       working=false;
       // 1.119 __BG_KEEP__: the turn the CLI starts by itself stays running (its message, no result)
       if(text.includes('__BG_KEEP__'))setTimeout(()=>{console.log(JSON.stringify({type:'system',subtype:'background_tasks_changed',tasks:[]}));const m={type:'assistant',message:{role:'assistant',content:[{type:'text',text:'The background job finished; looking.'}]}};append(m);console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));console.log(JSON.stringify(m));},Number(process.env.POCKET_TEST_BG_MS||600));
