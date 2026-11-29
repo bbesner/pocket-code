@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.2
+checked: 1.130.3
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -312,4 +312,4 @@ both are per device and need the user's browser.
 | *Notifications unavailable. Reload the app and try again.* | The app's service worker is not ready. | Reload the page or the installed app. |
 | Tabs or panes are gone on another device | They are kept per browser. | Open the conversations there; pins and names are shared. |
 
-With [Pocket Agents](agents.md) enabled, **Agents** beside **Chats** switches the left list to the roster. Selecting a row opens the chat, and the button beside it keeps the chat alongside your work. Choose **Ask an agent** in a conversation to open a separate discussion alongside your draft.
+With [Pocket Agents](agents.md) enabled, **Agents** beside **Chats** switches the left list to the roster. Selecting a row opens the chat in a side pane when space allows. The arrow beside the name opens a separate browser tab. On a small screen, selecting the row also opens a browser tab. Choose **Ask an agent** in a conversation to open a separate discussion alongside your draft.

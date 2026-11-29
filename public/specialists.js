@@ -9,7 +9,8 @@ const agentPost = (id, path, body) => specialistPost(agentPath(id) + path, body)
 const agentSections = { chat: 'Chat', assignments: 'Assignments', history: 'History', settings: 'Settings' };
 
 let rosterSnapshot, rosterRequest, rosterAt = 0;
-function agentViewTitle(id) {
+function agentViewTitle(route) {
+  const id = route.split('?')[0];
   return rosterSnapshot?.agents.find(profile => profile.id === id)?.name
     || openSessions.find(tab => tab.id === 'agents/' + id)?.title || 'Agent';
 }
@@ -176,11 +177,48 @@ function createSpecialist(roster, trigger) {
     location.hash = agentHref(id || profile.id);
   });
 }
-function agentRosterRow(p, selected = '', alongside = false) {
-  return `<li><a class="specialist-row" href="${agentHref(p.id)}"${p.id === selected ? ' aria-current="page"' : ''}>${agentAvatar(p)}
-    <span><strong>${esc(p.name)}</strong><span class="specialist-note">${esc(p.duty)}</span></span></a>${alongside
-      ? `<button type="button" class="icon" data-agent-alongside="${esc(p.id)}" aria-label="Ask ${esc(p.name)} alongside this work" title="Ask alongside this work">${IC.columns}</button>`
-      : ''}</li>`;
+// Both entry points use a real destination link. A narrow screen, a solo window or
+// a full split keeps the source intact by using the link's native new-tab action.
+function agentDestination(id, source) {
+  const from = linkedAgentId(source);
+  return 'agents/' + id + (from ? '?from=' + from : '');
+}
+function agentLaunchLink(p, source, content, attributes) {
+  const href = '/?solo=1' + tabHref(agentDestination(p.id, source));
+  return `<a ${attributes} href="${esc(href)}" target="_blank" rel="noopener">${content}</a>`;
+}
+function bindAgentLaunches(root, close) {
+  for (const link of root.querySelectorAll('[data-open-agent]')) {
+    link.onclick = event => {
+      if (!plainClick(event)) return;
+      if (readLocal('pc-agents-open', 'beside') === 'beside' && showAgentBeside(link)) event.preventDefault();
+      close?.();
+    };
+  }
+}
+function showAgentBeside(link) {
+  if (SOLO || (PANE && !window.frameElement?.closest('#panes'))) return false;
+  const host = PANE ? parent : window;
+  const id = link.dataset.openAgent;
+  const panes = host.document.querySelectorAll('#panes .split-pane');
+  for (const pane of panes) {
+    const frame = pane.querySelector('iframe');
+    if (!pane.hidden && (frame.contentDocument?.querySelector('.chatcol')?.dataset.agentId === id ||
+        frame.contentWindow.location.hash.split('?')[0] === agentHref(id))) {
+      frame.focus();
+      return true;
+    }
+  }
+  if (panes.length >= SPLIT_MAX_PANES || !host.splitHasRoom()) return false;
+  const target = link.hash.slice(2);
+  if (PANE) paneSay('beside', { id: target });
+  else openBeside(target);
+  return true;
+}
+function agentRosterRow(p, selected = '', source = null) {
+  const content = agentAvatar(p) + `<span><strong>${esc(p.name)}</strong><span class="specialist-note">${esc(p.duty)}</span></span>`;
+  return `<li class="agent-launch-row">${agentLaunchLink(p, source, content, `class="specialist-row" data-open-agent="${esc(p.id)}"${p.id === selected ? ' aria-current="page"' : ''}`)}
+    ${agentLaunchLink(p, source, IC.external, `class="icon" aria-label="Open ${esc(p.name)} in a new browser tab" title="Open in a new browser tab"`)}</li>`;
 }
 async function paintRailAgents(rail) {
   const current = () => rail.isConnected && railView() === 'agents';
@@ -193,19 +231,11 @@ async function paintRailAgents(rail) {
     const html = `<div class="rail-projects rail-agents"><div class="rail-project-actions">
       <a class="chip" href="#/agents">All agents</a>
       ${roster.createBlocked ? '' : '<button class="chip" type="button" data-rail-create>Create agent</button>'}</div>
-      ${agents.length ? '<ul class="specialist-list">' + agents.map(p => agentRosterRow(p, selected, true)).join('') + '</ul>' : '<p class="sheet-help">No active agents.</p>'}</div>`;
+      ${agents.length ? '<ul class="specialist-list">' + agents.map(p => agentRosterRow(p, selected, chatId)).join('') + '</ul>' : '<p class="sheet-help">No active agents.</p>'}</div>`;
     if (rail.agentHTML === html && rail.querySelector('.rail-agents .rail-project-actions')) return;
     rail.agentHTML = html;
     rail.innerHTML = html;
-    rail.querySelectorAll('[data-agent-alongside]').forEach(button => {
-      button.onclick = async () => {
-        const source = chatId;
-        try {
-          const data = await loadAgent(button.dataset.agentAlongside);
-          if (button.isConnected) openAgentChatPanel(data, roster, source, button);
-        } catch (error) { toast(error.message); }
-      };
-    });
+    bindAgentLaunches(rail);
     const create = rail.querySelector('[data-rail-create]');
     if (create) create.onclick = () => createSpecialist(roster, create);
   } catch {
@@ -214,11 +244,12 @@ async function paintRailAgents(rail) {
     rail.querySelector('button').onclick = () => paintRailAgents(rail);
   }
 }
-function agentMenuLinks(p) {
+function agentMenuLinks(p, thread = null, source = null) {
   const links = [['chat', 'Open chat', IC.chat], ...(!p.archived ? [['new', 'New conversation', IC.plus]] : []),
     ['assignments', 'Assignments', IC.list], ['history', 'History', IC.hourglass], ['settings', 'Agent settings', IC.cog]];
-  return optGroup(esc(p.name), links.map(([view, label, icon]) =>
-    `<a class="opt" href="${agentHref(p.id, view)}">${icon}<span>${label}</span></a>`));
+  const tab = `<a class="opt" href="/?solo=1${esc(tabHref(thread || agentDestination(p.id, source)))}" target="_blank" rel="noopener">${IC.external}<span>Open in a new browser tab</span></a>`;
+  return optGroup(esc(p.name), [tab, ...links.map(([view, label, icon]) =>
+    `<a class="opt" href="${agentHref(p.id, view)}">${icon}<span>${label}</span></a>`)]);
 }
 function paintAgentsRoster(main, roster) {
   const active = roster.agents.filter(p => !p.archived);
@@ -229,6 +260,7 @@ function paintAgentsRoster(main, roster) {
     ${active.length ? `<ul class="specialist-list">${active.map(p => agentRosterRow(p)).join('')}</ul>` : !roster.createBlocked ? '<p class="specialist-note">Create an agent to give it a standing job and its own conversations.</p>' : ''}
     ${archived.length ? `<details class="specialist-details"><summary>Archived agents (${archived.length})</summary>
       <ul class="specialist-list">${archived.map(p => agentRosterRow(p)).join('')}</ul></details>` : ''}`;
+  bindAgentLaunches(main);
   const create = main.querySelector('[data-create-agent]');
   if (create) create.onclick = event => createSpecialist(roster, event.currentTarget);
 }
@@ -277,13 +309,13 @@ function paintAgentIdentity(main, p) {
   const menu = header.querySelector('[data-agent-more]');
   menu.setAttribute('aria-label', p.name + ' options');
   menu.onclick = () => {
-    const { element, close } = agentSheet(p.name + ' options', agentMenuLinks(p), menu);
+    const { element, close } = agentSheet(p.name + ' options', agentMenuLinks(p, null, main.dataset.source), menu);
     element.querySelectorAll('a').forEach(link => link.onclick = e => { if (plainClick(e)) close(); });
   };
-  const tab = 'agents/' + p.id;
+  const tab = agentDestination(p.id, main.dataset.source);
   if (PANE) paneSay('route', { id: tab, title: p.name });
   else if (SOLO) document.title = p.name + ' · ' + appName();
-  else rememberOpenView(tab, p.name);
+  else rememberOpenView('agents/' + p.id, p.name);
 }
 function paintAgentDetail(main, data, roster, view) {
   const { profile } = data;
@@ -299,12 +331,13 @@ function paintAgentDetail(main, data, roster, view) {
       main.insertAdjacentHTML('beforeend', `<p class="specialist-note">Archived · <a href="${agentHref(profile.id, 'history')}">View history</a></p>`);
       return;
     }
-    const draftKey = 'agent-first/' + profile.id;
+    const source = main.dataset.source;
+    const draftKey = agentDraftKey(profile.id, source);
     const section = document.createElement('section');
     section.className = 'composerwrap agent-first';
     section.setAttribute('aria-label', 'Message composer');
     section.innerHTML = `<form class="composer"><textarea name="question" rows="2" maxlength="10000" required aria-label="Message ${esc(profile.name)}" placeholder="Message ${esc(profile.name)}"></textarea>
-      <div class="agent-send-tools"><details class="specialist-details"><summary>Permissions</summary>${agentWorkPermissions(profile)}</details>
+      <div class="agent-send-tools"><details class="specialist-details"><summary>Permissions</summary>${agentWorkPermissions(profile, source)}</details>
       <button class="send" type="submit" aria-label="Send">${IC.up}</button></div><p class="specialist-error" role="alert"></p></form>`;
     main.after(section);
     const form = section.querySelector('form'), input = form.elements.question;
@@ -314,7 +347,7 @@ function paintAgentDetail(main, data, roster, view) {
         form.requestSubmit();
       }
     };
-    bindAgentChat(form, profile, result => openAgentThread(profile.id, result.id), null, draftKey);
+    bindAgentChat(form, profile, result => openAgentThread(profile.id, result.id), source, draftKey);
     return;
   }
   if (view === 'assignments') {
@@ -338,7 +371,14 @@ function openAgentThread(agent, id) {
   if (!PANE && !SOLO) forgetOpenSession('agents/' + agent);
   location.replace(tabHref(id));
 }
-async function renderSpecialists(id = '', view = 'chat', { proposal = false } = {}) {
+function agentDraftKey(id, source) {
+  const first = 'agent-first/' + id;
+  const panel = 'agent-panel/' + id + '/' + (source || 'workspace');
+  if (loadDraft(panel)) return panel;
+  if (loadDraft(first)) return first;
+  return source ? panel : first;
+}
+async function renderSpecialists(id = '', view = 'chat', { proposal = false, source = null } = {}) {
   Voice.onLeave?.();
   const back = id ? agentsHome : '#/';
   const paneButtons = PANE ? `<button class="icon" id="pane-main" aria-label="Make this the main view">${IC.swap}</button>` : '';
@@ -353,6 +393,7 @@ async function renderSpecialists(id = '', view = 'chat', { proposal = false } = 
     $('#pane-main').onclick = () => paneSay('main', { view: viewId });
     $('#pane-close').onclick = () => paneSay('close');
   }
+  main.dataset.source = linkedAgentId(source) || '';
   main.dataset.agentId = id;
   main.closest('.chatcol').dataset.agentId = id;
   try {
@@ -362,7 +403,7 @@ async function renderSpecialists(id = '', view = 'chat', { proposal = false } = 
     ]);
     if (!main.isConnected) return;
     paintAgentBadge(roster.activeRuns);
-    if (detail && view === 'chat' && !proposal && !detail.profile.archived && detail.chats.length && !loadDraft('agent-first/' + id)) {
+    if (detail && view === 'chat' && !proposal && !detail.profile.archived && detail.chats.length && !loadDraft(agentDraftKey(id, source))) {
       openAgentThread(id, detail.chats[0].id);
       return;
     }
@@ -376,7 +417,7 @@ async function renderSpecialists(id = '', view = 'chat', { proposal = false } = 
   } catch (error) {
     main.innerHTML = '<p class="specialist-error" role="alert"></p><button class="chip" type="button">Try again</button>';
     main.querySelector('p').textContent = error.message;
-    main.querySelector('button').onclick = () => renderSpecialists(id, view);
+    main.querySelector('button').onclick = () => renderSpecialists(id, view, { proposal, source });
   }
   if (main.isConnected && document.activeElement === document.body) main.focus({ preventScroll: true });
   return main;
@@ -395,11 +436,6 @@ const agentCanRun = (profile, roster) => {
 function agentWorkPermissions(profile, source) {
   const selected = source ? nextApprovalMode(getPrefs(source)) : '';
   return agentPermissions(selected, profile.approvalMode, 'Agent setting');
-}
-function agentChatForm(profile, source) {
-  return `<form class="specialist-form">
-    <label class="voice-field">Message to ${esc(profile.name)}<textarea name="question" rows="3" maxlength="10000" required></textarea></label>
-    ${agentWorkPermissions(profile, source)}${agentFormActions('Send')}</form>`;
 }
 function bindAgentChat(form, profile, open, source, draftKey) {
   if (!form) return;
@@ -428,79 +464,11 @@ async function openAgentPicker(source, trigger = document.activeElement) {
   if (hash !== location.hash || currentSheet !== closeCurrentSheet) return;
   const active = roster.agents.filter(profile => !profile.archived);
   const body = active.length
-    ? active.map(profile => `<button class="opt" type="button" data-ask-agent="${esc(profile.id)}">${agentAvatar(profile)}
-        <span>${esc(profile.name)}<span class="sub">${esc(profile.duty)}</span></span></button>`).join('')
+    ? active.map(p => agentLaunchLink(p, source, agentAvatar(p) + `<span>${esc(p.name)}<span class="sub">${esc(p.duty)}</span></span>`,
+        `class="opt" data-open-agent="${esc(p.id)}"`)).join('')
     : '<p class="sheet-help">Create or restore an agent to start a conversation.</p><a class="opt" href="#/agents">Open Agents</a>';
-  const { element } = agentSheet('Ask an agent', body, trigger);
-  element.querySelectorAll('[data-ask-agent]').forEach(button => {
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        const data = await loadAgent(button.dataset.askAgent);
-        if (element.isConnected) openAgentChatPanel(data, roster, source, button);
-      } catch (error) {
-        toast(error.message);
-      } finally {
-        button.disabled = false;
-      }
-    };
-  });
-}
-function openAgentChatPanel({ profile, chats }, roster, source, trigger) {
-  const { element, close } = agentSheet(profile.name, `
-    <p class="sheet-help">${esc(profile.duty)}</p>
-    <div class="specialist-inset">
-      <div class="specialist-actions specialist-panel-actions"><a class="chip" href="${agentHref(profile.id)}">Open agent</a>
-        ${agentCanRun(profile, roster) ? '<button class="chip" type="button" data-agent-assign>Assign work</button>' : ''}
-        <button class="chip" type="button" data-resume-agent${chats.length ? '' : ' hidden'}>Resume last conversation</button>
-      </div>
-      ${profile.archived ? '<p class="specialist-note">This agent was archived. Restore it in Settings to chat.</p>' : agentChatForm(profile, source)}
-      <div data-agent-thread hidden></div>
-    </div>`, trigger);
-  const title = element.querySelector('h2');
-  title.classList.add('specialist-identity');
-  title.insertAdjacentHTML('afterbegin', agentAvatar(profile));
-  const thread = element.querySelector('[data-agent-thread]');
-  const form = element.querySelector('form');
-  const switchChat = element.querySelector('[data-resume-agent]');
-  let recent = chats[0]?.id;
-  const showThread = id => {
-    recent = id;
-    switchChat.hidden = false;
-    switchChat.textContent = 'New conversation';
-    if (form) form.hidden = true;
-    thread.hidden = false;
-    thread.innerHTML = `<iframe title="${esc(profile.name)} conversation" class="specialist-thread" tabindex="0"></iframe>
-      <div class="specialist-actions"><a class="chip" href="${esc(tabHref(id))}">Open conversation in tab</a>
-        <button class="chip" type="button" data-close-agent-chat>Close agent chat</button></div>`;
-    const iframe = thread.querySelector('iframe');
-    iframe.addEventListener('load', () => iframe.contentDocument?.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !event.defaultPrevented) close();
-    }));
-    iframe.src = '/?solo=1' + tabHref(id);
-    thread.querySelector('a').focus();
-    thread.querySelector('a').onclick = event => {
-      if (!plainClick(event) || (!PANE && !SOLO)) return;
-      event.preventDefault();
-      window.open('/' + tabHref(id), '_blank', 'noopener');
-    };
-    thread.querySelector('[data-close-agent-chat]').onclick = close;
-  };
-  const draftKey = 'agent-panel/' + profile.id + '/' + (source || 'workspace');
-  const bindFirst = () => bindAgentChat(form, profile, result => showThread(result.id), source, draftKey);
-  bindFirst();
-  switchChat.onclick = () => {
-    if (thread.hidden) return showThread(recent);
-    thread.replaceChildren();
-    thread.hidden = true;
-    form.hidden = false;
-    bindFirst();
-    switchChat.textContent = 'Resume last conversation';
-    form.elements.question.focus();
-  };
-  if (recent && form && !loadDraft(draftKey)) showThread(recent);
-  const assign = element.querySelector('[data-agent-assign]');
-  if (assign) assign.onclick = () => openAgentAssignment({ agent: profile.id }, source, assign).catch(error => toast(error.message));
+  const { element, close } = agentSheet('Ask an agent', body, trigger);
+  bindAgentLaunches(element, close);
 }
 
 const agentInboxKinds = { alert: 'Alert', digest: 'Digest', lookahead: 'Look-ahead' };

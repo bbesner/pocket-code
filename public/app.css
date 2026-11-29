@@ -2683,7 +2683,7 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .specialist-nav { margin-block: 16px 24px; }
 .specialist-nav [aria-current] { background: var(--raised); color: var(--text); border-color: var(--clay); }
 .specialist-sheet { --sheet-w: 620px; }
-.specialist-sheet .specialist-form, .specialist-sheet .specialist-inset { margin-inline: 14px; }
+.specialist-sheet .specialist-form { margin-inline: 14px; }
 .specialist-form { display: grid; gap: 12px; max-width: 42rem; }
 .specialist-form :is(input, textarea, select) { min-width: 0; width: 100%; font-size: 16px; }
 .specialist-form :is(input, select) { min-height: 44px; }
@@ -2715,11 +2715,10 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .specialist-form .specialist-schedule { border: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
 .specialist-form .specialist-schedule[hidden] { display: none; }
 .specialist-schedule .specialist-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
-.specialist-panel-actions { margin-bottom: 12px; }
-.specialist-thread { display: block; width: 100%; height: min(52dvh, 40rem); border: 1px solid var(--line); border-radius: 10px; background: var(--bg); margin-bottom: 8px; }
-.specialist-thread:focus-visible, .specialist-details summary:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
-.rail-agents .specialist-list li { display: flex; align-items: center; }
-.rail-agents .specialist-list .icon { flex: none; }
+.specialist-details summary:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
+.specialist-list .agent-launch-row { display: flex; align-items: center; }
+.agent-launch-row .icon { flex: none; }
+.agent-launch-row .specialist-row { flex: 1; min-width: 0; }
 .rail-agents .specialist-row { flex: 1; min-width: 0; min-height: 48px; padding-inline: 6px; }
 .rail-agents .specialist-row[aria-current="page"] { background: var(--raised); }
 .rail-agents .specialist-note { display: block; }

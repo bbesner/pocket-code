@@ -1,14 +1,14 @@
 <!-- manual
-checked: 1.130.2
+checked: 1.130.3
 sources: specialist.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs
 -->
 # Pocket Agents
 
-On desktop, choose **Agents** beside **Chats** to show the roster while keeping your current work open. Select an agent to resume its latest conversation. Use the button beside a roster entry to chat with that agent over your current work. Its chat header shows the avatar selected in its settings. If the agent has no conversations yet, type its first message. Pocket saves an unfinished first message on this device.
+On desktop, choose **Agents** beside **Chats** to show the roster while keeping your current work open. Select an agent to open its latest conversation in a side pane. You can keep typing in the original session while the agent is open. The arrow beside each agent opens it in a separate browser tab. Its chat header shows the avatar selected in its settings. If the agent has no conversations yet, type its first message. Pocket saves an unfinished first message on this device.
 
 To add an agent, choose **Create agent**. Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. The engine default is the first available in the install’s standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket creates the workspace. You can edit these details later under **⋯ → Agent settings**. Links follow the agent across a rename.
 
-Choose **Ask an agent** in an ordinary conversation to start a separate conversation with a specialist. The panel leaves your draft in place. Open the agent conversation as a tab to continue there. On a phone or with the list hidden, the **Ask an agent** button on workspace pages such as Inbox opens the same panel. In the agent chat, **⋯** offers a new conversation, assignments, history and settings.
+Choose **Ask an agent** in an ordinary conversation to start a separate conversation with a specialist. On a phone or when the workspace has no room for another pane, the agent opens in a new browser tab. The **Ask an agent** button on workspace pages such as Inbox uses the same preference. To always use a browser tab on this device, choose **Settings → Agents → Open agent chats → In a new browser tab**. In the agent chat, **⋯** offers a new conversation, assignments, history and settings.
 
 ## Assign work
 

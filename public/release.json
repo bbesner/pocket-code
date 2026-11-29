@@ -1,7 +1,8 @@
 {
- "version": "1.130.2",
- "assetV": 248,
+ "version": "1.130.3",
+ "assetV": 249,
  "notes": [
+  "Select an agent to chat beside your work. When a pane won’t fit, Pocket opens a new browser tab. You can open a separate tab from the roster or make it your default in Settings → Agents.",
   "Choose Agents beside Chats to browse your roster while you work. Open an agent to resume its conversation with its saved avatar, or use the three-dot menu for a new conversation, assignments, history and settings.",
   "Conductor mode works side by side. The lead now starts steps that do not depend on each other at the same time, sizes a step for about half an hour and gives each file-changing subagent its own worktree and branch. A build or long test run starts in the background while other work goes on, subagents run only the tests for what they changed with the full set once on the combined work, and the top-model review happens once at the end. Measured on two weeks of Conductor conversations, the lead had been waiting 69% of the time, mostly on one subagent at a time. It applies to a Conductor conversation the next time its process starts.",
   "Create agents with their own instructions, settings and conversations. Assign work from a conversation, on a schedule or when an Inbox Watch title matches a rule. Open each run from its assignment history.",

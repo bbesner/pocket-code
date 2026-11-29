@@ -576,7 +576,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.innerHTML = `
     <h2>Conversation options</h2>
     <p class="sheet-name">${esc(s.title)}</p>
-    ${s.agent ? agentMenuLinks(s.agent) : ''}
+    ${s.agent ? agentMenuLinks(s.agent, s.id) : ''}
     ${specialistsOn()?'<button class="opt" id="so-specialist" aria-haspopup="dialog">' + IC.chat + '<span>Ask an agent</span></button>':''}
     <button class="opt" id="so-pin">${IC.pin}<span>${s.pinned ? 'Unpin conversation' : 'Pin conversation'}<span class="sub">${s.pinned ? 'Back to its place by recency' : 'Keep it at the top of the list'}</span></span></button>
     ${s.state?.kind==='input' && s.state.card ? '<button class="opt" id="so-dismiss-decision">'+IC.x+'<span>Dismiss decision</span></button>' : ''}
@@ -1125,6 +1125,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     ${assistantMode() ? `<div class="title-settings model-offer" id="s-features-lead"><p class="title-note" id="s-features-note" role="status">${featuresLocked() ? '' : 'Switch on what you want to use. Each one adds its own place beside your conversations.'}</p></div>` : ''}
     <h2 class="settings-group">Tools</h2>
     <button class="opt" id="s-projects" disabled aria-pressed="false"><span class="dot"></span><span>Projects<span class="sub" id="s-projects-state">Loading the projects setting…</span></span></button>
+    ${specialistsOn() ? '<div class="title-settings"><label class="voice-field">Open agent chats<select id="s-agents-open"><option value="beside">Beside my work when there’s room</option><option value="window">In a new browser tab</option></select></label><p class="sheet-help">When a side pane won’t fit, the agent opens in a new browser tab.</p></div>' : ''}
     <div class="title-settings"><label class="voice-field">Open projects<select id="s-projects-open"><option value="tab">As a tab, like a conversation</option><option value="beside">Beside the conversation (from a pane: a new pane to its left)</option><option value="window">In a new browser window</option></select></label></div>
     <button class="opt" id="s-documents" disabled aria-pressed="false"><span class="dot"></span><span>Files<span class="sub" id="s-documents-state">Loading the Files setting…</span></span></button>
     <div class="title-settings"><label class="voice-field">Files button<select id="s-files-button"><option value="rail">Lists files in the sidebar</option><option value="tab">Opens the library in a tab</option><option value="beside">Opens the library in split view</option></select></label></div>
@@ -1564,6 +1565,11 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       paintProjectBadges(); document.querySelectorAll('.session-home, aside.rail').length && route();
     } catch (err) { toast('Could not save: ' + (err.message || 'error')); btn.disabled = false; }
   };
+  const agentOpening = sh.querySelector('#s-agents-open');
+  if (agentOpening) {
+    agentOpening.value = readLocal('pc-agents-open', 'beside');
+    agentOpening.onchange = () => writeLocal('pc-agents-open', agentOpening.value);
+  }
   const openSel = sh.querySelector('#s-projects-open'); openSel.value = readLocal('pc-projects-open', 'tab'); openSel.onchange = () => writeLocal('pc-projects-open', openSel.value);
   // 1.30: Documents, the same way.
   const paintDocumentsSetting = () => {
@@ -4957,7 +4963,7 @@ async function route() {
     const draft = params.assign === '1' ? { ...params, agent: params.agent || id } : null;
     const agent = id || (params.view === 'assignments' && !draft ? samId : '');
     if (draft || (agent && !id)) history.replaceState(history.state, '', agent ? agentHref(agent, view) : agentsHome);
-    const main = await renderSpecialists(agent, view, { proposal: Boolean(draft) });
+    const main = await renderSpecialists(agent, view, { proposal: Boolean(draft), source: params.from });
     if (draft && main?.isConnected) await openAgentAssignment(draft, draft.source).catch(e => toast(e.message));
     return;
   }

@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.130.3] — Unreleased · build 249
+
+- Select an agent to chat beside your work. When a pane won’t fit, Pocket opens a new browser tab. You can open a separate tab from the roster or make it your default in Settings → Agents.
+
 ## [1.130.2] — 2026-11-29 · build 248
 
 - Choose Agents beside Chats to browse your roster while you work. Open an agent to resume its conversation with its saved avatar, or use the three-dot menu for a new conversation, assignments, history and settings.

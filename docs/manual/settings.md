@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.2
+checked: 1.130.3
 sources: context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
 -->
 # Settings
@@ -43,7 +43,7 @@ A search with no match says **No setting matches** and what you typed.
 | [Notifications](#notifications) | What reaches this device, and reminders by email | Everything | Everything |
 | [Voice (beta)](#voice-beta) | Spoken replies and dictation on this device | Everything | Everything |
 | [Accounts & sign-in](#accounts--sign-in) | Claude and Codex accounts, Gmail, Calendar and Drive, signing in and out | Everything | **Claude and Codex accounts**, **Connectors** and **Sign out** |
-| [Agents](#agents-developer-mode) | Models offered, long conversations and helpers, actions that run without asking | Everything | Not shown |
+| [Agents](#agents) | Agent chat opening, models offered, long conversations and helpers, actions that run without asking | Everything | Agent chat opening when Pocket Agents is enabled |
 | [Features](#features) | Turn parts of Pocket on or off; each opens its own page | Everything | The same switches, fewer settings behind them |
 | [Unattended work](#unattended-work) | Pause all, and limits on work that runs while you are away | Everything | Everything |
 | [Usage](#usage) | Plan usage, what ran without you, and limits reached. Read only | Everything | Without the Inbox Watch cost |
@@ -63,7 +63,7 @@ setting.** and **Retry name-sync setting** loads them again.
 |---|---|
 | Appearance | [Display](#display). **Mode** moved to **Layout** at the top of Settings |
 | Conversation | [Conversations](#conversations) |
-| Agents & instance (Accounts in Assistant mode) | [Accounts & sign-in](#accounts--sign-in) and [Agents](#agents-developer-mode). **Plan usage** moved to [Usage](#usage). **Automatic model choice** moved to [Features](#automatic-model-choice-page) |
+| Agents & instance (Accounts in Assistant mode) | [Accounts & sign-in](#accounts--sign-in) and [Agents](#agents). **Plan usage** moved to [Usage](#usage). **Automatic model choice** moved to [Features](#automatic-model-choice-page) |
 | Projects, files, tasks & vault (Features in Assistant mode) | [Features](#features), with a page for each feature |
 | Automation | [Unattended work](#unattended-work). **Check-backs** and **Job keys** moved to [Features](#check-backs-page). The unattended replies table and **Limits reached today** moved to [Usage](#usage) |
 | Notifications & voice | [Notifications](#notifications) and [Voice (beta)](#voice-beta) |
@@ -204,7 +204,11 @@ Cloudflare as well. If the sign-in runs out while a sheet is open (another devic
 everywhere, or the password changed), **Sign in again** covers the sheet; after **Unlock** the sheet
 is still there with what you typed, and you save again.
 
-## Agents (Developer mode)
+## Agents
+
+When Pocket Agents is enabled, **Open agent chats** chooses where agents open on this device. The default opens a side pane when there is room and a separate browser tab otherwise. Choose **In a new browser tab** to use a tab every time.
+
+### Agents (Developer mode)
 
 Not shown in Assistant mode. Everything here is for all your devices.
 
