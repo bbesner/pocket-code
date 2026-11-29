@@ -154,6 +154,39 @@ try {
   await page.goto(base + '/#/'); await page.waitForSelector('.row .meta');
   assert.ok((await page.$$eval('.row .meta', es => es.map(e => e.textContent))).some(t => /Antigravity/.test(t)), 'the row says Antigravity');
 
+  // The final decision stays in Attention after another browser opens it. Both
+  // browsers must then lose the card when one dismisses it.
+  await page.goto(base + '/#/chat/' + id);
+  await send('Pick a release option __CHOICES__');
+  await page.waitForSelector('[data-reply-at] [data-choice]', { visible: true });
+  await page.reload();
+  await page.waitForSelector('[data-reply-at] [data-choice]', { visible: true });
+  const desktop = await browser.createBrowserContext();
+  try {
+    const other = await desktop.newPage();
+    other.on('pageerror', e => errors.push(e.message));
+    await other.setViewport({ width: 1440, height: 900 });
+    await desktop.setCookie({ name: 'pc_auth', value: exp + '.' + createHmac('sha256', secret).update(exp).digest('hex'), domain: '127.0.0.1', path: '/' });
+    await other.goto(base + '/#/chat/' + id);
+    try { await other.waitForSelector('[data-reply-at] [data-choice]', { visible: true, timeout: 12000 }); }
+    catch (err) { console.error('Second browser', await other.evaluate(() => [location.hash, document.body.innerText.slice(-1000), document.querySelector('[data-choices]')?.outerHTML])); throw err; }
+    await page.goto(base + '/#/');
+    await page.locator('[data-filter="attention"]').click();
+    await page.waitForFunction(id => [...document.querySelectorAll('.row')].some(r =>
+      r.dataset.id === id && r.textContent.includes('Needs your answer')), {}, id);
+    await other.locator('[data-reply-at] .choice-x').click();
+    await other.waitForFunction(() => !document.querySelector('[data-reply-at] [data-choice]'));
+    await page.waitForFunction(id => ![...document.querySelectorAll('.row')].some(r => r.dataset.id === id), { timeout: 20000 }, id);
+  } finally { await desktop.close(); }
+  await page.goto(base + '/#/chat/' + id);
+  await send('Finish the release __DONE__');
+  await page.waitForSelector('.done-card[data-reply-at]', { visible: true });
+  await page.reload();
+  await page.waitForSelector('.done-card[data-reply-at]', { visible: true });
+  await view('complete');
+  await page.click('.done-card[data-reply-at]');
+  await page.waitForFunction(id => !location.hash.endsWith(id), {}, id);
+
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true, antigravity: { agentRow: true, planModels: true, ownLevels: true, signedOutNote: true, checkAgain: true, approvalBanner: true, modelAndLevelApplied: true, steerNoQueue: true, listLabel: true } }));
 } catch (e) {

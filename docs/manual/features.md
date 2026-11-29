@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.128.2
+checked: 1.129.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
 -->
 # Feature reference
@@ -131,7 +131,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 
 **Where to control it.** Per message in the box. `POCKET_CHOICES=0` stops the suggested-reply and Complete-card instructions. The secret check is **Settings → Features → Vault → Catch secrets in messages** (on by default, Developer mode).
 
-**Agents' interface.** The suggested-replies line tells agents to end a reply with a fenced `choices` block, and the Complete card line a fenced `done` block. See [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends).
+**Agents' interface.** The suggested-replies line tells agents to end a reply with a fenced `choices` block, or a fenced `question` block for typed input. The Complete card uses a fenced `done` block. See [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends).
 
 **Limits and gotchas.** Attachments go with a new message only, not with a steered or queued one. Complete is the agent's own statement; Pocket drops it when the reply also offers choices or asks a question but cannot check the work.
 

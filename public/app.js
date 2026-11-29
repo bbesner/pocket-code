@@ -573,6 +573,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
     <p class="sheet-name">${esc(s.title)}</p>
     ${samOn()?'<button class="opt" id="so-specialist"><span>Ask the SEO agent</span></button>':''}
     <button class="opt" id="so-pin">${IC.pin}<span>${s.pinned ? 'Unpin conversation' : 'Pin conversation'}<span class="sub">${s.pinned ? 'Back to its place by recency' : 'Keep it at the top of the list'}</span></span></button>
+    ${s.state?.kind==='input' && s.state.card ? '<button class="opt" id="so-dismiss-decision">'+IC.x+'<span>Dismiss decision</span></button>' : ''}
     ${s.id!==chatId&&canMarkReviewed(allSessions.find(r=>r.id===s.id)||s)?'<button class="opt" id="so-reviewed">'+IC.tick+'<span>Mark as reviewed<span class="sub">Clear '+(s.state?.kind==='failed'?'the failed reply':'Response ready')+' on all your devices without opening it</span></span></button>':''}
     ${optGroup('This conversation', [
       s.id===chatId?'<button class="opt" id="so-find">'+IC.search+'<span>Find in conversation</span></button><button class="opt" id="so-changes">'+IC.diff+'<span>Changed files</span></button>':'',
@@ -603,6 +604,9 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.querySelector('#so-project')?.addEventListener('click',()=>{close();addSessionToProject(allSessions.find(r=>r.id===s.id)||s);});
   sh.querySelector('#so-task')?.addEventListener('click',()=>{close();addTaskFromSession(allSessions.find(r=>r.id===s.id)||s);});
   sh.querySelector('#so-vault')?.addEventListener('click',()=>{close();addVaultItemFromComposer({insert:s.id===chatId});}); // 1.39: the name goes into this conversation's message box
+  sh.querySelector('#so-dismiss-decision')?.addEventListener('click', async () => {
+    if (await dismissDecision(s.id, s.state.at)) close();
+  });
   sh.querySelector('#so-reviewed')?.addEventListener('click',()=>{close();markReviewed([allSessions.find(r=>r.id===s.id)||s]);paintSessionPanels();toast('Marked as reviewed');});
   bindChatTextControls(sh);
   sh.querySelector('#so-find')?.addEventListener('click',()=>{close();findOpen(true);});
@@ -1894,7 +1898,7 @@ function syncSeen(askedAt = performance.now()) {
   flushSeen();
 }
 const needsAttention = s => s.state?.kind === 'input' || s.state?.kind === 'failed' && (s.state.at || 0) > seenAt(s.id);
-const isUnread = s => s.state?.kind === 'finished' && (s.state.at || 0) > seenAt(s.id);
+const isUnread = s => (s.state?.kind === 'finished' || s.state?.kind === 'input' && s.state.card) && (s.state.at || 0) > seenAt(s.id);
 // The Attention filter and count: anything waiting on you, including a finished reply (Response ready) you
 // have not opened yet. Grouping and voice keep needsAttention, which means a question, approval or failure.
 const inAttention = s => needsAttention(s) || isUnread(s);
@@ -1969,14 +1973,14 @@ function sessionRowHTML(s) {
     : state.kind === 'observed' ? 'Recent transcript activity; run status unconfirmed'
     : state.kind === 'waiting' && state.retryAt && !state.held ? `Retry at ${new Date(state.retryAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}` // 1.117: a retry Pause all holds has no time to run at
     : state.kind === 'news' && state.summary ? state.summary // 1.115: what came in on its Inbox story
-    : complete && state.summary ? state.summary : `Updated ${rel(s.mtimeMs)}`; // 1.111: the agent's outcome line, until you have seen it
+    : state.kind === 'input' && state.card?.question ? state.card.question : complete && state.summary ? state.summary : `Updated ${rel(s.mtimeMs)}`; // 1.111: the agent's outcome line, until you have seen it
   return `<div class="session-item ${s.id === chatId ? 'cur' : ''} ${s.pinned ? 'pinned' : ''}" data-item="${esc(s.id)}">
     <button class="row" data-id="${esc(s.id)}">
       <span class="body"><span class="title">${esc(s.title)}</span>
       <span class="meta">${s.cwd && s.cwd !== sessionsHome ? esc(projName(s.cwd)) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : ''}
       <span class="session-status state-${sessionsStale ? 'unknown' : state.kind}">${running && !sessionsStale ? '<span class="ember" aria-hidden="true"></span>' : background && !sessionsStale ? '<span class="ember dim" aria-hidden="true"></span>' : ''}${sessionsStale ? 'Status unavailable' : esc(state.label)}${isUnread(s) ? '<span class="unread">New</span>' : ''}${running && state.queued ? ` · ${state.queued} queued` : ''}${typeof CheckBacks !== 'undefined' ? CheckBacks.rowClock(s) : ''}</span>
       <span class="activity-detail">${esc(detail)}${running?' · <span data-run-age></span>':''}</span></span>
-    </button>${complete ? `<button class="done-close" type="button" data-done-close="${esc(s.id)}" aria-label="Close ${esc(s.title)}: it is complete" title="Complete. Close conversation">${IC.tick}</button>` : ''}<button class="pin-toggle" type="button" data-pin-toggle="${esc(s.id)}" aria-pressed="${s.pinned ? 'true' : 'false'}" aria-label="${s.pinned ? 'Unpin' : 'Pin'} ${esc(s.title)}" title="${s.pinned ? 'Unpin' : 'Pin to the top'}">${IC.pin}</button>${s.pinned ? `<button class="pin-grip" type="button" data-grip="${esc(s.id)}" aria-label="Reorder pinned conversation ${esc(s.title)}: drag it, or press the up and down arrow keys">${IC.grip}</button>` : ''}<button class="session-more icon" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.title)}">${IC.more}</button>
+    </button>${complete ? `<button class="done-close" type="button" data-done-close="${esc(s.id)}" data-reply-at="${Number(state.at)}" aria-label="Close ${esc(s.title)}: it is complete" title="Complete. Close conversation">${IC.tick}</button>` : ''}<button class="pin-toggle" type="button" data-pin-toggle="${esc(s.id)}" aria-pressed="${s.pinned ? 'true' : 'false'}" aria-label="${s.pinned ? 'Unpin' : 'Pin'} ${esc(s.title)}" title="${s.pinned ? 'Unpin' : 'Pin to the top'}">${IC.pin}</button>${s.pinned ? `<button class="pin-grip" type="button" data-grip="${esc(s.id)}" aria-label="Reorder pinned conversation ${esc(s.title)}: drag it, or press the up and down arrow keys">${IC.grip}</button>` : ''}<button class="session-more icon" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.title)}">${IC.more}</button>
   </div>`;
 }
 /* ---------- pinned order: drag a pin's grip, press its arrow keys, or use Move up/down in Session options.
@@ -2055,7 +2059,7 @@ function bindSessionRows(container) {
     const session = allSessions.find(s => s.id === b.dataset.pinToggle);
     if (session) togglePin(session, refreshSessions);
   });
-  container.querySelectorAll('[data-done-close]').forEach(b => b.onclick = () => { b.disabled = true; closeCompleted(b.dataset.doneClose, { fromList: true }); });
+  container.querySelectorAll('[data-done-close]').forEach(b => b.onclick = () => { b.disabled = true; closeCompleted(b.dataset.doneClose, { fromList: true, completeAt: Number(b.dataset.replyAt) }).finally(() => { b.disabled = false; }); });
   container.querySelectorAll('[data-more]').forEach(b => b.onclick = () => {
     const session = allSessions.find(s => s.id === b.dataset.more);
     if (session) { closeCurrentSheet?.(); sessionSheet(session, refreshSessions); }
@@ -2184,6 +2188,13 @@ function paintSessionPanels() {
   if(current?.state?.confirmed&&['finished','failed','stopped','ended'].includes(current.state.kind)&&!sessionsStale&&!loadOutbox(chatId)){deliveryNotices.delete(chatId);paintDelivery(chatId);}
   paintSessionFilterSummaries();
   paintRunConfirmation();
+  const msgs = $('#msgs'), readState = msgs?.replyState, state = current?.state;
+  if (readState && tb?.key === chatId && state?.card && !sessionsStale && !composerWorking && !sendsInFlight.has(chatId) && !loadOutbox(chatId) &&
+      state.at >= (readState?.at || 0) && (readState?.at !== state.at || readState?.card?.t !== state.card.t)) {
+    const revision = state.at + '-' + state.card.t;
+    if (msgs.dataset.resyncCard !== revision) { msgs.dataset.resyncCard = revision; resyncChat(chatId); }
+  }
+  paintSuggestedReplies(msgs);
   paintDone();
   const quick = $('#session-switch');
   // 1.124.5: two parts, so on a narrow header the word shortens before the counts it is there to show
@@ -2757,32 +2768,48 @@ applyPlainSteps();
 // box is empty, until dismissed. A tap sends the option as the next message.
 // `rec` is the index of the option the agent marked "(Recommended)": that button is filled clay and carries
 // a "Recommended" tag (visible and read by screen readers); the tag is never part of the sent message.
-function choicesHTML(options, rec) {
+function choicesHTML(options, rec, replyAt) {
   if (!options.length) return '';
-  return `<div class="choices" role="group" aria-label="Suggested replies" data-choices="${esc(options.join('\u241e'))}" hidden><div class="choice-opts">${
+  return `<div class="choices" role="group" aria-label="Suggested replies" ${replyAt ? `data-reply-at="${Number(replyAt)}"` : ''} data-choices="${esc(options.join('\u241e'))}" hidden><div class="choice-opts">${
     options.map((o, i) => i === rec
       ? `<button type="button" class="choice choice-rec" data-choice="${esc(o)}"><span class="choice-text">${esc(o)}</span><span class="choice-tag">Recommended</span></button>`
       : `<button type="button" class="choice" data-choice="${esc(o)}">${esc(o)}</button>`).join('')
-  }</div><button type="button" class="choice-x" aria-label="Dismiss suggested replies and type your own" title="Dismiss">${IC.x}</button></div>`;
+  }</div><button type="button" class="choice-x" aria-label="${replyAt ? 'Dismiss decision' : 'Dismiss suggested replies and type your own'}" title="${replyAt ? 'Dismiss decision' : 'Dismiss'}">${IC.x}</button></div>`;
 }
 // The Complete card (1.111): the agent ends finished work with a ```done block (see choices.mjs); the server turns it
 // into {t:'done', text}, the agent's one-line outcome. It shows where the reply buttons would, under the latest reply,
 // while nothing is running, waiting on you or typed. The whole card is one button: a tap closes the conversation
 // (closeCompleted) and sends nothing to the agent. Under an earlier reply it never shows.
-function doneHTML(text) {
+function doneHTML(text, replyAt) {
   const sum = text || 'Nothing left to do';
-  return `<button type="button" class="done-card" data-done aria-label="Complete: ${esc(sum)}. Close conversation" hidden><span class="done-mark">${IC.tick}</span><span class="done-body"><span class="done-title">Complete</span><span class="done-sum">${esc(sum)}</span></span><span class="done-act">Close conversation</span></button>`;
+  return `<button type="button" class="done-card" data-done ${replyAt ? `data-reply-at="${Number(replyAt)}"` : ''} aria-label="Complete: ${esc(sum)}. Close conversation" hidden><span class="done-mark">${IC.tick}</span><span class="done-body"><span class="done-title">Complete</span><span class="done-sum">${esc(sum)}</span></span><span class="done-act">Close conversation</span></button>`;
 }
-function paintChoices() {
-  const msgs = $('#msgs'); if (!msgs) return;
-  paintTryHarder(msgs);
+// A second device may finish a whole turn between two list polls. An old
+// button must become inert even when the browser never saw the running turn.
+function cardIsCurrent(el, row) {
+  const at = Number(el.dataset.replyAt), state = row?.state;
+  if (!at || !state || sessionsStale) return true;
+  if (['running', 'background', 'waiting'].includes(state.kind) || state.kind === 'input' && !state.card) return false;
+  if (state.at >= at) return state.at === at && (el.hasAttribute('data-done') ?
+    state.card?.t === 'done' : ['choices', 'question'].includes(state.card?.t));
+  return state.kind !== 'observed' && !(state.kind === 'idle' && row.mtimeMs > at + 5000);
+}
+function paintSuggestedReplies(msgs) {
+  if (!msgs) return;
   const sets = msgs.querySelectorAll('[data-choices]');
   if (sets.length) {
     const last = [...msgs.children].filter(e => e.matches('.m-user, .m-asst:not(.live)')).pop();
     const box = $('#box'), dismissed = readLocal('pc-choices-dismissed', {})[chatId];
+    const row = allSessions.find(s => s.id === chatId);
     const open = !composerWorking && !sendsInFlight.has(chatId) && !loadOutbox(chatId) && !box?.value.trim() && !box?.readOnly;
-    sets.forEach(c => { c.hidden = !(open && c.closest('.m-asst') === last && c.dataset.choices !== dismissed); });
+    sets.forEach(c => { c.hidden = !(open && cardIsCurrent(c, row) && c.closest('.m-asst') === last && (c.dataset.replyAt || c.dataset.choices !== dismissed)); });
   }
+}
+
+function paintChoices() {
+  const msgs = $('#msgs'); if (!msgs) return;
+  paintTryHarder(msgs);
+  paintSuggestedReplies(msgs);
   paintDone(msgs);
   if (typeof Handoff !== 'undefined') Handoff.paintHint(msgs); // 1.102: after the choices, which it joins when they show
   if (typeof InboxNews !== 'undefined') InboxNews.paint(msgs); // 1.113.1: the entry this conversation started from got more mail
@@ -2794,20 +2821,22 @@ function paintDone(msgs = $('#msgs')) {
   const cards = msgs?.querySelectorAll('[data-done]'); if (!cards?.length) return;
   const last = [...msgs.children].filter(e => e.matches('.m-user, .m-asst:not(.live)')).pop(), box = $('#box');
   const open = !composerWorking && !sendsInFlight.has(chatId) && !loadOutbox(chatId) && !box?.value.trim() && !box?.readOnly;
-  const busy = ['running', 'background', 'input', 'waiting'].includes(allSessions.find(s => s.id === chatId)?.state?.kind);
+  const row = allSessions.find(s => s.id === chatId);
+  const busy = ['running', 'background', 'input', 'waiting'].includes(row?.state?.kind);
   const news = typeof InboxNews !== 'undefined' && InboxNews.pending(); // 1.115: mail it has not read: the news card takes this place
-  cards.forEach(c => { c.hidden = !(open && !busy && !news && c.closest('.m-asst') === last); });
+  cards.forEach(c => { c.hidden = !(open && !busy && !news && cardIsCurrent(c, row) && c.closest('.m-asst') === last); });
 }
 // Closing a completed conversation, from its card or from its row in the list. Three existing actions in one tap:
 // reviewed on every device (so it leaves Attention), its server process released now instead of at the idle close,
 // and its tab or pane closed. Nothing is deleted or hidden: it stays in Recent and a message reopens it.
-async function closeCompleted(id, { fromList = false } = {}) {
+async function closeCompleted(id, { fromList = false, completeAt } = {}) {
   const row = allSessions.find(s => s.id === id);
-  try { await api(`/session/${id}/release`, { method: 'POST', body: JSON.stringify({ stop: false }) }); }
+  try { await api(`/session/${id}/release`, { method: 'POST', body: JSON.stringify({ stop: false, completeAt: completeAt || row?.state?.at }) }); }
   catch (e) {
     // Work started since the reply (a queued message, a background job): closing would hide a live conversation.
     if (e.status === 409) { refreshSessions(); return toast('This conversation is working again, so it stays open.'); }
-  }                                                                  // any other failure: the process closes itself when idle
+    return toast('Could not confirm the conversation closed. Try again.');
+  }
   const prior = row ? markReviewed([row]) : [];
   if (PANE) return paneSay('done', { id });
   if (fromList && id !== chatId) {
@@ -2846,22 +2875,43 @@ function paintTryHarder(msgs) {
   last.after(b); // beside the reply, not in it, so copying or reading the reply aloud never includes the button
   scrollBottom(); // 1.63.1: it arrives after the reply has scrolled into view; keep it in view if you're at the bottom
 }
-document.addEventListener('click', e => {
+async function dismissDecision(id, at) {
+  try {
+    await api('/session/' + id + '/dismiss-decision', { method: 'POST', body: JSON.stringify({ at }) });
+    return true;
+  } catch (err) { toast(err.message); return false; }
+  finally { refreshSessions(); }
+}
+document.addEventListener('click', async e => {
+  if (e.target.closest?.('[data-type-answer]')) { $('#box')?.focus(); return; }
   const x = e.target.closest?.('.choice-x');
   if (x) {
     const set = x.closest('[data-choices]'), m = readLocal('pc-choices-dismissed', {});
+    if (set.dataset.replyAt) {
+      const id = chatId;
+      x.disabled = true;
+      if (await dismissDecision(id, Number(set.dataset.replyAt))) {
+        set.remove();
+        if (id === chatId) {
+          const msgs = $('#msgs');
+          if (msgs?.replyState?.at === Number(set.dataset.replyAt)) msgs.replyState = { ...msgs.replyState, kind: 'finished', card: { t: 'dismissed' } };
+          $('#box')?.focus();
+        }
+      } else x.disabled = false;
+      return;
+    }
     delete m[chatId]; m[chatId] = set.dataset.choices;                          // newest last, so pruning drops the oldest
     const keys = Object.keys(m); keys.slice(0, Math.max(0, keys.length - 100)).forEach(k => delete m[k]);
     writeLocal('pc-choices-dismissed', m); set.hidden = true; $('#box')?.focus();
     return;
   }
   const dc = e.target.closest?.('.done-card');
-  if (dc && chatId) { dc.disabled = true; closeCompleted(chatId).finally(() => { dc.disabled = false; }); return; }
+  if (dc && chatId) { dc.disabled = true; closeCompleted(chatId, { completeAt: Number(dc.dataset.replyAt) }).finally(() => { dc.disabled = false; }); return; }
   const b = e.target.closest?.('.choice:not(.choice-handoff)'); // Hand off first runs its own handler
   if (b && chatId) {
     const set = b.closest('[data-choices]');
     if (set.querySelector('.choice-handoff')) Handoff.dismiss(chatId); // you chose to stay: no offer again at this size
-    set.hidden = true; sendMsg(b.dataset.choice);
+    set.hidden = true; sendMsg(b.dataset.choice, { decisionAt: Number(set.dataset.replyAt) || undefined });
   }
 });
 function ledgerHTML(name, detail) {
@@ -2959,8 +3009,13 @@ function msgHTML(m) {
   for (const b of m.blocks || []) {
     if (b.t === 'tool') tools.push(ledgerHTML(b.name, b.detail));
     else if (b.t === 'todo') { flush(); parts.push(todoHTML(b.todos || [])); }
-    else if (b.t === 'choices') { flush(); parts.push(choicesHTML(b.options || [], Number.isInteger(b.rec) ? b.rec : -1)); }
-    else if (b.t === 'done') { flush(); parts.push(doneHTML(b.text)); }
+    else if (b.t === 'choices') { flush(); parts.push(choicesHTML(b.options || [], Number.isInteger(b.rec) ? b.rec : -1, m.replyAt)); }
+    else if (b.t === 'question' && m.replyAt) {
+      flush();
+      parts.push(`<div class="choices" data-choices="" data-reply-at="${Number(m.replyAt)}" hidden><button type="button" class="chip" data-type-answer>Type an answer</button><button type="button" class="choice-x" aria-label="Dismiss decision" title="Dismiss decision">${IC.x}</button></div>`);
+    }
+    else if (b.t === 'question') continue;
+    else if (b.t === 'done') { flush(); parts.push(doneHTML(b.text, m.replyAt)); }
     else { flush(); parts.push(md(b.text)); }
   }
   flush();
@@ -3420,6 +3475,8 @@ async function renderChat(id, { away = false } = {}) {
 }
 
 function paintTranscript(id, s, msgs) {
+  msgs.replyState = s.state;
+  delete msgs.dataset.resyncCard;
   if (typeof CheckBacks !== 'undefined') CheckBacks.fromSession(id, s); // 1.119: the cards paint with the choices below
   chatOffset = s.size || 0; chatTurnEvents = Number.isInteger(s.turnEvents) ? s.turnEvents : null; chatAttachKey = null; chatLastItem = null;
   chatTotal = s.total || s.messages.length; chatRendered = s.messages.length;
@@ -4109,7 +4166,7 @@ function heldForJobsText(jobs = []) {
   const n = jobs.length, named = jobs.slice(0, 2).map(j => j.description).join('; ') + (n > 2 ? `; and ${n - 2} more` : '');
   return `Held until ${n === 1 ? 'a background job finishes' : `${n || 'its'} background jobs finish`}${named ? ` (${named})` : ''}. It sends by itself then, on your current Claude account.`;
 }
-async function sendMsg(text, {allowSecrets = false, matches = null} = {}) {
+async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt} = {}) {
   text = text.trim(); const id = chatId;
   if(uploadsInFlight.get(id)){toast('Wait for the attachment upload to finish.');return;}
   // 1.78: /btw asks in the side chat instead, like the desktop app
@@ -4125,6 +4182,9 @@ async function sendMsg(text, {allowSecrets = false, matches = null} = {}) {
   // Steer now goes as auto: the server steers, and when the reply cannot take it (finishing, or reattached without its
   // input) queues it after the reply, where mode steer answered a 409 and left the message to be sent again.
   const opts = composerWorking ? (({model, effort, executionMode}) => ({mode:(sendModes.get(id)||defaultSendMode())==='queue'?'queue':'auto',approvalMode:nextApprovalMode(),model,effort,executionMode}))(turnOpts()) : turnOpts();
+  const pendingDecision = $('#msgs')?.replyState;
+  if (!decisionAt && !composerWorking && pendingDecision?.kind === 'input' && pendingDecision.card) decisionAt = pendingDecision.at;
+  if (decisionAt) opts.decisionAt = decisionAt;
   if (allowSecrets) opts.allowSecrets = true; // the owner chose Send as is; a retry of this message carries it too
   if (tb && !assistantMode()) rememberPick(tb.provider, tb.prefs.model, tb.prefs.effort); // 1.124.9: Recent in the model panel
   const pending = { text, opts, clientMessageId: crypto.randomUUID(),

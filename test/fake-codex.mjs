@@ -116,6 +116,18 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       }
       // 1.86: __CHOICES__ ends with a ```choices block; __QUESTION__ asks Pocket (requestUserInput) and answers with the choice
       const finish=said=>{notify('item/agentMessage/delta',{delta:'Codex test '});notify('item/completed',{item:{type:'agentMessage',id:randomUUID(),text:said}});notify('thread/tokenUsage/updated',{threadId:p.threadId,turnId,tokenUsage:{last:{totalTokens:1234,inputTokens:1000,cachedInputTokens:800,outputTokens:234},modelContextWindow:200000}});notify('turn/completed',{turn:{id:turnId,status:'completed'}});};
+      if (text.includes('__LATE_REPORT__') || text.includes('__FINAL_SNAPSHOT__')) {
+        const final = { type: 'agentMessage', id: randomUUID(), phase: 'final_answer', text: 'Filed.\n\n```done\nReport filed\n```' };
+        const item = { id: randomUUID(), type: 'commandExecution', command: 'true' };
+        if (text.includes('__LATE_REPORT__')) {
+          notify('item/started', { threadId: p.threadId, turnId, item });
+          notify('item/completed', { threadId: p.threadId, turnId, item: final });
+          notify('item/completed', { threadId: p.threadId, turnId, item: { ...item, status: 'completed', exitCode: 0 } });
+        }
+        persist(p.threadId, turnId, final);
+        notify('turn/completed', { threadId: p.threadId, turn: { id: turnId, status: 'completed', items: [final] } });
+        return;
+      }
       if(text.includes('__PLAN__'))notify('turn/plan/updated',{threadId:p.threadId,turnId,plan:[{step:'Read the code',status:'completed'},{step:'Fix the bug',status:'inProgress'}]});
       if(text.includes('__EDIT__')){const item={type:'fileChange',id:randomUUID(),status:'completed',changes:[{path:path.join(fs.existsSync(path.join(root,p.threadId+'.cwd'))?fs.readFileSync(path.join(root,p.threadId+'.cwd'),'utf8'):process.cwd(),'parity.txt'),kind:{type:'update'},diff:'@@ -1 +1 @@\n-old line\n+new line\n'}]};persist(p.threadId,turnId,item);notify('item/completed',{threadId:p.threadId,turnId,item});}
       if(text.includes('__LIMIT__')){fs.writeFileSync(limitFile,String(Date.now()+2000));const error={message:"You've hit your usage limit.",codexErrorInfo:'usageLimitExceeded'};setTimeout(()=>{notify('error',{threadId:p.threadId,turnId,willRetry:false,error});notify('turn/completed',{turn:{id:turnId,status:'failed',error}});},150);return;}

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.128.2
+checked: 1.129.0
 sources: context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
 -->
 # Settings
@@ -111,7 +111,7 @@ This device only.
 | **Catch-up summary** | When you come back to a conversation that kept working, it opens at the end with a New since card: a short summary of what happened while you were away. A divider marks where the new work starts. Off keeps the **New since** marker without the summary | On | Server |
 | **Model for titles and summaries** | Which model writes names and catch-up summaries: **Automatic: Claude, or Codex if Claude isn't signed in**, **Claude · Haiku** or **Codex · GPT-6-Luna**. Codex uses far more of your plan per title, about 25,000 tokens. A choice that is not signed in on the server shows **(unavailable)** | **Automatic** | Server |
 | **Sync names with code-server** | Keeps conversation names the same here and in Claude Code on code-server, so a rename in either place shows in both. A rename in Pocket is written to the transcript so code-server and `claude --resume` show it too. Off: each keeps its own names, and the note says so | Off | Server |
-| **Mark all reviewed button** | Adds a button to **Attention** and **New** that clears every waiting and failed reply in one tap. Off hides it on every device; **Mark as reviewed** on a single conversation works either way | On | Server |
+| **Mark all reviewed button** | Adds a button to **Attention** and **New** that marks finished replies and failures read across devices. Decisions stay in Attention until answered or dismissed. Off hides it on every device; **Mark as reviewed** on a single conversation works either way | On | Server |
 
 Titles and summaries run on the signed-in CLI's own account. When Codex is the helper, the note
 under the model says what that costs: about 25k tokens of your plan for each Codex call, against

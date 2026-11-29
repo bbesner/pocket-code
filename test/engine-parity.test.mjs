@@ -139,7 +139,26 @@ test('engine parity: the same checklist on Claude Code, Codex, OpenRouter and An
       if (!blocks.length) { await s.idle(id); blocks = (await s.session(id)).messages.filter(m => m.role === 'assistant').flatMap(m => m.blocks || []); }
       assert.ok(blocks.some(b => b.t === 'choices' && b.options.includes('Merge and deploy')), `${engine}: ${JSON.stringify(blocks)}`);
       assert.ok(!blocks.some(b => b.t === 'text' && /```choices/.test(b.text)), 'the raw block is not shown as text');
-      await s.idle(id);
+      const { state } = await s.idle(id);
+      assert.equal(state.kind, 'input');
+      assert.equal(state.card.t, 'choices');
+      await s.call('/seen', { seen: { [id]: state.at } });
+      assert.equal((await s.session(id)).state.kind, 'input', 'opening elsewhere did not answer');
+      const dismiss = '/session/' + s.e(id) + '/dismiss-decision';
+      assert.equal((await s.call(dismiss, { at: state.at - 1 })).status, 409);
+      assert.equal((await s.call(dismiss, { at: state.at })).status, 200);
+      assert.equal((await s.session(id)).state.card.t, 'dismissed');
+      const late = await s.call('/session/' + s.e(id) + '/message', { text: 'Merge and deploy', decisionAt: state.at });
+      assert.equal(late.status, 409, 'a stale button cannot send after dismissal');
+    });
+
+    if (engine === 'codex') await t.test('Codex records the final answer across late command reports and terminal snapshots', async () => {
+      for (const marker of ['__LATE_REPORT__', '__FINAL_SNAPSHOT__']) {
+        const id = await s.start(engine, marker);
+        const reply = await s.idle(id);
+        assert.equal(reply.state.card.t, 'done', marker);
+        assert.equal(reply.state.summary, 'Report filed', marker);
+      }
     });
 
     // 1.111: a reply that ends with a ```done block is a Complete card in the conversation, and the list, the tab and

@@ -434,3 +434,21 @@ test('cost per reply: the change in OpenCode\'s running total, across turns and 
   assert.equal(acpSessions.get(turn.sessionId).costTotal, 0.0084, 'but the total is known for the next reply');
   afterEach();
 });
+
+test('ACP ignores a later timestamp only for the same final reply', async () => {
+  const { trackAcpReply, acpReplyAnchor } = await import('../acp.mjs');
+  const events = [{ type: 'tool', id: 'call-1' }, { type: 'delta', text: 'Which ' }, { type: 'delta', text: 'day?' }];
+  const anchor = rows => acpReplyAnchor(rows.reduce(trackAcpReply, {}));
+  assert.ok(anchor(events));
+  assert.equal(anchor(events), anchor([events[0], { type: 'delta', text: 'Which day?' }]));
+  assert.notEqual(anchor(events), anchor([{ type: 'tool', id: 'call-2' }, ...events.slice(1)]));
+  assert.equal(anchor([...events, { type: 'user_chunk', text: 'Friday' }]), null);
+  assert.equal(anchor([{ type: 'delta', text: 'No provider identity' }]), null);
+});
+
+test('history reassembles a final choices fence split across ACP message ids', async () => {
+  const { messagesFromEvents } = await import('../acp.mjs');
+  const text = ['Which date?\n\n```cho', 'ices\nMonday\nFriday\n```'];
+  const [reply] = messagesFromEvents(text.map((text, i) => ({ type: 'delta', messageId: String(i), text })));
+  assert.deepEqual(reply.blocks, [{ t: 'text', text: 'Which date?' }, { t: 'choices', options: ['Monday', 'Friday'] }]);
+});

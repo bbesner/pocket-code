@@ -1,7 +1,8 @@
 {
- "version": "1.128.2",
- "assetV": 243,
+ "version": "1.129.0",
+ "assetV": 244,
  "notes": [
+  "A final decision stays in Attention until you answer or dismiss it, even after you read it on another device. The conversation and Close button use the saved turn outcome across Claude, Codex and Gemini. A question that needs typed input offers Type an answer.",
   "The SEO agent uses the same permissions as a regular conversation. Choose Review actions or Full access for a chat or assignment, or let it follow the agent or Pocket default.",
   "The conversation usage panel shows the active agent’s limits. Gemini conversations show the weekly and five-hour usage that Antigravity reports for the model’s quota group, or an explanation when it is unavailable.",
   "An optional SEO agent can run keyword checks while you talk to it. Agents shows its assignments and links to each background conversation.",

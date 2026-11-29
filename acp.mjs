@@ -317,6 +317,24 @@ export const planBlock = entries => ({ t: 'todo', todos: (entries || []).map(e =
 // Text the way the other engines show it: a trailing ```choices block becomes reply buttons.
 const shownText = text => textBlocks(text);
 
+// Some ACP runtimes omit message ids. Their tool-call id still anchors the
+// exchange. Match that and the actual final text before trusting a late list
+// timestamp. Without either identity keep the normal stale-outcome rule.
+export function trackAcpReply(cursor, event) {
+  if (event.type === 'user_chunk' || event.type === 'tool' || event.type === 'plan') {
+    cursor.tool = event.type === 'tool' ? event.id : null;
+    cursor.text = ''; cursor.message = null;
+  } else if (event.type === 'delta' && event.text) {
+    cursor.text = (cursor.text || '') + event.text;
+    cursor.message = event.messageId || null;
+  }
+  return cursor;
+}
+export function acpReplyAnchor(cursor) {
+  if (!cursor?.text || !(cursor.message || cursor.tool)) return null;
+  return createHash('sha256').update(JSON.stringify([cursor.message, cursor.tool || null, cursor.text])).digest('hex');
+}
+
 // Fold replayed events into Pocket transcript messages. A user message is {role, text}; everything the agent
 // did until the next user message is one assistant message whose blocks keep the order: Thinking and tool
 // lines, then text (consecutive text chunks of one messageId are one block). Shown the way the live turn was.
@@ -347,7 +365,19 @@ export function messagesFromEvents(events) {
   // assistant messages render from `blocks` in the UI (msgHTML), user messages from `text`.
   return out.map(m => {
     if (m.role === 'user') return { role: 'user', text: m.text };
-    const blocks = m.blocks.flatMap(({ mid, ...b }) => b.t === 'text' ? (b.text.trim() ? shownText(b.text) : []) : [b]);
+    const blocks = [];
+    for (let i = 0; i < m.blocks.length;) {
+      const first = m.blocks[i++];
+      if (first.t !== 'text') { blocks.push(first); continue; }
+      const parts = [first.text];
+      while (m.blocks[i]?.t === 'text') parts.push(m.blocks[i++].text);
+      const separate = parts.flatMap(shownText);
+      // A replay can split even the fence itself across message ids. Keep
+      // normal message boundaries unless joining restores a lost card.
+      const card = b => ['choices', 'done', 'question'].includes(b.t);
+      const joined = parts.length > 1 && !separate.some(card) ? shownText(parts.join('')) : [];
+      blocks.push(...(joined.some(card) ? joined : separate));
+    }
     return { role: 'assistant', text: blocks.filter(b => b.t === 'text').map(b => b.text).join('\n\n'), blocks };
   }).filter(m => m.role === 'user' ? m.text.trim() : m.blocks.length);
 }
@@ -515,6 +545,7 @@ function wireTurnHandlers(turn) {
       if (ev?.type !== 'acp_usage') turn.afterStep = false; // the step goes on (a tool call, text, thinking)
       if (turn.settling) armSettle(turn); // still alive: the wait starts again
       if (!ev) return;
+      trackAcpReply(turn.replyCursor ||= {}, ev);
       if (ev.type === 'acp_commands') { turn.session.commands = ev.commands; noteCommands(rt, ev.commands); return; }
       if (ev.type === 'plan') { turn.flush(); turn.emit({ type: 'assistant', msg: { role: 'assistant', text: '', blocks: [planBlock(ev.entries)], ts: new Date().toISOString() } }); return; }
       if (ev.type === 'delta') { turn.text += ev.text; turn.emit(ev); return; }
@@ -765,6 +796,7 @@ function finishAcpTurn(turn, result) {
   // Stopped (by you, or by the watchdog): a stop, not a finished reply, the way the other engines report it.
   if (turn.stopped || result.stopReason === 'cancelled') { turn.stopped = true; result = { ...result, stopReason: 'cancelled', error: turn.stopNote || 'Stopped by you' }; }
   turn.session.lastActivityAt = Date.now();
+  turn.unfinishedTools = Boolean(openTools(turn) || turn.questions?.list().length || turn.approvals?.list().length);
   endAsks(turn);
   for (const t of turn.tools.values()) if (!t.shown) { t.shown = true; turn.showTool(t.info); }
   turn.flush();
