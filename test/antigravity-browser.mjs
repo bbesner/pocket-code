@@ -126,6 +126,17 @@ try {
   await page.keyboard.press('Escape');
   await closeSheet();
 
+  // Some Pocket links escape the provider separator; follow one directly, as on a fresh page.
+  await page.goto(base + '/?usage=deep-link#/chat/' + encodeURIComponent(id));
+  await page.waitForSelector('#ctx-ring');
+  await page.click('#ctx-ring');
+  await page.waitForSelector('.usage-sheet #usage-body .meter');
+  assert.match(await page.$eval('#usage-body h3', el => el.textContent), /Antigravity · Gemini Models/);
+  await page.keyboard.press('Escape');
+  await closeSheet();
+  await page.goto(base + '/#/chat/' + id);
+  await page.waitForSelector('#ctx-ring');
+
   fs.writeFileSync(signedOut, '');
   await page.click('#ctx-ring');
   await page.waitForSelector('.usage-sheet #usage-body .usage-empty');
