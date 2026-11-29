@@ -13,7 +13,7 @@ const projectById=id=>boardSnap?.projects.find(p=>p.id===id)||null;
 async function loadBoard(force){
  if(!force&&boardSnap&&Date.now()-boardAt<4000)return boardSnap;
  if(boardLoading)return boardLoading;
- boardLoading=api('/board',{signal:AbortSignal.timeout(8000)}).then(s=>{boardSnap=s;boardAt=Date.now();return s;}).finally(()=>{boardLoading=null;});
+ boardLoading=apiList('/board',{signal:AbortSignal.timeout(8000)}).then(s=>{boardSnap=s;boardAt=Date.now();return s;}).finally(()=>{boardLoading=null;});
  return boardLoading;
 }
 function mergeProject(p){

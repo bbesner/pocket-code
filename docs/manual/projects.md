@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.124.9
+checked: 1.127.1
 sources: projects.mjs, project-mode.mjs, public/projects.js, scripts/pocket-board.mjs, scripts/owner-zone.mjs, skills/pocket-projects/SKILL.md
 -->
 # Projects

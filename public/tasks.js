@@ -11,7 +11,7 @@ const taskById=id=>tasksSnap?.tasks.find(t=>t.id===id)||null;
 async function loadTasks(force){
  if(!force&&tasksSnap&&Date.now()-tasksAt<4000)return tasksSnap;
  if(tasksLoading)return tasksLoading;
- tasksLoading=api('/tasks',{signal:AbortSignal.timeout(8000)}).then(s=>{if(tasksSnap?.orderPending)s.order=tasksSnap.order;tasksSnap=s;tasksAt=Date.now();return s;}).finally(()=>{tasksLoading=null;});
+ tasksLoading=apiList('/tasks',{signal:AbortSignal.timeout(8000)}).then(s=>{if(tasksSnap?.orderPending)s.order=tasksSnap.order;tasksSnap=s;tasksAt=Date.now();return s;}).finally(()=>{tasksLoading=null;});
  return tasksLoading;
 }
 // Keep the local list in the server's order: open tasks due first then newest, finished ones last.

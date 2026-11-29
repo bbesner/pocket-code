@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.124.9
+checked: 1.127.1
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch

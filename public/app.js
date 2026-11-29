@@ -827,6 +827,27 @@ async function api(path, opts) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status, code: j.code, body: j });
   return j;
 }
+// 1.127.1: the projects, files, inbox and tasks lists are asked for again each time a conversation opens. The server
+// tags each answer; sending the tag back gets 304 while the list is unchanged, and the text kept from the last full
+// answer is parsed again. Callers get a fresh object exactly as before, without the download. The text is kept in
+// memory only (these answers are no-store), one copy per list.
+const listKept = new Map(); // path -> { etag, text }
+async function apiList(path, opts) {
+  const kept = listKept.get(path);
+  const r = await fetch('/api' + path, { ...opts, headers: kept ? { 'if-none-match': kept.etag } : {} });
+  if (r.status === 401) { listKept.clear(); renderLogin(); throw new Error('login'); }
+  const same = r.status === 304 && Boolean(kept);
+  const text = same ? kept.text : await r.text().catch(() => '');
+  let j = null; try { j = JSON.parse(text); } catch { }
+  if (!same) {
+    const etag = r.ok && j ? r.headers.get('etag') : '';
+    if (etag) listKept.set(path, { etag, text }); else listKept.delete(path);
+  }
+  if (!same && !r.ok) throw Object.assign(new Error(j?.error || r.statusText || 'Could not load'), { status: r.status, code: j?.code, body: j || {} });
+  const at = Number(r.headers.get('x-pocket-checked-at'));
+  if (same && at && j && 'now' in j) j.now = at; // the kept text holds the old clock reading
+  return j || {};
+}
 
 function renderUnreachable(e) {
   app.innerHTML = `<div class="login" data-offline><h1>Pocket Code</h1><p class="sub">${navigator.onLine === false ? 'You’re offline.' : 'The server didn’t answer' + (e?.status ? ' (' + esc(String(e.status)) + ')' : '') + '.'} Your drafts are kept.</p><button class="chip" id="retry-route">Try again</button></div>`;

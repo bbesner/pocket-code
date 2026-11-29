@@ -37,6 +37,7 @@ const rows=[
 ];
 const idle=rows.at(-1);let dispatches=0,failNext=false,stale=false;const receipts=new Map();const received=[];const releases=[]; // releases: 1.111, each close of a conversation's process
 const uploads=[];let uploadDelay=0;
+const listTags={on:false,full:0,same:0}; // 1.127.1: when on, the Tasks list answers with a tag and 304, as the server does
 const uiModes={aboutFailed:false,workerFailed:false,voice:true,voiceText:'Please review the incoming quantities again.'};
 let loginState={status:'idle'},loginSequence=0;const loginCodes=[];
 const voiceLog={transcribe:[],speak:[]};const pinOrders=[];
@@ -180,6 +181,9 @@ const sideFixture={n:0,id:null,live:false,events:[],subs:new Set(),posts:[],tota
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  const json=(body,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body));};
+ const tagged=body=>{if(!listTags.on)return json(body);const {now:at,...rest}=body,etag='"'+createHash('sha1').update(JSON.stringify(rest)).digest('base64url')+'"',head={etag,'x-pocket-checked-at':String(at),'cache-control':'private, no-store'};
+  if(req.headers['if-none-match']===etag){listTags.same++;res.writeHead(304,head);return res.end();}
+  listTags.full++;res.writeHead(200,{'content-type':'application/json',...head});res.end(JSON.stringify(body));};
  // 1.79 Branch: the new conversation is an existing fixture row, which then reads as a branch of the parent.
  if(req.method==='POST'&&/^\/api\/session\/[^/]+\/branch$/.test(url.pathname)){
   let raw='';for await(const c of req)raw+=c;const b=JSON.parse(raw||'{}'),parent=decodeURIComponent(url.pathname.split('/')[3]);
@@ -338,7 +342,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname.startsWith('/api/tasks')){ // 1.36
   if(!fixtureSettings.tasks)return json({error:'Tasks is off. Turn it on in Settings → Features.',code:'tasks_off'},404);
-  if(url.pathname==='/api/tasks')return json({...taskStore.snapshot(),push:{enabled:false},hook:false,email:Boolean(fixtureSettings.notifyEmail),...checkbackFixture.tasks(id=>rows.find(r=>r.id===id)?.title||''),...jobsFixture.tasks(),order:fixtureSettings.tasksOrder||'due'}); // 1.119: the Check-backs group (1.124: and the Jobs group)
+  if(url.pathname==='/api/tasks')return tagged({...taskStore.snapshot(),push:{enabled:false},hook:false,email:Boolean(fixtureSettings.notifyEmail),...checkbackFixture.tasks(id=>rows.find(r=>r.id===id)?.title||''),...jobsFixture.tasks(),order:fixtureSettings.tasksOrder||'due'}); // 1.119: the Check-backs group (1.124: and the Jobs group)
   if(url.pathname==='/api/tasks/act'){let raw='';for await(const c of req)raw+=c;try{return json({ok:true,task:taskStore.act(JSON.parse(raw),{actor:'ui'})});}catch(e){return json({error:e.message,...(e.task?{task:e.task}:{})},e.status||400);}}
   if(url.pathname==='/api/tasks/summary'){let raw='';for await(const c of req)raw+=c;const b=JSON.parse(raw||'{}');await new Promise(r=>setTimeout(r,uiModes.slowSummary?1500:50));return json(uiModes.noSummary?{summary:null,reason:'unavailable'}:{summary:'Reviewing the warehouse stock report for '+(rows.find(r=>r.id===b.session)?.title||'a session')+'.\nAisle 4 is still 14 units short after the recount.\nThe reorder list is drafted and waiting for a decision.',model:'haiku',provider:'claude'});}
   if(url.pathname==='/api/tasks/reset'){seedTasks();return json({ok:true});}
@@ -530,6 +534,7 @@ const scan=async label=>{
  scans.push({label,result:await p.evaluate(()=>window.impeccableDetectAsync({scrollOffscreen:false}))});
 };
 try{
+ if(process.env.POCKET_LISTS_ONLY){ /* the conditional-list checks only */const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs');await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});throw Object.assign(Error('lists only'),{docsOnly:true});}
  if(process.env.POCKET_SLASH_ONLY){ /* POCKET_SLASH_ONLY=n: the / picker checks only, n times over, to shake out a flake */const {runSlashRegressions}=await import('./slash-browser.mjs');for(let k=0;k<Number(process.env.POCKET_SLASH_ONLY);k++){console.log('iteration',k);await runSlashRegressions({browser,base,rows,received,out});}throw Object.assign(Error('slash only'),{docsOnly:true});}
  if(process.env.POCKET_CLI_UPDATES_ONLY){const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');await runCliUpdateRegressions({browser,base,out});throw Object.assign(Error('CLI updates only'),{docsOnly:true});}
  if(process.env.POCKET_AUTOMATION_ONLY){await runAutomationRegressions({p,base,out,repo,rows,settings:fixtureSettings,scan});assert.deepEqual(errors,[]);if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,automationOnly:true,screenshots:out}));throw Object.assign(Error('automation only'),{docsOnly:true});}
@@ -1102,6 +1107,8 @@ try{
  await runCompleteRegressions({browser,base,rows,out,conversations,releases,settings:fixtureSettings});
  const {runSlashRegressions}=await import('./slash-browser.mjs');
  await runSlashRegressions({browser,base,rows,received,out});
+ const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs'); // 1.127.1
+ await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});
  const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');
  await runCliUpdateRegressions({browser,base,out});
  const {runCleanupRegressions}=await import('./cleanup-ui.mjs');

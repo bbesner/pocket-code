@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.125.3
+checked: 1.127.1
 sources: documents.mjs, public/documents.js, scripts/pocket-docs.mjs, skills/pocket-files/SKILL.md, thumbnails.mjs, push-text.mjs
 -->
 # Files

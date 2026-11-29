@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.127.0
+checked: 1.127.1
 sources: approvals.mjs, approval-push.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs
 -->
 # Questions and approvals

@@ -16,7 +16,7 @@ const inboxById=id=>inboxSnap?.entries.find(e=>e.id===id)||inboxDismissed?.entri
 async function loadInbox(force){
  if(!force&&inboxSnap&&Date.now()-inboxAt<4000)return inboxSnap;
  if(inboxLoading)return inboxLoading;
- inboxLoading=api('/inbox?state=all',{signal:AbortSignal.timeout(8000)}).then(s=>{for(const e of s.entries)if(inboxReadHere.has(e.id)){if(e.state==='new')e.state='opened';else inboxReadHere.delete(e.id);}s.newCount=s.entries.filter(x=>x.state==='new').length;const was=inboxSnap;inboxSnap=s;inboxAt=Date.now();if(inboxBehindKey(was)!==inboxBehindKey(s)&&typeof paintSessionPanels==='function')queueMicrotask(paintSessionPanels);return s;}).finally(()=>{inboxLoading=null;});
+ inboxLoading=apiList('/inbox?state=all',{signal:AbortSignal.timeout(8000)}).then(s=>{for(const e of s.entries)if(inboxReadHere.has(e.id)){if(e.state==='new')e.state='opened';else inboxReadHere.delete(e.id);}s.newCount=s.entries.filter(x=>x.state==='new').length;const was=inboxSnap;inboxSnap=s;inboxAt=Date.now();if(inboxBehindKey(was)!==inboxBehindKey(s)&&typeof paintSessionPanels==='function')queueMicrotask(paintSessionPanels);return s;}).finally(()=>{inboxLoading=null;});
  return inboxLoading;
 }
 async function loadInboxDismissed(){inboxDismissed=await api('/inbox?state=dismissed',{signal:AbortSignal.timeout(8000)});return inboxDismissed;}

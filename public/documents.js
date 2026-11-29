@@ -15,7 +15,7 @@ const docById=id=>docsSnap?.documents.find(d=>d.id===id)||docsSnap?.trash.find(d
 async function loadDocs(force){
  if(!force&&docsSnap&&Date.now()-docsAt<4000)return docsSnap;
  if(docsLoading)return docsLoading;
- docsLoading=api('/documents',{signal:AbortSignal.timeout(8000)}).then(s=>{docsSnap=s;docsAt=Date.now();return s;}).finally(()=>{docsLoading=null;});
+ docsLoading=apiList('/documents',{signal:AbortSignal.timeout(8000)}).then(s=>{docsSnap=s;docsAt=Date.now();return s;}).finally(()=>{docsLoading=null;});
  return docsLoading;
 }
 function mergeDoc(d){

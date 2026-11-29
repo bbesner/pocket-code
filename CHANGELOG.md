@@ -3,6 +3,54 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.127.1] — 2026-11-28 · build 239
+
+Asked for by the owner (2026-11-28), after a check of why conversations felt slow to open. **Opening a conversation
+downloads a list only when it changed.** The app asks for the Projects, Files, Inbox and Tasks lists again each time a
+conversation opens (and on most other navigation, once its four-second copy is stale). The server sent each one whole
+and uncompressed every time: 1.8 MB for the four on the owner's install (Projects 833 KB, Files 754 KB, Tasks 114 KB,
+Inbox 98 KB), growing with every card and file.
+
+### Changed
+
+- **A tag on each list, and 304 while it is unchanged** (`sendIfChanged`, `server.mjs`). `GET /api/board`,
+  `GET /api/documents`, `GET /api/inbox` and `GET /api/tasks` answer with an `ETag` of their content. A request that
+  sends it back in `If-None-Match` gets `304` with no body while the list is the same. The tag is of the answer
+  itself, so it follows the query (`dir`, `project`, `q`, `state`, `since`) and who asked (the app or an agent's CLI
+  get different lists). A snapshot's clock reading (`now`) is left out of the tag, since it differs on every request,
+  and is also sent in `X-Pocket-Checked-At`, as the session list does. The comparison is weak (RFC 9110), so a tag a
+  proxy handed back as `W/"…"` after re-compressing the answer still matches; `GET /api/sessions` now compares the
+  same way.
+- **A changed list is gzipped** when the client accepts it (`sendJson`, as the session list has been since 1.19): the
+  same four lists are 417 KB compressed. Requests without `Accept-Encoding: gzip` get plain JSON as before, so the
+  `pocket-*` commands and any script reading these routes are unaffected.
+- **The app keeps the text of the last full answer and parses it again on 304** (`apiList`, `public/app.js`; used by
+  `loadBoard`, `loadDocs`, `loadInbox`, `loadTasks`). Callers get a new object on every read exactly as before, so
+  nothing the page did to its copy can outlive a refresh, and no view needed changing. The text is held in memory
+  only, one copy per list, and dropped on a 401. A server that sends no tag (an older one behind a newer page) is read
+  as it always was.
+
+### Not changed
+
+- The answers stay `Cache-Control: private, no-store`. Nothing is written to the browser's disk cache; the 304 path
+  requires the same sign-in as the full answer.
+- The Vault list (`GET /api/vault`, 116 KB on the owner's install) is left as it is.
+- What each list contains, the four-second freshness window, and when the app refreshes.
+
+### Cost
+
+On the owner's lists the tag takes the server about 3 ms per conversation open for all four (SHA-1 of the JSON it
+already built); compressing all four after a change takes about 18 ms. Parsing the kept text again takes the browser
+what parsing the download did.
+
+### Tests
+
+`test/conditional-lists.test.mjs` on the real server: tag, 304, weak and listed tags, another tag, sign-in on the 304
+path, gzip against plain, a change and its undo, the CLI's list against the app's, a refused query, and the session
+list's weak tag. `test/conditional-lists-browser.mjs` in the browser suite: 304 on a repeat read, a new and equal
+object each time, a local edit not surviving a read, a change shown, a conversation opening on 304 alone, a server
+without tags, and a refusal.
+
 ## [1.127.0] — 2026-11-28 · build 238
 
 Asked for by the owner (2026-11-28). Part 3 of the side chat plan. **A note from the side chat to the conversation, sent only by the owner's press.** Until now nothing said in a side chat could reach the conversation: the owner retyped it in the message box. Now the side chat drafts a note, or the owner writes one in the panel, and a card offers when to send it. The decision recorded with the plan stands: a note needs the owner's press every time, and there is no setting that lets the side chat send one.
