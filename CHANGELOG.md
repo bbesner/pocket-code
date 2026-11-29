@@ -16,7 +16,10 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
   again. Answering or dismissing puts the conversation back to **Working in background**.
 - Known limit: while the agent writes a reply it started by itself (a job finished), the conversation reads
   **Running** and the decision is out of **Attention** until that reply ends.
-- No frontend or data change. Rollback: revert this release; saved outcomes are read the old way.
+- A Gemini conversation opened from a link that encodes the colon after its engine prefix (`agy%3A…`) was treated
+  as a Claude conversation by the app, so the usage window showed Claude's plan. The app now recognizes either
+  spelling of the separator for every engine.
+- No data change. Rollback: revert this release; saved outcomes are read the old way.
 
 ## [1.129.0] — 2026-11-29 · build 244
 
