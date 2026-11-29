@@ -2718,6 +2718,27 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .specialist-panel-actions { margin-bottom: 12px; }
 .specialist-thread { display: block; width: 100%; height: min(52dvh, 40rem); border: 1px solid var(--line); border-radius: 10px; background: var(--bg); margin-bottom: 8px; }
 .specialist-thread:focus-visible, .specialist-details summary:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
+.rail-agents .specialist-list li { display: flex; align-items: center; }
+.rail-agents .specialist-list .icon { flex: none; }
+.rail-agents .specialist-row { flex: 1; min-width: 0; min-height: 48px; padding-inline: 6px; }
+.rail-agents .specialist-row[aria-current="page"] { background: var(--raised); }
+.rail-agents .specialist-note { display: block; }
+.agent-chat-start { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.agent-intro { text-align: center; max-width: 32rem; margin: auto; }
+.agent-intro .specialist-avatar { display: inline-grid; width: 52px; height: 52px; margin-bottom: 8px; }
+.agent-intro img.specialist-avatar { display: inline-block; }
+.agent-intro h2 { margin-bottom: 4px; }
+.agent-first .composer { align-items: stretch; }
+.agent-first textarea { flex: 1 1 100%; }
+.agent-send-tools { width: 100%; display: flex; align-items: end; justify-content: space-between; gap: 8px; }
+.agent-send-tools details { margin: 0; }
+.agent-send-tools summary { font-size: .875rem; cursor: pointer; }
+.agent-first [role="alert"]:empty { display: none; }
+.agent-chat-identity { flex: 1 1 100%; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.agent-chat-identity strong, .specialist-bar [data-agent-name] > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-chat-identity .specialist-avatar, .specialist-bar .specialist-avatar { width: 30px; height: 30px; }
+header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: .8rem; }
+@media (min-width: 900px) { .rail ~ .chatcol .agent-quick { display: none; } }
 .specialist-manage { margin-bottom: 14px; }
 .specialist-assignment, .specialist-run { overflow-wrap: anywhere; padding-block: 12px; }
 .specialist-assignment h3, [data-agent-rows] > h3 { font-size: 1rem; }

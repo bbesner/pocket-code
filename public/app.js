@@ -17,6 +17,7 @@ const IC = {
   railProjects: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V3.5"/><path d="M6 4.5h12.5l-3.5 4.5 3.5 4.5H6"/></svg>', // 1.76.4: a flag, a goal with a next step (a colleague's glyph)
   railFiles: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h7.5l4.5 4.5V21h-12z"/><path d="M14 3v4.5h4.5M9.5 12h6M9.5 15.5h6"/></svg>',
   railTasks: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.6 2.6 4.9-5.3"/></svg>',
+  agents: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="7" width="17" height="13" rx="4"/><path d="M12 3v4M8 12v2m8-2v2m-6 3h4"/></svg>',
   railInbox: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M4 7l8 6 8-6"/></svg>',
   plus: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   refresh: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3M19.5 4.5V9H15"/></svg>', // 1.75: Inbox Check now
@@ -575,6 +576,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.innerHTML = `
     <h2>Conversation options</h2>
     <p class="sheet-name">${esc(s.title)}</p>
+    ${s.agent ? agentMenuLinks(s.agent) : ''}
     ${specialistsOn()?'<button class="opt" id="so-specialist" aria-haspopup="dialog">' + IC.chat + '<span>Ask an agent</span></button>':''}
     <button class="opt" id="so-pin">${IC.pin}<span>${s.pinned ? 'Unpin conversation' : 'Pin conversation'}<span class="sub">${s.pinned ? 'Back to its place by recency' : 'Keep it at the top of the list'}</span></span></button>
     ${s.state?.kind==='input' && s.state.card ? '<button class="opt" id="so-dismiss-decision">'+IC.x+'<span>Dismiss decision</span></button>' : ''}
@@ -2219,6 +2221,13 @@ async function fetchSessionList() {
   sessionsEtag = r.headers.get('etag') || '';
   return j;
 }
+function paintConversationTitle(title) {
+  const element = $('#ctitle');
+  if (!element) return;
+  const prefix = element.dataset.agentName && element.dataset.agentName + ' · ';
+  element.textContent = prefix && title.startsWith(prefix) ? title.slice(prefix.length) : title;
+  element.title = title;
+}
 // 1.29.1: a title updated on the server (living titles, or a rename from another device) reaches the open
 // conversation's header on the next list refresh instead of waiting for a reload.
 function followChatTitle() {
@@ -2227,7 +2236,7 @@ function followChatTitle() {
   if (row) paintChatOrigin(row);
   if (!row?.title || row.title === chatTitle) return;
   chatTitle = row.title;
-  const t = $('#ctitle'); if (t) { t.textContent = row.title; t.title = row.title; }
+  paintConversationTitle(row.title);
 }
 // 1.117: a conversation whose newest reply was started by the queue, a retry, a hold, a check-back or a job says so
 // under its header, in the same words as its list row. Owner replies have no line.
@@ -3273,7 +3282,7 @@ const railOpen = () => localStorage.getItem('pc-rail') !== 'closed';
 const railW = () => Math.min(480, Math.max(220, Number(localStorage.getItem('pc-railw')) || 320));
 // 1.29: with Projects on, the rail head switches between the session list and the project list.
 const filesButtonOpens = () => { const v = readLocal('pc-files-button', 'rail'); return ['rail', 'tab', 'beside'].includes(v) ? v : 'rail'; };
-const railView = () => { const v = readLocal('pc-rail-view', 'sessions'); return v === 'projects' && projectsOn() ? 'projects' : v === 'documents' && documentsOn() ? 'documents' : v === 'tasks' && tasksOn() ? 'tasks' : v === 'vault' && vaultOn() ? 'vault' : v === 'inbox' && inboxOn() ? 'inbox' : 'sessions'; }; // 1.39: vault; 1.69: inbox
+const railView = () => { const v = readLocal('pc-rail-view', 'sessions'); return v === 'agents' && specialistsOn() ? 'agents' : v === 'projects' && projectsOn() ? 'projects' : v === 'documents' && documentsOn() ? 'documents' : v === 'tasks' && tasksOn() ? 'tasks' : v === 'vault' && vaultOn() ? 'vault' : v === 'inbox' && inboxOn() ? 'inbox' : 'sessions'; }; // 1.39: vault; 1.69: inbox
 // Which rail entry the main area belongs to: a conversation or the list is Chats, a library view its own entry.
 function mainAreaView() {
   const h = location.hash || '#/';
@@ -3290,8 +3299,8 @@ function railSwitchHTML() {
   // differ), so Files opened in a tab is marked while the rail keeps listing chats. Reported by a colleague.
   const main = mainAreaView();
   const seg = (key, icon, label, badge) => `<button data-rail-view="${key}" aria-pressed="${v === key}"${main === key ? ' aria-current="page"' : ''} aria-label="${label}" title="${label}">${icon}<span class="rail-label">${label}</span>${badge ? `<span class="badge" ${badge} hidden></span>` : ''}</button>`;
-  const segs = [seg('sessions', IC.railChats, 'Chats'), specialistsOn() ? seg('agents', IC.railChats, 'Agents', 'data-specialist-badge') : '', projectsOn() ? seg('projects', IC.railProjects, 'Projects', 'data-projects-badge') : '', documentsOn() ? seg('documents', IC.railFiles, 'Files') : '', tasksOn() ? seg('tasks', IC.railTasks, 'Tasks', 'data-tasks-badge') : '', vaultOn() ? seg('vault', IC.vault, 'Vault', 'data-vault-badge') : '', inboxOn() ? seg('inbox', IC.railInbox, 'Inbox', 'data-inbox-badge') : ''].filter(Boolean);
-  return `<div class="rail-switch${segs.length >= 5 ? ' many' : ''}" role="group" aria-label="Browse conversations, projects, files, tasks, the vault or the inbox">${segs.join('')}</div>`;
+  const segs = [seg('sessions', IC.railChats, 'Chats'), specialistsOn() ? seg('agents', IC.agents, 'Agents', 'data-specialist-badge') : '', projectsOn() ? seg('projects', IC.railProjects, 'Projects', 'data-projects-badge') : '', documentsOn() ? seg('documents', IC.railFiles, 'Files') : '', tasksOn() ? seg('tasks', IC.railTasks, 'Tasks', 'data-tasks-badge') : '', vaultOn() ? seg('vault', IC.vault, 'Vault', 'data-vault-badge') : '', inboxOn() ? seg('inbox', IC.railInbox, 'Inbox', 'data-inbox-badge') : ''].filter(Boolean);
+  return `<div class="rail-switch${segs.length >= 5 ? ' many' : ''}" role="group" aria-label="Browse workspace lists">${segs.join('')}</div>`;
 }
 function withShell(colHtml) { // desktop: session rail + resize grip beside the content column
   const inputId = colHtml.includes('id="first"') ? 'first' : colHtml.includes('id="projects-main"') ? 'projects-main' : colHtml.includes('id="specialists-main"') ? 'specialists-main' : colHtml.includes('id="documents-main"') ? 'documents-main' : colHtml.includes('id="tasks-main"') ? 'tasks-main' : colHtml.includes('id="vault-main"') ? 'vault-main' : colHtml.includes('id="inbox-main"') ? 'inbox-main' : 'box'; // 1.29/1.30: project and document views have no composer; 1.69: inbox
@@ -3310,13 +3319,24 @@ function wireShell() {
   paintOpenSessions();
   if (typeof sizeMainForSplit === 'function') sizeMainForSplit();
   bindWorkspaceDensity();
+  const header = app.querySelector('.chatcol > header.bar');
+  if (specialistsOn() && header && !header.matches('.specialist-bar') && !header.querySelector('#chatmore')) {
+    const ask = document.createElement('button');
+    ask.className = 'icon agent-quick';
+    ask.type = 'button';
+    ask.setAttribute('aria-label', 'Ask an agent');
+    ask.setAttribute('aria-haspopup', 'dialog');
+    ask.title = 'Ask an agent';
+    ask.innerHTML = IC.agents;
+    header.querySelector('h1')?.after(ask);
+    ask.onclick = () => openAgentPicker(null, ask).catch(e => toast(e.message));
+  }
   if (PANE || SOLO || !railOpen()) return;
   paintRail();
   paintRailBadges();
   document.querySelectorAll('[data-rail-view]').forEach(b => b.onclick = () => {
     // 1.35: Settings → Features → Files → Files button can open the library straight away instead of listing files here.
     if (b.dataset.railView === 'documents' && filesButtonOpens() !== 'rail') return openLibrary(filesButtonOpens());
-    if (b.dataset.railView === 'agents') { location.hash='#/agents'; return; }
     writeLocal('pc-rail-view', b.dataset.railView); document.querySelectorAll('[data-rail-view]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); paintRail(); });
   bindRailNavigation();
   $('#railsettings').onclick=settingsSheet;
@@ -3350,6 +3370,7 @@ async function paintRail() {
   const el = $('#rail'); if (!el) return;
   const ft = $('#rail-filter-toggle'); if (ft) ft.hidden = !['sessions', 'tasks', 'vault'].includes(railView()); // 1.125: it folds the Tasks and Vault search row too
   if (ft) paintWorkspaceDensity(); // its label names what it folds
+  if (railView() === 'agents') return paintRailAgents(el);
   if (railView() === 'projects') { if (!el.querySelector('.rail-board')) el.innerHTML = ''; paintRailProjects(); return; } // 1.77.3: .rail-board is the project list alone; .rail-projects is also the Tasks, Vault and Inbox lists' styling class
   if (railView() === 'documents') { if (!el.querySelector('.rail-documents')) el.innerHTML = ''; paintRailDocuments(); return; }
   if (railView() === 'tasks') { if (!el.querySelector('.rail-tasks')) el.innerHTML = ''; paintRailTasks(); return; } // 1.36
@@ -3433,8 +3454,8 @@ async function renderChat(id, { away = false } = {}) {
   if (renderVersion !== chatRenderVersion || chatId !== id) return;
   chatProjectMode = s.projectMode && typeof s.projectMode === 'object' ? { ...s.projectMode, session: id } : null; // 1.106
   markRead(id, s.state);
-  $('#ctitle').textContent = s.title;
-  $('#ctitle').title = s.title;
+  if (s.agent) $('#ctitle').dataset.agentName = s.agent.name;
+  paintConversationTitle(s.title);
   $('#cproj').textContent = projName(s.cwd);
   const gitButton = $('#git-open'); if (gitButton) gitButton.hidden = s.repo === false; // 1.20.1: no Git control outside a repository
   paintChatProject(s); // 1.29: the linked project, or Add project
@@ -3443,10 +3464,25 @@ async function renderChat(id, { away = false } = {}) {
   if (PANE) paneSay('route', { id, title: s.title }); else if (!SOLO) rememberOpenSession({...s,id}); // a solo window is not a tab of the main one
   chatTitle = s.title; chatPinned = Boolean(s.pinned);
   const h1 = $('#ctitle').closest('h1');
+  if (s.agent) {
+    const column = h1.closest('.chatcol');
+    column.dataset.agentId = s.agent.id;
+    for (const button of app.querySelectorAll('[data-rail-view]')) {
+      if (button.dataset.railView === 'agents') button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    if (railView() === 'agents') paintRail();
+    const identity = document.createElement('span');
+    identity.className = 'agent-chat-identity';
+    identity.innerHTML = agentAvatar(s.agent) + '<strong>' + esc(s.agent.name) + '</strong>';
+    h1.prepend(identity);
+    $('#chatmore').setAttribute('aria-label', s.agent.name + ' conversation options');
+    if ($('#back')) $('#back').onclick = () => { location.hash = agentsHome; };
+  }
   h1.classList.add('tappable');
-  $('#chatmore').onclick = h1.onclick = () => sessionSheet({ id: chatId, title: chatTitle, pinned: chatPinned }, r => {
+  $('#chatmore').onclick = h1.onclick = () => sessionSheet({ id: chatId, title: chatTitle, pinned: chatPinned, agent: s.agent }, r => {
     if (typeof r.pinned === 'boolean') chatPinned = r.pinned;
-    else if (r.name) { chatTitle = r.name; const t = $('#ctitle'); if (t) t.textContent = r.name; }
+    else if (r.name) { chatTitle = r.name; paintConversationTitle(r.name); }
     else { renderChat(chatId); return; } // name cleared → resync the derived title
     railCache.at = 0; if (isWide()) paintRail();
   });
@@ -3509,7 +3545,7 @@ async function resyncChat(id) {
   catch { if (current()) renderChat(id); return; } // as before: a failed read is a full render, with its message
   if (!current()) return;
   markRead(id, s.state);
-  chatTitle = s.title; const t = $('#ctitle'); if (t) { t.textContent = s.title; t.title = s.title; }
+  chatTitle = s.title; paintConversationTitle(s.title);
   chatMuted = Boolean(s.muted);
   const scroller = msgs.closest('main.scroll'), top = scroller.scrollTop;
   const atEnd = scroller.scrollHeight - top - scroller.clientHeight < 100;
@@ -4917,11 +4953,11 @@ async function route() {
     if (!specialistsOn()) { location.replace('#/'); return; }
     const [, id, query] = agentRoute;
     const params = Object.fromEntries(new URLSearchParams(query));
-    const view = Object.hasOwn(agentSections, params.view) ? params.view : 'chat';
+    const view = params.view === 'new' || Object.hasOwn(agentSections, params.view) ? params.view : 'chat';
     const draft = params.assign === '1' ? { ...params, agent: params.agent || id } : null;
     const agent = id || (params.view === 'assignments' && !draft ? samId : '');
     if (draft || (agent && !id)) history.replaceState(history.state, '', agent ? agentHref(agent, view) : agentsHome);
-    const main = await renderSpecialists(agent, view);
+    const main = await renderSpecialists(agent, view, { proposal: Boolean(draft) });
     if (draft && main?.isConnected) await openAgentAssignment(draft, draft.source).catch(e => toast(e.message));
     return;
   }

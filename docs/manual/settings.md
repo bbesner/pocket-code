@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.1
+checked: 1.130.2
 sources: context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
 -->
 # Settings
@@ -685,4 +685,4 @@ A change to `.env` takes effect after a restart from the Pocket Code directory
 | **Automatic model choice** is on and nothing changes | It works in Assistant mode only | Switch **Layout** to Assistant mode |
 | A setting is not where this page used to say | Settings was reorganized in 1.124.9 | Use **Search settings**, or see [Where things moved](#where-things-moved-in-11249) |
 
-On an installation with [Pocket Agents](agents.md) enabled, select an agent and open **Settings** to edit its avatar, role, standing instructions, engine, model, reasoning and permissions.
+On an installation with [Pocket Agents](agents.md) enabled, select an agent and open **⋯ → Agent settings** to edit its avatar, role, standing instructions, engine, model, reasoning and permissions.

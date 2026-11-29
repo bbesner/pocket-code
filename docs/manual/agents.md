@@ -1,12 +1,14 @@
 <!-- manual
-checked: 1.130.1
+checked: 1.130.2
 sources: specialist.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs
 -->
 # Pocket Agents
 
-Open **Agents** and choose **Create agent**. Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. The engine default is the first available in the install’s standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket creates the workspace. You can edit these details later in **Settings**. Links follow the agent across a rename.
+On desktop, choose **Agents** beside **Chats** to show the roster while keeping your current work open. Select an agent to resume its latest conversation. Use the button beside a roster entry to chat with that agent over your current work. Its chat header shows the avatar selected in its settings. If the agent has no conversations yet, type its first message. Pocket saves an unfinished first message on this device.
 
-Choose **Ask an agent** in an ordinary conversation to start a separate conversation with a specialist. The panel leaves your draft in place. Open the agent conversation as a tab to continue there. **Chat** and **History** take you back to earlier native conversations.
+To add an agent, choose **Create agent**. Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. The engine default is the first available in the install’s standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket creates the workspace. You can edit these details later under **⋯ → Agent settings**. Links follow the agent across a rename.
+
+Choose **Ask an agent** in an ordinary conversation to start a separate conversation with a specialist. The panel leaves your draft in place. Open the agent conversation as a tab to continue there. On a phone or with the list hidden, the **Ask an agent** button on workspace pages such as Inbox opens the same panel. In the agent chat, **⋯** offers a new conversation, assignments, history and settings.
 
 ## Assign work
 

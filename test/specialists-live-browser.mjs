@@ -117,6 +117,7 @@ try {
   await shot('create-desktop');
   await fill(dialog + ' [name=name]', 'Mira');
   await fill(dialog + ' [name=duty]', 'Inventory checks');
+  await fill(dialog + ' [name=avatar]', '🧭');
   await fill(dialog + ' [name=instructions]', 'Summarize the inventory fixture and cite the source.');
   const model = await page.$eval(dialog + ' [name=model]', select => select.options[1]?.value);
   assert.ok(model, 'an offered Claude model is available');
@@ -128,6 +129,9 @@ try {
   assert.match(agent, /^[a-f\d-]{36}$/);
   const agentApi = '/specialists/' + agent;
   assert.ok(fs.statSync(path.join(data, 'agents', agent)).isDirectory());
+  await page.waitForSelector('.agent-first [name=question]');
+  await fill('.agent-first [name=question]', 'Unsent inventory question');
+  await page.click('[data-agent-more]');
   await page.click('a[href$="view=settings"]');
   await page.waitForSelector('[data-archive-agent]');
   await fill('main [name=name]', 'Mira Inventory');
@@ -136,6 +140,11 @@ try {
   await waitForText('[data-agent-name]', 'Mira Inventory');
   assert.equal(new URL(page.url()).hash, agentRoute + '?view=settings');
   assert.equal((await call(agentApi)).profile.model, '');
+
+  await go(agentRoute);
+  await page.waitForSelector('.agent-first [name=question]');
+  assert.equal(await valueOf('.agent-first [name=question]'), 'Unsent inventory question');
+  await fill('.agent-first [name=question]', '');
 
   const proposal = new URLSearchParams({ assign: '1', agent, task: 'Audit the inventory fixture' });
   const source = (await call('/new', { text: '__FILE__ /#/agents?' + proposal, cwd: home })).id;
@@ -151,6 +160,24 @@ try {
   await page.evaluate(source => setPrefs(source, { ...getPrefs(source), approvalMode: 'full', approvalModeSource: 'user' }), source);
   await fill('#box', 'Keep this unfinished draft.');
   assert.equal(await page.evaluate(source => loadDraft(source), source), 'Keep this unfinished draft.');
+  // Switching horizontal lists keeps the chat, its composer and the tab strip in place.
+  await page.click('[data-rail-view="agents"]');
+  await waitForText('#rail .rail-agents', 'Mira Inventory');
+  assert.equal(await page.$eval('[data-rail-view="agents"]', b => b.getAttribute('aria-pressed')), 'true');
+  assert.equal(new URL(page.url()).hash, '#/chat/' + source);
+  assert.equal(await valueOf('#box'), 'Keep this unfinished draft.');
+  await scan('#rail .rail-agents');
+  await shot('agents-list-beside-chat');
+  await page.click('#rail [data-agent-alongside="' + agent + '"]');
+  await page.waitForSelector(dialog + ' [name=question]');
+  await close();
+  assert.equal(await valueOf('#box'), 'Keep this unfinished draft.');
+  await page.click('#rail a[href="' + agentRoute + '"]');
+  await page.waitForSelector('.agent-first [name=question]');
+  assert.equal(await page.$eval('[data-agent-name] .specialist-avatar', e => e.textContent), '🧭');
+  await shot('agent-first-message');
+  await go('#/chat/' + source);
+  await page.waitForSelector('#msgs a[href*="assign=1"]');
   await page.locator('#msgs a[href*="assign=1"]').click();
   await page.waitForSelector(dialog + ' [name=source]');
   assert.equal(new URL(page.url()).hash, '#/chat/' + source);
@@ -205,7 +232,16 @@ try {
   await waitForText('[data-specialist-source]', 'Running');
   await shot('agent-panel-desktop');
   await page.click(dialog + ' a[href="#/chat/' + chat.id + '"]');
-  await waitForText('#ctitle', 'Mira Inventory');
+  await waitForText('#ctitle', 'What are you working on?');
+  await waitForText('.agent-chat-identity', 'Mira Inventory');
+  assert.equal(await page.$eval('.agent-chat-identity .specialist-avatar', e => e.textContent), '🧭');
+  await page.click('#chatmore');
+  await page.waitForSelector('.sheet a[href$="view=settings"]');
+  await close();
+  await go(agentRoute);
+  await page.waitForFunction(id => location.hash === '#/chat/' + id && document.querySelector('#box'), {}, chat.id);
+  await shot('agent-native-chat');
+
   await go('#/chat/' + source);
   await page.waitForFunction(() => document.querySelector('#box')?.value === 'Keep this unfinished draft.');
 
@@ -231,6 +267,7 @@ try {
   await page.waitForSelector(dialog, { hidden: true });
   await waitForText('[data-agent-rows]', 'America/Chicago');
   assert.equal((await call(agentApi)).assignments[1].repeat, 'daily');
+  await page.click('[data-agent-more]');
   await page.click('a[href$="view=history"]');
   await waitForText('[data-agent-rows]', 'What are you working on?');
   await waitForText('[data-agent-rows]', 'Audit the inventory fixture');
@@ -249,6 +286,39 @@ try {
     assert.ok(await page.$eval(dialog, el => el.scrollWidth <= el.clientWidth));
     await close();
   }
+  await go('#/inbox');
+  await page.waitForSelector('.agent-quick', { visible: true });
+  await page.click('.agent-quick');
+  await page.waitForSelector(dialog + ' [data-ask-agent="' + agent + '"]');
+  await page.click(dialog + ' [data-ask-agent="' + agent + '"]');
+  await page.waitForSelector(dialog + ' iframe');
+  assert.ok((await page.$eval(dialog + ' h2', h => h.textContent)).includes('Mira Inventory'));
+  await close();
+  assert.equal(new URL(page.url()).hash, '#/inbox');
+
+  await go(agentRoute + '?view=new');
+  await page.waitForSelector('.agent-first [name=question]');
+  await scan('.agent-first');
+  await fill('.agent-first [name=question]', 'Check the phone inventory.');
+  await page.click('.agent-first [type=submit]');
+  await page.waitForSelector('.agent-chat-identity', { visible: true });
+  await page.waitForSelector('#box');
+  assert.notEqual(new URL(page.url()).hash, '#/chat/' + chat.id);
+  await waitForText('.agent-chat-identity', 'Mira Inventory');
+  await page.click('#chatmore');
+  await page.waitForSelector('.sheet a[href$="view=settings"]');
+  await page.click('.sheet a[href$="view=settings"]');
+  await page.waitForSelector('[data-archive-agent]');
+
+  const photo = await page.$('main input[name=photo]');
+  await photo.uploadFile(path.join(repo, 'public/icon-192.png'));
+  await page.click('main [type=submit]');
+  await page.waitForSelector('[data-agent-name] img.specialist-avatar');
+  await go(agentRoute);
+  await page.waitForSelector('.agent-chat-identity img.specialist-avatar');
+  assert.ok(await page.$eval('.agent-chat-identity img', image => image.complete && image.naturalWidth === 80));
+  await scan('header.bar');
+  await shot('phone-chat-avatar');
   await go('#/agents?assign=1&source=' + source + '&property=sc-domain%3Aexample.com&keywords=network%20camera');
   await page.waitForSelector(dialog + ' [name=property]', { visible: true });
   assert.equal(await valueOf(dialog + ' [name=property]'), 'sc-domain:example.com');

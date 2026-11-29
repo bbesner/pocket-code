@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.1
+checked: 1.130.2
 sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
@@ -794,6 +794,6 @@ See [For agents](for-agents.md).
 
 ## Named SEO agent pilot
 
-Sam appears in the [Agents roster](agents.md) when the operator enables Pocket Agents. Existing keyword checks and links open the same assignments. Use **Assign work** to choose a Search Console property and exact keywords. The legacy `/assign-seo` conversation command still opens Sam’s form.
+Sam appears in the [Agents roster](agents.md) when the operator enables Pocket Agents. Existing keyword checks and links open the same assignments. Use **⋯ → Assignments → Assign work** to choose a Search Console property and exact keywords. The legacy `/assign-seo` conversation command still opens Sam’s form.
 
 For the included Google reader the operator sets `POCKET_GSC_VAULT` to a service-account credential in Pocket Vault with `client_email` and `private_key` fields. For Workspace delegation set `POCKET_GSC_SUBJECT` to the account with property access. The reader defaults to Google's Search Console read-only scope. An installation already delegated the webmasters scope can set `POCKET_GSC_EXISTING_GRANT=webmasters` to use its existing grant. In either case the reader only queries Search Analytics. The reader measures exact queries over 28 days ending three days before the check and reports a missing query as unreported. Any Vault approval appears through the usual Pocket controls.
