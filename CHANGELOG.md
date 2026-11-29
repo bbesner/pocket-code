@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.130.0] — Unreleased · build 246
+## [1.130.0] — 2026-11-29 · build 246
 
 - Create, configure and archive agents. Each has a stable identity, a workspace and native conversations.
 - Ask an agent from a conversation and review assignment proposals before scheduling them. Inbox Watch can trigger an assignment on a matching title. Automation limits and permission choices apply to each run.
