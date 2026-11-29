@@ -24,6 +24,7 @@ export const KEY_RE = /^pjk_[A-Za-z0-9_-]{43}$/;
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 export const RUN_RE = /^jr-[0-9a-f]{12}$/;
 export const KEY_ID_RE = /^jk-[0-9a-f]{8}$/;
+export const specialistJobKey = id => typeof id === 'string' && (id.startsWith('sam:') || id.startsWith('agent:'));
 export const ACTIVE = new Set(['starting', 'working']);
 export const ENGINES = ['claude', 'codex', 'acp'];
 // Finished runs are kept at least a day (the per-day limit counts them) and at most this many.
@@ -153,7 +154,7 @@ export class JobKeyStore {
   // A change is computed on copies, written, and installed only once the file holds it; a failed write changes nothing.
   commit(keys, runs, proposals = this.proposals) {
     const now = this.now(), keep = Math.max(KEEP.minMs, Number(this.keepMs()) || 0), ids = new Set(keys.map(k => k.id));
-    const finished = runs.filter(r => !ACTIVE.has(r.status) && (r.keyId.startsWith('sam:') || (ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)))
+    const finished = runs.filter(r => !ACTIVE.has(r.status) && (specialistJobKey(r.keyId) || (ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)))
       .reverse().sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, KEEP.runs); // a tie keeps the later start
     const kept = new Set(finished);
     const next = runs.filter(r => ACTIVE.has(r.status) || kept.has(r));
@@ -220,7 +221,7 @@ export class JobKeyStore {
   // Reserved before the gate: counted at once, so a second call can't pass the limits meanwhile.
   reserve(key, { idempotencyKey, conversation } = {}) {
     const r = { run: 'jr-' + hex(6), keyId: key.id, keyName: key.name, conversation: conversation || null, engine: key.engine, status: 'starting', startedAt: iso(this.now()),
-      ...(idempotencyKey ? { idempotencyKey } : {}) };
+      ...(idempotencyKey ? { idempotencyKey } : {}), ...(specialistJobKey(key.id) ? { specialistPhase: 'reserved' } : {}) };
     while (this.run(r.run)) r.run = 'jr-' + hex(6);
     this.commit(this.keys, [...this.runs, r]);
     return r;

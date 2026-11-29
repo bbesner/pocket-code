@@ -25,6 +25,7 @@ say conversation.
 | [Files](files.md) | The Files library, sharing and publishing, and the `pocket-docs` command |
 | [Tasks](tasks.md) | To-dos with due times, reminders and a Start button, and the `pocket-tasks` command |
 | [Coordination](coordination.md) | Which conversation holds staging or a deploy, who is waiting, and the `pocket-coord` command |
+| [Agents](agents.md) | Create specialists, ask them questions and assign scheduled or Inbox Watch work |
 | [Automation](automation.md) | Pause all, check-backs (a conversation looks again later), job keys (a script on the server starts a reply, and a conversation can ask you to allow one), who started a reply, and limits on work that runs without you |
 | [Inbox Watch](inbox-watch.md) | Alerts, digests and look-aheads from your mailbox, setup, and the `pocket-inbox` command |
 | [Gmail, Calendar and Drive](google.md) | Using Google through each agent's connectors, and the drafts-first rule |

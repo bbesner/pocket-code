@@ -69,6 +69,61 @@ test('InboxStore: an entry remembers whether it pushed and why (1.105)',()=>{
   assert.equal(s.add({title:'Long',text:'t',why:'y'.repeat(400)}).why.length,200);
 });
 
+test('InboxStore commits a matched agent event with its story update and keeps delivery through failed acknowledgement', t => {
+  const dir = tmp(), file = path.join(dir, 'inbox.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let clock = Date.parse('2026-11-29T14:00:00Z');
+  const now = () => clock;
+  const store = new InboxStore(file, { now });
+  const targets = [{ agentId: 'agent-1', assignmentId: 'assignment-1' }];
+  const agentTargets = () => targets;
+  const story = store.add({ title: 'First invoice alert', story: 'acme-invoice', text: 'One invoice.' });
+  const payload = { title: 'Corrected invoice alert', story: story.story, text: 'Invoice $100.', dedupe: 'acme-invoice-2' };
+  const persisted = fs.readFileSync(file, 'utf8');
+  clock += 1000;
+  fs.mkdirSync(`${file}.tmp`);
+  assert.throws(() => store.add(payload, { agentTargets }), { code: 'EISDIR' });
+  assert.equal(store.get(story.id).title, story.title);
+  assert.equal(store.agentEvents.length, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), persisted);
+
+  fs.rmdirSync(`${file}.tmp`);
+  const entry = store.add(payload, { agentTargets });
+  assert.equal(entry.id, story.id, 'the update is delivered with the existing Inbox entry link');
+  assert.equal(entry.updated, true);
+  assert.equal(store.add(payload, { agentTargets }).duplicate, true);
+  const pending = store.agentEvents[0];
+  assert.equal(pending.entry, entry.id);
+  assert.equal(pending.text, payload.text);
+  assert.equal(pending.at, entry.at);
+  assert.deepEqual(pending.targets, targets);
+  assert.deepEqual(new InboxStore(file, { now }).agentEvents, [pending]);
+
+  fs.mkdirSync(`${file}.tmp`);
+  assert.throws(() => store.acknowledgeAgentEvents(1), { code: 'EISDIR' });
+  assert.deepEqual(store.agentEvents, [pending]);
+  assert.deepEqual(new InboxStore(file, { now }).agentEvents, [pending]);
+  fs.rmdirSync(`${file}.tmp`);
+  store.acknowledgeAgentEvents(1);
+  assert.deepEqual(new InboxStore(file, { now }).agentEvents, []);
+  assert.equal(store.get(story.id).title, payload.title);
+  store.add({ title: 'Entered by owner' }, { actor: 'ui', agentTargets: () => assert.fail('UI adds cannot trigger agent delivery') });
+});
+
+test('InboxStore ignores malformed queued events and rolls back any failed Inbox add', t => {
+  const dir = tmp(), file = path.join(dir, 'inbox.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(file, JSON.stringify({ agentEvents: [null, { id: '0'.repeat(64), targets: [null] }] }));
+  const store = new InboxStore(file);
+  assert.deepEqual(store.agentEvents, []);
+  fs.mkdirSync(`${file}.tmp`);
+  const payload = { title: 'New digest', kind: 'digest', dedupe: 'daily-digest' };
+  assert.throws(() => store.add(payload), { code: 'EISDIR' });
+  assert.deepEqual(store.entries, []);
+  fs.rmdirSync(`${file}.tmp`);
+  assert.equal(store.add(payload).duplicate, undefined);
+});
+
 test('InboxStore: dedupe within 24 hours, the state machine with restore, feedback and ack, filters, the heartbeat',()=>{
   const dir=tmp(),file=path.join(dir,'inbox.json');let clock=Date.parse('2026-10-19T08:00:00Z');
   const s=new InboxStore(file,{now:()=>clock});

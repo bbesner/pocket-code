@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.129.0
+checked: 1.130.0
 sources: checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -725,3 +725,5 @@ Variables go in the Pocket Code directory's `.env`; restart Pocket after changin
 | An agent has no **Show activity** | It has not written a transcript yet, or it is a Codex agent (Codex keeps none Pocket can read). | Wait for its first step; read **Latest activity**. |
 
 Delivery and queue recovery after a restart: [Operations](../operations.md#delivery-and-queue-recovery).
+
+Use **Ask an agent** in Conversation options to keep a [specialist chat](agents.md) beside the current conversation. The source draft stays in place.

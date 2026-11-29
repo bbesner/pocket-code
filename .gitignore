@@ -83,3 +83,6 @@ pocket-self-update.log
 # Private named-agent settings, schedules and working files
 /specialists.json*
 /agents
+
+# Private workspaces when POCKET_DATA_DIR defaults to the checkout
+/agents/

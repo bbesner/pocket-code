@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.129.0
+checked: 1.130.0
 sources: skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
@@ -283,3 +283,5 @@ These come from Pocket's instructions and skills. Follow them in Pocket and outs
 | `npx pocket-start` or `npx pocket-notify` fails | They are not package commands | Run `node scripts/pocket-start.mjs` or `node scripts/pocket-notify.mjs`. |
 
 On a pilot install, Pocket provides the named SEO specialist and the link format for proposing a keyword assignment. A proposed link opens an editable form. The assignment starts only after the owner submits it. See the [SEO pilot](automation.md#named-seo-agent-pilot).
+
+On an installation with [Pocket Agents](agents.md), Pocket supplies the active roster and its supported assignment types in conversation instructions. Propose work with a link to the editable assignment form. The owner confirms each proposal.

@@ -64,7 +64,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   if(m.id!=null&&!m.method&&asked.has(m.id)){const r=asked.get(m.id);asked.delete(m.id);return r(m.result);}
   if(m.id==null)return; // notifications and responses
   const p=m.params||{};
-  if(m.method==='thread/start'||m.method==='thread/resume')fs.appendFileSync(calls+'.threads',JSON.stringify({method:m.method,sandbox:p.sandbox,approvalPolicy:p.approvalPolicy,choices:/`choices`/.test(p.developerInstructions||''),projects:/pocket-board/.test(p.developerInstructions||''),documents:/pocket-docs/.test(p.developerInstructions||''),google:/pocket-google\/SKILL\.codex\.md/.test(p.developerInstructions||''),conductor:/in Conductor mode for the Pocket project/.test(p.developerInstructions||''),config:p.config??null,model:p.model??null})+'\n');
+  if(m.method==='thread/start'||m.method==='thread/resume')fs.appendFileSync(calls+'.threads',JSON.stringify({method:m.method,sandbox:p.sandbox,approvalPolicy:p.approvalPolicy,choices:/`choices`/.test(p.developerInstructions||''),projects:/pocket-board/.test(p.developerInstructions||''),documents:/pocket-docs/.test(p.developerInstructions||''),google:/pocket-google\/SKILL\.codex\.md/.test(p.developerInstructions||''),conductor:/in Conductor mode for the Pocket project/.test(p.developerInstructions||''),config:p.config??null,model:p.model??null,...(process.env.POCKET_SPECIALISTS === '1' ? { developerInstructions: p.developerInstructions } : {})})+'\n');
   switch(m.method){
     case 'initialize':if(takeMarker(process.env.FAKE_CODEX_INIT_FAIL))return fail(m.id,'initialize refused');
       // Close before advertising readiness. Otherwise a fast parent can write the next request

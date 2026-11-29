@@ -831,4 +831,4 @@ the Whisper `small.en` and Kokoro models into `POCKET_VOICE_HOME` (default
   depends on it.
 - **Upgrades.** Rerun the setup script after a release that changes `voice/requirements.txt`.
 
-For an operator-enabled SEO trial, see the [named SEO agent pilot](manual/automation.md#named-seo-agent-pilot). Preserve `specialists.json` and the `agents/` folder with the normal Pocket data directory.
+For the opt-in roster and pilot migration, see [Pocket Agents](manual/agents.md). Preserve `specialists.json`, the `agents/` directory, `inbox.json`, job runs, session metadata and native transcripts. Keep each installation on one daemon and one data directory.
