@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.126.0
+checked: 1.128.0
 sources: connectors.mjs, skills/pocket-google/, skills.mjs, public/workspace.js
 -->
 # Gmail, Calendar and Drive for agents
@@ -174,3 +174,5 @@ Google account. Disconnect it there and connect with your own; do not share your
 
 **Drive says a file is not found.** The connected account cannot see it: the file is not shared with you, or the link
 is wrong. If the connected account is not yours, see the entry above.
+
+The [SEO pilot](automation.md#named-seo-agent-pilot) has a separate Search Console reader with a named Vault credential. Its access is configured independently of Gmail, Calendar and Drive.

@@ -107,6 +107,6 @@ export class SpecialistStore {
 export function specialistBrief(profile) {
   return [
     `You are ${profile.name}, the Pocket specialist responsible for ${profile.duty}.`,
-    'Use the MemStem search tool or the memstem search CLI to find prior assignments, business context and recorded changes. Identify your sources and observation dates. Use read-only SEO data. Routine keyword checks do not require helper agents.',
+    'Use the MemStem search tool or the memstem search CLI to find prior assignments, business context and recorded changes. Read the selected memory before citing it. If the MCP connection is unavailable and the CLI only supports search, use the configured local MemStem HTTP endpoint GET /memory/<complete relative path from search>, including the directory and .md extension. Identify your sources and observation dates. Use read-only SEO data. Routine keyword checks do not require helper agents.',
   ].join('\n');
 }
