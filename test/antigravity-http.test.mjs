@@ -44,12 +44,28 @@ async function server(t, port, extraEnv = {}) {
 
 test('off unless the server turns it on: no agent, no model menu, no start', async t => {
   const s = await server(t, 18861, { POCKET_AGY_ENABLE: '' });
+  assert.match((await s.call('/antigravity/usage')).body.unavailable, /disabled/);
   assert.deepEqual((await s.call('/antigravity/models')).body, { enabled: false, signedIn: false, models: [] });
   const r = await s.call('/new', { provider: 'antigravity', cwd: s.cwd, text: 'hello' });
   assert.equal(r.status, 400); assert.equal(r.body.error, 'the Antigravity engine is not enabled on this box');
   assert.equal((await s.call('/session/' + encodeURIComponent('agy:0b9c2a44-6a51-4c0e-9d6e-3f1a1d7c9e10'))).status, 404);
   assert.ok(!('antigravity' in (await s.call('/pause')).body.would.replies), 'Pause all does not count an agent this server does not run');
   assert.ok(!fs.existsSync(path.join(s.dir, 'agy-store')), 'agy was never started');
+});
+
+test('plan usage comes from Antigravity only, and older builds never receive a prompt', async t => {
+  const s = await server(t, 18868);
+  const [a, b] = await Promise.all([s.call('/antigravity/usage'), s.call('/antigravity/usage')]);
+  assert.deepEqual(a.body, b.body);
+  assert.equal(fs.readFileSync(path.join(s.dir, 'agy-store/usage-reads'), 'utf8'), '1\n');
+  assert.equal(a.body.groups[0].windows[1].resetsAt, null);
+  assert.equal(a.body.groups[1].windows.length, 1, 'missing values are not zero usage');
+  assert.equal(a.body.groups[1].windows[0].used, 1, 'nothing remaining is fully used');
+  fs.writeFileSync(path.join(s.dir, 'signed-out'), '');
+  assert.match((await s.call('/antigravity/usage')).body.unavailable, /could not read/);
+  const old = await server(t, 18869, { FAKE_AGY_VERSION: '1.1.10' });
+  assert.match((await old.call('/antigravity/usage')).body.unavailable, /1\.1\.11/);
+  assert.equal(fs.existsSync(path.join(old.dir, 'agy-store/usage-reads')), false);
 });
 
 test('the model menu: the plan\'s models and name; the server\'s default model; not signed in says how to sign in', async t => {

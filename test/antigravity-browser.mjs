@@ -115,6 +115,26 @@ try {
   assert.ok(await page.$('#c-mode'), 'Plan first is offered');
   assert.equal(await page.$eval('#side-open', e => e.hidden), true, 'no Side chat'); assert.equal(await page.$eval('#branch-open', e => e.hidden), true, 'no Branch');
 
+  await page.click('#ctx-ring');
+  await page.waitForSelector('.usage-sheet #usage-body .meter');
+  const usage = await page.$eval('.usage-sheet #usage-body', el => el.textContent);
+  assert.match(usage, /Antigravity · Gemini Models/);
+  assert.match(usage, /Weekly used29%/);
+  assert.match(usage, /5-hour used0%/);
+  assert.doesNotMatch(usage, /Claude|Codex|1970/);
+  await view('usage');
+  await page.keyboard.press('Escape');
+  await closeSheet();
+
+  fs.writeFileSync(signedOut, '');
+  await page.click('#ctx-ring');
+  await page.waitForSelector('.usage-sheet #usage-body .usage-empty');
+  assert.match(await page.$eval('#usage-body', el => el.textContent), /Antigravity.*could not read/);
+  assert.equal(await page.$('#usage-body .meter'), null);
+  fs.unlinkSync(signedOut);
+  await page.keyboard.press('Escape');
+  await closeSheet();
+
   console.log('Antigravity: a message sent while a reply runs goes into it; there is no After this reply');
   const send = async text => { await sleep(400); await page.waitForSelector('#box:not([disabled])'); await page.$eval('#box', (e, v) => { e.focus(); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, text); await page.$eval('#send', e => e.click()); };
   await page.click('#c-approval'); await page.waitForSelector('.sheet .opt[data-v="full"]'); await page.click('.sheet .opt[data-v="full"]'); await closeSheet();
