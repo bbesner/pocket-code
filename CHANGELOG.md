@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.133.1] — Unreleased · build 250
+## [1.133.1] — 2026-11-30 · build 250
 
 - Agents offer reply buttons when they recommend a next action, ask for typed input when a detail is missing, and show Complete when the whole request is settled. A scheduled check-back keeps the conversation open.
 
