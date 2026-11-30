@@ -1,7 +1,8 @@
 {
- "version": "1.132.0",
+ "version": "1.133.0",
  "assetV": 250,
  "notes": [
+  "Set up agent assignments in chat. One reply can connect several triggers and store their webhook addresses directly in Vault. You can also reconnect a webhook from its original conversation and keep its run history.",
   "Ask a conversation for a new agent (“make me an accounting agent”) and it creates the agent for you, with its name, role, standing instructions and settings, then offers its first assignment for you to Assign. Only a reply you started can create or change an agent, never with more access than that reply has, and never more than three in one reply.",
   "Agent assignments repeat on any schedule: several times a day, every few minutes, hours, days or weeks (optionally only in working hours on chosen days), monthly by date, on the last day or on a weekday such as the second Tuesday, or by your own cron rules, with an optional end date. The form shows the schedule in words and its next three runs as you choose.",
   "Assignments can also start when an email matching your rule arrives (sender, subject, text, recipient, Gmail label, attachment), when another assignment finishes or fails, or when a script on this server calls the assignment's private webhook address. Choose Edit on an assignment to change its task, schedule or trigger later.",

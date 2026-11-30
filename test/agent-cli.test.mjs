@@ -19,7 +19,6 @@ async function boot(t, port, env = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agentcli-')));
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data');
   for (const d of [home, cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const secret = 'agentcli-' + port, exp = Date.now() + 3600_000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
@@ -29,7 +28,7 @@ async function boot(t, port, env = {}) {
   } });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));
-  t.after(async () => { try { child.kill('SIGKILL'); } catch { } await exited; killStrays(data); });
+  t.after(async () => { try { child.kill('SIGKILL'); } catch { } await exited; killStrays(data); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 300) throw new Error('server did not start: ' + logs); await sleep(30); }
   const call = async (p, body, headers = { cookie }) => {
     const r = await fetch(`http://127.0.0.1:${port}/api${p}`, { method: body !== undefined ? 'POST' : 'GET', headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers }, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -169,4 +168,44 @@ test('Never from a conversation a job ran in, even in the owner\'s own reply the
   assert.deepEqual([r.status, r.body.code], [403, 'job_conversation'], JSON.stringify(r.body));
   assert.ok(!(await s.agents()).some(x => x.name === 'Mallory'));
   await s.stopTurn(id);
+});
+
+test('Signed-in chat activates a batch, rotates an existing webhook and keeps the URLs in Vault', {timeout: 90_000}, async t => {
+  const s = await boot(t, 19812, { POCKET_SPECIALISTS: '1', POCKET_VAULT_KEY: Buffer.alloc(32, 7).toString('base64') });
+  assert.equal((await s.call('/settings', { vault: true })).status, 200);
+  const id = await s.start('Plan the review assignments __HANG__', 'review');
+  const token = await s.tokenFor(id);
+  const old = await s.call('/specialists/sam-seo/assignments', { source: id, type: 'task',
+    task: 'Review the old batch', repeat: 'webhook', approvalMode: 'review' });
+  assert.equal(old.status, 201, old.text);
+  const rows = [{ agent: 'sam-seo', reconnect: old.body.id, vaultName: 'old-review' },
+    { agent: 'sam-seo', repeat: 'webhook', task: 'Review the new batch', vaultName: 'new-review' }];
+  const prep = await s.cli(['prepare', '--file', '-'], token, JSON.stringify(rows));
+  assert.equal(prep.code, 0, prep.err);
+  const { reply } = JSON.parse(prep.out);
+  assert.match(reply, /^Assign work [a-f0-9]{16}$/);
+  assert.ok(!prep.out.includes(old.body.hook.secret));
+  const list = () => s.call('/specialists/sam-seo').then(r => r.body.assignments);
+  assert.equal((await list()).length, 1);
+  await s.stopTurn(id);
+  const message = { text: reply, approvalMode: 'review' };
+  assert.equal((await s.call('/session/' + id + '/message', message, s.bearer())).status, 401);
+  const sent = await s.call('/session/' + id + '/message', message);
+  assert.equal(sent.status, 202, sent.text);
+  const all = await list();
+  assert.equal(all.length, 2);
+  assert.equal(all.find(a => a.task === rows[1].task).approvalMode, 'review');
+  assert.equal(all.find(a => a.task === 'Review the old batch').id, old.body.id);
+  assert.equal((await s.call('/agent-hooks/' + old.body.hook.secret, {})).status, 404);
+  const snap = await s.call('/vault');
+  assert.deepEqual(snap.body.items.map(i => i.name).sort(), ['new-review', 'old-review']);
+  assert.ok(snap.body.items.every(i => i.kind === 'token' && i.policy === 'default' && !i.values));
+  await s.call('/session/' + id + '/message', message);
+  assert.equal((await list()).length, 2);
+  const direct = await s.call('/session/' + id + '/message', { text: 'Have Sam check the forecast when a webhook arrives.', approvalMode: 'review' });
+  assert.equal(direct.status, 202, direct.text);
+  const added = (await list()).find(a => a.task === 'check the forecast');
+  assert.match(added.webhookVaultName, /^assignment-[a-f0-9]{16}$/);
+  assert.equal(added.source, id);
+
 });

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.132.0
+checked: 1.133.0
 sources: scripts/pocket-agent.mjs, skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
@@ -244,8 +244,7 @@ pocket-agent show <id|name> [--json]
 - **Limits:** three agents per reply (409 `reply_limit`); a name already used by an active agent is refused (409
   `name_taken`); instructions up to 10,000 characters; refused where `POCKET_LOCK_CWD` pins conversations to one folder.
 - **Defaults:** avatar 🤖, and Pocket's default engine, model and reasoning level.
-- **After creating it,** propose its first assignment with the `/#/agents?assign=1` link your instructions describe; you
-  can't assign work, archive or delete an agent.
+- **After creating it,** prepare the assignments with `pocket-agent prepare --file` and show the conversation reply Pocket returns. The owner can activate them from chat.
 - Exit codes: 0 done, 1 refused or failed, 2 no reply running or a limit, 4 not authorized, 5 Agents is off.
 
 ### Read a job's message
@@ -313,4 +312,4 @@ These come from Pocket's instructions and skills. Follow them in Pocket and outs
 
 On a pilot install, Pocket provides the named SEO specialist and the link format for proposing a keyword assignment. A proposed link opens an editable form. The assignment starts only after the owner submits it. See the [SEO pilot](automation.md#named-seo-agent-pilot).
 
-On an installation with [Pocket Agents](agents.md), Pocket supplies the active roster and its supported assignment types in conversation instructions. Propose work with a link to the editable assignment form. The owner confirms each proposal.
+On an installation with [Pocket Agents](agents.md), Pocket supplies the active roster and its supported assignment types in conversation instructions. Use the conversation setup or link to the editable assignment form. The owner can approve several assignments in a single chat reply.

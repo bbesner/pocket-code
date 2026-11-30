@@ -330,7 +330,7 @@ export class VaultStore {
   touch(i) { i.updated = iso(this.now()); i.revision += 1; }
 
   // Every change goes through here. Agents may only add (create-only); everything else is the owner's.
-  act(input, { actor = 'owner', session = null, sessionTitle = '' } = {}) {
+  act(input, { actor = 'owner', session = null, sessionTitle = '', assignmentSetup } = {}) {
     this.open();
     const action = str(input?.action, 40);
     if (!ACTIONS.includes(action)) throw fail('Unknown action.');
@@ -344,7 +344,7 @@ export class VaultStore {
       const kind = str(input.kind, 20); if (!KINDS[kind]) throw fail('The kind must be api_key, token, login, credentials or note.');
       if (this.items.length >= LIMITS.items) throw fail(`You can keep up to ${LIMITS.items} items.`, 409);
       const { values, custom } = this.checkValues({ kind, custom: [] }, input.values, { all: true });
-      const item = { id: shortId(), name, kind, custom, values, url: str(input.url, LIMITS.url), notes: owner ? notesIn(input.notes) : '', tags: this.checkTags(input.tags),
+      const item = { id: shortId(), name, kind, custom, values, ...(assignmentSetup && { assignmentSetup }), url: str(input.url, LIMITS.url), notes: owner ? notesIn(input.notes) : '', tags: this.checkTags(input.tags),
         policy: owner && POLICIES.includes(input.policy) ? input.policy : 'default', recipes: [], expiresAt: this.checkWhen(input.expiresAt),
         created: at, updated: at, by, ...(session ? { addedIn: { session: str(session, 80), sessionTitle: str(sessionTitle, 200) } } : {}), lastUsedAt: null, lastUsedBy: null, trashedAt: null, revision: 1 };
       this.audit({ action: 'put', item: item.id, name, by, session, sessionTitle });

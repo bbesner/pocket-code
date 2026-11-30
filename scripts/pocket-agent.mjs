@@ -10,7 +10,7 @@
 //   pocket-agent list [--json]          every agent: id, name, role, engine, access, assignments
 //   pocket-agent show <id> [--json]     one agent, standing instructions included
 // Only a reply the owner started can create or change an agent; access is never more than that reply's. Assignments are
-// not made here: propose the /#/agents?assign=1 link and the owner taps Assign. Exit codes: 0 done, 1 refused or failed,
+// prepared with pocket-agent prepare --file <path|->. The signed-in owner sends its reply in chat to assign. Exit codes: 0 done, 1 refused or failed,
 // 2 no reply running or a limit, 4 not authorized, 5 Agents is off. Environment: POCKET_DATA_DIR and PORT as for the server.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -68,6 +68,15 @@ const ACCESS = { full: 'Full access', review: 'Review actions', '': 'the default
 const line = a => `${a.id}  ${a.avatar} ${a.name}  ${a.duty}  (${a.engine}${a.model ? ' ' + a.model : ''}${a.effort ? ', ' + a.effort : ''}; ${ACCESS[a.access] ?? a.access}; ${a.assignments} assignment${a.assignments === 1 ? '' : 's'}${a.archived ? '; archived' : ''})`;
 
 switch (cmd) {
+  case 'prepare': {
+    if (!opts.file) die('Use prepare --file <path|-> with a JSON array of assignments.');
+    let assignments;
+    try { assignments = JSON.parse(fs.readFileSync(opts.file === '-' ? 0 : opts.file, 'utf8')); }
+    catch { die('The assignment file must contain JSON.'); }
+    const d = await call('/api/specialists/agent/prepare', { assignments });
+    console.log(JSON.stringify(d, null, 2));
+    break;
+  }
   case 'create': {
     const f = fields();
     if (!f.name) die('Give the agent a name: --name "April".');

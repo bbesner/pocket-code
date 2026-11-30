@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.125.3
+checked: 1.133.0
 sources: vault.mjs, intake-page.mjs, public/intake/intake.css, public/vault.js, scripts/pocket-vault.mjs, skills/pocket-vault/SKILL.md, public/secret-detect.js, scripts/pocket-mcp-proxy.mjs, push-text.mjs
 -->
 # Vault
@@ -28,6 +28,8 @@ The **›** beside the switch opens the Vault page with the rest of the Vault's 
 ## Use it
 
 Open the Vault from the rail's **Vault** entry, the **Vault** chip on the home screen, or `#/vault`. It opens like Tasks: as a tab, beside a conversation, or in a window of its own.
+
+A webhook assignment created in chat saves its address as a Token here. The conversation can see the item name. The normal rules for using the token apply. [Chat assignment setup](agents.md#assign-work).
 
 ### Find a secret
 
