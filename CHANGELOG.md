@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.133.0] — Unreleased · build 250
+## [1.133.0] — 2026-11-30 · build 250
 
 - Set up agent assignments in chat. One reply can connect several triggers and store their webhook addresses directly in Vault. You can also reconnect a webhook from its original conversation and keep its run history.
 
