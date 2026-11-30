@@ -1533,3 +1533,32 @@ in the panel's foot; on a phone the model and cost beside them wrap to two lines
 In the conversation the note is the person's own bubble with *Sent from the side chat* above the text (`.m-user.from-side::before`,
 12.5px, the bubble's time colour). It is CSS content, so Retry, Edit and copy carry only what was written.
 
+
+## Agent schedules and triggers (1.131)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 1, density 5; existing tokens, no new colour,
+type or motion. Read: an owner setting up work that will run without them, who needs to see exactly when it will run
+before saying yes. The **When** select in **Assign work** grows from four choices to seven and each opens its own
+`.specialist-schedule` fieldset in place, the way the Inbox Watch rule did; hidden fieldsets are disabled so nothing
+in them is submitted.
+
+**On a repeating schedule** keeps the start time and time zone row (its label reads *Starts*) and adds a **Repeats**
+select with four patterns. Times are a list of `type="time"` fields, each with a **Remove** chip at its natural width
+beside it and an **Add a time** chip under the list; removing the last one is refused with a toast rather than leaving
+an empty schedule. Weekdays reuse Inbox Watch's `.watch-days` chips (44px, `aria-pressed`, clay when on) inside a
+labelled `role="group"`. Intervals show **Only from / Until** hours and the weekday chips only for minutes and hours.
+Monthly switches between a dates field with a **last day** checkbox and an ordinal + weekday pair. Custom rules are a
+plain textarea with one `--dim` line of syntax help. Every pattern ends with an optional **Ends** date and a
+`role="status"` `--dim` preview line: the schedule in words and the next three runs, refreshed 300ms after a change,
+or the server's reason in plain words when the rule can't run. Help notes under fieldsets use `text-wrap: pretty`.
+
+**When an email arrives** is five text fields in the two-column `.specialist-fields` grid plus two `.specialist-checkbox`
+rows; **When another assignment finishes** is two selects; **When a program calls its webhook** is a note. After saving
+a webhook, a second sheet shows the address once, job-key style: a read-only textarea that selects on focus with
+**Copy address**, a `curl` example with **Copy command**, and one primary **Done**; both boxes are emptied when the sheet
+leaves the page. **New webhook address** on the row asks first with `confirmSheet` because the old address dies.
+
+Rows add one `--dim` line saying what starts the assignment (*Email from "billing@…" · with an attachment*, *After
+Mira · Weekly counts finishes*, *When its webhook is called*) and the state line carries the schedule in words and the
+queued count. **Edit** replaces **Reschedule** and opens the same sheet titled *Edit assignment* with the agent and
+type fixed, the stored schedule decoded back into the simplest pattern that fits (custom rule otherwise).

@@ -472,7 +472,14 @@ async function openAgentPicker(source, trigger = document.activeElement) {
 }
 
 const agentInboxKinds = { alert: 'Alert', digest: 'Digest', lookahead: 'Look-ahead' };
-const agentRepeats = { now: 'Run now', once: 'Once', daily: 'Daily', inbox: 'Inbox Watch event' };
+// 1.131: when an assignment runs. Times first, then the things that can start it.
+const agentRepeats = { now: 'Run now', once: 'Once', schedule: 'On a repeating schedule', email: 'When an email arrives',
+  inbox: 'When Inbox Watch sends an entry', after: 'When another assignment finishes', webhook: 'When a program calls its webhook' };
+const agentDays = [[1, 'M', 'Monday'], [2, 'T', 'Tuesday'], [3, 'W', 'Wednesday'], [4, 'T', 'Thursday'], [5, 'F', 'Friday'], [6, 'S', 'Saturday'], [0, 'S', 'Sunday']];
+const agentWeekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const agentPatterns = { times: 'At set times on chosen days', interval: 'Every few minutes, hours, days or weeks', monthly: 'Monthly', cron: 'Custom rule (cron)' };
+const agentUnits = { minute: 'Minutes', hour: 'Hours', day: 'Days', week: 'Weeks' };
+const agentOutcomes = { done: 'When it finishes', failed: 'When it fails', any: 'Either way' };
 const agentLocalZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 function agentWallTime(date, timeZone) {
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit',
@@ -487,46 +494,218 @@ function agentTimeFields(draft) {
   try {
     const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d{1,3})?)?$/.exec(draft.next || '');
     if (local) next = local[1] + 'T' + local[2];
-    else next = agentWallTime(draft.next ? new Date(draft.next) : new Date(Date.now() + 86400000), timeZone);
+    else next = agentWallTime(draft.next && Date.parse(draft.next) > Date.now() ? new Date(draft.next) : new Date(Date.now() + 86400000), timeZone);
   } catch { next = ''; }
   return `<div class="specialist-fields">
-    <label class="voice-field">First run<input type="datetime-local" name="next" required value="${esc(next)}"></label>
+    <label class="voice-field"><span data-start-label>First run</span><input type="datetime-local" name="next" required value="${esc(next)}"></label>
     <label class="voice-field">Time zone<select name="timeZone">${[...zones].map(zone => agentOption(zone, zone, timeZone)).join('')}</select></label>
   </div>`;
 }
-function agentScheduleFields(draft) {
-  const repeats = Object.entries(agentRepeats).filter(([key]) => key !== 'inbox' || inboxOn() || draft.repeat === key);
-  return `<label class="voice-field">When<select name="repeat">${repeats.map(([key, label]) => agentOption(key, label, draft.repeat)).join('')}</select></label>
-    <fieldset class="specialist-schedule" aria-label="Scheduled time" data-agent-time>${agentTimeFields(draft)}</fieldset>
+// The weekday chips of Inbox Watch's schedule (1.70): 44px, clay when pressed.
+function agentDayChips(selected, label) {
+  return `<div class="watch-days" role="group" aria-label="${esc(label)}">${agentDays.map(([day, letter, name]) =>
+    `<button type="button" class="chip" data-day="${day}" aria-pressed="${selected.includes(day)}" aria-label="${name}">${letter}</button>`).join('')}</div>`;
+}
+const agentTimeRow = time => `<div class="agent-time"><label class="voice-field">At<input type="time" data-time required value="${esc(time)}"></label>
+  <button type="button" class="chip" data-remove-time aria-label="Remove ${esc(time || 'this time')}">Remove</button></div>`;
+function agentTimeList(times) {
+  return `<div class="agent-times" data-times>${times.map(agentTimeRow).join('')}</div>
+    <button type="button" class="chip agent-add-time" data-add-time>Add a time</button>`;
+}
+const hm = (h, m) => String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+function agentExpandDays(text) {
+  if (text === '*') return [0, 1, 2, 3, 4, 5, 6];
+  const out = new Set();
+  for (const part of text.split(',')) {
+    const [a, b] = part.split('-').map(Number);
+    for (let d = a; d <= (b ?? a); d++) out.add(d % 7);
+  }
+  return [...out];
+}
+// A stored schedule (or a proposal's cron/every fields) back into the form's simpler patterns where it fits one.
+function agentScheduleDraft(draft) {
+  const schedule = draft.schedule || {};
+  const cron = schedule.cron || (draft.cron ? String(draft.cron).split(/;|\n/).map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean) : null);
+  const base = { pattern: 'times', times: ['09:00'], days: [0, 1, 2, 3, 4, 5, 6], every: 1, unit: 'hour', from: '', to: '',
+    monthMode: 'dates', dates: '1', lastDay: false, nth: '1', weekday: '1', cronText: '', until: '' };
+  const untilValue = schedule.until || draft.until;
+  if (untilValue) try { base.until = agentWallTime(new Date(untilValue), draft.timeZone || agentLocalZone()).slice(0, 10); } catch {}
+  const every = schedule.every || draft.every;
+  if (every) {
+    const days = schedule.days || (draft.days ? String(draft.days).split(',').map(Number) : null);
+    return { ...base, pattern: 'interval', every: Number(every), unit: schedule.unit || draft.unit || 'hour',
+      from: schedule.window?.from || draft.hoursFrom || '', to: schedule.window?.to || draft.hoursTo || '', days: days?.length ? days : base.days };
+  }
+  if (!cron?.length) return base;
+  const parts = cron.map(line => line.split(' '));
+  const timesOf = () => parts.map(([m, h]) => hm(h, m));
+  const same = index => parts.every(p => p[index] === parts[0][index]);
+  const simple = parts.every(p => /^\d{1,2}$/.test(p[0]) && /^\d{1,2}$/.test(p[1]) && p[3] === '*');
+  if (simple && same(2) && same(4)) {
+    const [, , dom, , dow] = parts[0];
+    if (dom === '*' && /^(\*|[0-7](-[0-7])?(,[0-7](-[0-7])?)*)$/.test(dow)) return { ...base, pattern: 'times', times: timesOf(), days: agentExpandDays(dow) };
+    if (dow === '*' && /^((\d{1,2}|L)(,(\d{1,2}|L))*)$/.test(dom)) {
+      const list = dom.split(',');
+      return { ...base, pattern: 'monthly', monthMode: 'dates', times: timesOf(), lastDay: list.includes('L'), dates: list.filter(d => d !== 'L').join(', ') };
+    }
+    const nth = /^([0-6])(#([1-5])|L)$/.exec(dow);
+    if (dom === '*' && nth) return { ...base, pattern: 'monthly', monthMode: 'nth', times: timesOf(), weekday: nth[1], nth: nth[3] || 'L' };
+  }
+  return { ...base, pattern: 'cron', cronText: cron.join('\n') };
+}
+function agentScheduleFieldset(draft) {
+  const d = agentScheduleDraft(draft);
+  const ordinal = { 1: 'First', 2: 'Second', 3: 'Third', 4: 'Fourth', L: 'Last' };
+  return `<fieldset class="specialist-schedule" aria-label="Repeating schedule" data-agent-recur>
+    <label class="voice-field">Repeats<select name="pattern">${Object.entries(agentPatterns).map(([key, label]) => agentOption(key, label, d.pattern)).join('')}</select></label>
+    <div class="specialist-schedule" data-pattern="times">
+      ${agentTimeList(d.pattern === 'times' ? d.times : ['09:00'])}
+      ${agentDayChips(d.pattern === 'times' ? d.days : [0, 1, 2, 3, 4, 5, 6], 'On these days')}
+    </div>
+    <div class="specialist-schedule" data-pattern="interval">
+      <div class="specialist-fields">
+        <label class="voice-field">Every<input type="number" name="every" min="1" max="100000" step="1" inputmode="numeric" value="${esc(String(d.every))}"></label>
+        <label class="voice-field">Unit<select name="unit">${Object.entries(agentUnits).map(([key, label]) => agentOption(key, label, d.unit)).join('')}</select></label>
+      </div>
+      <div class="specialist-schedule" data-interval-window>
+        <div class="specialist-fields">
+          <label class="voice-field">Only from<input type="time" name="from" value="${esc(d.from)}"></label>
+          <label class="voice-field">Until<input type="time" name="to" value="${esc(d.to)}"></label>
+        </div>
+        ${agentDayChips(d.pattern === 'interval' ? d.days : [0, 1, 2, 3, 4, 5, 6], 'On these days')}
+        <p class="specialist-note">Leave the hours empty to run around the clock.</p>
+      </div>
+    </div>
+    <div class="specialist-schedule" data-pattern="monthly">
+      <label class="voice-field">On<select name="monthMode">${agentOption('dates', 'Dates of the month', d.monthMode)}${agentOption('nth', 'A weekday of the month', d.monthMode)}</select></label>
+      <div class="specialist-schedule" data-month="dates">
+        <label class="voice-field">Dates<input name="dates" inputmode="numeric" placeholder="1, 15" value="${esc(d.dates)}"></label>
+        <label class="specialist-checkbox"><input type="checkbox" name="lastDay"${d.lastDay ? ' checked' : ''}>And the last day of the month</label>
+      </div>
+      <div class="specialist-fields" data-month="nth">
+        <label class="voice-field">Which<select name="nth">${Object.entries(ordinal).map(([key, label]) => agentOption(key, label, d.nth)).join('')}</select></label>
+        <label class="voice-field">Weekday<select name="weekday">${agentWeekdays.map((name, i) => agentOption(String(i), name, d.weekday)).join('')}</select></label>
+      </div>
+      ${agentTimeList(d.pattern === 'monthly' ? d.times : ['09:00'])}
+    </div>
+    <div class="specialist-schedule" data-pattern="cron">
+      <label class="voice-field">Rules<textarea name="cronText" rows="3" spellcheck="false" autocapitalize="off" placeholder="0 8 * * 1-5">${esc(d.cronText)}</textarea></label>
+      <p class="specialist-note">One rule per line: minute, hour, day of the month, month, weekday. Use L for the last day, 5L for the last Friday, 2#1 for the first Tuesday.</p>
+    </div>
+    <label class="voice-field">Ends<input type="date" name="until" value="${esc(d.until)}"></label>
+    <p class="specialist-note">Leave Ends empty to keep repeating.</p>
+    <p class="specialist-note agent-preview" data-agent-preview role="status" aria-live="polite"></p>
+  </fieldset>`;
+}
+function agentTriggerFieldsets(draft, followable) {
+  const mail = draft.mail || {};
+  const mailValue = key => esc((mail[key] || []).join(', ') || draft['mail' + key[0].toUpperCase() + key.slice(1)] || '');
+  const yes = v => v === true || v === 'yes' || v === 'on';
+  const followValue = draft.afterAgent && draft.afterAssignment ? draft.afterAgent + '|' + draft.afterAssignment : '';
+  return `<fieldset class="specialist-schedule" aria-label="Email rule" data-agent-email>
+      <div class="specialist-fields">
+        <label class="voice-field">From<input name="mailFrom" maxlength="4000" value="${mailValue('from')}" placeholder="name or address"></label>
+        <label class="voice-field">Subject contains<input name="mailSubject" maxlength="4000" value="${mailValue('subject')}"></label>
+        <label class="voice-field">Subject or text contains<input name="mailBody" maxlength="4000" value="${mailValue('body')}"></label>
+        <label class="voice-field">Sent to<input name="mailTo" maxlength="4000" value="${mailValue('to')}"></label>
+        <label class="voice-field">Gmail label<input name="mailLabel" maxlength="4000" value="${mailValue('label')}"></label>
+      </div>
+      <label class="specialist-checkbox"><input type="checkbox" name="mailAttachment"${yes(mail.attachment ?? draft.mailAttachment) ? ' checked' : ''}>Has an attachment</label>
+      <label class="specialist-checkbox"><input type="checkbox" name="mailSent"${yes(mail.sent ?? draft.mailSent) ? ' checked' : ''}>Include mail I sent</label>
+      <p class="specialist-note">Separate choices with commas. Every field you fill in must match. Inbox Watch reads the mail, so a run starts within its next check.</p>
+    </fieldset>
     <fieldset class="specialist-schedule" aria-label="Inbox Watch rule" data-agent-event>
       <label class="voice-field">Inbox Watch entry<select name="eventKind">${Object.entries(agentInboxKinds)
         .map(([key, label]) => agentOption(key, label, draft.eventKind)).join('')}</select></label>
       <label class="voice-field">Words in the entry title<input name="eventMatch" required maxlength="160" value="${esc(draft.eventMatch || '')}"></label>
       <p class="specialist-note">Matches the exact phrase in the title, ignoring case.</p>
+    </fieldset>
+    <fieldset class="specialist-schedule" aria-label="Assignment to follow" data-agent-after>
+      ${followable.length ? `<label class="voice-field">Assignment to follow<select name="follow" required>${followable.map(f =>
+        agentOption(f.agentId + '|' + f.id, f.name + ' · ' + f.title, followValue)).join('')}</select></label>
+      <label class="voice-field">Start<select name="afterOutcome">${Object.entries(agentOutcomes).map(([key, label]) => agentOption(key, label, draft.afterOutcome || 'done')).join('')}</select></label>
+      <p class="specialist-note">The agent gets the finished run's summary and a link to its conversation.</p>`
+        : '<p class="specialist-note">There is no other assignment to follow yet.</p><input type="hidden" name="follow" value="" required>'}
+    </fieldset>
+    <fieldset class="specialist-schedule" aria-label="Webhook" data-agent-webhook>
+      ${draft.id && draft.repeat === 'webhook' ? '<p class="specialist-note">The address stays the same. To replace it, choose New webhook address on the assignment.</p>' : `<p class="specialist-note">Pocket makes a private address on this server when you save. A script, cron job or service on this server calls it to start a run, and what it sends reaches the agent as data, not instructions. You see the address once.</p>`}
     </fieldset>`;
 }
-async function openAgentAssignment(draft = {}, source = null, trigger = document.activeElement) {
+function agentScheduleFields(draft, followable = []) {
+  const shown = Object.entries(agentRepeats).filter(([key]) => !['inbox', 'email'].includes(key) || inboxOn() || draft.repeat === key);
+  if (draft.repeat === 'daily') shown.splice(2, 0, ['daily', 'Daily (earlier setting)']);
+  return `<label class="voice-field">When<select name="repeat">${shown.map(([key, label]) => agentOption(key, label, draft.repeat)).join('')}</select></label>
+    <fieldset class="specialist-schedule" aria-label="Scheduled time" data-agent-time>${agentTimeFields(draft)}</fieldset>
+    ${agentScheduleFieldset(draft)}
+    ${agentTriggerFieldsets(draft, followable)}`;
+}
+// The schedule as the server reads it: cron lines, or an interval with its hours and days.
+function agentScheduleValues(form) {
+  const pattern = form.elements.pattern.value;
+  const visible = selector => form.querySelector(`[data-agent-recur] ${selector}`);
+  const days = root => [...root.querySelectorAll('[data-day][aria-pressed="true"]')].map(b => Number(b.dataset.day));
+  const times = root => [...root.querySelectorAll('[data-time]')].map(input => input.value).filter(Boolean);
+  const out = { until: form.elements.until.value || '' };
+  const lines = (list, dom, dow) => list.map(t => { const [h, m] = t.split(':').map(Number); return `${m} ${h} ${dom} * ${dow}`; });
+  if (pattern === 'times') {
+    const root = visible('[data-pattern="times"]'), chosen = days(root), list = times(root);
+    if (!list.length) throw Error('Add at least one time.');
+    if (!chosen.length) throw Error('Choose at least one day.');
+    out.cron = lines(list, '*', chosen.length === 7 ? '*' : chosen.sort().join(',')).join(';');
+  } else if (pattern === 'interval') {
+    const root = visible('[data-pattern="interval"]'), chosen = days(root);
+    Object.assign(out, { every: form.elements.every.value, unit: form.elements.unit.value });
+    if (['minute', 'hour'].includes(out.unit)) {
+      if (form.elements.from.value || form.elements.to.value) Object.assign(out, { from: form.elements.from.value, to: form.elements.to.value });
+      if (!chosen.length) throw Error('Choose at least one day.');
+      if (chosen.length < 7) out.days = chosen.sort().join(',');
+    }
+  } else if (pattern === 'monthly') {
+    const root = visible('[data-pattern="monthly"]'), list = times(root);
+    if (!list.length) throw Error('Add at least one time.');
+    if (form.elements.monthMode.value === 'nth') {
+      const day = form.elements.weekday.value, nth = form.elements.nth.value;
+      out.cron = lines(list, '*', nth === 'L' ? day + 'L' : day + '#' + nth).join(';');
+    } else {
+      const dates = form.elements.dates.value.split(/[\s,]+/).filter(Boolean);
+      if (dates.some(d => !/^\d{1,2}$/.test(d) || +d < 1 || +d > 31)) throw Error('Enter dates from 1 to 31, separated by commas.');
+      if (form.elements.lastDay.checked) dates.push('L');
+      if (!dates.length) throw Error('Enter at least one date, or choose the last day of the month.');
+      out.cron = lines(list, [...new Set(dates)].join(','), '*').join(';');
+    }
+  } else out.cron = form.elements.cronText.value.split('\n').map(l => l.trim()).filter(Boolean).join(';');
+  return out;
+}
+// Every assignment an agent could follow, from the agents' own records.
+async function agentFollowable(agents, exclude) {
+  const details = await Promise.all(agents.map(p => loadAgent(p.id).catch(() => null)));
+  return details.filter(Boolean).flatMap(({ profile, assignments }) => assignments.filter(a => a.id !== exclude)
+    .map(a => ({ agentId: profile.id, id: a.id, name: profile.name, title: agentTaskName(a).slice(0, 80) })));
+}
+async function openAgentAssignment(draft = {}, source = null, trigger = document.activeElement, editing = null) {
   const hash = location.hash, currentSheet = closeCurrentSheet;
-  const sourceId = linkedAgentId(source);
-  const canSelectSource = Boolean(sourceId || draft.assign === '1');
+  const sourceId = editing ? null : linkedAgentId(source);
+  const canSelectSource = !editing && Boolean(sourceId || draft.assign === '1');
   const [roster] = await Promise.all([
     loadSpecialistRoster(true),
     canSelectSource ? refreshSessions() : null,
   ]);
   if (location.hash !== hash || closeCurrentSheet !== currentSheet) return;
-  const active = roster.agents.filter(p => !p.archived && agentCanRun(p, roster));
+  const active = editing ? roster.agents.filter(p => p.id === editing.profile.id) : roster.agents.filter(p => !p.archived && agentCanRun(p, roster));
   const preferred = draft.agent || (draft.property || draft.keywords ? samId : '');
   const initial = active.find(p => p.id === preferred) || active[0];
   if (!initial) throw Error('Create or restore an agent with a background-capable engine to assign work.');
+  const followable = await agentFollowable(roster.agents.filter(p => !p.archived), editing?.item.id);
+  if (location.hash !== hash || closeCurrentSheet !== currentSheet) return;
 
   const type = draft.type || (draft.property || draft.keywords ? 'seo' : 'task');
   const keywords = Array.isArray(draft.keywords) ? draft.keywords.join('\n') : draft.keywords || '';
   const sources = new Map(allSessions.filter(row => linkedAgentId(row.id)).map(row => [row.id, row.title || row.id]));
   if (sourceId && !sources.has(sourceId)) sources.set(sourceId, sourceId === chatId ? chatTitle || sourceId : sourceId);
   const unavailable = Boolean(preferred && preferred !== initial.id);
-  const { element, close } = agentSheet('Assign work', `<form class="specialist-form">
+  const { element, close } = agentSheet(editing ? 'Edit assignment' : 'Assign work', `<form class="specialist-form">
     ${unavailable ? '<p class="specialist-note">The proposed agent is unavailable. Choose who should handle the work.</p>' : ''}
-    <label class="voice-field">Agent<select name="agent">${active.map(p => agentOption(p.id, p.name, initial.id)).join('')}</select></label>
+    <label class="voice-field"${editing ? ' hidden' : ''}>Agent<select name="agent">${active.map(p => agentOption(p.id, p.name, initial.id)).join('')}</select></label>
     <label class="voice-field" data-agent-type>Assignment type<select name="type"></select></label>
     <fieldset class="specialist-schedule" aria-label="Task details" data-agent-task>
       <label class="voice-field">Task<textarea name="task" rows="4" required maxlength="10000">${esc(draft.task || '')}</textarea></label>
@@ -535,30 +714,81 @@ async function openAgentAssignment(draft = {}, source = null, trigger = document
       <label class="voice-field">Search Console property<input name="property" required maxlength="300" value="${esc(draft.property || '')}" placeholder="sc-domain:example.com"></label>
       <label class="voice-field">Keywords<textarea name="keywords" rows="3" required placeholder="One per line">${esc(keywords)}</textarea></label>
     </fieldset>
-    ${agentScheduleFields({ ...draft, repeat: draft.repeat || (type === 'seo' ? 'once' : 'now') })}
+    ${agentScheduleFields({ ...draft, repeat: draft.repeat || (type === 'seo' ? 'once' : 'now') }, followable)}
     ${canSelectSource ? `<label class="voice-field">Source conversation<select name="source">
       ${agentOption('', 'No linked conversation', sourceId || '')}
       ${[...sources].map(([id, title]) => agentOption(id, title, sourceId)).join('')}
       </select></label>` : ''}
-    <div data-agent-access>${agentWorkPermissions(initial, sourceId)}</div>
-    ${agentFormActions('Assign', true)}</form>`, trigger);
+    <div data-agent-access>${editing ? agentPermissions(editing.item.approvalMode, initial.approvalMode, 'Agent setting') : agentWorkPermissions(initial, sourceId)}</div>
+    ${agentFormActions(editing ? 'Save changes' : 'Assign', true)}</form>`, trigger);
 
   const form = element.querySelector('form');
   const enabled = (selector, show) => {
-    const fieldset = form.querySelector(selector);
-    fieldset.hidden = !show;
-    fieldset.disabled = !show;
+    for (const box of form.querySelectorAll(selector)) {
+      box.hidden = !show;
+      if (box.tagName === 'FIELDSET') box.disabled = !show;
+      else for (const control of box.querySelectorAll('input, select, textarea, button')) control.disabled = !show;
+    }
   };
   const showType = () => {
     const seo = form.elements.type.value === 'seo';
     enabled('[data-agent-task]', !seo);
     enabled('[data-agent-seo]', seo);
   };
+  let previewTimer, previewSeq = 0;
+  const preview = form.querySelector('[data-agent-preview]');
+  const refreshPreview = () => {
+    clearTimeout(previewTimer);
+    if (form.elements.repeat.value !== 'schedule') return;
+    previewTimer = setTimeout(async () => {
+      const seq = ++previewSeq;
+      let text;
+      try {
+        const values = agentScheduleValues(form);
+        const result = await specialistPost('/specialists/schedule-preview', { ...values, next: form.elements.next.value, timeZone: form.elements.timeZone.value });
+        text = result.label + '. Next: ' + result.runs.map(run => agentWhen(run, result.timeZone)).join(' · ');
+      } catch (error) { text = error.message; }
+      if (seq === previewSeq && element.isConnected) preview.textContent = text;
+    }, 300);
+  };
   const showSchedule = () => {
     const when = form.elements.repeat.value;
-    enabled('[data-agent-time]', when === 'once' || when === 'daily');
+    enabled('[data-agent-time]', ['once', 'daily', 'schedule'].includes(when));
+    form.querySelector('[data-start-label]').textContent = when === 'schedule' ? 'Starts' : 'First run';
+    enabled('[data-agent-recur]', when === 'schedule');
+    enabled('[data-agent-email]', when === 'email');
     enabled('[data-agent-event]', when === 'inbox');
+    enabled('[data-agent-after]', when === 'after');
+    enabled('[data-agent-webhook]', when === 'webhook');
+    if (when === 'schedule') {
+      const pattern = form.elements.pattern.value;
+      for (const key of Object.keys(agentPatterns)) enabled(`[data-pattern="${key}"]`, key === pattern);
+      if (pattern === 'monthly') for (const key of ['dates', 'nth']) enabled(`[data-month="${key}"]`, form.elements.monthMode.value === key);
+      if (pattern === 'interval') enabled('[data-interval-window]', ['minute', 'hour'].includes(form.elements.unit.value));
+      refreshPreview();
+    }
   };
+  form.addEventListener('click', event => {
+    const day = event.target.closest('[data-day]');
+    if (day) { day.setAttribute('aria-pressed', String(day.getAttribute('aria-pressed') !== 'true')); refreshPreview(); return; }
+    const add = event.target.closest('[data-add-time]');
+    if (add) {
+      const list = add.previousElementSibling;
+      list.insertAdjacentHTML('beforeend', agentTimeRow(''));
+      list.lastElementChild.querySelector('input').focus();
+      return;
+    }
+    const remove = event.target.closest('[data-remove-time]');
+    if (remove) {
+      const list = remove.closest('[data-times]');
+      if (list.children.length > 1) {
+        remove.closest('.agent-time').remove();
+        list.querySelector('input')?.focus();
+        refreshPreview();
+      } else toast('A schedule needs at least one time.');
+    }
+  });
+  form.addEventListener('input', event => { if (event.target.closest('[data-agent-recur], [data-agent-time]')) refreshPreview(); });
   const currentRecipient = () => active.find(p => p.id === form.elements.agent.value);
   let permissionChanged = false;
   const access = form.querySelector('[data-agent-access]');
@@ -567,9 +797,11 @@ async function openAgentAssignment(draft = {}, source = null, trigger = document
     const recipient = currentRecipient();
     const types = recipient.assignmentTypes || ['task'];
     form.elements.type.innerHTML = types.map(key => agentOption(key, key === 'seo' ? 'Search Console keyword check' : 'Task', previousType)).join('');
-    form.querySelector('[data-agent-type]').hidden = types.length < 2;
-    const selected = form.elements.approvalMode.value;
-    access.innerHTML = agentPermissions(selected, recipient.approvalMode, 'Agent setting');
+    form.querySelector('[data-agent-type]').hidden = types.length < 2 || Boolean(editing);
+    if (!editing) {
+      const selected = form.elements.approvalMode.value;
+      access.innerHTML = agentPermissions(selected, recipient.approvalMode, 'Agent setting');
+    }
     showType();
   };
   form.elements.agent.onchange = () => showRecipient(form.elements.type.value);
@@ -577,18 +809,52 @@ async function openAgentAssignment(draft = {}, source = null, trigger = document
     if (!permissionChanged) access.innerHTML = agentWorkPermissions(currentRecipient(), event.target.value);
   };
   form.elements.type.onchange = showType;
-  form.elements.repeat.onchange = showSchedule;
+  for (const name of ['repeat', 'pattern', 'monthMode', 'unit']) form.elements[name].addEventListener('change', showSchedule);
   showRecipient(type);
   showSchedule();
   form.querySelector('[data-agent-cancel]').onclick = close;
-  bindAgentForm(form, async ({ agent, source, ...values }) => {
-    await agentPost(agent, '/assignments', { ...values, source: linkedAgentId(source), timeZone: values.timeZone || agentLocalZone() });
+  bindAgentForm(form, async ({ agent, source, follow, pattern, monthMode, cronText, dates, lastDay, every, unit, from, to, nth, weekday, until, ...values }) => {
+    const body = { ...values, timeZone: values.timeZone || agentLocalZone() };
+    if (body.repeat === 'schedule') Object.assign(body, agentScheduleValues(form));
+    if (body.repeat === 'after') {
+      if (!follow) throw Error('Choose the assignment to follow.');
+      [body.afterAgent, body.afterAssignment] = follow.split('|');
+    }
+    if (body.repeat === 'email') for (const name of ['mailAttachment', 'mailSent']) body[name] = form.elements[name].checked ? 'yes' : '';
+    const result = editing
+      ? await agentPost(agent, '/assignments/' + encodeURIComponent(editing.item.id), { ...body, action: 'update' })
+      : await agentPost(agent, '/assignments', { ...body, source: linkedAgentId(source) });
     if (!element.isConnected) return;
     close();
-    toast('Assigned to ' + active.find(p => p.id === agent).name);
-    refreshAgentRows().catch(() => {});
+    toast(editing ? 'Assignment saved' : 'Assigned to ' + active.find(p => p.id === agent).name);
+    refreshAgentRows(true).catch(() => {});
     refreshAgentActivity().catch(() => {});
+    if (result?.hook) showAgentHook(result.hook, trigger);
   });
+}
+// The webhook address, shown once, like a job key (1.122): a read-only box that selects on focus, Copy, and how to call it.
+function showAgentHook(hook, trigger) {
+  const example = `curl -X POST ${hook.url} -H 'content-type: application/json' -d '{"id":"optional-unique-id","note":"what happened"}'`;
+  const { element, close } = agentSheet('Webhook address', `<div class="specialist-form">
+    <p class="specialist-note">This is the only time the address is shown. Anyone on this server who has it can start the assignment.</p>
+    <label class="voice-field">Address<textarea rows="3" readonly spellcheck="false" data-hook-url>${esc(hook.url)}</textarea></label>
+    <div class="specialist-actions"><button type="button" class="chip" data-copy="url">Copy address</button></div>
+    <label class="voice-field">Call it from a script on this server<textarea rows="4" readonly spellcheck="false" data-hook-example>${esc(example)}</textarea></label>
+    <div class="specialist-actions"><button type="button" class="chip" data-copy="example">Copy command</button>
+      <button type="button" class="chip primary" data-agent-cancel>Done</button></div></div>`, trigger);
+  const boxes = { url: element.querySelector('[data-hook-url]'), example: element.querySelector('[data-hook-example]') };
+  for (const box of Object.values(boxes)) box.onfocus = () => box.select();
+  element.onclick = async event => {
+    const copy = event.target.closest('[data-copy]');
+    if (copy) {
+      try { await navigator.clipboard.writeText(boxes[copy.dataset.copy].value); toast('Copied'); }
+      catch { boxes[copy.dataset.copy].select(); toast('Select the text and copy it'); }
+    }
+    if (event.target.closest('[data-agent-cancel]')) close();
+  };
+  // Nothing keeps the secret once the sheet leaves the page.
+  new MutationObserver((_, observer) => { if (!element.isConnected) { boxes.url.value = ''; boxes.example.value = ''; observer.disconnect(); } })
+    .observe(document.body, { childList: true, subtree: true });
 }
 
 const liveAgentRun = run => ['working', 'needs_you', 'waiting', 'starting'].includes(run.status);
@@ -612,11 +878,16 @@ function assignmentState(a) {
   };
   if (a.held) return (a.paused ? 'Paused · ' : 'Waiting · ') + (held[a.held] || a.held);
   if (a.paused) return 'Paused';
-  if (a.repeat === 'inbox') return 'Waiting for a matching Inbox Watch entry';
+  const queued = a.queued ? ' · ' + a.queued + ' queued' : '';
+  const waiting = { inbox: 'Waiting for a matching Inbox Watch entry', email: 'Waiting for a matching email',
+    webhook: 'Waiting for its webhook', after: a.afterLabel === null ? 'The assignment it followed was removed' : 'Waiting for the other assignment' };
+  if (waiting[a.repeat]) return waiting[a.repeat] + queued;
   if (a.next) {
-    const repeat = a.repeat === 'daily' ? (a.timeZone ? 'Daily · ' : 'Every 24 hours · ') : '';
+    const repeat = a.repeat === 'schedule' ? (a.scheduleLabel || 'Repeating') + ' · '
+      : a.repeat === 'daily' ? (a.timeZone ? 'Daily · ' : 'Every 24 hours · ') : '';
     return repeat + 'Next ' + agentWhen(a.next, a.timeZone) + (a.timeZone ? ' · ' + a.timeZone : '');
   }
+  if (a.repeat === 'schedule') return (a.scheduleLabel ? a.scheduleLabel + ' · ' : '') + 'Ended';
   return a.runs?.length ? 'No next run' : 'Waiting';
 }
 function agentRunRow(run, title = '') {
@@ -630,16 +901,35 @@ function agentRunRow(run, title = '') {
 }
 const specialistButton = (action, label, disabled = false) =>
   `<button type="button" class="chip" data-agent-action="${action}"${disabled ? ' disabled' : ''}>${label}</button>`;
+// What starts an event assignment, in a line under its title.
+function agentTriggerText(item) {
+  if (item.repeat === 'inbox') return (agentInboxKinds[item.eventKind] || 'Inbox Watch') + ' titled with “' + item.eventMatch + '”';
+  if (item.repeat === 'webhook') return 'When its webhook is called';
+  if (item.repeat === 'after') return item.afterLabel
+    ? 'After ' + item.afterLabel + ({ done: ' finishes', failed: ' fails', any: ' finishes or fails' })[item.afterOutcome || 'done'] : '';
+  if (item.repeat !== 'email' || !item.mail) return '';
+  const quoted = list => list.map(v => '“' + v + '”').join(' or ');
+  const mail = item.mail, parts = [];
+  if (mail.from?.length) parts.push('from ' + quoted(mail.from));
+  if (mail.to?.length) parts.push('to ' + quoted(mail.to));
+  if (mail.subject?.length) parts.push('subject has ' + quoted(mail.subject));
+  if (mail.body?.length) parts.push('mentions ' + quoted(mail.body));
+  if (mail.label?.length) parts.push('labelled ' + quoted(mail.label));
+  if (mail.attachment) parts.push('with an attachment');
+  if (mail.sent) parts.push('including mail you sent');
+  return 'Email ' + parts.join(' · ');
+}
 function agentAssignmentRow(item, profile) {
   const latest = item.runs[0], running = item.runs.some(liveAgentRun);
   const property = item.property ? `<p class="specialist-note">${esc(item.property)}</p>` : '';
-  const rule = item.repeat === 'inbox'
-    ? `<p class="specialist-note">${esc(agentInboxKinds[item.eventKind] || 'Inbox Watch')} titled with “${esc(item.eventMatch)}”</p>` : '';
+  const ruleText = agentTriggerText(item);
+  const rule = ruleText ? `<p class="specialist-note">${esc(ruleText)}</p>` : '';
+  const repeats = ['daily', 'schedule', 'inbox', 'email', 'webhook', 'after'].includes(item.repeat);
   const controls = profile.archived ? '' : [
     specialistButton('run', 'Run now', item.paused || running),
-    item.next || item.repeat === 'daily' || item.repeat === 'inbox' || item.paused
-      ? specialistButton(item.paused ? 'resume' : 'pause', item.paused ? 'Resume' : 'Pause') : '',
-    item.repeat === 'once' || item.repeat === 'daily' ? specialistButton('reschedule', 'Reschedule') : '',
+    item.next || repeats || item.paused ? specialistButton(item.paused ? 'resume' : 'pause', item.paused ? 'Resume' : 'Pause') : '',
+    specialistButton('edit', 'Edit'),
+    item.repeat === 'webhook' ? specialistButton('rotate-hook', 'New webhook address') : '',
   ].join('');
   return `<li class="specialist-assignment" data-agent-item="${esc(item.id)}">
     <h3>${esc(agentTaskName(item))}</h3>${property}${rule}
@@ -680,20 +970,6 @@ function paintAgentRows(element, { profile, assignments, chats }, view, updateFo
   element.innerHTML = html;
   if (item && action) element.querySelector(`[data-agent-item="${CSS.escape(item)}"] [data-agent-action="${action}"]:not([disabled])`)?.focus({ preventScroll: true });
 }
-function rescheduleAgentAssignment(item, profile, trigger) {
-  const { element, close } = agentSheet('Reschedule assignment', `<form class="specialist-form">
-    ${agentTimeFields(item)}${agentPermissions(item.approvalMode, profile.approvalMode, 'Agent setting')}
-    ${agentFormActions('Save schedule', true)}</form>`, trigger);
-  const form = element.querySelector('form');
-  form.querySelector('[data-agent-cancel]').onclick = close;
-  bindAgentForm(form, async values => {
-    await agentPost(profile.id, '/assignments/' + encodeURIComponent(item.id), { ...values, action: 'reschedule' });
-    if (!element.isConnected) return;
-    close();
-    toast('Schedule saved');
-    await refreshAgentRows(true);
-  });
-}
 function bindAgentAssignments(element, profile) {
   element.onclick = async event => {
     const button = event.target.closest('[data-agent-action]');
@@ -702,7 +978,14 @@ function bindAgentAssignments(element, profile) {
     const item = element.agentData.assignments.find(a => a.id === id);
     const action = button.dataset.agentAction;
     if (!item) return;
-    if (action === 'reschedule') return rescheduleAgentAssignment(item, profile, button);
+    if (action === 'edit') return openAgentAssignment(item, null, button, { item, profile }).catch(error => toast(error.message));
+    if (action === 'rotate-hook') return confirmSheet('Make a new webhook address?',
+      'The current address stops working at once. Update every script or service that calls it with the new one.', 'Make a new address', async () => {
+        try {
+          const result = await agentPost(profile.id, '/assignments/' + encodeURIComponent(id), { action });
+          showAgentHook(result.hook, button);
+        } catch (error) { toast(error.message); }
+      });
     button.disabled = true;
     try {
       await agentPost(profile.id, '/assignments/' + encodeURIComponent(id), { action });

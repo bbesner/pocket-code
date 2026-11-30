@@ -206,6 +206,19 @@ class PocketPush(Delivery):
             except (json.JSONDecodeError, IndexError):
                 return {}
 
+    # ---- Pocket 1.131+: email triggers for agent assignments
+    def mail_rules(self) -> int:
+        """How many agent email rules are active. 0 on an older Pocket, which has no such command."""
+        if not self.inbox:
+            return 0
+        r = self._node("pocket-inbox.mjs", ["mail-rules", "--json"])
+        return int((self._json(r, "pocket-inbox mail-rules") or {}).get("active", 0) or 0)
+
+    def forward_mail(self, messages: list[dict]) -> int:
+        """Hand new messages to Pocket, which matches them against the rules and keeps only the matches."""
+        r = self._node("pocket-inbox.mjs", ["mail", "--file", "-", "--json"], stdin=json.dumps({"messages": messages}))
+        return int((self._json(r, "pocket-inbox mail") or {}).get("matched", 0) or 0)
+
     # ---- Pocket 1.69+: the Inbox library
     def _add(self, kind: str, title: str, text: str, *, priority: str = "normal", story: str = "", url: str | None = None,
              gmail: str | None = None, doc: str | None = None, dedupe: str | None = None, items: list[dict] | None = None,

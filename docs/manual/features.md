@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.3
+checked: 1.131.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
 -->
 # Feature reference
@@ -649,4 +649,4 @@ Pocket sets two variables for the agents it starts: `POCKET_SESSION_ID` (the con
 
 **Vault.** The encrypted store of credentials that agents use by name.
 
-With [Pocket Agents](agents.md) enabled, each specialist has its own workspace, chat, assignments and history. Agents run scheduled work independently of an open chat.
+With [Pocket Agents](agents.md) enabled, each specialist has its own workspace, chat, assignments and history. Agents run work independently of an open chat: on any repeating schedule, when a matching email arrives, when another assignment finishes, or when a script on this server calls the assignment's webhook.

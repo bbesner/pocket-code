@@ -4,11 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { ENGINE_IDS } from './engines.mjs';
 import { KINDS as INBOX_KINDS, LIMITS as INBOX_LIMITS } from './inbox.mjs';
 import { atomicWrite } from './usage.mjs';
+import { DAY, localClock, wallDateTime, wallInstant, cleanSchedule, nextRun } from './schedule.mjs';
 
 export const SAM = 'sam-seo';
 const STORE_VERSION = 1;
 const AGENT_ID = /^(?:sam-seo|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
-const DAY = 86_400_000;
 const ASSIGNMENT_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:?\d{2})?$/;
 export const initialProfile = {
   id: SAM,
@@ -55,31 +55,17 @@ export function cleanProfile(input = {}, id) {
   return profile;
 }
 
-function localClock(timeZone) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
-  });
-}
-
-function wallDateTime(clock, at) {
-  const parts = Object.fromEntries(clock.formatToParts(at).map(p => [p.type, p.value]));
-  return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond}`;
-}
-
-function wallInstant(clock, local) {
-  // Look at both offsets across a clock change. Use the earlier repeated time or, for a skipped time, move it forward by the gap.
-  const wall = Date.parse(`${local}Z`);
-  const candidates = [-DAY, DAY].map(delta => {
-    const sample = wall + delta;
-    return wall - (Date.parse(`${wallDateTime(clock, sample)}Z`) - sample);
-  }).sort((a, b) => a - b);
-  return candidates.find(at => wallDateTime(clock, at) >= local);
-}
-
+// 1.131: `schedule` repeats on any calendar rule or interval; events start a run when something happens:
+// an Inbox Watch entry, an email that matches a rule, a call to the assignment's webhook, or another assignment finishing.
+export const TIMED = ['now', 'once', 'daily', 'schedule'];
+export const EVENTS = ['inbox', 'email', 'webhook', 'after'];
+export const MAIL_FIELDS = ['from', 'to', 'subject', 'body', 'label'];
+export const AFTER_OUTCOMES = ['done', 'failed', 'any'];
+export const PENDING_MAX = 50;
+export const RECEIPTS_KEEP = 1000;
 export function assignmentTiming(input, now = Date.now()) {
   const { repeat } = input;
-  if (!['now', 'once', 'daily', 'inbox'].includes(repeat)) throw Error('Choose run now, once, daily, or an Inbox Watch event.');
+  if (![...TIMED, ...EVENTS].includes(repeat)) throw Error('Choose when the assignment runs.');
   const timeZone = trimmed(input.timeZone) || 'UTC';
   let clock;
   try {
@@ -88,7 +74,7 @@ export function assignmentTiming(input, now = Date.now()) {
   } catch {
     throw Error('Choose a valid time zone.');
   }
-  if (repeat === 'now' || repeat === 'inbox')
+  if (repeat === 'now' || EVENTS.includes(repeat))
     return { repeat, timeZone, next: repeat === 'now' ? new Date(now).toISOString() : null };
 
   const match = ASSIGNMENT_TIME.exec(trimmed(input.next));
@@ -99,6 +85,10 @@ export function assignmentTiming(input, now = Date.now()) {
   if (!Number.isFinite(wall) || new Date(wall).toISOString() !== `${local}Z`) throw Error('Choose a valid start time.');
   const due = offset ? Date.parse(local + offset) : wallInstant(clock, local);
   if (!Number.isFinite(due) || due < now - 60_000) throw Error('Choose a future start time.');
+  if (repeat === 'schedule') {
+    const schedule = cleanSchedule(input, { anchor: due, timeZone });
+    return { repeat, timeZone, schedule, next: new Date(nextRun(schedule, due - 1, timeZone)).toISOString() };
+  }
   return {
     repeat,
     timeZone,
@@ -147,6 +137,14 @@ export function newAssignment(input, now = Date.now()) {
   }
 
   const timing = assignmentTiming(input, now);
+  if (timing.repeat === 'email') fields = { ...fields, mail: cleanMailRule(input) };
+  if (timing.repeat === 'after') {
+    const afterAgent = trimmed(input.afterAgent), afterAssignment = trimmed(input.afterAssignment);
+    const afterOutcome = trimmed(input.afterOutcome) || 'done';
+    if (!AGENT_ID.test(afterAgent) || !/^[0-9a-f-]{36}$/.test(afterAssignment)) throw Error('Choose the assignment to follow.');
+    if (!AFTER_OUTCOMES.includes(afterOutcome)) throw Error('Choose when to follow: finished, failed or either.');
+    fields = { ...fields, afterAgent, afterAssignment, afterOutcome };
+  }
   if (timing.repeat === 'inbox') {
     const { eventKind } = input;
     const eventMatch = trimmed(input.eventMatch);
@@ -166,7 +164,56 @@ export function newAssignment(input, now = Date.now()) {
   };
 }
 
-export function advance(next, repeat, now, timeZone, wallTime) {
+const listOf = value => (Array.isArray(value) ? value : String(value ?? '').split(','))
+  .map(v => String(v).trim()).filter(Boolean);
+// An email rule: each field lists alternatives (any one may match); every filled field must match.
+export function cleanMailRule(input) {
+  const rule = {};
+  for (const key of MAIL_FIELDS) {
+    const name = 'mail' + key[0].toUpperCase() + key.slice(1);
+    const raw = input.mail?.[key] ?? input[name];
+    const values = [...new Set(listOf(raw))];
+    if (values.length > 20 || values.some(v => v.length > 200)) throw Error('Each email rule field takes up to 20 entries of 200 characters.');
+    if (values.length) rule[key] = values;
+  }
+  const attachment = input.mail?.attachment ?? input.mailAttachment;
+  if (attachment === true || attachment === 'yes' || attachment === 'on') rule.attachment = true;
+  const sent = input.mail?.sent ?? input.mailSent;
+  if (sent === true || sent === 'yes' || sent === 'on') rule.sent = true;
+  if (!MAIL_FIELDS.some(k => rule[k]) && !rule.attachment) throw Error('Enter at least one thing the email must contain, such as a sender or subject words.');
+  return rule;
+}
+// message: { from, to, subject, body, labels: [], attachments: [] }. Matching ignores case.
+export function mailMatches(rule, message) {
+  const has = (text, needles) => needles.some(n => String(text || '').toLowerCase().includes(n.toLowerCase()));
+  const labels = (message.labels || []).map(l => String(l).toLowerCase());
+  if (!rule.sent && (labels.includes('sent') || message.fromOwner)) return false;
+  if (rule.from && !has(message.from, rule.from)) return false;
+  if (rule.to && !has(message.to, rule.to)) return false;
+  if (rule.subject && !has(message.subject, rule.subject)) return false;
+  if (rule.body && !has(`${message.subject || ''}\n${message.body || ''}`, rule.body)) return false;
+  if (rule.label && !rule.label.some(l => labels.includes(l.toLowerCase()))) return false;
+  if (rule.attachment && !(message.attachments || []).length) return false;
+  return true;
+}
+// Queue one event on an assignment unless it was seen before. Returns 'queued', 'duplicate' or 'full'.
+export function queueEvent(assignment, event) {
+  assignment.eventReceipts ||= [];
+  if (assignment.eventReceipts.includes(event.id)) return 'duplicate';
+  assignment.pendingEvents ||= [];
+  if (assignment.pendingEvents.length >= PENDING_MAX) return 'full';
+  assignment.eventReceipts.push(event.id);
+  if (assignment.eventReceipts.length > RECEIPTS_KEEP) assignment.eventReceipts.splice(0, assignment.eventReceipts.length - RECEIPTS_KEEP);
+  assignment.pendingEvents.push(event);
+  return 'queued';
+}
+
+export function advance(next, repeat, now, timeZone, wallTime, schedule) {
+  if (repeat === 'schedule') {
+    if (!schedule) return null;
+    const at = nextRun(schedule, Math.max(now, Date.parse(next)), timeZone);
+    return at === null ? null : new Date(at).toISOString();
+  }
   if (repeat !== 'daily') return null;
   const due = Date.parse(next);
   if (!timeZone) return new Date(due + Math.max(1, Math.floor((now - due) / DAY) + 1) * DAY).toISOString();

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.0
+checked: 1.131.0
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -479,6 +479,10 @@ A check judges up to 20 threads; a burst waits in a backlog and is spread over t
 fails, the batch stays in the backlog and is judged afresh next time. Pocket stops a run of its own watcher that takes more
 than 30 minutes, with any judge or mail read it started. A check still running when Pocket restarts (an update) finishes on its own, logging to `monitor.log`;
 the next check waits for it.
+
+### Email triggers
+
+An agent assignment can start [when an email arrives](agents.md#when-it-runs). While at least one such assignment exists, each live check sends the new messages it reads (sender, recipients, subject, the first 4,000 characters of text, labels and attachment names) to Pocket on this server, and Pocket matches them against the rules. Only mail from the last two days that is not spam or trash is sent. With no rules, nothing is sent. When Pocket can't take the messages, as while it restarts, the watcher keeps up to 500 of them and sends them with the next check. Email triggers follow the watcher's schedule, so a run can start up to one check interval after the mail arrives.
 
 ### Where data lives
 

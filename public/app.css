@@ -2715,6 +2715,15 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .specialist-form .specialist-schedule { border: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
 .specialist-form .specialist-schedule[hidden] { display: none; }
 .specialist-schedule .specialist-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+/* 1.131: repeating schedules. A list of times, each with its Remove chip, and the Inbox Watch weekday chips. */
+.agent-times { display: grid; gap: 8px; }
+.agent-time { display: grid; grid-template-columns: minmax(0, 14rem) auto; align-items: end; gap: 8px; }
+.agent-time .voice-field { margin: 0; }
+.specialist-form .agent-time .chip { width: auto; justify-self: start; }
+.specialist-form .agent-add-time { justify-self: start; width: auto; }
+.specialist-form .watch-days { margin: 0; }
+.agent-preview { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+.specialist-schedule .specialist-note { text-wrap: pretty; }
 .specialist-details summary:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
 .specialist-list .agent-launch-row { display: flex; align-items: center; }
 .agent-launch-row .icon {

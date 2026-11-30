@@ -22,6 +22,8 @@
 //   pocket-inbox watch set (--file <path|-> | --every <min> | --pause | --resume) [--source <name>]   change them (only when the user asks)
 //   pocket-inbox watch reset [--source <name>]                                               back to the watcher's config file
 //   pocket-inbox check [--source <name>] [--json]                                            check mail now (1.75): the watcher takes it up within a minute
+//   pocket-inbox mail-rules [--json]                                                         1.131: how many agent email rules are active (the watcher forwards mail only when there are some)
+//   pocket-inbox mail --file <path|->                                                         1.131: new messages as JSON {messages:[{id, thread, from, to, subject, body, labels, attachments, at, gmail}]}; prints how many matched
 // Exit codes: 2 when Pocket is not running here or refused the token, 1 on any other error.
 // Environment: POCKET_DATA_DIR and PORT as for the server (the server's .env is read for both); POCKET_URL overrides.
 import fs from 'node:fs';
@@ -47,7 +49,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 const [cmd, ...rest] = opts._;
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
-if (!cmd || cmd === 'help' || argv.includes('--help')) { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 23).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (!cmd || cmd === 'help' || argv.includes('--help')) { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 25).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 
 let token = '';
 try { token = fs.readFileSync(path.join(dataDir, 'cli-token'), 'utf8').trim(); } catch { die(`Pocket Code is not running here (no cli-token in ${dataDir}).`, 2); }
@@ -159,6 +161,16 @@ switch (cmd) {
     if (!rest.length) die('ack needs one or more entry ids');
     const r = await call('/api/inbox/ack', { ids: rest });
     out(r, `acked ${r.acked}`); break;
+  }
+  case 'mail-rules': {
+    const r = await call('/api/inbox/mail-rules');
+    out(r, String(r.active)); break;
+  }
+  case 'mail': {
+    let body;
+    try { body = JSON.parse(!opts.file || opts.file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(opts.file, 'utf8')); } catch (e) { die(`Could not read the messages: ${e.message}`); }
+    const r = await call('/api/inbox/mail', Array.isArray(body) ? { messages: body } : body);
+    out(r, `matched=${r.matched}`); break;
   }
   case 'seen': {
     let profile;

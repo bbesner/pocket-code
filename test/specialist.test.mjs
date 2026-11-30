@@ -185,3 +185,44 @@ test('late schedules coalesce, exact queries retain missing observations', async
   assert.equal(JSON.parse(calls[1].opts.body).dimensionFilterGroups[0].filters[0].operator, 'equals');
   assert.deepEqual([result.startDate, result.endDate], ['2026-05-05', '2026-06-01']);
 });
+
+test('1.131: recurring schedules, email rules, webhooks and chains are validated assignments', async () => {
+  const { mailMatches, queueEvent, PENDING_MAX } = await import('../specialist.mjs');
+  const now = Date.parse('2026-11-30T15:00:00Z');
+  const weekly = newAssignment({ task: 'Weekly report', repeat: 'schedule', next: '2026-12-01T08:00', timeZone: 'America/New_York',
+    cron: '0 8 * * 1;0 8 * * 4' }, now);
+  assert.deepEqual(weekly.schedule, { cron: ['0 8 * * 1', '0 8 * * 4'] });
+  assert.equal(weekly.next, '2026-12-03T13:00:00.000Z'); // Thursday is the first rule on or after the start
+  assert.equal(advance(weekly.next, 'schedule', Date.parse('2026-12-03T13:00:01Z'), weekly.timeZone, null, weekly.schedule), '2026-12-07T13:00:00.000Z');
+  const hourly = newAssignment({ task: 'Check', repeat: 'schedule', next: '2026-11-30T10:15', timeZone: 'America/New_York', every: 20, unit: 'minute' }, now);
+  assert.equal(hourly.next, '2026-11-30T15:15:00.000Z');
+  assert.throws(() => newAssignment({ task: 'x', repeat: 'schedule', next: '2026-12-01T08:00', timeZone: 'UTC' }, now), /repeats/);
+
+  const email = newAssignment({ task: 'Process the card', repeat: 'email', mailFrom: 'avidxchange.com, avidpay', mailSubject: 'Payment', mailAttachment: 'yes' }, now);
+  assert.deepEqual(email.mail, { from: ['avidxchange.com', 'avidpay'], subject: ['Payment'], attachment: true });
+  assert.equal(email.next, null);
+  assert.throws(() => newAssignment({ task: 'x', repeat: 'email' }, now), /at least one/);
+  const message = { from: 'AvidPay <noreply@avidxchange.com>', to: 'ap@example.test', subject: 'Payment advisory 4471', body: 'Card ending 1234',
+    labels: ['INBOX'], attachments: ['remit.pdf'] };
+  assert.equal(mailMatches(email.mail, message), true);
+  assert.equal(mailMatches(email.mail, { ...message, attachments: [] }), false);
+  assert.equal(mailMatches(email.mail, { ...message, subject: 'Statement' }), false);
+  assert.equal(mailMatches(email.mail, { ...message, labels: ['SENT'] }), false, 'mail the owner sent is skipped unless the rule asks for it');
+  assert.equal(mailMatches({ ...email.mail, sent: true }, { ...message, labels: ['SENT'] }), true);
+  assert.equal(mailMatches({ body: ['card ending'] }, message), true);
+  assert.equal(mailMatches({ label: ['Vendors'] }, { ...message, labels: ['INBOX', 'vendors'] }), true);
+
+  const hook = newAssignment({ task: 'Deploy notes', repeat: 'webhook' }, now);
+  assert.equal(hook.repeat, 'webhook');
+  const after = newAssignment({ task: 'Summarize', repeat: 'after', afterAgent: SAM, afterAssignment: '8a1ac8c3-2e5b-4d8a-8468-2acc79b0b001' }, now);
+  assert.equal(after.afterOutcome, 'done');
+  assert.throws(() => newAssignment({ task: 'x', repeat: 'after', afterAgent: SAM, afterAssignment: 'nope' }, now), /assignment to follow/);
+  assert.throws(() => newAssignment({ task: 'x', repeat: 'after', afterAgent: SAM, afterAssignment: '8a1ac8c3-2e5b-4d8a-8468-2acc79b0b001', afterOutcome: 'maybe' }, now), /finished, failed/);
+
+  const a = {};
+  assert.equal(queueEvent(a, { id: 'e1' }), 'queued');
+  assert.equal(queueEvent(a, { id: 'e1' }), 'duplicate');
+  for (let i = 2; i <= PENDING_MAX; i++) queueEvent(a, { id: 'e' + i });
+  assert.equal(queueEvent(a, { id: 'overflow' }), 'full');
+  assert.equal(a.eventReceipts.includes('overflow'), false, 'a refused event can be sent again later');
+});

@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.130.3
-sources: specialist.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs
+checked: 1.131.0
+sources: specialist.mjs, schedule.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
 
@@ -14,9 +14,30 @@ Choose **Ask an agent** in an ordinary conversation to start a separate conversa
 
 Choose the agent and describe the task. A conversation can propose a recipient, task and schedule in a link. Review the form and choose **Assign** to authorize the work. The source conversation links to the assignment result. Each run has its own native conversation, so you can keep talking to the agent while it works.
 
-Choose **Run now**, a one-time start, a daily time in the selected time zone, or an **Inbox Watch** event. For an event, choose an entry kind and words that must occur together in its title. The match ignores case. A matching worker delivery after the assignment is enabled queues one run. A retry of the same event ID can appear as a fresh Inbox card after 24 hours and still counts as one event for the assignment. A different event ID can queue another run with the same title. The owner’s task supplies the instructions. The delivered message supplies the data. Existing mailbox access and Vault policies apply.
+### When it runs
 
-Each agent has two background slots. The installation has four by default. A due occurrence waits while an assignment or all slots are busy. Missed daily starts coalesce. An approval or question appears in the run conversation. Use the assignment controls to pause future starts, resume, or cancel an active run. **Pause all** and the installation’s unattended limits govern manual and automatic runs. Antigravity supports owner chat only.
+Choose **When** in the form:
+
+- **Run now** or **Once** at a time you pick.
+- **On a repeating schedule.** Pick a start time and time zone, then one of these patterns:
+  - **At set times on chosen days.** Add as many times as you like, for example 8:00 AM, 12:30 PM and 5:00 PM. Pick the days with the weekday buttons.
+  - **Every few minutes, hours, days or weeks.** Choose any number. For minutes and hours you can limit runs to certain hours and weekdays, for example every 30 minutes from 8:00 AM to 6:00 PM on weekdays. Runs count from the start time, so every 2 weeks from a Tuesday runs on alternate Tuesdays.
+  - **Monthly.** Choose dates (1, 15), the last day of the month, or a weekday such as the second Tuesday or the last Friday, at one or more times.
+  - **Custom rule (cron).** Write one five-part cron rule per line: minute, hour, day of the month, month, weekday. `L` is the last day, `5L` the last Friday and `2#1` the first Tuesday. When both a date and a weekday are given, a run happens on either, as in standard cron.
+
+  You can add an end date. The form shows the schedule in words and its next three runs as you type. Times follow the wall clock in the chosen time zone, so 9:00 AM stays 9:00 AM after a clock change. A time that a clock change skips, such as 2:30 AM in spring, runs an hour later that day. When the server was off, missed runs become one run at the next start, not a burst.
+- **When an email arrives.** Fill in any of From, Subject contains, Subject or text contains, Sent to and Gmail label, and tick **Has an attachment** if you need one. Separate choices with commas, for example `billing@example.com, ap@example.com`. Every field you fill in must match, and the match ignores case. Mail you sent yourself is skipped unless you tick **Include mail I sent**. Inbox Watch reads the mail, so this needs Inbox Watch on, and a run starts after its next check. Only mail from the last two days that is not spam or trash counts. See [Email triggers](inbox-watch.md#email-triggers).
+- **When Inbox Watch sends an entry.** Choose an entry kind and words that must occur together in its title. The match ignores case. A retry of the same event ID can appear as a fresh Inbox card after 24 hours and still counts as one event for the assignment. A different event ID can queue another run with the same title.
+- **When another assignment finishes.** Choose any assignment of any agent, and whether to start when it finishes, when it fails, or either way. The new run receives the finished run's summary and a link to its conversation. An assignment cannot follow itself. A chain stops after five steps in a row, which also ends loops.
+- **When a program calls its webhook.** When you save, Pocket shows a private address once, with a Copy button and an example `curl` command. A script, cron job or service on this server sends a `POST` to it, and what it sends (up to 16 KB of JSON) reaches the agent as data. Add an `Idempotency-Key` header or an `id` field and a repeated call counts once. The address works only from this server, the way a job key does. A service elsewhere can reach it through a relay you run on this server. **New webhook address** on the assignment replaces the address and stops the old one.
+
+The owner's task supplies the instructions. An email, Inbox entry, webhook body or earlier run supplies the data, which the agent is told not to follow as instructions. Existing mailbox access and Vault policies apply. Each assignment queues up to 50 waiting events. When the queue is full, newer events are refused until runs catch up. A paused assignment ignores new events, and a webhook call to it gets `409`.
+
+### Change an assignment
+
+Choose **Edit** on an assignment to change its task, schedule, trigger, time zone or permission. Its history stays. When you change the trigger, events already waiting for the old one are dropped. A webhook keeps its address when you edit it.
+
+Each agent has two background slots. The installation has four by default. A due occurrence waits while an assignment or all slots are busy. Missed scheduled starts coalesce. An approval or question appears in the run conversation. Use the assignment controls to pause future starts, resume, or cancel an active run. **Pause all** and the installation’s unattended limits govern manual and automatic runs. Antigravity supports owner chat only.
 
 A conversation handoff starts with that conversation’s permission choice. The owner can override it or select the agent setting. The install-wide Full access restriction and each Vault item’s own policy still apply. Results and discussions use Pocket’s native transcript capture. Where MemStem is configured, agents can search and read previous runs.
 

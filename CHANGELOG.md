@@ -3,6 +3,26 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.131.0] — Unreleased · build 250
+
+- **Agent assignments repeat on any schedule.** Choose *On a repeating schedule* and pick a pattern: set times on chosen
+  days (any number of times a day), every N minutes, hours, days or weeks (minutes and hours can be limited to working
+  hours and weekdays), monthly by date, the last day or an ordinal weekday (second Tuesday, last Friday), or custom cron
+  rules, one per line, with `L`, `5L` and `2#1`. An optional end date stops it. Times are wall-clock in the chosen time
+  zone across clock changes, and missed runs coalesce. The form previews the schedule in words and its next three runs.
+- **Assignments start from events.** *When an email arrives* matches new mail by sender, subject, text, recipient, Gmail
+  label and attachment, with comma-separated alternatives; Inbox Watch forwards new mail to Pocket only while such a rule
+  exists, and keeps up to 500 messages for the next check when Pocket can't take them. *When another assignment
+  finishes* starts on done, failed or either, passing the run's summary and conversation; chains stop after five steps.
+  *When a program calls its webhook* gives a private, loopback-only address shown once (stored hashed, replaceable with
+  **New webhook address**), with idempotency keys, a 16 KB body limit and a 50-event queue. Event data reaches the agent
+  as untrusted data, never as instructions.
+- **Edit** on an assignment changes its task, schedule, trigger, time zone or permission and replaces Reschedule. Rows say
+  what starts each assignment and how many events are queued.
+- Assignment links an agent proposes can carry a schedule (`cron`, or `every`/`unit` with `hoursFrom`, `hoursTo`, `days`,
+  `until`), an email rule (`mail*`) or a chain (`after*`). `pocket-inbox mail-rules` and `pocket-inbox mail` are the
+  watcher's side of email triggers.
+
 ## [1.130.3] — 2026-11-29 · build 249
 
 - Select an agent to chat beside your work. When a pane won’t fit, Pocket opens a new browser tab. You can open a separate tab from the roster or make it your default in Settings → Agents.

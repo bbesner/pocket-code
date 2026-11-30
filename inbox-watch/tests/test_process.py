@@ -702,6 +702,96 @@ def test_a_closed_output_pipe_does_not_end_the_run():
     with_run_fakes(check)
 
 
+# 1.131: email triggers. The watcher forwards new mail to Pocket, which matches it against the owner's rules.
+def raw_message(mid, tid, age_s=60, labels=("INBOX",), filename=None):
+    payload = {"mimeType": "text/plain", "headers": [{"name": "From", "value": "Billing <billing@example.com>"},
+               {"name": "To", "value": "alex@example.com"}, {"name": "Subject", "value": f"Invoice {mid}"}],
+               "body": {"data": "SW52b2ljZSBhdHRhY2hlZC4="}}  # "Invoice attached."
+    if filename:
+        payload = {"mimeType": "multipart/mixed", "headers": payload["headers"], "parts": [
+            {"mimeType": "text/plain", "body": {"data": "SW52b2ljZSBhdHRhY2hlZC4="}},
+            {"mimeType": "application/pdf", "filename": filename, "body": {"attachmentId": "x"}}]}
+    return {"id": mid, "threadId": tid, "internalDate": str(int((NOW - age_s) * 1000)), "labelIds": list(labels), "payload": payload}
+
+
+class MailGmail:
+    def __init__(self, threads):
+        self.threads = threads
+
+    def thread_raw(self, tid):
+        return self.threads[tid]
+
+
+class MailArchive(FakeArchive):
+    def __init__(self, known=()):
+        self.ids = set(known)
+
+    def known(self, ids):
+        return {i for i in ids if i in self.ids}
+
+    def add(self, rows):
+        self.ids |= {r["message_id"] for r in rows}
+
+
+class MailPocket(FakePocket):
+    def __init__(self, rules=1, fail=False):
+        super().__init__()
+        self.rules, self.fail, self.forwarded = rules, fail, []
+
+    def inbox_open(self):
+        return []
+
+    def mail_rules(self):
+        return self.rules
+
+    def forward_mail(self, messages):
+        if self.fail:
+            raise RuntimeError("Pocket is restarting")
+        self.forwarded.append(messages)
+        return len(messages)
+
+
+def mail_run(store, gmail, archive):
+    saved = {k: getattr(E, k) for k in ("decide", "in_quiet_hours", "group_bundles")}
+    try:
+        E.decide = lambda store, archive, gmail, batch, until, related=None: []
+        E.in_quiet_hours = lambda *a: False
+        E.group_bundles = lambda bundles, related: [[b] for b in bundles]
+        return E.process(store, archive, gmail, 1, list(gmail.threads), int(NOW) + 60, False, fetch_live=True)
+    finally:
+        for k, v in saved.items():
+            setattr(E, k, v)
+
+
+def test_new_mail_goes_to_pocket_once_and_waits_when_pocket_cannot_take_it():
+    store, _ = setup()
+    gmail = MailGmail({A: [raw_message("old", A, age_s=3 * 86400), raw_message("seen", A), raw_message("new", A, filename="inv-7.pdf")],
+                       B: [raw_message("junk", B, labels=("SPAM",))]})
+    pocket = MailPocket(fail=True)
+    E.DELIVERIES = [pocket]
+    mail_run(store, gmail, MailArchive(known={"seen"}))
+    pending = json.loads(store.get("mail_forward_pending"))
+    assert [m["id"] for m in pending] == ["new"], pending
+    m = pending[0]
+    assert m["from"] == "Billing <billing@example.com>" and m["subject"] == "Invoice new" and m["attachments"] == ["inv-7.pdf"], m
+    assert "Invoice attached." in m["body"] and not m["fromOwner"] and m["gmail"].endswith(A), m
+
+    # Pocket is back and the owner has since removed every rule: the kept message still goes, once.
+    pocket.fail, pocket.rules = False, 0
+    mail_run(store, MailGmail({}), MailArchive())
+    assert [[x["id"] for x in batch] for batch in pocket.forwarded] == [["new"]], pocket.forwarded
+    assert store.get("mail_forward_pending") == "[]"
+    mail_run(store, gmail, MailArchive(known={"old", "seen", "new", "junk"}))
+    assert len(pocket.forwarded) == 1, pocket.forwarded
+
+
+def test_no_rules_means_no_mail_leaves_the_watcher():
+    store, _ = setup()
+    pocket = MailPocket(rules=0)
+    E.DELIVERIES = [pocket]
+    mail_run(store, MailGmail({A: [raw_message("new", A)]}), MailArchive())
+    assert pocket.forwarded == [] and store.get("mail_forward_pending", "[]") == "[]"
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

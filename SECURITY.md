@@ -334,6 +334,15 @@ instruction, folder and access, as often as the key's limits allow, and an agent
 user is such a program (first plain warning above). Keep the key folder out of the folders agents work in, and choose
 **Full access** only for a folder where a mistake is cheap.
 
+## Agent triggers (1.131)
+
+Pocket Agents assignments can start on a schedule, from an email, from another assignment or from a webhook. Each run uses the owner's task as its instructions. The email, webhook body or earlier run's summary goes into the run's brief as JSON marked as untrusted data, and the run has the assignment's own permission.
+
+- **Webhook address.** `POST /api/agent-hooks/<secret>` answers only a direct loopback connection with none of the proxy headers job keys refuse (403 `not_local` otherwise), so the Cloudflare tunnel can't reach it. The secret is 24 random bytes, stored only as a SHA-256 hash and compared in constant time. The owner sees it once. **New webhook address** replaces it. More than 20 unknown addresses in 60 seconds get 429. Bodies are limited to 16 KB. A paused assignment answers 409. A full queue (50 waiting events) answers 429. An `Idempotency-Key` or `id` that was already received counts once.
+- **Email.** Pocket reads no mail itself. Inbox Watch sends new messages to `POST /api/inbox/mail` with the CLI token on loopback, only while an email rule exists, and Pocket does the matching. Mail the owner sent is skipped unless a rule asks for it, so an agent that sends mail as the owner doesn't start itself.
+- **Chains.** An assignment can't follow itself, and a chain of runs started by other runs stops after five steps.
+- **What an agent can do.** An agent can propose a schedule or trigger in an assignment link. Nothing starts until the owner reviews the form and chooses **Assign**.
+
 ## Answering action approvals away from the app
 
 Since 1.126.0 the owner can answer an agent's action approval from its notification. It is off on every install until
