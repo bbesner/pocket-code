@@ -82,7 +82,7 @@ switch (cmd) {
     if (!f.name) die('Give the agent a name: --name "April".');
     if (!f.duty) die('Say what the agent is for: --duty "Accounts receivable and collections".');
     const d = await call('/api/specialists/agent/create', f);
-    out(d, `Created ${d.agent.avatar} ${d.agent.name} (${d.agent.id}) with ${ACCESS[d.agent.access] ?? d.agent.access}. It opens at ${d.agent.link}.\nIt runs only when the owner writes to it or taps Assign on an assignment you propose (/#/agents?assign=1&agent=${encodeURIComponent(d.agent.id)}&…).`);
+    out(d, `Created ${d.agent.avatar} ${d.agent.name} (${d.agent.id}) with ${ACCESS[d.agent.access] ?? d.agent.access}. It opens at ${d.agent.link}.\nAssign work from this conversation with pocket-agent prepare, or use the assignment form.`);
     break;
   }
   case 'update': {

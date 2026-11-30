@@ -8,20 +8,22 @@ export function assignmentReply(text) {
 
 // A direct request needs no previous draft. Other triggers use the conversational proposal flow.
 export function directAssignment(text, agents) {
-  const input = text.trim();
-  const form = /^Assign (.+?) (now|by webhook ([a-z][a-z0-9-]{0,63})):\s+([\s\S]+)$/i.exec(input);
-  // Ordinary wording for the same request. The owner's own text supplies the task.
-  const spoken = /^(?:Have|Assign) (.+?) (?:to )?([\s\S]+?) (when (?:a|the) webhook (?:arrives|fires)|now)[.!]?$/i.exec(input);
-  if (!form && !spoken) return null;
-  const name = (form || spoken)[1].toLowerCase();
-  const agent = agents.find(a => !a.archived && [a.id, a.profile.name].some(n => n.toLowerCase() === name));
-  // A general message can also start with "Have" and end with "now".
-  if (!agent && !form) return null;
-  if (!agent) throw Error('Unknown agent in the assignment request.');
-  const task = form ? form[4] : spoken[2];
-  const hook = form ? Boolean(form[3]) : spoken[3].toLowerCase() !== 'now';
-  const vaultName = hook && (form?.[3]?.toLowerCase() || 'assignment-' + fingerprint([agent.id, task]));
-  return [{ agent: agent.id, task, repeat: hook ? 'webhook' : 'now', ...(hook && { vaultName }) }];
+  const prefix = /^(assign|have) +/i.exec(text.trim());
+  if (!prefix) return null;
+  const rest = text.trim().slice(prefix[0].length);
+  // Match a known name first. This also handles spaces in a specialist's name.
+  const choices = agents.filter(a => !a.archived).flatMap(a => [a.id, a.profile.name].map(name => ({ name, agent: a })));
+  const match = choices.sort((a, b) => b.name.length - a.name.length).find(x => rest.toLowerCase().startsWith(x.name.toLowerCase() + ' '));
+  if (!match) return null;
+  const instruction = rest.slice(match.name.length).trim();
+  const form = /^(now|by webhook ([a-z][a-z0-9-]{0,63})):\s+([\s\S]+)$/i.exec(instruction);
+  const ending = / (when (?:a|the) webhook (?:arrives|fires)|now)[.!]?$/i.exec(instruction);
+  if (!form && !ending) return null;
+  const task = form ? form[3] : instruction.slice(0, ending.index).replace(/^to +/i, '').trim();
+  if (!task) return null;
+  const hook = form ? Boolean(form[2]) : ending[1].toLowerCase() !== 'now';
+  const vaultName = hook && (form?.[2]?.toLowerCase() || 'assignment-' + fingerprint([match.agent.id, task]));
+  return [{ agent: match.agent.id, task, repeat: hook ? 'webhook' : 'now', ...(hook && { vaultName }) }];
 }
 
 function fingerprint(value) {
@@ -48,7 +50,7 @@ export function applyAssignments({ store, draft, make, vault, hookUrl, now = Dat
     const agent = store.get(spec.agent);
     if (!agent || agent.archived) throw Error('The agent is unavailable.');
     const prior = spec.reconnect && agent.assignments.find(a => a.id === spec.reconnect);
-    if (spec.reconnect && (!prior || prior.source !== draft.session || prior.repeat !== 'webhook' ||
+    if (spec.reconnect && (!prior || prior.source !== spec.previousSource || prior.repeat !== 'webhook' ||
         prior.task !== spec.task || prior.hookHash !== spec.previousHash)) throw Error('The webhook assignment changed. Prepare its reconnection again.');
     const item = prior ? structuredClone(prior) : make(spec, draft);
     if (!prior) item.id = spec.setupId;

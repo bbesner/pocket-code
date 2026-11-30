@@ -8138,7 +8138,7 @@ app.get('/api/specialists/agent/list', requireBoardAuth, specialistGate, (req, r
 const setupFields = ['agent', 'type', 'task', 'property', 'keywords', 'repeat', 'next', 'timeZone', 'schedule',
   'cron', 'every', 'unit', 'from', 'to', 'hoursFrom', 'hoursTo', 'days', 'until', 'mail', 'mailFrom', 'mailTo', 'mailSubject',
   'mailBody', 'mailLabel', 'mailAttachment', 'eventKind', 'eventMatch', 'afterAgent', 'afterAssignment',
-  'afterOutcome', 'vaultName', 'reconnect'];
+  'afterOutcome', 'vaultName', 'reconnect', 'reconnectTask'];
 function setupItem(spec, draft) {
   const agent = specialistStore.get(spec.agent);
   if (!agent || agent.archived || !takesUnattended(agent.profile.engine || specialistDefaultEngine()))
@@ -8155,16 +8155,23 @@ function prepareChatSetup(session, rows, access, requestId) {
   const specs = rows.map(input => {
     if (!input || typeof input !== 'object') throw Error('Expected an assignment.');
     const spec = Object.fromEntries(setupFields.filter(k => Object.hasOwn(input, k)).map(k => [k, input[k]]));
-    if (spec.reconnect) {
-      const prior = specialistStore.get(spec.agent)?.assignments.find(a => a.id === spec.reconnect);
-      if (!prior || prior.repeat !== 'webhook' || prior.source !== session || reconnects.has(prior.id))
-        throw Error('Choose an existing webhook from this conversation once.');
+    if (spec.reconnect || spec.reconnectTask) {
+      const available = specialistStore.get(spec.agent)?.assignments || [];
+      // Older form links can carry the source of a different conversation. An
+      // exact known task can identify a single webhook; its ID and old hash are
+      // pinned before the owner confirms replacement. Never guess between matches.
+      const matches = spec.reconnectTask ? available.filter(a => a.repeat === 'webhook' && a.task === spec.reconnectTask) : [];
+      const prior = spec.reconnectTask ? (matches.length === 1 ? matches[0] : null) : available.find(a => a.id === spec.reconnect && a.source === session);
+      if (!prior || prior.repeat !== 'webhook' || reconnects.has(prior.id))
+        throw Error('Choose one existing webhook by its original conversation ID or its exact, unique task.');
+      spec.reconnect = prior.id;
+      delete spec.reconnectTask;
       if (access !== 'full' && specialistMode(prior.approvalMode, specialistStore.get(spec.agent).profile.approvalMode) === 'full')
         throw Error('This assignment has more access than the conversation.');
       reconnects.add(prior.id);
       // Reconnection only rotates the address. Preserve the existing instructions, trigger and access.
       if (prior.type !== 'task') throw Error('Choose a task webhook to reconnect.');
-      Object.assign(spec, { repeat: 'webhook', type: 'task', task: prior.task, previousHash: prior.hookHash });
+      Object.assign(spec, { repeat: 'webhook', type: 'task', task: prior.task, previousHash: prior.hookHash, previousSource: prior.source });
     }
     setupItem(spec, { session, access });
     if (spec.repeat === 'webhook') {
@@ -8182,7 +8189,7 @@ app.post('/api/specialists/agent/prepare', requireBoardAuth, specialistGate, (re
   const set = agentCallerTurn(who); if (set.error) return agentCliFail(res, set);
   try {
     const draft = prepareChatSetup(who.sessionId, req.body?.assignments, set.turn.approvalMode === 'full' ? 'full' : 'review');
-    res.json({ reply: 'Assign work ' + draft.code, done: Boolean(draft.done), assignments: draft.specs.map(({ setupId, previousHash, ...publicSpec }) => publicSpec) });
+    res.json({ reply: 'Assign work ' + draft.code, done: Boolean(draft.done), assignments: draft.specs.map(({ setupId, previousHash, previousSource, ...publicSpec }) => publicSpec) });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 async function commitChatSetup(req, session, text) {
@@ -8192,7 +8199,7 @@ async function commitChatSetup(req, session, text) {
     const offers = card?.t === 'choices' ? card.options.map(assignmentReply).filter(Boolean) : [];
     if (offers.length === 1) code = offers[0];
   }
-  const direct = !code && specialistsOn() ? directAssignment(text, specialistStore.state.agents) : null;
+  const direct = !code && specialistsOn() && specialistStore ? directAssignment(text, specialistStore.state.agents) : null;
   if (!code && !direct) return;
   if (req.route?.path !== '/api/session/:id/message' || !req.is('application/json') || req.headers['sec-fetch-site'] === 'cross-site')
     throw Error('Send the assignment from your signed-in conversation.');
@@ -8206,6 +8213,13 @@ async function commitChatSetup(req, session, text) {
   const draft = code ? specialistStore.state.setupDrafts?.find(x => x.session === session && x.code === code)
     : prepareChatSetup(session, direct, access, direct[0].repeat === 'now' ? req.body.clientMessageId || randomUUID() : undefined);
   if (!draft) throw Error('There is no matching assignment proposal in this conversation.');
+  for (const spec of draft.done ? [] : draft.specs) {
+    if (!spec.reconnect || access === 'full') continue;
+    const agent = specialistStore.get(spec.agent);
+    const prior = agent?.assignments.find(a => a.id === spec.reconnect);
+    if (prior && specialistMode(prior.approvalMode, agent.profile.approvalMode) === 'full')
+      throw Error('This assignment has more access than the conversation.');
+  }
   if (!draft.done && draft.access === 'full' && access !== 'full') throw Error('Prepare these assignments with the current conversation access.');
   applyAssignments({ store: specialistStore, draft, make: setupItem, vault: vaultLive() ? vault : null, hookUrl: agentHookUrl });
   if (!draft.done) autoAudit({ action: 'agent', event: 'work-assigned-in-chat', session, count: draft.specs.length });
