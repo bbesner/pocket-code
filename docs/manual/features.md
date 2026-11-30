@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.0
+checked: 1.133.1
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
 -->
 # Feature reference
@@ -127,7 +127,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 
 **What it is.** The box at the bottom of a conversation and of New conversation.
 
-**How it works.** Enter sends on a window 900 px wide or more, and Shift+Enter adds a line; on a phone only the Send button sends. Drafts are saved per conversation in the browser. Attachments (up to 10 files, 30 MB each) are uploaded to `~/pocket-uploads/<year-month>/` and the agent receives their paths. Typing `/` opens a list of commands: the CLI's own (Claude `/compact`, `/context`, `/recap`, `/init`, `/code-review`, `/security-review`, `/simplify`, `/mcp`; Codex `/compact`, `/review`, `/recap`, `/context`), Pocket's (`/btw`, `/branch`, `/handoff`, `/new`, `/model`, `/effort`, `/usage`) and installed skills. When a reply ends by asking you to choose, the options appear as buttons, with a **Recommended** tag. When an agent has finished everything, a green **Complete** card offers to close the conversation. Before a message leaves, Pocket checks it for text that looks like a credential and offers to move it into the Vault. In Assistant mode a **Try harder** button under the latest Claude reply asks for a more careful pass on a stronger model.
+**How it works.** Enter sends on a window 900 px wide or more, and Shift+Enter adds a line; on a phone only the Send button sends. Drafts are saved per conversation in the browser. Attachments (up to 10 files, 30 MB each) are uploaded to `~/pocket-uploads/<year-month>/` and the agent receives their paths. Typing `/` opens a list of commands: the CLI's own (Claude `/compact`, `/context`, `/recap`, `/init`, `/code-review`, `/security-review`, `/simplify`, `/mcp`; Codex `/compact`, `/review`, `/recap`, `/context`), Pocket's (`/btw`, `/branch`, `/handoff`, `/new`, `/model`, `/effort`, `/usage`) and installed skills. When the agent recommends a next step or needs you to choose, it offers reply buttons, with a **Recommended** tag. When an agent has finished everything, a green **Complete** card offers to close the conversation. Before a message leaves, Pocket checks it for text that looks like a credential and offers to move it into the Vault. In Assistant mode a **Try harder** button under the latest Claude reply asks for a more careful pass on a stronger model.
 
 **Where to control it.** Per message in the box. `POCKET_CHOICES=0` stops the suggested-reply and Complete-card instructions. The secret check is **Settings → Features → Vault → Catch secrets in messages** (on by default, Developer mode).
 

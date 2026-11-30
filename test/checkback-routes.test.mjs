@@ -116,6 +116,24 @@ async function ownerSets(s, text, { at = '+1m', note = 'Check the status page', 
   return { id, token, cb };
 }
 
+test('Complete waits for this conversation’s last check-back, even if the agent claims completion', async t => {
+  const s = await boot(t, 19035);
+  await s.turnOn();
+  const id = await s.start('claude', '__SLOW__ __DONE__');
+  const cb = await s.set(await s.tokenFor(id), '+1m', 'Finish the check __DONE__');
+  const waiting = await s.idle(id);
+  assert.equal(waiting.state.card.t, 'answer');
+  assert.ok(!waiting.messages.at(-1).blocks.some(b => b.t === 'done'));
+  assert.equal((await s.call('/session/' + id + '/release', { completeAt: waiting.state.at })).status, 409);
+
+  const another = await s.start('claude', '__DONE__');
+  assert.equal((await s.idle(another)).state.card.t, 'done');
+
+  s.advance(61_000);
+  await s.status(cb.id, 'done');
+  assert.equal((await s.idle(id)).state.card.t, 'done');
+});
+
 test('Off by default: nothing is set, run, shown or installed, every route says it is off, and the prompts are 1.117\'s', { timeout: 120_000 }, async t => {
   const s = await boot(t, 19000, { env: { POCKET_SKILLS: '1' } });
   const skill = path.join(s.home, '.claude', 'skills', 'pocket-checkback');

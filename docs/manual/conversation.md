@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.1
+checked: 1.133.1
 sources: checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -114,7 +114,7 @@ puts the chosen one at the top of your first message.
 
 ### Pick a suggested reply
 
-When a reply ends by asking you to choose between specific next steps, Pocket shows the options as buttons under it.
+When an agent recommends a next action or needs you to choose how work proceeds, it offers buttons under the reply. A question that needs your own words offers a typed answer. A fully answered standalone question can show **Complete**. If work is waiting and you have nothing to decide, the agent reports what is pending.
 
 - Tapping a button sends that text as your next message, exactly as if you had typed it.
 - When the agent has a clear recommendation, that button is filled and tagged **Recommended**. The tag is not part of what
@@ -610,7 +610,7 @@ from ordinary prose. For replies saved by older versions, opening a conversation
 
 
 Pocket adds an instruction to every conversation it runs (Claude through `--append-system-prompt`, Codex through the
-thread's developer instructions) asking the agent to end a closing question with a fenced block whose info string is `choices`,
+thread's developer instructions) asking the agent to turn a recommended next action or decision into a question and a fenced block whose info string is `choices`,
 with 2 to 4 short options, one per line, the recommended one first and marked `(Recommended)`. Pocket strips the block
 from the reply and shows the options as buttons. Only a block at the very end of a reply counts, apart from a short “Let me know” after a closing choice question, or a
 Sources or References list after it (a heading, then list items that each carry a link) stays in the reply above the
@@ -648,7 +648,7 @@ Variables go in the Pocket Code directory's `.env`; restart Pocket after changin
 
 ## For agents
 
-- **Offer choices the Pocket way.** When you end a reply by asking the user to pick between specific next steps, finish
+- **Offer choices the Pocket way.** When you recommend a next action or the user can choose how to proceed, ask the question and finish
   with a fenced code block whose info string is `choices`, 2 to 4 options, one per line, each the short reply the user
   would send (under 60 characters). Put a clear recommendation first and end it with `(Recommended)`; mark at most one.
   The block must be the last thing in the reply; put any sources list above the question. Do not add it for open-ended questions or questions that need a typed
@@ -666,8 +666,7 @@ Variables go in the Pocket Code directory's `.env`; restart Pocket after changin
 - **Say when you are finished.** When a reply completes the work the user asked for and nothing is left (everything is
   done and checked, nothing failed or was skipped, nothing is running or waiting, no next step to recommend, no question
   to ask), finish with a fenced code block whose info string is `done`, holding one line under 100 characters that
-  states the outcome. Never combine it with a `choices` block, and leave it out of plain answers and of anything you are
-  unsure about. Example:
+  states the outcome. A fully answered question can qualify. A scheduled follow-up or unfinished job keeps work open. Example:
 
   ````
   The release is out and the smoke test passes.

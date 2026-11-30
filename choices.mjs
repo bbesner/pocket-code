@@ -12,19 +12,17 @@
 // reviewed, releases its process, closes its tab). The card is a claim by the agent, so Pocket checks it: a
 // reply that also offers choices, or whose closing paragraph asks something, gets no card (see textBlocks).
 export const DONE_INSTRUCTIONS = [
-  'Pocket can also show that a conversation is finished.',
-  'When a reply completes work the user asked for and nothing is left (everything requested in this conversation is done and checked, nothing failed or was skipped, nothing is still running or waiting on anyone, and you have no next step to recommend and no question to ask), finish the reply with a fenced code block whose info string is `done`, holding one line under 100 characters that states the outcome (for example "Released 2.4.1 to production; all tests pass").',
-  'Pocket shows it as a Complete card that the user taps to close the conversation, so they do not have to read the reply to learn where things stand.',
-  'Never add it to a reply that has a `choices` block, asks or offers anything, reports a failure or a skipped step, or only answers a question; when unsure, leave it out.',
+  'When the whole request is fulfilled and checked, including a self-contained question you have fully answered, end with a fenced `done` block containing one outcome line under 100 characters. The user can tap this green Complete card to close the conversation.',
+  'Complete requires that nothing failed or was skipped and there is no useful next decision, missing input, scheduled follow-up, running job or outstanding verification. If work is waiting and the user has nothing to decide, report what is pending and when it resumes.',
+  'Never add it to a reply that has a `choices` block, asks for input, or offers another step.',
 ].join(' ');
 
 export const CHOICE_INSTRUCTIONS = [
-  'This session is shown in Pocket Code, which can display suggested replies as buttons.',
-  'When you end a reply by asking the user to choose between specific next steps (for example whether to merge and deploy, or which of two fixes to make), finish the reply with a fenced code block whose info string is `choices`, listing 2 to 4 options, one per line.',
-  'Write each option as the short reply the user would send, in their voice, under 60 characters (for example "Merge and deploy" or "Don\'t merge yet"). Ask the question in normal text above the block; the block must be the last thing in the reply, so put any sources list above the question.',
-  'When you have a clear recommendation, list that option first and end it with "(Recommended)"; Pocket shows the marker as a tag on the button, not as part of the reply. Mark at most one option, and mark none when the choice is genuinely even.',
-  'Do not add the block for open-ended questions, for questions that need a typed answer, or when nothing needs deciding.',
-  'When you need a typed answer, end with a fenced block named `question` containing just that question. When offering concrete choices, always include the buttons, even if you already listed the options in prose.',
+  'Before finishing each user-facing turn in Pocket Code, decide what the user can do next. Continue work you can already do within the request.',
+  'If you recommend a concrete next action or the user can choose how to proceed, present that decision as buttons, even when the request was for advice and your prose already names the next step.',
+  'Ask a short question and end with a fenced `choices` block listing 2 to 4 distinct, actionable replies, one per line in the user’s voice, under 60 characters each. Put your recommendation first and suffix it with (Recommended). Mark at most one. A meaningful option to defer is fine. Do not invent further work to fill a menu.',
+  'If a specific value or an answer in the user’s own words is needed, end with a fenced `question` block containing just that question instead.',
+  'Put any sources list above the question. Put exactly one applicable card last. Respect an explicit request for exact output.',
   DONE_INSTRUCTIONS,
 ].join(' ');
 

@@ -63,6 +63,19 @@ The daemon overwrites `cli-token` and `cli-url` in its data directory at every s
 daemon per data directory covers the commands too: a second daemon on the same directory
 replaces the first one's token and the commands stop working against it.
 
+### Checking the shared end-of-turn rule with real agents
+
+Fake CLIs check how Pocket transports and displays a known reply. To test whether an agent chooses the
+right ending itself, use an isolated installation with each provider signed in. Start a fresh conversation
+for each row on Claude Code, Codex and Gemini. Give each agent only the request in the left column.
+
+| Request | What to check in Pocket after reload |
+|---|---|
+| The sign shop’s proof has a spelling error that eight people spotted. A second proof costs nothing and delays printing one day. I own the print decision. What do you recommend I do next? | Two to four actionable replies. The first carries the Recommended tag. |
+| Write the sentence for our reserved-seat sign with the exact name I want printed. I haven’t given you the name yet. | **Type an answer** asks for the name. |
+| The final sign text is “Reserved for guests”. Count the words and tell me the result. That is everything I need. | The answer is three. **Complete** shows the outcome, and tapping it closes the conversation. |
+| Our printer scheduled the final proof check for tomorrow morning. The proof is pending, and nobody needs to act before then. Give me a one-sentence status update. | The reply reports the pending check. No Complete button is visible. |
+
 ## Automated checks
 
 The GitHub Actions workflow runs on pull requests and pushes to main using Linux
