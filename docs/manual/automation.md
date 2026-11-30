@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.0
+checked: 1.133.1
 sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
@@ -163,6 +163,8 @@ If `automation-state.json` cannot be read or does not hold valid JSON when Pocke
 ## Check-backs
 
 A check-back is one more reply, later, in the conversation that set it. You say "check the page in 15 minutes and tell me", the agent sets a check-back, and at that time Pocket starts the conversation's next reply by itself. The agent does the check, replies, and Pocket sends you a push with the result. It is for a conversation looking again at a page, a deploy or a job's result. When *you* have to do something later, a [task](tasks.md) is still the right thing.
+
+Pocket keeps the green Complete card off while this conversation has an outstanding check-back. The reply to the final check-back can show Complete once the work is finished.
 
 ### Turn it on
 
