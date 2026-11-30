@@ -18,10 +18,11 @@ export const SKILLS = [
   { name: 'pocket-coord', feature: 'coordination', cli: 'coord', manual: 'coordination.md' }, // 1.99
   { name: 'pocket-checkback', feature: 'checkbacks', cli: 'checkback', manual: 'automation.md' }, // 1.119: only while check-backs are on
   { name: 'pocket-jobs', feature: 'jobs', cli: 'jobkey', manual: 'automation.md' }, // only while job keys are on: propose a key, the owner allows it
+  { name: 'pocket-agents', feature: 'agents', cli: 'agent', manual: 'agents.md' }, // 1.132: only while Agents is on: create or change an agent the owner asked for
   // 1.59: Gmail, Calendar and Drive through each agent's own connectors (Settings → Accounts & sign-in → Connectors). Always on; one file per agent.
   { name: 'pocket-google', feature: null, files: { claude: 'SKILL.claude.md', codex: 'SKILL.codex.md' }, manual: 'google.md' },
 ];
-const BIN = { board: 'pocket-board', docs: 'pocket-docs', tasks: 'pocket-tasks', vault: 'pocket-vault', inbox: 'pocket-inbox', coord: 'pocket-coord', checkback: 'pocket-checkback', jobkey: 'pocket-jobkey' };
+const BIN = { board: 'pocket-board', docs: 'pocket-docs', tasks: 'pocket-tasks', vault: 'pocket-vault', inbox: 'pocket-inbox', coord: 'pocket-coord', checkback: 'pocket-checkback', jobkey: 'pocket-jobkey', agent: 'pocket-agent' };
 const SRC = path.join(import.meta.dirname, 'skills');
 
 // Claude Code's user skills folder always; Codex's only where Codex is installed for this user.

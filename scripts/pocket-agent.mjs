@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// pocket-agent: create or change a Pocket agent (a named specialist) when the owner asks for one (1.132).
+// Talks to the running Pocket Code server over loopback with the token it writes to <data dir>/cli-token; it never opens
+// specialists.json itself. Which conversation it is comes from the runner token Pocket put in the environment.
+//
+//   pocket-agent create --name April --duty "Accounts receivable and collections" --instructions-file /tmp/april.md
+//                       [--avatar 🧾] [--engine claude|codex] [--model <id>] [--effort <level>] [--access review|full]
+//   pocket-agent update <id> [--name …] [--duty …] [--instructions-file f] [--avatar …] [--engine …] [--model …]
+//                       [--effort …] [--access review|full|default]
+//   pocket-agent list [--json]          every agent: id, name, role, engine, access, assignments
+//   pocket-agent show <id> [--json]     one agent, standing instructions included
+// Only a reply the owner started can create or change an agent; access is never more than that reply's. Assignments are
+// not made here: propose the /#/agents?assign=1 link and the owner taps Assign. Exit codes: 0 done, 1 refused or failed,
+// 2 no reply running or a limit, 4 not authorized, 5 Agents is off. Environment: POCKET_DATA_DIR and PORT as for the server.
+import fs from 'node:fs';
+import path from 'node:path';
+import { readEnvFile } from '../env-file.mjs';
+
+const root = path.resolve(import.meta.dirname, '..');
+const envFile = process.env.POCKET_ENV_FILE ?? path.join(root, '.env');
+const fileEnv = readEnvFile(envFile);
+const env = k => process.env[k] ?? fileEnv[k];
+const dataDir = env('POCKET_DATA_DIR') || root;
+// The daemon's own address first, then this checkout's .env, and only then an inherited PORT (never send the token to an
+// app the agent is working on that happens to export PORT).
+const base = (() => { if (env('POCKET_URL')) return env('POCKET_URL'); try { const u = fs.readFileSync(path.join(dataDir, 'cli-url'), 'utf8').trim(); if (/^http:\/\/127\.0\.0\.1:\d+$/.test(u)) return u; } catch { } return `http://127.0.0.1:${Number(fileEnv.PORT) || Number(process.env.PORT) || 3610}`; })();
+
+const argv = process.argv.slice(2);
+const opts = { _: [] };
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--json') opts.json = true;
+  else if (a.startsWith('--')) opts[a.slice(2)] = argv[++i] ?? '';
+  else opts._.push(a);
+}
+const [cmd, arg] = opts._;
+const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
+if (!cmd || cmd === 'help' || cmd === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 15).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (!process.env.POCKET_RUNNER_TOKEN) die('pocket-agent works only inside a Pocket conversation, and this command is not running in one (no runner token: a terminal or code-server). The owner can choose Create agent in Agents.');
+
+let token = '';
+try { token = fs.readFileSync(path.join(dataDir, 'cli-token'), 'utf8').trim(); } catch { die(`No CLI token at ${path.join(dataDir, 'cli-token')}. Is Pocket Code running from this checkout?`); }
+const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'x-pocket-runner': process.env.POCKET_RUNNER_TOKEN };
+async function call(p, body) {
+  let r;
+  try { r = await fetch(base + p, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) }); }
+  catch (e) { die(`Pocket Code is not reachable at ${base}: ${e.name === 'TimeoutError' ? 'no answer in 30 seconds' : e.cause?.code || e.message}`); }
+  const data = await r.json().catch(() => ({}));
+  if (r.ok) return data;
+  if (r.status === 404 && !data.code) die('Agents is switched off on this Pocket (or this Pocket is older than 1.132). The owner turns it on.', 5);
+  die(data.error || `${r.status} from ${p}`, r.status === 401 ? 4 : r.status === 409 ? 2 : 1);
+}
+// The profile fields from the flags; --instructions-file reads the standing instructions from a file (or - for stdin).
+function fields() {
+  const f = {};
+  for (const k of ['name', 'avatar', 'duty', 'engine', 'model', 'effort']) if (k in opts) f[k] = String(opts[k]);
+  if ('role' in opts) f.duty = String(opts.role);
+  if ('access' in opts) f.approvalMode = opts.access === 'default' ? '' : String(opts.access);
+  if ('instructions' in opts) f.instructions = String(opts.instructions);
+  if ('instructions-file' in opts) {
+    const file = opts['instructions-file'];
+    try { f.instructions = fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch (e) { die(`Can't read the instructions file ${file}: ${e.code || e.message}`); }
+  }
+  return f;
+}
+const out = (data, text) => console.log(opts.json ? JSON.stringify(data, null, 1) : text);
+const ACCESS = { full: 'Full access', review: 'Review actions', '': 'the default access' };
+const line = a => `${a.id}  ${a.avatar} ${a.name}  ${a.duty}  (${a.engine}${a.model ? ' ' + a.model : ''}${a.effort ? ', ' + a.effort : ''}; ${ACCESS[a.access] ?? a.access}; ${a.assignments} assignment${a.assignments === 1 ? '' : 's'}${a.archived ? '; archived' : ''})`;
+
+switch (cmd) {
+  case 'create': {
+    const f = fields();
+    if (!f.name) die('Give the agent a name: --name "April".');
+    if (!f.duty) die('Say what the agent is for: --duty "Accounts receivable and collections".');
+    const d = await call('/api/specialists/agent/create', f);
+    out(d, `Created ${d.agent.avatar} ${d.agent.name} (${d.agent.id}) with ${ACCESS[d.agent.access] ?? d.agent.access}. It opens at ${d.agent.link}.\nIt runs only when the owner writes to it or taps Assign on an assignment you propose (/#/agents?assign=1&agent=${encodeURIComponent(d.agent.id)}&…).`);
+    break;
+  }
+  case 'update': {
+    if (!arg) die('Name the agent to change: pocket-agent update <id> (pocket-agent list shows them).');
+    const d = await call('/api/specialists/agent/update', { id: arg, ...fields() });
+    out(d, `Changed ${d.agent.avatar} ${d.agent.name} (${d.agent.id}).`);
+    break;
+  }
+  case 'list': {
+    const d = await call('/api/specialists/agent/list');
+    if (opts.json) { console.log(JSON.stringify(d, null, 1)); break; }
+    if (!d.agents.length) console.log('No agents yet.');
+    for (const a of d.agents) console.log(line(a));
+    if (d.createBlocked) console.log(`New agents can't be created here: ${d.createBlocked}`);
+    break;
+  }
+  case 'show': {
+    if (!arg) die('Name the agent: pocket-agent show <id>.');
+    const d = await call('/api/specialists/agent/list');
+    const a = d.agents.find(x => x.id === arg || x.name.toLowerCase() === String(arg).toLowerCase());
+    if (!a) die('Unknown agent. pocket-agent list shows their ids.');
+    out(a, `${line(a)}\nOpens at ${a.link}\n\nStanding instructions:\n${a.instructions || '(none)'}`);
+    break;
+  }
+  default: die(`Unknown command: ${cmd}. Run pocket-agent help.`);
+}

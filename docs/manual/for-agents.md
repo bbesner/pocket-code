@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.130.1
-sources: skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
+checked: 1.132.0
+sources: scripts/pocket-agent.mjs, skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
 
@@ -86,6 +86,7 @@ Pocket adds a set of plain-language lines to your instructions when it starts yo
 | Inbox Watch | **Inbox Watch** is on | `list`, `show` and `act`; record a decision (`act`) only when the user asks. In a conversation started from an alert, `merge` folds a same-story duplicate into it unasked (1.113). `split` makes the latest mail an entry of its own, only when the user says it is a separate subject (1.115). Which alerts push is the `push` setting, changed only when asked. |
 | Vault | The Vault is on and its store loaded (a locked Vault counts) | Use secrets by name with `pocket-vault run`; never print, write or ask for a value; on `pending`, say so and offer Allow and Deny; on refusal, stop; store any secret you meet with `put`; ask someone outside for a credential with a one-time `request` link, never by email, chat or phone; `{{vault:name.field}}` in browser fill tools; a `{{vault:name}}` in a message is the user handing you a stored secret. |
 | Google | Always | Use this agent's Gmail, Google Calendar and Google Drive connectors from **Settings → Accounts & sign-in → Connectors**; check once whose account it is; write every email as a draft and show it first; send when the user says so and never refuse a send they ask for; ask before sending calendar invitations to other people. |
+| Agents | **Agents** is on (`POCKET_SPECIALISTS=1`), the installation doesn't lock conversations to one folder; Claude Code and Codex | When the user asks for a new Pocket agent, create it with `pocket-agent create`; the `pocket-agents` skill has the procedure. Only a reply the user started can create or change one. |
 | Manual | Always | Where this manual's index is, and to answer questions about Pocket from it. |
 
 Each line names the exact command path on this server (for example `node <Pocket Code directory>/scripts/pocket-board.mjs`), this conversation's id where a command needs it, and the path of the matching skill file.
@@ -103,6 +104,7 @@ Pocket ships agent skills in the `skills/` folder of the Pocket Code directory a
 | `pocket-inbox` | **Inbox Watch** is on | `pocket-inbox` | [Inbox Watch](inbox-watch.md) |
 | `pocket-checkback` | **Check-backs** is on in **Settings → Features** | `pocket-checkback` | [Automation](automation.md) |
 | `pocket-jobs` | **Job keys** is on in **Settings → Features** | `pocket-jobkey` | [Automation](automation.md) |
+| `pocket-agents` | **Agents** is on and conversations are not locked to one folder | `pocket-agent` | [Agents](agents.md) |
 | `pocket-vault` | The Vault is on and its store loaded (a locked Vault counts) | `pocket-vault` | [Vault](vault.md) |
 | `pocket-google` | Always (`SKILL.claude.md` for Claude Code, `SKILL.codex.md` for Codex) | none | [Gmail, Calendar and Drive](google.md) |
 
@@ -125,6 +127,7 @@ All of these talk to the running Pocket daemon over loopback. Each reads the dae
 | `pocket-inbox` | `scripts/pocket-inbox.mjs` | **Inbox Watch** is on | [Inbox Watch](inbox-watch.md) |
 | `pocket-checkback` | `scripts/pocket-checkback.mjs` | **Check-backs** is on, inside a Pocket conversation | [Check back later](#check-back-later) |
 | `pocket-jobkey` | `scripts/pocket-jobkey.mjs` | **Job keys** is on, inside a Pocket conversation | [Propose a job key](#propose-a-job-key) |
+| `pocket-agent` | `scripts/pocket-agent.mjs` | **Agents** is on, inside a Pocket conversation | [Create an agent](#create-an-agent) |
 | `pocket-vault` | `scripts/pocket-vault.mjs` | The Vault is on | [Vault](vault.md#for-agents) |
 | `pocket-start` | `scripts/pocket-start.mjs` | Always | [Start links](#hand-the-user-a-briefing-with-a-start-link) |
 | `pocket-notify` | `scripts/pocket-notify.mjs` | Always | [Notifications](#send-the-user-a-notification) |
@@ -218,6 +221,32 @@ pocket-jobkey status <request> [--json]
   - `Denied: The owner denied it. No key was made.` or `Expired: Nobody answered in time, so it expired. No key was made.` (exit 7). Say so, and don't look for another way round it.
   - Exit 5: *Job keys are switched off on this Pocket. …* Exit 1: a refusal or a failure, with the reason printed (for example who started the reply, or that a request is already waiting). `--json` prints the answer as JSON with the same exit codes.
 - **You can't**, through Pocket, read, list, change, rotate or delete a key, propose a change to an existing one, or answer a request, your own included: only the owner's sign-in answers. Pocket never gives you the key, and you never need it. A key file is still a file the user can read, and you run as that user: don't open it, and never print it, copy it into a script or put it in a message. Scripts pass its path to `pocket-run`.
+
+### Create an agent
+
+When the user asks for a new Pocket agent, create it yourself. The `pocket-agents` skill has the steps and what good
+standing instructions say.
+
+```text
+pocket-agent create --name <name> --duty "<role>" [--instructions-file <path|->] [--avatar <emoji>] [--engine claude|codex] [--model <id>] [--effort <e>] [--access review|full] [--json]
+pocket-agent update <id> [--name …] [--duty …] [--instructions-file <path|->] [--avatar …] [--engine …] [--model …] [--effort …] [--access review|full|default] [--json]
+pocket-agent list [--json]
+pocket-agent show <id|name> [--json]
+```
+
+- **Who may create or change one** is the job keys' rule: only a reply the user started. Anything else is refused
+  (403 `not_owner_reply`, naming who started it), and so is any conversation a job or an assignment has run in (403
+  `job_conversation`), because what it sent could be steering you; a terminal or code-server has no runner token (403 `no_runner`); an
+  OpenRouter or Antigravity conversation is refused (400 `engine_unsupported`). `list` and `show` work in any Pocket
+  conversation.
+- **Access:** `--access full` needs this reply to run with Full access (otherwise 403 `access_above_reply`). Leave it
+  out and the agent uses the installation's default, normally Review actions. `--access default` in `update` clears it.
+- **Limits:** three agents per reply (409 `reply_limit`); a name already used by an active agent is refused (409
+  `name_taken`); instructions up to 10,000 characters; refused where `POCKET_LOCK_CWD` pins conversations to one folder.
+- **Defaults:** avatar 🤖, and Pocket's default engine, model and reasoning level.
+- **After creating it,** propose its first assignment with the `/#/agents?assign=1` link your instructions describe; you
+  can't assign work, archive or delete an agent.
+- Exit codes: 0 done, 1 refused or failed, 2 no reply running or a limit, 4 not authorized, 5 Agents is off.
 
 ### Read a job's message
 

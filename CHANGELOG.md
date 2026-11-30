@@ -3,6 +3,18 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.132.0] — 2026-11-30 · build 250
+
+- **Conversations create agents.** When the owner asks for one, the agent in the conversation runs
+  `pocket-agent create --name … --duty … --instructions-file …` (optionally `--avatar`, `--engine`, `--model`, `--effort`,
+  `--access`), then proposes the first assignment as the usual editable link. `pocket-agent update <id>` changes any field,
+  `list` and `show` read the roster. Only a reply the owner started can create or change one (the job keys' rule: the CLI
+  token plus the conversation's runner token); access is never more than that reply's; one reply creates at most three;
+  a name in use is refused. There is no Allow step: an agent does nothing by itself, and its assignments still need the
+  owner's **Assign**. Every create and change is audited in `automation-audit.jsonl` with field names only. The
+  `pocket-agents` skill is installed while Agents is on, and Claude Code and Codex conversations are told the command.
+  Claude Code and Codex only; refused where the installation locks conversations to one folder.
+
 ## [1.131.0] — 2026-11-30 · build 250
 
 - **Agent assignments repeat on any schedule.** Choose *On a repeating schedule* and pick a pattern: set times on chosen

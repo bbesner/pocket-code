@@ -1,14 +1,31 @@
 <!-- manual
-checked: 1.131.0
-sources: specialist.mjs, schedule.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
+checked: 1.132.0
+sources: scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
 
 On desktop, choose **Agents** beside **Chats** to show the roster while keeping your current work open. Select an agent to open its latest conversation in a side pane. You can keep typing in the original session while the agent is open. The arrow beside each agent opens it in a separate browser tab. Its chat header shows the avatar selected in its settings. If the agent has no conversations yet, type its first message. Pocket saves an unfinished first message on this device.
 
-To add an agent, choose **Create agent**. Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. The engine default is the first available in the install’s standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket creates the workspace. You can edit these details later under **⋯ → Agent settings**. Links follow the agent across a rename.
+To add an agent, choose **Create agent**, or ask for one in a conversation (see [Ask a conversation to create one](#ask-a-conversation-to-create-one)). Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. The engine default is the first available in the install’s standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket creates the workspace. You can edit these details later under **⋯ → Agent settings**. Links follow the agent across a rename.
 
 Choose **Ask an agent** in an ordinary conversation to start a separate conversation with a specialist. On a phone or when the workspace has no room for another pane, the agent opens in a new browser tab. The **Ask an agent** button on workspace pages such as Inbox uses the same preference. To always use a browser tab on this device, choose **Settings → Agents → Open agent chats → In a new browser tab**. In the agent chat, **⋯** offers a new conversation, assignments, history and settings.
+
+### Ask a conversation to create one
+
+In a Claude Code or Codex conversation, ask for the agent you want ("make me an accounting agent that reviews past-due
+invoices every morning"). The conversation writes its name, role and standing instructions, creates it with
+`pocket-agent`, and proposes its first assignment as a link to the assignment form. Tap **Assign** to start it, or edit
+it first. The agent shows under **Agents** at once; change anything later under **⋯ → Agent settings**.
+
+- Only a message you sent can lead to an agent being created or changed. A reply started by a job, a check-back, the
+  queue, a retry or a coordination wake is refused, and so is a terminal or code-server. So is a conversation that a job
+  or an assignment has run in, because what it sent could be steering it.
+- The agent never gets more access than the reply that created it. A conversation running with Review actions creates
+  an agent with Review actions; you can raise it in the agent's settings.
+- One reply creates at most three agents, and a name already in use is refused.
+- Creating an agent starts nothing: it runs when you write to it or tap **Assign**. Archiving and deleting stay with you.
+- Each create and change is recorded in Pocket's automation log with the agent, the conversation and the field names,
+  never the instructions.
 
 ## Assign work
 
