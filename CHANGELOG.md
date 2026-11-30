@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.131.0] — Unreleased · build 250
+## [1.131.0] — 2026-11-30 · build 250
 
 - **Agent assignments repeat on any schedule.** Choose *On a repeating schedule* and pick a pattern: set times on chosen
   days (any number of times a day), every N minutes, hours, days or weeks (minutes and hours can be limited to working
