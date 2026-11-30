@@ -16,10 +16,10 @@ export function directAssignment(text, agents) {
   const match = choices.sort((a, b) => b.name.length - a.name.length).find(x => rest.toLowerCase().startsWith(x.name.toLowerCase() + ' '));
   if (!match) return null;
   const instruction = rest.slice(match.name.length).trim();
-  const form = /^(now|by webhook ([a-z][a-z0-9-]{0,63})):\s+([\s\S]+)$/i.exec(instruction);
+  const form = /^(now|by webhook ([a-z][a-z0-9-]{0,63})):(?=\s)/i.exec(instruction);
   const ending = / (when (?:a|the) webhook (?:arrives|fires)|now)[.!]?$/i.exec(instruction);
   if (!form && !ending) return null;
-  const task = form ? form[3] : instruction.slice(0, ending.index).replace(/^to +/i, '').trim();
+  const task = form ? instruction.slice(form[0].length).trim() : instruction.slice(0, ending.index).replace(/^to +/i, '').trim();
   if (!task) return null;
   const hook = form ? Boolean(form[2]) : ending[1].toLowerCase() !== 'now';
   const vaultName = hook && (form?.[2]?.toLowerCase() || 'assignment-' + fingerprint([match.agent.id, task]));
