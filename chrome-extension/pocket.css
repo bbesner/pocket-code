@@ -1,0 +1,131 @@
+/* Pocket for Chrome: the popup and Options. Pocket Code's warm ink workbench (DESIGN.md), copied rather than
+   linked so the extension loads nothing from anywhere: the token values are public/app.css's, dark by default and
+   its light theme when the device asks for light. System fonts only. The only motion is the focus ring. */
+:root {
+  color-scheme: dark;
+  --bg: #131110; --surface: #1D1A18; --raised: #272322; --line: #2E2A27;
+  --text: #EDE7E0; --dim: #A99E93; --faint: #AA9C91;
+  --clay: #D97757; --clay-deep: #3A241C; --ok: #7FB069; --err: #E87568; --warn: #D9A94E;
+  --on-accent: #1A0F09;
+  --accent-hover: color-mix(in srgb, var(--clay) 86%, white);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #FAF8F5; --surface: #F2EEE8; --raised: #E8E2DA; --line: #CFC5B9;
+    --text: #28221E; --dim: #61564D; --faint: #695E55;
+    --clay: #9B3F23; --clay-deep: #F4E3DA; --ok: #37622A; --err: #A52F26; --warn: #805B13;
+    --on-accent: #FFFFFF;
+    --accent-hover: color-mix(in srgb, var(--clay) 90%, black);
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--bg); }
+body { background: var(--bg); color: var(--text); font: 400 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+::selection { background: var(--clay-deep); color: var(--text); }
+[hidden] { display: none !important; }
+a { color: var(--clay); text-underline-offset: 3px; }
+a:is(.primary, .chip, .row, .paused-strip, .brand) { text-decoration: none; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; }
+:is(button, a, input, textarea):focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; border-radius: 6px; }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---------- controls (Pocket's .primary and .chip, at the 36px a mouse allows) ---------- */
+.primary { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: 10px;
+  background: var(--clay); color: var(--on-accent); font-weight: 650; }
+.primary:hover { background: var(--accent-hover); }
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 13px; text-decoration: none; }
+.chip:hover { background: var(--surface); }
+.chip.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 55%, transparent); }
+:is(.primary, .chip):disabled { cursor: default; background: var(--raised); color: var(--faint); border-color: var(--raised); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; color: var(--dim); }
+.icon-btn:hover { background: var(--surface); color: var(--text); }
+textarea, input[type=text], input[type=password], input[type=url] {
+  width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 9px 12px; }
+textarea { resize: vertical; min-height: 60px; line-height: 1.4; }
+input { min-height: 38px; }
+::placeholder { color: var(--faint); opacity: 1; }
+.line-state { min-height: 20px; font-size: 13px; color: var(--dim); }
+.line-state.err { color: var(--err); }
+.line-state.ok { color: var(--ok); }
+.help { font-size: 13px; color: var(--dim); }
+
+/* ---------- the popup ---------- */
+body.popup { width: 360px; }
+.head { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.brand { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: var(--text); font-size: 15px; font-weight: 650; text-decoration: none; }
+.brand img { width: 20px; height: 20px; border-radius: 5px; }
+.brand:hover { color: var(--clay); }
+.head .who { flex: 1; min-width: 0; color: var(--faint); font-size: 12.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.block { padding: 12px 14px 14px; border-bottom: 1px solid var(--line); }
+.block:last-of-type { border-bottom: 0; }
+.block h2 { font-size: 13px; font-weight: 600; color: var(--dim); }
+.block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+
+/* Status: one row per thing, each a link into Pocket. */
+.status { padding: 6px 6px 8px; }
+.status ul { list-style: none; padding: 0; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 6px 8px; border-radius: 10px;
+  color: var(--text); font-size: 14.5px; text-decoration: none; text-align: left; }
+a.row:hover, button.row:hover { background: var(--surface); }
+.row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.strong .label { font-weight: 600; }
+.row .go { color: var(--faint); width: 16px; height: 16px; }
+.mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); }
+.row.strong .mark { border-color: var(--warn); background: var(--warn); }
+.status.quiet .mark { border-color: var(--ok); background: var(--ok); }
+.status .sub { padding-left: 18px; }
+.sub .row { min-height: 32px; padding-block: 4px; color: var(--dim); font-size: 13px; }
+.sub .row:hover { color: var(--text); }
+.paused-strip { display: flex; text-decoration: none; align-items: center; gap: 10px; margin: 2px 0 4px; padding: 8px; border-radius: 10px; background: var(--raised); color: var(--text); font-size: 14.5px; }
+.paused-strip svg.i { color: var(--dim); width: 16px; height: 16px; }
+.paused-strip .label { flex: 1; }
+.paused-strip:hover { background: color-mix(in srgb, var(--raised) 80%, var(--text)); }
+.problem { padding: 12px 6px 6px; }
+.problem h2 { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--text); }
+.problem h2 .mark { border-color: var(--err); background: var(--err); }
+.problem.idle h2 .mark { border-color: var(--faint); background: none; }
+.problem p { margin: 4px 0 0 18px; color: var(--dim); font-size: 13px; }
+.problem .acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 6px 18px; }
+.checking { padding: 10px 8px; color: var(--dim); font-size: 13px; }
+
+/* Send this page */
+.page-line { display: flex; flex-direction: column; margin-top: 2px; min-width: 0; }
+.page-line .t { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-line .h { font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.send-form { display: grid; gap: 10px; margin-top: 12px; }
+.acts-row { display: flex; align-items: center; gap: 10px; }
+.acts-row .line-state { flex: 1; min-width: 0; }
+.send-form .help { margin-top: 2px; }
+
+:is(#send-state, #note-state):empty { display: none; }
+#send-state { margin-top: 8px; }
+
+/* Quick note */
+.note-form { display: grid; gap: 10px; margin-top: 6px; }
+
+
+/* ---------- Options ---------- */
+body.options { min-height: 100vh; }
+.page { max-width: 600px; margin: 0 auto; padding: 40px 24px 64px; }
+.page > header { display: flex; align-items: center; gap: 12px; }
+.page > header img { width: 36px; height: 36px; border-radius: 9px; }
+.page h1 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.page .lead { margin-top: 12px; color: var(--dim); max-width: 65ch; }
+.panel { margin-top: 24px; padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.panel h2 { font-size: 16px; font-weight: 600; }
+.panel > p { margin-top: 6px; color: var(--dim); max-width: 65ch; }
+.panel .line-state { margin-top: 12px; font-size: 14px; color: var(--text); }
+.panel .line-state.err { color: var(--err); }
+.panel .line-state.ok { color: var(--ok); }
+.fields { display: grid; gap: 14px; margin-top: 16px; }
+.field { display: grid; gap: 4px; font-size: 13px; color: var(--dim); }
+.field input { background: var(--bg); font-size: 14px; }
+.panel form .help { margin-top: 12px; max-width: 65ch; }
+.panel .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.panel ul { margin: 8px 0 0; padding-left: 18px; color: var(--dim); max-width: 65ch; }
+.panel li + li { margin-top: 4px; }
+code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

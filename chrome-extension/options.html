@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket for Chrome options</title>
+<link rel="stylesheet" href="pocket.css">
+</head>
+<body class="options">
+<main class="page">
+  <header><img src="icons/48.png" alt=""><h1>Pocket for Chrome</h1></header>
+  <p class="lead">See what is waiting for you in your own Pocket Code from the toolbar, and send it the page you are on or a quick note. Requests go straight from this browser to the address you enter, and nowhere else.</p>
+
+  <section class="panel" aria-labelledby="pair-h">
+    <h2 id="pair-h">Pocket Code</h2>
+    <p class="line-state" id="pocket-state" role="status"></p>
+    <form id="pocket-form" novalidate>
+      <div class="fields">
+        <label class="field">Address
+          <input type="url" id="pocket-url" placeholder="https://pocket.example.com" autocomplete="off" spellcheck="false" inputmode="url">
+        </label>
+        <label class="field">Token
+          <input type="password" id="pocket-token" placeholder="pbt_…" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div class="acts"><button class="primary" type="submit" id="pocket-connect">Connect</button></div>
+      <p class="help">In Pocket Code, open Settings → Features → Browser bridge, choose Pair a browser, and paste the address and the token it shows here. The token is shown once. Chrome will ask to let this extension reach that one site.</p>
+    </form>
+    <div class="acts" id="pocket-on" hidden>
+      <button class="chip" type="button" id="pocket-test">Check the connection</button>
+      <button class="chip danger" type="button" id="pocket-disconnect">Disconnect</button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="privacy-h">
+    <h2 id="privacy-h">What it keeps and sends</h2>
+    <ul>
+      <li>The address and this browser's token stay in this computer's extension storage. They are never synced to your Google account.</li>
+      <li>It reads Pocket's status about once a minute while paired, to draw the toolbar badge.</li>
+      <li>A page's title and address, and text you selected, go to Pocket only when you choose Send or Send to Pocket.</li>
+      <li>No other server, no analytics, no code loaded from the web.</li>
+    </ul>
+  </section>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=360">
+<title>Pocket</title>
+<link rel="stylesheet" href="pocket.css">
+</head>
+<body class="popup">
+<header class="head">
+  <a class="brand" id="home" href="#"><img src="icons/32.png" alt="">Pocket</a>
+  <span class="who" id="who"></span>
+  <button class="icon-btn" id="options" type="button" title="Options" aria-label="Options">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<section class="block status" id="status" aria-label="Pocket status" aria-live="polite">
+  <p class="checking">Checking Pocket…</p>
+</section>
+
+<section class="block" id="send" aria-labelledby="send-h" hidden>
+  <div class="block-head">
+    <h2 id="send-h">Send this page</h2>
+    <button class="chip" id="send-toggle" type="button" aria-expanded="false" aria-controls="send-form">Send</button>
+  </div>
+  <p class="page-line" id="page-line"><span class="t" id="page-title"></span><span class="h" id="page-host"></span></p>
+  <form class="send-form" id="send-form" hidden>
+    <textarea id="send-note" rows="2" maxlength="2000" placeholder="Note (optional)" aria-label="Note for Pocket"></textarea>
+    <div class="acts-row">
+      <button class="primary" type="submit" value="start">Conversation</button>
+      <button class="chip" type="submit" value="task">Task</button>
+    </div>
+    <p class="help">Conversation opens a start card in Pocket. Nothing runs until you tap Start. To send selected text, right-click it and choose Send to Pocket.</p>
+  </form>
+  <p class="line-state" id="send-state" role="status"></p>
+</section>
+
+<section class="block" id="note" aria-labelledby="note-h" hidden>
+  <h2 id="note-h"><label for="note-text">Quick note</label></h2>
+  <form class="note-form" id="note-form">
+    <textarea id="note-text" rows="3" maxlength="2000" placeholder="The first line becomes the task"></textarea>
+    <div class="acts-row"><button class="chip" type="submit" id="note-add">Add task</button></div>
+    <p class="line-state" id="note-state" role="status"></p>
+  </form>
+</section>
+<script type="module" src="popup.js"></script>
+</body>
+</html>
