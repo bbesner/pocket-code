@@ -30,7 +30,22 @@ const SHOTS = [
   ['popup-send-open', 'popup.html', '?pocket=attention', ['dark', 'light'], async p => { await p.click('#send-toggle'); await p.type('#send-note', 'Check the PoE budget against the quote'); }],
   ['popup-send-task-added', 'popup.html', '?pocket=attention', ['dark', 'light'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=task]'); await p.waitForFunction(() => /Added/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-send-refused', 'popup.html', '?pocket=quiet&tasks=off', ['dark'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=task]'); await p.waitForFunction(() => /Tasks is off/.test(document.querySelector('#send-state').textContent)); }],
-  ['popup-quick-note', 'popup.html', '?pocket=quiet', ['dark', 'light'], async p => { await p.type('#note-text', 'Call Dana about the Oaks quote\nBefore Friday, she needs the revised camera count.'); }],
+  // 0.2.0: what is on the page, and the conversation open in Pocket
+  ['popup-chat-open', 'popup.html', '?pocket=quiet&chat=open', ['dark', 'light']],
+  ['popup-chat-long-title', 'popup.html', '?pocket=quiet&chat=long', ['dark']],
+  ['popup-include-off', 'popup.html', '?pocket=quiet&include=off&chat=open', ['dark', 'light']],
+  ['popup-send-unreadable', 'popup.html', '?pocket=quiet&read=none', ['dark', 'light'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=task]'); await p.waitForFunction(() => /only its address went/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-send-reading', 'popup.html', '?pocket=quiet&slow=read', ['dark'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=start]'); await p.waitForFunction(() => /Reading the page/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-attach-adding', 'popup.html', '?pocket=quiet&chat=open&slow=1', ['dark', 'light'], async p => { await p.click('#attach-add'); await p.waitForFunction(() => /Adding/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-attach-failed', 'popup.html', '?pocket=quiet&chat=open&attach=fail', ['dark', 'light'], async p => { await p.click('#attach-add'); await p.waitForFunction(() => /no longer in Pocket/.test(document.querySelector('#send-state').textContent)); }],
+  // After a good attach the popup closes; the shot is only the check that the Pocket tab came forward untouched.
+  ['popup-attach-done', 'popup.html', '?pocket=quiet&chat=open', ['dark'], async p => {
+    await p.click('#attach-add');
+    await p.waitForFunction(() => (window.__calls || []).some(c => c[0] === 'window.close'));
+    const calls = JSON.stringify(await p.evaluate(() => window.__calls.filter(c => /^(tabs|windows)\.update$/.test(c[0]))));
+    if (calls !== JSON.stringify([['tabs.update', 7, { active: true }], ['windows.update', 3, { focused: true }]])) throw new Error('attach: ' + calls);
+  }],
+  ['popup-quick-note', 'popup.html', '?pocket=quiet', ['dark', 'light'],async p => { await p.type('#note-text', 'Call Dana about the Oaks quote\nBefore Friday, she needs the revised camera count.'); }],
   ['popup-quick-note-added', 'popup.html', '?pocket=quiet', ['dark', 'light'], async p => { await p.type('#note-text', 'Call Dana about the Oaks quote'); await p.click('#note-add'); await p.waitForFunction(() => /Added/.test(document.querySelector('#note-state').textContent)); }],
   ['popup-quick-note-empty', 'popup.html', '?pocket=quiet', ['dark'], async p => { await p.click('#note-add'); }],
   ['options-not-connected', 'options.html', '', ['dark', 'light']],

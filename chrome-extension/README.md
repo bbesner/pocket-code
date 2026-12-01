@@ -1,19 +1,63 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.1.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.2.0.
 
-It does four things:
+It does five things:
 
 - **Toolbar badge.** The Pocket button shows what needs you: the number of conversations waiting on you plus tasks
   that are due, a pause mark while Pocket is paused, or `!` when it cannot reach Pocket. When nothing needs you it
   shows nothing. Hover the button for the same thing in words.
 - **Popup.** Click the button for Pocket's status: conversations waiting (with their titles) and running, tasks
-  due, new in Inbox, each a link that opens that place in Pocket, reusing a Pocket tab you already have open.
-- **Send this page.** From the popup, with an optional note, as a **Conversation** (a start card opens in Pocket
-  beside the page; nothing runs until you tap Start) or as a **Task**. Right-click a page, a link or selected text
-  for **Send to Pocket → Start a conversation about it / Add as a task**.
+  due, new in Inbox, each a link that opens that place in Pocket where Pocket is already open.
+- **Send this page.** From the popup, with an optional note, as a **Conversation** (a start card opens in Pocket;
+  nothing runs until you tap Start) or as a **Task**. Right-click a page, a link or selected text for **Send to
+  Pocket → Start a conversation about it / Add as a task**. With **Include the page's text and a screenshot**
+  ticked (the default), the page's visible text and a screenshot go with it.
+- **Add to open conversation.** When a Pocket tab shows a conversation, the popup offers to add this page to it.
+  The page lands in that conversation's message box as attachments; you press send there.
 - **Quick note.** Type a note in the popup; it becomes a Pocket task. The first line is the task, the rest its
   details.
+
+### Where a send opens
+
+A start card (and every link in the popup) opens where Pocket already is. If you use Pocket as an installed app,
+its window is used first; otherwise the Pocket tab you used last. The tab is taken to the card by a change of its
+`#/…` address, so Pocket is not reloaded, and its window comes forward. Only when no Pocket tab is open does a new
+tab open, beside the page you sent. Ctrl-click or middle-click on a popup link still opens a new tab.
+
+### What is read from a page, and when
+
+Nothing is read until you press a send (in the popup, or a Send to Pocket menu item), and only from the tab you
+sent. That click is what lets the extension into the tab (`activeTab`); the permission lapses when you leave the page.
+
+With **Include the page's text and a screenshot** ticked:
+
+- **Text:** what the page shows (`document.body.innerText`), blank lines run together, up to 200,000 characters
+  (Pocket is told when the page had more). Form fields are never read: `innerText` does not contain what is typed in
+  them, and the extension does not look. Only the top page, not frames inside it.
+- **Screenshot:** the visible part of the tab as a JPEG, shrunk until it is at most about 900 KB as text: 1600 px
+  wide at quality 0.7, then 0.5, then 1280 px at 0.5, then 1024 px at 0.4. Never enlarged. If none of those fits, no
+  screenshot goes.
+- If Pocket answers that the whole send is too big (413), it goes again once without the screenshot.
+
+Unticked, only the title and address go (and, from the right-click menu, the text you selected), as in 0.1.0. The
+setting is kept in this browser (`chrome.storage.local`) and the right-click menu follows it too. A right-click on a
+**link** always sends just that link's address: the page behind the link is not the one you are on.
+
+Some pages cannot be read: Chrome's own pages, the Chrome Web Store, the PDF viewer. A send from such a page still
+goes, and the result says what was left out: "This page can't be read, so only its address went.", "It went without
+a screenshot." or "It went without the page's text." In the popup that is the result line (for a task); when Pocket
+comes forward and the popup closes (a conversation, or Add to open conversation), the badge flashes it in its hover
+title for 30 seconds, as it does for a right-click send.
+
+### Add to open conversation
+
+The popup looks for a Pocket tab whose address is `#/chat/<id>` (the one used last, if several), asks Pocket for that
+conversation's title and shows **Add to open conversation** with the title under it. With none open, or one Pocket
+no longer has, it says "Open a conversation in Pocket to add this page to it." The page is captured as for a send
+(the same checkbox), Pocket saves it as files that appear as attachment chips in that conversation's message box
+within a few seconds, and the Pocket window comes forward on that conversation (its address is not changed). The
+token cannot send a message or start a reply: you press send in Pocket.
 
 It has no New Tab page, no bookmarks and no AI of its own. Open-tab search and tab stashes are the Ultra Bookmarks
 extension's job, which has no Pocket code.
@@ -50,12 +94,13 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | `storage` | Keeps the pairing (`chrome.storage.local`) and the last status read (`chrome.storage.session`). |
 | `alarms` | Re-reads Pocket's status about once a minute while paired, so the badge stays current after Chrome puts the worker to sleep. No alarm while not paired. |
 | `contextMenus` | The right-click **Send to Pocket** menu, shown only while paired. |
-| `activeTab` | Lets the popup read the title and address of the tab you clicked it on, to send it. Nothing about the page is read until you click. |
-| Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. |
+| `activeTab` | Lets the extension into the one tab you clicked the toolbar button or a menu item on: its title and address, and (with Include ticked) its text and a screenshot. Nothing about the page is read until you click. |
+| `scripting` | Reads the page's visible text. It works only in a tab `activeTab` has opened to it; on its own it reaches no site. Added in 0.2.0; it adds no install or update warning. |
+| Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. It is also what lets the extension see which of your tabs are Pocket's (and which conversation one shows), so a send can open there; no other tab's address is visible to it. |
 
-It does not ask for `tabs`, `history`, `bookmarks`, `scripting` or `debugger`. Because it cannot run code in a page,
-the popup cannot see text you have selected; to send a selection, right-click it and use **Send to Pocket**, which
-gets the selected text from Chrome's menu event.
+It does not ask for `tabs`, `history`, `bookmarks`, `debugger` or `<all_urls>`. The popup does not read text you
+have selected; to send a selection, right-click it and use **Send to Pocket**, which gets the selected text from
+Chrome's menu event.
 
 ## The toolbar badge
 
@@ -63,7 +108,7 @@ Worked out in `lib/badge.js` (`badgeFor`), first match wins:
 
 | State | Badge | Hover title |
 |---|---|---|
-| Just sent from the right-click menu (30 seconds, while paired) | `✓` green, or `!` red if Pocket refused it | "Added to your Pocket tasks", "Start card opened in Pocket", or "Not sent to Pocket: …" |
+| Just sent from the right-click menu, or from the popup when part of the page did not go (30 seconds, while paired) | `✓` green, or `!` red if Pocket refused it | "Added to your Pocket tasks", "Start card opened in Pocket", "Added to your open conversation in Pocket" (with what was left out, if anything), or "Not sent to Pocket: …" |
 | Not paired | nothing | "Pocket for Chrome: not connected. Click to connect." |
 | Paired, not read yet | nothing | "Pocket: checking…" |
 | Pocket could not be read (signed out, pairing removed, bridge off, not answering, permission gone) | `!` red | "Pocket: " and the reason |
@@ -78,9 +123,22 @@ Running conversations and new Inbox items appear in the title and the popup, not
 - The token and address live in `chrome.storage.local` on this computer only, never in `chrome.storage.sync`. The
   status copy kept in session storage never holds the token.
 - The extension talks to your Pocket and nothing else: no other server, analytics, remote code or updater.
-- Page details (title, address, the selected text you right-clicked) are sent only when you press Send or pick a
-  Send to Pocket menu item. The status check sends nothing about your browsing.
+- Page details (title, address, the selected text you right-clicked, and with Include ticked the page's visible text
+  and a screenshot) are read and sent only when you press a send or pick a Send to Pocket menu item. The status check
+  sends nothing about your browsing. Opening the popup looks at your Pocket tabs only (to find an open conversation).
 - Pocket labels anything sent this way as information from a web page, not instructions, before an agent sees it.
+- A screenshot shows whatever is on screen in that tab. Untick Include before sending a page with something private
+  on it.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Page text | 200,000 characters (cut, and marked as cut) |
+| Screenshot | about 900 KB as a data URL after shrinking (Pocket takes up to 1.4 MB); none if it will not fit |
+| A whole send | under 2 MB (Pocket's limit); a 413 goes again once without the screenshot |
+| Time | 30 seconds for a send that carries text or a screenshot, 8 seconds otherwise and for the status |
+| Sends | Pocket's own limit per browser (30 in ten minutes at the time of writing) |
 
 ## Developing and testing
 
@@ -97,13 +155,16 @@ python3 chrome-extension/tools/icons.py                       # icons/ from publ
 The end-to-end test starts this checkout's `server.mjs` on a free port with an empty data folder, pairs a browser
 through the Options page, and checks: not paired, the real status in the popup and the badge (including a due task
 giving `1`), quick note to a task, Send this page as a task and as a start card (labelled as information, no
-conversation started, no agent run), the pairing removed in Pocket (refused, popup and badge say so), storage
-contents, and Disconnect. Chrome cannot grant a site permission without a click, so the test loads a copy of the
-extension whose manifest already holds `http://127.0.0.1/*`. It needs Chromium (`CHROMIUM=<path>`, default the
-Playwright download in `~/.cache/ms-playwright`). It is not part of `npm test` or CI.
+conversation started, no agent run), that the send carried the page's text and a screenshot (Pocket's `carried`),
+that a second start card opens in the Pocket tab already open, Add to open conversation on a conversation shown in
+that tab, the pairing removed in Pocket (refused, popup and badge say so), storage contents, and Disconnect. Chrome
+cannot grant a site permission without a click, so the test loads a copy of the extension whose manifest already
+holds `http://127.0.0.1/*`. It needs Chromium (`CHROMIUM=<path>`, default the Playwright download in
+`~/.cache/ms-playwright`). It is not part of `npm test` or CI. It does not cover an installed-app (PWA) window.
 
-The preview's `?pocket=attention|quiet|paused|signin|unpaired|unreachable`, `?page=none` and `?tasks=off` pick the
-state to show.
+The preview's `?pocket=attention|quiet|paused|signin|unpaired|unreachable`, `?page=none`, `?tasks=off`,
+`?chat=open|long`, `?include=off`, `?read=none`, `?attach=fail` and `?slow=1|read` pick the state to show
+(`tools/preview/chrome-stub.js`).
 
 ## Code layout
 
@@ -111,7 +172,8 @@ state to show.
 |---|---|
 | `manifest.json` | MV3 manifest. |
 | `background.js` | Service worker: badge, refresh alarm, right-click menu, and a message-handler table for later features. |
-| `lib/pocket.js` | The pairing, calls to Pocket (`call()`), the status read and its session copy, sending. |
+| `lib/pocket.js` | The pairing, calls to Pocket (`call()`), the status read and its session copy, sending and attaching, finding Pocket's tabs (`openInPocket`, `openConversation`). |
+| `lib/capture.js` | Reading a page for a send: its visible text, the screenshot and its size ladder, and the words for what was left out. |
 | `lib/badge.js` | Badge and hover-title rules, and painting them. |
 | `lib/dom.js` | Small element and icon helpers. |
 | `popup.html`, `popup.js` | The toolbar popup. |
@@ -122,7 +184,8 @@ state to show.
 
 Not built. The plan is in `docs/plans/browser-bridge.md`.
 
-- **Attach a tab.** Let a Pocket conversation read and act in one tab you hand it.
+- **Attach a tab.** Let a Pocket conversation read and act in one tab you hand it (live, not the one-off copy that
+  Add to open conversation makes).
 - **A timed browser session.** Hand an agent the whole browser for a set time, with a visible end.
 
 Both need Pocket-side routes and further permissions, asked for when that feature is turned on, not at install. The

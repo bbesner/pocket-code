@@ -50,7 +50,7 @@ input { min-height: 38px; }
 .line-state { min-height: 20px; font-size: 13px; color: var(--dim); }
 .line-state.err { color: var(--err); }
 .line-state.ok { color: var(--ok); }
-.help { font-size: 13px; color: var(--dim); }
+.help { font-size: 13px; color: var(--dim); text-wrap: pretty; }
 
 /* ---------- the popup ---------- */
 body.popup { width: 360px; }
@@ -96,6 +96,12 @@ a.row:hover, button.row:hover { background: var(--surface); }
 .page-line { display: flex; flex-direction: column; margin-top: 2px; min-width: 0; }
 .page-line .t { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-line .h { font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Pocket's own checkbox: the system control in the accent colour (public/app.css .specialist-checkbox). */
+.check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 6px; font-size: 13px; color: var(--dim); cursor: pointer; }
+.check input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--clay); cursor: pointer; }
+.attach { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 6px; min-width: 0; }
+.attach-title { max-width: 100%; font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#attach-none { margin-top: 6px; }
 .send-form { display: grid; gap: 10px; margin-top: 12px; }
 .acts-row { display: flex; align-items: center; gap: 10px; }
 .acts-row .line-state { flex: 1; min-width: 0; }

@@ -15,6 +15,7 @@
 // A send from the right-click menu flashes its result for about 30 seconds (a tick, or "!" when it was refused),
 // then the status comes back. The flash is kept in chrome.storage.session, so it survives the service worker sleeping.
 import { problemText } from './pocket.js';
+import { missedNote } from './capture.js';
 
 export const FLASH_KEY = 'pocketFlash';
 export const FLASH_MS = 30_000;
@@ -48,10 +49,13 @@ export function badgeFor(result, { flash = null, now = Date.now() } = {}) {
   return make('', `Pocket: ${words || 'all quiet'}`, 'ok');
 }
 
-// The flash a right-click send leaves.
+// The flash a right-click send leaves (and a popup send whose page did not all go: the popup closes as Pocket comes
+// forward, so the badge is where that is said). res.missed: what of the page did not go (capture.js).
 export function sendFlash(res, kind, now = Date.now()) {
   if (!res.ok) return { text: '!', title: `Not sent to Pocket: ${res.message}`, tone: 'problem', until: now + FLASH_MS };
-  return { text: '✓', title: kind === 'task' ? 'Added to your Pocket tasks' : 'Start card opened in Pocket', tone: 'ok', until: now + FLASH_MS };
+  const done = { task: 'Added to your Pocket tasks', attach: 'Added to your open conversation in Pocket' }[kind] || 'Start card opened in Pocket';
+  const note = missedNote(res.missed);
+  return { text: '✓', title: note ? `${done}. ${note}` : done, tone: 'ok', until: now + FLASH_MS };
 }
 
 export async function paintBadge(b) {

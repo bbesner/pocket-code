@@ -73,7 +73,7 @@ When a conversation is open in Pocket in the same browser, the extension's popup
 2. Pocket comes forward on that conversation. Within a few seconds the page's files appear as attachments in its message box, and a line says which browser and page they came from.
 3. Type your question and press send. Nothing is sent until you do, and you can remove an attachment first.
 
-The page arrives as the same two files a send makes. With **Include the page's text and a screenshot** unticked, it is one file holding the page's title, address and any text you selected.
+The page arrives as the same two files a send makes. With **Include the page's text and a screenshot** unticked, it is one file holding the page's title and address.
 
 The files wait on the server until a Pocket window that has the conversation open, and is in view, takes them: up to an hour, and up to ten files for one conversation (five pages with screenshots). A Pocket restart forgets what was waiting; add the page again. With more than one Pocket tab open, the page goes to the conversation in the one you used last. A conversation older than the 200 most recent can't be added to.
 

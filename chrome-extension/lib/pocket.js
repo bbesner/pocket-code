@@ -2,8 +2,9 @@
 // there is no server in between. The address and this browser's token are kept in chrome.storage.local
 // only and are never synced. The copy of the status kept in chrome.storage.session never holds the token.
 //
-// What the token can do is decided by Pocket (docs/plans/browser-bridge.md): read a short status, and hand
-// Pocket a page or a note as a start card or a task. Nothing starts in Pocket until you tap Start there.
+// What the token can do is decided by Pocket (docs/plans/browser-bridge.md): read a short status, hand Pocket a
+// page or a note as a start card or a task, and put a page in the message box of a conversation you have open.
+// Nothing starts in Pocket until you tap Start or press send there.
 //
 // This file has no UI. The popup, the options page and the service worker all use it, and the unit tests run
 // it under Node (test/chrome-extension.test.mjs). A later feature that talks to Pocket (attaching a tab, a
@@ -11,9 +12,12 @@
 
 export const KEY = 'pocket';
 export const CACHE_KEY = 'pocketStatus';
+export const INCLUDE_KEY = 'pocketInclude'; // "Include what's on the page": a preference, so local and kept on Disconnect
 export const TOKEN_RE = /^pbt_[A-Za-z0-9_-]{43}$/;
+export const SESSION_RE = /^[\w.:-]{6,160}$/; // a conversation id, as Pocket accepts it
 export const STATUS_MAX_AGE = 30_000;
 const TIMEOUT = 8000;
+export const SEND_TIMEOUT = 30_000; // a page's text and screenshot can be a megabyte or two on a slow line
 
 // ---- pure helpers ----
 
@@ -33,16 +37,19 @@ export function cleanBase(input) {
 }
 
 // One answer shape for every call: { ok: true, data } or { ok: false, reason, message }.
-// reason: signin | unpaired | off | rate | refused | unreachable | access
+// reason: signin | unpaired | off | rate | refused | unreachable | access | too_big | no_conversation
 export function readAnswer({ type, status, json }) {
   const no = (reason, message) => ({ ok: false, reason, message });
   // A redirect is the sign-in wall in front of Pocket (Cloudflare Access): this browser is signed out.
   if (type === 'opaqueredirect' || (status >= 300 && status < 400)) return no('signin', 'Sign in to Pocket Code in this browser.');
   if (status >= 200 && status < 300 && json && json.ok !== false) return { ok: true, data: json };
+  // Before anything else reads the body: Pocket's size limit answers before its own routes do, in its own words.
+  if (status === 413) return no('too_big', 'The page is too big for Pocket to take.');
   const code = json?.code;
   if (status === 401 && !json) return no('signin', 'Sign in to Pocket Code in this browser.');
   if (status === 401) return no('unpaired', 'This browser is not paired with Pocket Code any more. Pair it again in Settings.');
   if (code === 'bridge_off') return no('off', 'The browser bridge is switched off in Pocket Code (Settings → Features).');
+  if (code === 'no_conversation') return no('no_conversation', json.error || 'That conversation is no longer in Pocket.');
   if (status === 404 && !json) return no('off', 'Pocket Code did not answer at that address, or its browser bridge is off (Settings → Features).');
   if (status === 429) return no('rate', json?.error || 'Too many requests. Wait a minute.');
   if (json?.error) return no('refused', String(json.error).slice(0, 300));
@@ -58,6 +65,7 @@ export const PROBLEM = {
   refused: 'Pocket refused the request',
   access: 'Chrome is not allowed to reach Pocket',
   unreachable: 'Pocket is not answering',
+  too_big: 'Too big for Pocket',
 };
 export const problemText = reason => PROBLEM[reason] || PROBLEM.unreachable;
 
@@ -104,6 +112,29 @@ export function pageOf(tab) {
   return { title: String(tab.title || '').slice(0, 300), url };
 }
 
+const originOf = url => { try { return new URL(url).origin; } catch { return ''; } };
+
+// The Pocket tab a send opens in: one on this Pocket's own origin (the query's pattern covers every port on the
+// host), in the installed Pocket app's window first (windowTypes: window id -> 'app' | 'normal' | ...), then the one
+// used last. null when none.
+export function pickPocketTab(tabs, windowTypes, origin) {
+  const app = t => (windowTypes?.[t.windowId] === 'app' ? 1 : 0);
+  return (tabs || []).filter(t => t && originOf(t.url) === origin)
+    .sort((a, b) => app(b) - app(a) || (b.lastAccessed || 0) - (a.lastAccessed || 0))[0] || null;
+}
+
+// The conversation a Pocket tab shows (Pocket's hash router: #/chat/<id>), or null.
+export function chatIdOf(url, origin) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (u.origin !== origin) return null;
+  const m = /^#\/chat\/([^/?]+)/.exec(u.hash);
+  if (!m) return null;
+  let id;
+  try { id = decodeURIComponent(m[1]); } catch { return null; }
+  return SESSION_RE.test(id) ? id : null;
+}
+
 // ---- storage ----
 
 export async function getPocket() {
@@ -118,6 +149,12 @@ export async function clearPocket() {
   await chrome.storage.local.remove(KEY);
   await chrome.storage.session?.remove(CACHE_KEY).catch(() => {});
 }
+
+// "Include what's on the page" (the popup's checkbox; the right-click menu follows it too). On unless turned off.
+export async function getInclude() {
+  return (await chrome.storage.local.get(INCLUDE_KEY).catch(() => ({})))[INCLUDE_KEY] !== false;
+}
+export const setInclude = on => chrome.storage.local.set({ [INCLUDE_KEY]: Boolean(on) });
 
 // The last status read, whatever its age, without calling Pocket: { at, result } or null.
 export async function peekStatus() {
@@ -137,9 +174,9 @@ export async function hasAccess(pocket) {
 }
 const NO_ACCESS = { ok: false, reason: 'access', message: 'Chrome no longer lets this extension reach your Pocket. Connect again in Options.' };
 
-export async function call(pocket, path, { method = 'GET', body, fetchImpl = fetch } = {}) {
+export async function call(pocket, path, { method = 'GET', body, fetchImpl = fetch, timeout = TIMEOUT } = {}) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT);
+  const timer = setTimeout(() => ctl.abort(), timeout);
   try {
     const res = await fetchImpl(pocket.base + path, {
       method, signal: ctl.signal, cache: 'no-store',
@@ -175,17 +212,84 @@ export async function fetchStatus({ force = false } = {}) {
   return result;
 }
 
-// payload: { kind: 'start' | 'task', note?, page?: { title, url, selection? } }
-// On success the answer carries url: where the card or the task list is in Pocket.
-export async function sendToPocket(payload) {
+const NOT_PAIRED = { ok: false, reason: 'unpaired', message: 'Connect Pocket Code in Options first.' };
+
+// A page goes to Pocket. With its text or screenshot aboard the call may take a while (SEND_TIMEOUT). When Pocket
+// says the body is too big (413) it goes once more without the screenshot, the largest part, and the answer says so
+// (dropped: ['shot']). On success the answer carries url: where it landed in Pocket.
+async function postPage(path, body) {
   const pocket = await getPocket();
-  if (!pocket) return { ok: false, reason: 'unpaired', message: 'Connect Pocket Code in Options first.' };
+  if (!pocket) return NOT_PAIRED;
   if (!(await hasAccess(pocket))) return NO_ACCESS;
-  const result = await call(pocket, '/api/bridge/send', { method: 'POST', body: payload });
+  const timeout = body.page?.text || body.page?.shot ? SEND_TIMEOUT : TIMEOUT;
+  let result = await call(pocket, path, { method: 'POST', body, timeout });
+  if (!result.ok && result.reason === 'too_big' && body.page?.shot) {
+    const { shot, ...page } = body.page;
+    result = await call(pocket, path, { method: 'POST', body: { ...body, page }, timeout });
+    if (result.ok) result.dropped = ['shot'];
+  }
   if (result.ok) {
     result.url = pocketUrl(pocket.base, result.data.path);
     // The status is read fresh after a send (the badge follows).
     await chrome.storage.session?.remove(CACHE_KEY).catch(() => {});
   }
   return result;
+}
+
+// payload: { kind: 'start' | 'task', note?, page?: { title, url, selection?, text?, textCut?, shot? } }
+// The answer's data.carried says what of the page Pocket kept: { text, shot }.
+export const sendToPocket = payload => postPage('/api/bridge/send', payload);
+
+// The page goes into the message box of conversation `session` in Pocket, as files; you press send there.
+export function attachToConversation(session, page) {
+  if (!SESSION_RE.test(String(session || ''))) return Promise.resolve({ ok: false, reason: 'refused', message: 'There is no conversation open in Pocket to add to.' });
+  return postPage('/api/bridge/attach', { session, page });
+}
+
+// The title of a conversation, to show under "Add to open conversation". A 404 means Pocket has no such conversation.
+export async function conversationTitle(session) {
+  const pocket = await getPocket();
+  if (!pocket) return NOT_PAIRED;
+  if (!SESSION_RE.test(String(session || ''))) return { ok: false, reason: 'refused', message: 'No conversation.' };
+  if (!(await hasAccess(pocket))) return NO_ACCESS;
+  return call(pocket, '/api/bridge/conversation/' + encodeURIComponent(session));
+}
+
+// ---- Pocket's tabs ----
+// Reading a tab's address needs a permission for its site; this extension has one for your Pocket only, so the
+// query sees Pocket's tabs and no others.
+
+async function pocketTabs(base) {
+  const tabs = await chrome.tabs.query({ url: cleanBase(base).pattern });
+  return tabs.filter(t => originOf(t.url) === base);
+}
+
+// Open a place in Pocket where Pocket already is: the installed app's window if it is open, else the Pocket tab
+// used last, which is taken to `url` (a hash change, so Pocket is not reloaded) and brought forward. `stay` brings
+// it forward without moving it. With no Pocket tab open, a new tab opens (beside the tab `beside`, when given).
+export async function openInPocket(base, url, { beside, stay = false } = {}) {
+  try {
+    const tabs = await pocketTabs(base);
+    if (tabs.length) {
+      // windows.get and getAll leave app windows out unless asked for them.
+      const wins = await chrome.windows.getAll({ windowTypes: ['normal', 'popup', 'app'] }).catch(() => []);
+      const tab = pickPocketTab(tabs, Object.fromEntries(wins.map(w => [w.id, w.type])), base);
+      // Asking for the address the tab already shows would reload it.
+      await chrome.tabs.update(tab.id, { active: true, ...(stay || tab.url === url ? {} : { url }) });
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      return { reused: true, tabId: tab.id };
+    }
+  } catch {}
+  await chrome.tabs.create({ url, ...(beside ? { index: beside.index + 1, windowId: beside.windowId } : {}) });
+  return { reused: false };
+}
+
+// The conversation open in Pocket (the Pocket tab showing #/chat/<id> that was used last): { tabId, windowId,
+// session } or null.
+export async function openConversation(base) {
+  let tabs;
+  try { tabs = await pocketTabs(base); } catch { return null; }
+  const open = tabs.map(t => ({ t, session: chatIdOf(t.url, base) })).filter(x => x.session)
+    .sort((a, b) => (b.t.lastAccessed || 0) - (a.t.lastAccessed || 0))[0];
+  return open ? { tabId: open.t.id, windowId: open.t.windowId, session: open.session } : null;
 }

@@ -25,6 +25,12 @@
     <button class="chip" id="send-toggle" type="button" aria-expanded="false" aria-controls="send-form">Send</button>
   </div>
   <p class="page-line" id="page-line"><span class="t" id="page-title"></span><span class="h" id="page-host"></span></p>
+  <label class="check" id="include-row"><input type="checkbox" id="include" checked>Include the page's text and a screenshot</label>
+  <div class="attach" id="attach" hidden>
+    <button class="chip" id="attach-add" type="button" aria-describedby="attach-title">Add to open conversation</button>
+    <span class="attach-title" id="attach-title"></span>
+  </div>
+  <p class="help" id="attach-none" hidden>Open a conversation in Pocket to add this page to it.</p>
   <form class="send-form" id="send-form" hidden>
     <textarea id="send-note" rows="2" maxlength="2000" placeholder="Note (optional)" aria-label="Note for Pocket"></textarea>
     <div class="acts-row">

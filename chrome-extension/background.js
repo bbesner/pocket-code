@@ -1,7 +1,8 @@
 // The service worker: the toolbar badge, the status refresh, and "Send to Pocket" on the right-click menu.
 // Chrome stops this worker when it is idle, so nothing here lives in memory between events: the pairing is in
 // chrome.storage.local, the last status and a send's flash in chrome.storage.session, and the refresh is an alarm.
-import { KEY, CACHE_KEY, getPocket, fetchStatus, peekStatus, sendToPocket } from './lib/pocket.js';
+import { KEY, CACHE_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket } from './lib/pocket.js';
+import { capturePage, missedAfter } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY } from './lib/badge.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
@@ -46,27 +47,38 @@ async function doSetup() {
 
 // ---- "Send to Pocket" on the right-click menu ----
 // A click sends the page (and the text you selected, or the link you clicked) straight to your Pocket: as a start
-// card, which opens beside the page for you to tap Start, or as a task. Selected text comes from Chrome's menu event,
-// so reading it needs no permission to run code in the page.
+// card, which opens in the Pocket window you have open (or beside the page) for you to tap Start, or as a task.
+// Selected text comes from Chrome's menu event. With "Include what's on the page" on (the popup's checkbox), the
+// page's text and a screenshot go too: the menu click gives this tab to the extension (activeTab) to read them.
+
+async function flash(value) {
+  await chrome.storage.session.set({ [FLASH_KEY]: value });
+  await chrome.alarms.create(FLASH_END, { when: Date.now() + 30_000 });
+  await paint();
+}
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== 'pocket-start' && info.menuItemId !== 'pocket-task') return;
   const kind = info.menuItemId === 'pocket-task' ? 'task' : 'start';
-  // A link you right-clicked is the page to send; otherwise the page you are on.
-  const page = info.linkUrl
-    ? { title: (info.selectionText || info.linkUrl).slice(0, 300), url: info.linkUrl }
-    : { title: tab?.title || '', url: info.pageUrl || tab?.url || '', selection: info.selectionText || '' };
-  const res = await sendToPocket({ kind, page });
-  if (res.ok && kind === 'start') await chrome.tabs.create({ url: res.url, ...(tab ? { index: tab.index + 1, windowId: tab.windowId } : {}) });
-  await chrome.storage.session.set({ [FLASH_KEY]: sendFlash(res, kind) });
-  await chrome.alarms.create(FLASH_END, { when: Date.now() + 30_000 });
-  await paint();
+  // A link you right-clicked is the page to send, by its address only: the page behind it is not the one you are on.
+  const captured = info.linkUrl
+    ? { page: { title: (info.selectionText || info.linkUrl).slice(0, 300), url: info.linkUrl }, missed: [] }
+    : await capturePage(tab, { include: await getInclude(), page: { title: tab?.title || '', url: info.pageUrl || tab?.url || '', selection: info.selectionText || '' } });
+  const res = await sendToPocket({ kind, page: captured.page });
+  if (res.ok) {
+    res.missed = missedAfter(captured.missed, captured.page, res);
+    const pocket = await getPocket();
+    if (kind === 'start' && pocket) await openInPocket(pocket.base, res.url, { beside: tab });
+  }
+  await flash(sendFlash(res, kind));
 });
 
 // ---- messages from the extension's own pages ----
 // One table, so a later feature (attaching a tab, a timed session) adds its handlers here.
 const handlers = {
   refresh: () => refresh(),
+  // A popup send whose page did not all go says so on the badge: the popup closes as Pocket comes forward.
+  flash: msg => flash(sendFlash({ ok: true, missed: [].concat(msg.missed || []).filter(k => k === 'text' || k === 'shot') }, msg.kind)),
 };
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !handlers[msg?.type]) return false;

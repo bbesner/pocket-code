@@ -1,34 +1,25 @@
-// The toolbar popup: Pocket's status, Send this page, and a quick note that becomes a task.
-// Every link into Pocket reuses a Pocket tab that is already open. The popup reads the status fresh each time it
-// opens; the badge follows on its own (background.js draws it from the copy this read leaves in session storage).
-import { getPocket, fetchStatus, peekStatus, sendToPocket, statusModel, noteAsTask, pageOf, pocketUrl, cleanBase, problemText } from './lib/pocket.js';
+// The toolbar popup: Pocket's status, Send this page (or add it to the conversation open in Pocket), and a quick note
+// that becomes a task. Every link into Pocket, and every start card, opens where Pocket already is (the installed
+// app's window first). The popup reads the status fresh each time it opens; the badge follows on its own
+// (background.js draws it from the copy this read leaves in session storage).
+import { getPocket, getInclude, setInclude, fetchStatus, peekStatus, sendToPocket, attachToConversation, conversationTitle, openInPocket, openConversation, statusModel, noteAsTask, pageOf, pocketUrl, problemText } from './lib/pocket.js';
+import { capturePage, missedAfter, missedNote } from './lib/capture.js';
 import { el, icon } from './lib/dom.js';
 
 const $ = sel => document.querySelector(sel);
 const DRAFTS = 'pocketDrafts'; // what you typed, kept in session storage (memory only) while the popup is closed
-const S = { pocket: null, tab: null, page: null, result: undefined };
+// chat: the conversation open in Pocket, { tabId, windowId, session, title }; null when none; undefined not looked yet.
+const S = { pocket: null, tab: null, page: null, result: undefined, chat: undefined };
 
 // ---- going to Pocket ----
 
-// Open a place in Pocket. A Pocket tab that is already open is used (and taken to that place);
+// Open a place in Pocket where Pocket already is (taken to that place; Pocket's home only brings it forward);
 // Ctrl-click and middle-click keep the link's own behaviour and open a new tab.
 async function goPocket(e, path = '/') {
   if (e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return;
   e?.preventDefault();
   if (!S.pocket) return openOptions();
-  const url = pocketUrl(S.pocket.base, path);
-  let open = null;
-  try {
-    // The pattern covers every port on the host; the origin check picks this Pocket's own.
-    const tabs = await chrome.tabs.query({ url: cleanBase(S.pocket.base).pattern });
-    open = tabs.find(t => { try { return new URL(t.url).origin === S.pocket.base; } catch { return false; } }) || null;
-  } catch {}
-  if (open) {
-    await chrome.tabs.update(open.id, { active: true, ...(path !== '/' ? { url } : {}) });
-    await chrome.windows.update(open.windowId, { focused: true }).catch(() => {});
-  } else {
-    await chrome.tabs.create({ url });
-  }
+  await openInPocket(S.pocket.base, pocketUrl(S.pocket.base, path), { stay: path === '/' });
   window.close();
 }
 const link = (path, cls, ...kids) => el('a', { class: cls, href: pocketUrl(S.pocket.base, path), onclick: e => goPocket(e, path) }, ...kids);
@@ -96,15 +87,31 @@ function renderSend() {
   if (!ok) return;
   const page = S.page;
   $('#send-toggle').hidden = !page;
+  $('#include-row').hidden = !page;
   if (!page) {
     $('#page-title').textContent = 'This page cannot be sent';
     $('#page-host').textContent = 'Only web pages (http or https) can be sent to Pocket.';
     $('#send-form').hidden = true;
+    $('#attach').hidden = $('#attach-none').hidden = true;
     return;
   }
   $('#page-title').textContent = page.title || page.url;
   $('#page-title').title = page.title || '';
   $('#page-host').textContent = new URL(page.url).host;
+  // Not looked yet: neither, so nothing jumps when the answer comes.
+  $('#attach').hidden = !S.chat;
+  $('#attach-none').hidden = S.chat !== null;
+  if (S.chat) { $('#attach-title').textContent = S.chat.title; $('#attach-title').title = S.chat.title; }
+}
+
+// The conversation open in Pocket, and its title from Pocket. Pocket not knowing it (404) is the same as none open;
+// any other trouble shows neither (the status above says what is wrong).
+async function lookChat() {
+  const open = await openConversation(S.pocket.base);
+  if (!open) return (S.chat = null);
+  const res = await conversationTitle(open.session);
+  if (res.ok) return (S.chat = { ...open, title: String(res.data.title || 'Untitled conversation') });
+  S.chat = res.reason === 'no_conversation' ? null : undefined;
 }
 
 function toggleSend(open = $('#send-form').hidden) {
@@ -115,27 +122,66 @@ function toggleSend(open = $('#send-form').hidden) {
 }
 
 const say = (node, cls, ...kids) => { node.className = 'line-state' + (cls ? ' ' + cls : ''); node.replaceChildren(...kids); };
-const added = () => ['Added to your Pocket tasks. ', link('/#/tasks', '', 'Open Tasks')];
+const added = (note = '') => [`Added to your Pocket tasks. ${note ? note + ' ' : ''}`, link('/#/tasks', '', 'Open Tasks')];
+
+// Everything in Send this page waits while a send is out, the checkbox included.
+const busy = on => $('#send').querySelectorAll('button, input').forEach(c => (c.disabled = on));
+
+// The page, read for sending: its text and screenshot when the checkbox is ticked. `then` is what the line says
+// once the reading is done.
+async function readForSend(state, then) {
+  const include = $('#include').checked;
+  say(state, '', include ? 'Reading the page…' : then);
+  const captured = await capturePage(S.tab, { include, page: { title: S.page.title, url: S.page.url } });
+  if (include) say(state, '', then);
+  return captured;
+}
+
+// The popup closes as Pocket comes forward, so what did not go is said on the badge.
+const flashMissed = (kind, missed) => (missed.length ? chrome.runtime.sendMessage({ type: 'flash', kind, missed }).catch(() => {}) : null);
 
 async function sendPage(e) {
   e.preventDefault();
   const kind = e.submitter?.value === 'task' ? 'task' : 'start';
   const state = $('#send-state');
-  const buttons = [...e.target.querySelectorAll('button')];
-  buttons.forEach(b => (b.disabled = true));
-  say(state, '', 'Sending to Pocket…');
-  const res = await sendToPocket({ kind, note: $('#send-note').value.trim(), page: { title: S.page.title, url: S.page.url } });
-  buttons.forEach(b => (b.disabled = false));
+  busy(true);
+  const captured = await readForSend(state, 'Sending to Pocket…');
+  const res = await sendToPocket({ kind, note: $('#send-note').value.trim(), page: captured.page });
+  busy(false);
   if (!res.ok) return say(state, 'err', res.message);
+  const missed = missedAfter(captured.missed, captured.page, res);
   await saveDraft({ send: '' });
   if (kind === 'start') {
-    // Nothing runs until you tap Start: open the card beside the page.
-    await chrome.tabs.create({ url: res.url, ...(S.tab ? { index: S.tab.index + 1, windowId: S.tab.windowId } : {}) });
+    // Nothing runs until you tap Start: the card opens where Pocket is open, else beside the page.
+    await flashMissed(kind, missed);
+    await openInPocket(S.pocket.base, res.url, { beside: S.tab });
     return window.close();
   }
   $('#send-note').value = '';
   toggleSend(false);
-  say(state, 'ok', ...added());
+  say(state, 'ok', ...added(missedNote(missed)));
+}
+
+// ---- Add to open conversation ----
+// The page goes into that conversation's message box in Pocket, as files; you press send there. The Pocket tab is
+// brought forward as it is (its address is not touched).
+async function attachPage() {
+  const chat = S.chat, state = $('#send-state');
+  if (!chat) return;
+  busy(true);
+  const captured = await readForSend(state, 'Adding…');
+  const res = await attachToConversation(chat.session, captured.page);
+  busy(false);
+  if (!res.ok) return say(state, 'err', res.message);
+  await flashMissed('attach', missedAfter(captured.missed, captured.page, res));
+  try {
+    await chrome.tabs.update(chat.tabId, { active: true });
+    await chrome.windows.update(chat.windowId, { focused: true }).catch(() => {});
+  } catch {
+    // The tab was closed meanwhile: the page is in the conversation all the same.
+    await openInPocket(S.pocket.base, res.url);
+  }
+  window.close();
 }
 
 // ---- Quick note ----
@@ -187,12 +233,15 @@ async function load({ quiet = false } = {}) {
   }
   S.result = await fetchStatus({ force: true });
   render();
+  if (S.result?.ok && S.page) { await lookChat(); renderSend(); }
 }
 
 $('#home').addEventListener('click', e => goPocket(e, '/'));
 $('#options').addEventListener('click', openOptions);
 $('#send-toggle').addEventListener('click', () => toggleSend());
 $('#send-form').addEventListener('submit', sendPage);
+$('#attach-add').addEventListener('click', attachPage);
+$('#include').addEventListener('change', e => setInclude(e.target.checked));
 $('#note-form').addEventListener('submit', addNote);
 $('#send-note').addEventListener('input', e => saveDraft({ send: e.target.value }));
 $('#note-text').addEventListener('input', e => saveDraft({ note: e.target.value }));
@@ -204,6 +253,7 @@ for (const [box, form] of [['#send-note', '#send-form'], ['#note-text', '#note-f
 (async () => {
   [S.tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
   S.page = pageOf(S.tab);
+  $('#include').checked = await getInclude();
   await load();
   await restoreDrafts();
 })();
