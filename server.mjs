@@ -62,6 +62,7 @@ import {TaskStore, taskInstructions} from './tasks.mjs';
 import {InboxStore, inboxInstructions} from './inbox.mjs';
 import { InboxRunner } from './inbox-runner.mjs';
 import { StartStore, handoffInstructions, LIMITS as START_LIMITS } from './starts.mjs';
+import { BridgeStore, readSend as readBridgeSend, startBriefing as bridgeBriefing, startTitle as bridgeStartTitle, taskFields as bridgeTaskFields, siteOf as bridgeSite, DEVICE_ID_RE as BRIDGE_DEVICE_RE, LIMITS as BRIDGE_LIMITS } from './bridge.mjs';
 import { conductorPlaybook, conductorHandoffAt, startOf, LEAD_EFFORT } from './project-mode.mjs';
 import {Thumbnailer,openChecked} from './thumbnails.mjs';
 import './public/secret-detect.js'; // 1.42: defines globalThis.PocketSecrets, the detector the composer also runs
@@ -443,7 +444,7 @@ const pinRank = id => Number.isFinite(smeta[id]?.pinOrder) ? smeta[id].pinOrder 
 // Claude Code itself — read the CLI/code-server's custom-title/ai-title records from the
 // transcript and write renames back as custom-title lines (their own rename mechanism).
 const SETTINGS_FILE = path.join(DATA_DIR, 'pocket-settings.json');
-const SETTINGS_DEFAULTS = { contextPolicy: null, handoffOffer: null, titleSync: false, projects: false, documents: false, tasks: false, inbox: false, coordination: false, ownerTimezone: '', vault: false, vaultAutoLockMinutes: 0, vaultAccess: 'once', secretGuard: true, markAllReviewed: true, remindAhead: 0, notifyEmail: '', offeredClaudeModels: null, trustedActions: null, tasksOrder: null, vaultOrder: null }; // 1.125: tasksOrder, vaultOrder (null = the list's own default) // 1.116: markAllReviewed (false hides the bar in Attention and New); 1.50: remindAhead (hours, 0 or 24), notifyEmail; 1.52: offeredClaudeModels (null = the server default); 1.56: trustedActions (null = the server default)
+const SETTINGS_DEFAULTS = { contextPolicy: null, handoffOffer: null, titleSync: false, projects: false, documents: false, tasks: false, inbox: false, coordination: false, bridge: false, ownerTimezone: '', vault: false, vaultAutoLockMinutes: 0, vaultAccess: 'once', secretGuard: true, markAllReviewed: true, remindAhead: 0, notifyEmail: '', offeredClaudeModels: null, trustedActions: null, tasksOrder: null, vaultOrder: null }; // 1.125: tasksOrder, vaultOrder (null = the list's own default) // 1.116: markAllReviewed (false hides the bar in Attention and New); 1.50: remindAhead (hours, 0 or 24), notifyEmail; 1.52: offeredClaudeModels (null = the server default); 1.56: trustedActions (null = the server default)
 const TASK_ORDERS = ['due', 'new', 'old', 'name', 'workspace'], VAULT_ORDERS = ['new', 'name', 'who', 'used', 'kind', 'expiry']; // 1.125: the first is each list's default
 const listOrder = () => ({ tasks: TASK_ORDERS.includes(settings.tasksOrder) ? settings.tasksOrder : 'due', vault: VAULT_ORDERS.includes(settings.vaultOrder) ? settings.vaultOrder : 'new', vaultChosen: VAULT_ORDERS.includes(settings.vaultOrder) });
 const loadSettings = () => ({ ...SETTINGS_DEFAULTS, ...readStore(SETTINGS_FILE, { log }) }); // 1.124.3: one that does not parse is kept aside and logged
@@ -558,6 +559,11 @@ if (process.env.POCKET_INBOX_RUNNER !== '0') inboxRunner.start();
 const starts = new StartStore(path.join(DATA_DIR, 'starts.json'), { log });
 const START_CLI = path.join(import.meta.dirname, 'scripts', 'pocket-start.mjs');
 const startsClaimed = new Set(); // 1.96: handoffs whose /api/new is running, so a second tap in that window never makes a second conversation
+// ---------- the browser bridge (the store; the routes are after the job keys') ----------
+// <data dir>/bridge.json holds the paired browsers (a hash of each one's token, never the token; bridge.mjs). Off until
+// Settings → Features → Browser bridge turns it on; off, a paired browser is told so and the pairings are kept.
+const bridgeStore = new BridgeStore(path.join(DATA_DIR, 'bridge.json'), { log });
+const bridgeOn = () => settings.bridge === true;
 const tasksOn = (_req, res, next) => settings.tasks ? next() : res.status(404).json({ error: 'Tasks is off. Turn it on in Settings → Features.', code: 'tasks_off' });
 // ---------- 1.39: the vault ----------
 // Credentials agents use by name (vault.mjs): <data dir>/vault.enc, one AES-256-GCM blob under
@@ -3187,7 +3193,7 @@ app.post('/api/logout/everywhere', ownPageJson, requireAuth, (_req, res) => {
 
 // 1.20.1: a signed-out browser asks this first; answering 200 { ok: false } keeps the console free of a 401 error.
 // 1.73.3: signed out, the reply names only the mode (the sign-in page says Pocket Assistant or Pocket Code); which modules are on is for the owner.
-app.get('/api/me', async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn() } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
+app.get('/api/me', async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), bridge: bridgeOn() } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
 
 // One list, both providers. Codex threads carry their own recency and titles, so the
 // merge is just a sort — pins still float, and a Codex failure never costs the Claude
@@ -4939,7 +4945,7 @@ app.post('/api/settings', requireAuth, (req, res) => {
       accessTouched = true;
     }
   }
-  for (const k of ['titleSync', 'autoTitles', 'awaySummaries', 'liveTitles', 'projects', 'documents', 'tasks', 'inbox', 'coordination', 'secretGuard', 'markAllReviewed']) if (typeof b[k] === 'boolean') next[k] = b[k]; // inbox 1.69, secretGuard 1.42
+  for (const k of ['titleSync', 'autoTitles', 'awaySummaries', 'liveTitles', 'projects', 'documents', 'tasks', 'inbox', 'coordination', 'bridge', 'secretGuard', 'markAllReviewed']) if (typeof b[k] === 'boolean') next[k] = b[k]; // inbox 1.69, secretGuard 1.42
   if (['auto', 'claude', 'codex'].includes(b.titleProvider)) next.titleProvider = b.titleProvider;
   if (b.remindAhead === 0 || b.remindAhead === 24) next.remindAhead = b.remindAhead; // 1.50: the day-before notice
   // 1.125: the order each list opens in, on every device (Damon's request). Picking an order in the list saves it here.
@@ -9238,6 +9244,121 @@ app.post('/api/jobs/requests/:id/answer', requireAuth, ownerControl, jobsGate, (
   jobReqAudit('proposal_allowed', done, { keyId: key.id, ...(changed.length ? { edited: changed } : {}) });
   log(`job key request allowed request=${p.id} key=${key.id} name=${key.name}${changed.length ? ` edited=${changed.join(',')}` : ''}`);
   res.json({ ok: true, status: 'allowed', request: jobRequestView(done), key: jobKeyOut(key), file, ...(changed.length ? { edited: changed } : {}) });
+});
+
+// ---------- the browser bridge (docs/plans/browser-bridge.md) ----------
+// A browser extension the owner paired calls these with its device token: Authorization: Bearer pbt_… . The token is the
+// only thing that opens them: the app's sign-in cookie does not (a browser sends it along unasked, so it is ignored, never
+// refused), and the CLI token is refused. What a token can do is fixed here: read the short status below, and hand Pocket a
+// page or a note that becomes a start card or a task. It starts no reply and reads no conversation. Off, a paired browser
+// is told the bridge is off and any other request is answered as before the bridge existed (no such route).
+const BRIDGE_FAIL = { windowMs: 60_000, max: 20 }, BRIDGE_SENDS = { windowMs: 10 * 60_000, max: 30 };
+let bridgeFails = { since: 0, n: 0, audited: false };
+const bridgeSent = new Map(); // device id -> when it sent, inside the window
+// One audit line: the browser's name and the site's host, never a page's address, title or text.
+const bridgeAudit = (event, d, extra = {}) => autoAudit({ action: 'bridge', event, ...(d ? { deviceId: d.id, name: d.name } : {}), ...extra });
+const BRIDGE_OFF = { error: 'The browser bridge is off on this Pocket. Turn it on in Settings → Features.', code: 'bridge_off' };
+const bridgeGate = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); return bridgeOn() ? next() : res.status(404).json(BRIDGE_OFF); };
+function bridgeCaller(req, res, next) {
+  const m = /^Bearer\s+(\S+)\s*$/i.exec(req.get('authorization') || '');
+  const d = m ? bridgeStore.byToken(m[1]) : null;
+  if (!bridgeOn()) { if (!d) return next('route'); return res.set('Cache-Control', 'private, no-store').status(403).json(BRIDGE_OFF); }
+  res.set('Cache-Control', 'private, no-store');
+  // An extension's requests name the extension as their origin, or none. A web page's name the page: never a caller here.
+  if (/^https?:/i.test(req.get('origin') || '')) return res.status(403).json({ error: 'The browser bridge answers the Pocket browser extension only, not a web page.', code: 'not_extension' });
+  if (m && /^[0-9a-f]{64}$/.test(m[1])) return res.status(403).json({ error: 'This route takes a paired browser\'s token only, not the CLI token.', code: 'device_token_only' });
+  if (!m) return res.status(401).json({ error: 'Send the browser\'s token: Authorization: Bearer <token>.', code: 'no_token' });
+  if (d) { req.bridgeDevice = d; return next(); }
+  const now = Date.now();
+  if (now - bridgeFails.since > BRIDGE_FAIL.windowMs) bridgeFails = { since: now, n: 0, audited: false };
+  if (++bridgeFails.n > BRIDGE_FAIL.max) {
+    if (!bridgeFails.audited) { bridgeFails.audited = true; bridgeAudit('rate_limited', null, { failures: bridgeFails.n }); log(`bridge calls refused: over ${BRIDGE_FAIL.max} wrong tokens in a minute`); }
+    return res.status(429).json({ error: 'Too many calls with a wrong token. Wait a minute.', code: 'rate_limited' });
+  }
+  bridgeAudit('bad_token', null); // never the token presented
+  log('bridge call refused: unknown token');
+  res.status(401).json({ error: 'This browser is not paired with this Pocket, or its pairing was removed. Pair it again in Settings → Browser bridge.', code: 'bad_token' });
+}
+const bridgeSeen = (d, opts) => { try { bridgeStore.seen(d.id, opts); } catch (e) { log(`bridge: could not note ${d.id} was seen: ${e.message}`); } };
+// What the new tab page shows: counts, and the conversations waiting on the owner by title. Read at most every few seconds.
+const BRIDGE_STATUS_MS = 5000, BRIDGE_WAITING = 3;
+const BRIDGE_VERSION = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'package.json'), 'utf8')).version;
+let bridgeStatusAt = 0, bridgeStatusValue = null;
+async function bridgeStatus() {
+  const now = Date.now();
+  if (bridgeStatusValue && now - bridgeStatusAt < BRIDGE_STATUS_MS) return bridgeStatusValue;
+  const raw = await listAllSessions(60);
+  let running = 0, approvals = 0, questions = 0;
+  const waiting = [];
+  for (const s of raw) {
+    const turn = ownedTurn(s.id), a = cliApprovalSummary(turn).length, q = cliQuestionSummary(turn).length;
+    if (s.active || s.state?.kind === 'running') running++;
+    approvals += a; questions += q;
+    if (s.state?.kind === 'input' || a || q || jobRequestFor(s.id)?.jobRequest) waiting.push({ title: String(s.title || 'Untitled').slice(0, 120), path: '/#/chat/' + s.id, at: s.mtimeMs || 0 });
+  }
+  waiting.sort((x, y) => y.at - x.at);
+  let tasks = null, inbox = null;
+  if (settings.tasks) { const t = taskStore.snapshot(); tasks = { open: t.openCount, due: t.dueCount }; }
+  if (settings.inbox) inbox = { new: inboxStore.entries.filter(e => e.state === 'new').length };
+  bridgeStatusValue = { version: BRIDGE_VERSION, paused: Boolean(pausedNow()), counts: { running, waiting: waiting.length, approvals, questions },
+    waiting: waiting.slice(0, BRIDGE_WAITING).map(({ title, path: p }) => ({ title, path: p })), tasks, inbox, checkedAt: now };
+  bridgeStatusAt = now;
+  return bridgeStatusValue;
+}
+app.get('/api/bridge/status', bridgeCaller, async (req, res) => {
+  const d = req.bridgeDevice;
+  let status;
+  try { status = await bridgeStatus(); } catch (e) { log(`bridge status: ${e.message}`); return res.status(503).json({ error: 'Pocket\'s status is unavailable. Please retry.', code: 'unavailable' }); }
+  bridgeSeen(d);
+  res.json({ ok: true, device: { id: d.id, name: d.name }, ...status });
+});
+app.post('/api/bridge/send', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice;
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Expected JSON.', code: 'not_json' });
+  try {
+    const sent = readBridgeSend(req.body);
+    if (sent.kind === 'task' && !settings.tasks) return res.status(409).json({ error: 'Tasks is off on this Pocket. Turn it on in Settings → Features, or send this as a conversation.', code: 'tasks_off' });
+    const now = Date.now(), times = (bridgeSent.get(d.id) || []).filter(t => now - t < BRIDGE_SENDS.windowMs);
+    if (times.length >= BRIDGE_SENDS.max) {
+      bridgeAudit('send_refused', d, { reason: 'rate_limited' });
+      return res.status(429).json({ error: `This browser has sent ${BRIDGE_SENDS.max} things in ten minutes. Wait a little.`, code: 'rate_limited' });
+    }
+    let out;
+    if (sent.kind === 'task') {
+      const task = taskStore.act({ action: 'add', ...bridgeTaskFields(sent) }, { actor: 'bridge' });
+      out = { kind: 'task', id: task.id, path: '/#/tasks' };
+    } else {
+      const received = new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z');
+      const entry = starts.add({ text: bridgeBriefing({ ...sent, device: `"${d.name}"`, received }), title: bridgeStartTitle(sent) }, { actor: 'bridge', providers: startProviders() });
+      out = { kind: 'start', id: entry.id, path: '/#/start/' + entry.id, expiresAt: entry.expiresAt };
+    }
+    times.push(now); bridgeSent.set(d.id, times);
+    bridgeSeen(d, { sent: true });
+    bridgeAudit('send', d, { kind: sent.kind, ...(sent.page ? { site: bridgeSite(sent.page.url) } : {}) });
+    log(`bridge send ${out.kind}=${out.id} from ${d.id}`);
+    res.status(201).json({ ok: true, ...out });
+  } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }); }
+});
+// The owner's side: who is paired, pair a browser (the token is in this answer and nowhere after), remove a pairing.
+// The cookie (or Cloudflare Access) only: an agent holding the CLI token cannot pair a browser.
+app.get('/api/bridge/devices', requireAuth, bridgeGate, (_req, res) => res.json({ devices: bridgeStore.list(), limit: BRIDGE_LIMITS.devices }));
+app.post('/api/bridge/devices', requireAuth, ownerControl, bridgeGate, (req, res) => {
+  try {
+    const { device, token } = bridgeStore.add(req.body?.name);
+    bridgeAudit('paired', device);
+    log(`bridge paired ${device.id}`);
+    res.status(201).json({ ok: true, device, token, note: 'This is the only time the token is shown.' });
+  } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }); }
+});
+app.post('/api/bridge/devices/:id/delete', requireAuth, ownerControl, bridgeGate, (req, res) => {
+  if (!BRIDGE_DEVICE_RE.test(req.params.id)) return res.status(404).json({ error: 'There is no paired browser with that id.', code: 'not_found' });
+  try {
+    const device = bridgeStore.remove(req.params.id);
+    bridgeSent.delete(device.id);
+    bridgeAudit('removed', device);
+    log(`bridge removed ${device.id}`);
+    res.json({ ok: true, device });
+  } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }); }
 });
 
 // What Settings → Unattended work and Pause all say about jobs.
