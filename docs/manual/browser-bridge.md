@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.135.3
+checked: 1.136.0
 sources: bridge.mjs, public/bridge.js, server.mjs
 -->
 # Browser bridge

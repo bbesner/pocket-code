@@ -1,9 +1,8 @@
 # Browser bridge
 
-Status: slice A done in Ultra Bookmarks (0.8.0). Slice B: the server side built on `feat/chrome-bridge` (Pocket 1.135.3
-plus that branch), and the browser side moved into its own extension, Pocket for Chrome 0.1.0 (`chrome-extension/`,
-branch `feat/pocket-for-chrome`). Slices C and D approved as intent only, not built. Written 2026-12-01; the split
-recorded the same day.
+Status: slice A done in Ultra Bookmarks (0.8.0). Slice B released in Pocket Code 1.136.0 (build 254): the server side, and
+the browser side as its own extension, Pocket for Chrome 0.1.0 (`chrome-extension/`). Slices C and D approved as intent
+only, not built. Written 2026-12-01; the split recorded the same day.
 
 ## Purpose
 
