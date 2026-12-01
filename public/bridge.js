@@ -45,7 +45,7 @@ const Bridge = (() => {
         <p class="vault-field-error" id="s-bridge-name-err" role="alert"></p>
         <span class="vault-set-actions"><button class="chip" type="submit" id="s-bridge-pair">Pair</button></span>
       </form>
-      <div class="vault-key-sheet bridge-once" id="s-bridge-once" role="group" aria-labelledby="s-bridge-once-h" hidden>
+      <div class="bridge-once" id="s-bridge-once" role="group" aria-labelledby="s-bridge-once-h" hidden>
         <p class="vault-key-note" id="s-bridge-once-h"></p>
         <label class="vault-key-label" for="s-bridge-token">Token</label>
         <textarea class="vault-key" id="s-bridge-token" readonly rows="2" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" aria-describedby="s-bridge-where"></textarea>
