@@ -92,7 +92,7 @@ async function boot(t, port, env = {}) {
 }
 
 test('CLI status auth, read-only guard, and error handling', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19831);
+  const s = await boot(t, 19941);
   // No auth -> 401
   assert.equal((await s.call('/cli/sessions', { headers: {} })).status, 401);
   // Wrong bearer token -> 401
@@ -114,7 +114,7 @@ test('CLI status auth, read-only guard, and error handling', { timeout: 60_000 }
 });
 
 test('CLI status reports active, pending approval (without secret details), and finished conversation tail', { timeout: 90_000 }, async t => {
-  const s = await boot(t, 19832);
+  const s = await boot(t, 19942);
   // 1. Start a conversation that finishes cleanly (use repo as non-/tmp/ cwd so listSessions keeps finished rows)
   const doneStart = await s.call('/new', { method: 'POST', body: { provider: 'claude', cwd: repo, text: 'Check the warehouse printer status', approvalMode: 'full' } });
   assert.equal(doneStart.status, 202, JSON.stringify(doneStart.body));
