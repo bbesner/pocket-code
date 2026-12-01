@@ -67,6 +67,16 @@ test('everything else is answered as before: no gzip asked for, a range, an imag
   assert.notEqual((await get(port, '/app.js', gz, 'POST')).headers['content-encoding'], 'gzip');
 });
 
+test('cache and encoding negotiation respect explicit refusals and preferences', async t => {
+  const { port } = await site(t);
+  for (const [header, expected] of [['br, gzip;q=0', undefined], ['gzip;q=0.2, identity;q=1', undefined],
+    ['gzip;q=0, *;q=1', undefined], ['*;q=1, identity;q=0', 'gzip']]) {
+    const response = await get(port, '/app.js', { 'accept-encoding': header });
+    assert.equal(response.headers['content-encoding'], expected, header);
+    assert.equal(response.headers.vary, 'Accept-Encoding');
+  }
+});
+
 test('a path cannot climb out of the folder', async t => {
   const { dir, port } = await site(t);
   const outside = path.basename(dir) + '-outside.js';
