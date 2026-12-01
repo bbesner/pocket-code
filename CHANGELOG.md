@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.135.0] — 2026-12-01 · build 252
+
+- Local scripts and companion assistants can check live conversation status, pending approvals and questions, and recent readable messages through the read-only pocket-status CLI over loopback without seeing tool arguments or secret details.
+
 ## [1.134.0] — 2026-12-01 · build 252
 
 - Linked conversations show a project flag and name in the conversation list and below the open conversation title. Select the name below the title to return to the project card, even while a reply is running.
