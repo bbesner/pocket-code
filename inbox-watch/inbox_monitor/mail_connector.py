@@ -247,13 +247,19 @@ class ClaudeConnector:
             self.labels_file.write_text(json.dumps({**known, name: found}))
         return found
 
-    def list_labels(self) -> list[str]:
-        """The owner's own labels (not Gmail's system ones), for the scope setting's picker (1.100)."""
+    def label_rows(self):
         res = self.call([(PREFIX + "list_labels", {})], labels=True, allow={"names": [], "threads": [], "labels": []})["labels"]
         if isinstance(res, MailError):
             raise res
+        return _label_list(res)
+
+    def label_map(self):
+        return {(x.get("id") or x.get("labelId")): (x.get("name") or x.get("displayName")) for x in self.label_rows()
+                if (x.get("id") or x.get("labelId")) and (x.get("name") or x.get("displayName"))}
+
+    def list_labels(self) -> list[str]:
         out = []
-        for x in _label_list(res):
+        for x in self.label_rows():
             name = str(x.get("name") or x.get("displayName") or "")
             kind = str(x.get("type") or x.get("labelType") or "").lower()
             if name and kind != "system" and not (kind == "" and name.isupper()):
@@ -380,7 +386,7 @@ def _label_list(res) -> list[dict]:
 
 
 CODEX_GMAIL = "connector_2128aebfecb84f64a069897515042a44"  # the ChatGPT catalog id of the Gmail app
-CODEX_READS = ["search_emails", "search_email_ids", "read_email_thread", "batch_read_email_threads", "read_email", "batch_read_email", "get_profile"]
+CODEX_READS = ["search_emails", "search_email_ids", "read_email_thread", "batch_read_email_threads", "read_email", "batch_read_email", "get_profile", "list_labels"]
 CODEX_LABEL = "apply_labels_to_emails"  # the one write tool, for the Pocket Inbox label (1.75), in a home of its own
 
 
@@ -509,6 +515,13 @@ class CodexConnector:
                                  "Codex is signed in to (Pocket Code: Settings → Connectors)")
         return calls
 
+    def label_map(self):
+        calls = self._run("Call gmail_list_labels exactly once.")
+        result = next((c.get("result") for c in calls if c["tool"] == "list_labels"), None)
+        if not isinstance(result, dict) or not isinstance(result.get("labels"), list):
+            raise MailError(502, "Gmail did not return the label list")
+        return {x["id"]: x["name"] for x in result["labels"] if x.get("id") and x.get("name")}
+
     def search(self, query: str, size: int, token: str | None) -> tuple[list[dict], str | None]:
         args = {"query": query, "max_results": min(self.page, size)} | ({"next_page_token": token} if token else {})
         calls = [c for c in self._run(f"Call gmail_search_emails exactly once with these arguments: {json.dumps(args)}.") if c["tool"] == "search_emails"]
@@ -559,6 +572,9 @@ class FallbackConnector:
     @property
     def model(self):
         return getattr(self.used, "model", "")
+
+    def label_map(self):
+        return self._try("label_map")
 
     def _try(self, op: str, *args):
         try:
@@ -721,8 +737,11 @@ class ConnectorMail:
     def scoped(self, query: str) -> str:
         return f"{query} {self.scope}".strip() if self.scope else query
 
+    def label_map(self):
+        return self._use("label", 1, self.fetch.label_map)
+
     def list_labels(self) -> list[str]:
-        """The owner's own Gmail labels, from a Claude transport (the main one or the fallback); Codex's Gmail app cannot list them."""
+        """The owner's own Gmail labels for the scope picker, supplied by its Claude transport."""
         ts = [self.fetch.primary, self.fetch.backup] if hasattr(self.fetch, "primary") else [self.fetch]
         t = next((x for x in ts if hasattr(x, "list_labels")), None)
         if t is None:

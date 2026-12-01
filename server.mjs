@@ -8375,7 +8375,7 @@ function cleanMail(m) {
   const gmail = typeof m.gmail === 'string' && /^https:\/\/mail\.google\.com\//.test(m.gmail) ? m.gmail.slice(0, 300) : '';
   return { id: m.id, thread: typeof m.thread === 'string' ? m.thread.slice(0, 100) : '', from: mailLine(m.from, 300), to: mailLine(m.to, 1000),
     subject: mailLine(m.subject, 300), body: String(m.body ?? '').slice(0, 4000), at: typeof m.at === 'string' ? m.at.slice(0, 40) : '',
-    labels: Array.isArray(m.labels) ? m.labels.slice(0, 40).map(l => mailLine(l, 80)) : [],
+    labels: Array.isArray(m.labels) ? m.labels.slice(0, 80).map(l => mailLine(l, 200)) : [],
     attachments: Array.isArray(m.attachments) ? m.attachments.slice(0, 40).map(a => mailLine(a, 200)) : [],
     fromOwner: m.fromOwner === true, ...(gmail ? { gmail } : {}) };
 }
@@ -8387,7 +8387,7 @@ app.post('/api/inbox/mail', requireBoardAuth, inboxOn, (req, res) => {
   const messages = raw.map(cleanMail).filter(Boolean);
   const rules = mailAssignments(), hits = [];
   for (const m of messages) for (const { agent, a } of rules) if (mailMatches(a.mail, m)) hits.push({ agentId: agent.id, id: a.id, m });
-  let matched = 0;
+  let matched = 0, full = false;
   if (hits.length) {
     try {
       specialistStore.update(state => {
@@ -8395,12 +8395,15 @@ app.post('/api/inbox/mail', requireBoardAuth, inboxOn, (req, res) => {
           const a = state.agents.find(x => x.id === agentId)?.assignments.find(x => x.id === id);
           if (!a || a.repeat !== 'email') continue;
           const { fromOwner, ...message } = m;
-          if (queueEvent(a, { ...message, id: 'mail:' + m.id, kind: 'email' }) === 'queued') matched++;
+          const result = queueEvent(a, { ...message, id: 'mail:' + m.id, kind: 'email' });
+          if (result === 'queued') matched++;
+          if (result === 'full') full = true;
         }
       });
     } catch (e) { log('Email trigger: ' + e.message); return res.status(503).json({ error: 'Could not save the matching emails. Send them again.' }); }
   }
   if (matched) log(`email trigger: ${matched} matching message(s) queued`);
+  if (full) return res.status(429).json({ error: 'An assignment queue is full. Retry this batch when it drains.' });
   res.json({ matched });
 });
 // The webhook route: loopback only. The body (JSON, up to 16 KB) is the run's data, labelled untrusted.
@@ -8605,6 +8608,7 @@ app.post('/api/specialists/:agent/assignments/:id', requireAuth, ownerControl, s
       const item = newAssignment({ ...b, type: assignment.type,
         ...(assignment.type === 'seo' ? { property: b.property ?? assignment.property, keywords: b.keywords ?? assignment.keywords } : { task: b.task ?? assignment.task }) });
       item.id = id;
+      if (assignment.repeat === 'now' && item.repeat === 'now') item.next = assignment.next;
       checkAgentTrigger(agent.id, item);
       const keepHook = item.repeat === 'webhook' && assignment.repeat === 'webhook' && assignment.hookHash;
       const hook = item.repeat === 'webhook' && !keepHook ? newAgentHook(item) : null;

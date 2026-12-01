@@ -56,7 +56,7 @@ every Gmail tool, send included, or bypass permissions. So it gets no built-in t
 write tool and the other connectors, and a PreToolUse hook that refuses anything outside `search_threads`, `get_thread`
 and `get_message`. A judge's lookups are threads searched and read the same way. Through **Codex** (`agent = "codex"`, `gpt-6-luna` at low reasoning by default) the reads are `gmail_search_emails`
 and `gmail_batch_read_email_threads` in a CODEX_HOME of the watcher's own (`state/connector/codex-home`: a link to the
-owner's `auth.json` and a config with every app but Gmail off, every Gmail tool but the seven reads off, destructive
+owner's `auth.json` and a config with every app but Gmail off, only the listed Gmail read tools enabled, destructive
 tools off, no shell, plugins or memories, read-only sandbox), with results taken from each call's `structured_content`.
 chatgpt.com sometimes answers cloud servers with a bot check: that read fails as a 503 and, with a fallback agent, the
 other agent reads instead. A Codex call carries ~30k tokens of Codex's own instructions (about half cached), so on a

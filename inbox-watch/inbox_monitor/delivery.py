@@ -212,12 +212,14 @@ class PocketPush(Delivery):
         if not self.inbox:
             return 0
         r = self._node("pocket-inbox.mjs", ["mail-rules", "--json"])
-        return int((self._json(r, "pocket-inbox mail-rules") or {}).get("active", 0) or 0)
+        if r.returncode and ("Unknown command mail-rules" in r.stderr or "Inbox Watch is off" in r.stderr):
+            return 0
+        return int(self._json(r, "pocket-inbox mail-rules")["active"])
 
     def forward_mail(self, messages: list[dict]) -> int:
         """Hand new messages to Pocket, which matches them against the rules and keeps only the matches."""
         r = self._node("pocket-inbox.mjs", ["mail", "--file", "-", "--json"], stdin=json.dumps({"messages": messages}))
-        return int((self._json(r, "pocket-inbox mail") or {}).get("matched", 0) or 0)
+        return int(self._json(r, "pocket-inbox mail")["matched"])
 
     # ---- Pocket 1.69+: the Inbox library
     def _add(self, kind: str, title: str, text: str, *, priority: str = "normal", story: str = "", url: str | None = None,

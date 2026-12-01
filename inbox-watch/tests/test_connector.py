@@ -340,6 +340,7 @@ def test_list_labels_names_the_owners_labels():
     b.data["labels"] = {"Team/Ask first": "Label_174", "Clients": "Label_2"}
     b.save()
     assert b.mail().list_labels() == ["Clients", "Team/Ask first"]
+    assert b.mail().label_map()["Label_174"] == "Team/Ask first"
 
 
 def test_paging_stops_at_mail_already_seen():
@@ -534,6 +535,8 @@ m = re.search(r"Call gmail_(\w+) exactly once(?: with these arguments: (\{.*\}))
 tool, a = m.group(1), json.loads(m.group(2) or "{}")
 if tool == "get_profile":
     res = {"email": "Alex@Example.com", "name": "Alex Rivera"}
+elif tool == "list_labels":
+    res = {"labels": [{"id": "Label_42", "name": "Orders/Shipping"}]}
 elif tool == "search_emails":
     res = {"emails": [{"id": x["id"], "thread_id": t["id"], "from_": x["sender"], "labels": x["labelIds"]} for t in box["threads"] for x in t["messages"][-1:]]}
 else:
@@ -571,6 +574,7 @@ def test_codex_reads_and_locks_down():
     E.MAILBOX = "alex@example.com"
     row = E.parse_message(m.thread_raw("t1")[0])
     assert row["subject"] == "Invoice 42" and "Codex body text" in row["body"] and row["ts"] == now - 60
+    assert m.label_map() == {"Label_42": "Orders/Shipping"}
     home = Path(b.argv()[0]["home"])
     cfg = (home / "config.toml").read_text()
     assert (home / "auth.json").is_symlink() and os.readlink(home / "auth.json") == str(b.dir / "codex-src" / "auth.json")

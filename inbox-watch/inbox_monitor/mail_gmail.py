@@ -112,6 +112,10 @@ class Gmail:
             raise
         return len(thread.get("messages", [])) > 1
 
+    def label_map(self) -> dict[str, str]:
+        rows = self.u.labels().list(userId="me").execute().get("labels", [])
+        return {row["id"]: row["name"] for row in rows if row.get("id") and row.get("name")}
+
     def list_labels(self) -> list[str]:
         """The owner's own Gmail labels, for the scope setting's picker."""
         labs = self.u.labels().list(userId="me").execute().get("labels", [])
