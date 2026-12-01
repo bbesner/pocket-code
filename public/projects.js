@@ -9,11 +9,25 @@ const projectsOn=()=>Boolean(window.pocketFeatures?.projects);
 const assistantMode=()=>Boolean(window.pocketFeatures?.assistantMode);
 const appName=()=>assistantMode()?'Pocket Assistant':'Pocket Code';
 let boardSnap=null,boardAt=0,boardLoading=null,boardView=null;
+// A working directory can serve several conversations. Only a card's explicit links count.
+const sessionProjects=new Map();
+const linkedProject=id=>projectsOn()?sessionProjects.get(id):null;
+function refreshSessionProjects(){
+ sessionProjects.clear();
+ for(const project of boardSnap.projects){
+  for(const id of project.sessions){
+   const first=sessionProjects.get(id);
+   if(!first||(first.status==='done'&&project.status!=='done'))sessionProjects.set(id,project);
+  }
+ }
+ paintSessionResults();
+ paintChatProject();
+}
 const projectById=id=>boardSnap?.projects.find(p=>p.id===id)||null;
 async function loadBoard(force){
  if(!force&&boardSnap&&Date.now()-boardAt<4000)return boardSnap;
  if(boardLoading)return boardLoading;
- boardLoading=apiList('/board?history=0',{signal:AbortSignal.timeout(8000)}).then(s=>{boardSnap=s;boardAt=Date.now();return s;}).finally(()=>{boardLoading=null;});
+ boardLoading=apiList('/board?history=0',{signal:AbortSignal.timeout(8000)}).then(s=>{boardSnap=s;boardAt=Date.now();refreshSessionProjects();return s;}).finally(()=>{boardLoading=null;});
  return boardLoading;
 }
 // 1.127.2: the list comes without the cards' histories (three quarters of its size) and names each one's length in
@@ -45,6 +59,7 @@ function mergeProject(p){
  const now=Date.now();
  boardSnap.scheduled=boardSnap.projects.flatMap(q=>q.reminders.map(r=>({...r,due:Date.parse(r.dueAt)<=now,project:q.id,projectName:q.name,projectStatus:q.status,taskText:r.task?q.tasks.find(t=>t.id===r.task)?.text||'':''}))).sort((a,b)=>Date.parse(a.dueAt)-Date.parse(b.dueAt));
  boardSnap.dueCount=boardSnap.scheduled.filter(r=>r.due).length;
+ refreshSessionProjects();
 }
 // onStale (1.124.2): called with the current card when the server refuses a stale revision, so an open sheet can take it on.
 // onError (1.124.5): called with any other refusal; a sheet that shows the reason itself returns true and there is no toast.
@@ -502,10 +517,23 @@ function addSessionToProject(s){
 let chatSessionRow=null;
 function paintChatProject(s){
  if(s)chatSessionRow=s;
- const b=$('#project-open');if(!b)return;
+ const linked=linkedProject(chatId);
+ const header=$('#chat-project-link');
+ if(header){
+  header.hidden=!linked;
+  if(linked){
+   const view='projects/'+linked.id;
+   header.href=viewHref(view);
+   header.querySelector('.project-name').textContent=linked.name;
+   header.title='Open project: '+linked.name;
+   header.onclick=e=>{openViewPreferred(view,'pc-projects-open',e,isWide());};
+  }
+ }
+ const b=$('#project-open');
+ if((header||b)&&projectsOn()&&chatId&&!boardSnap)loadBoard().catch(()=>{});
+ if(!b)return;
  if(!projectsOn()||!chatId){b.hidden=true;return;}
  b.hidden=false;
- const linked=boardSnap?.projects.find(p=>p.status!=='done'&&p.sessions.includes(chatId))||boardSnap?.projects.find(p=>p.sessions.includes(chatId))||null;
  b.innerHTML=b.classList.contains('icon')?IC.folder:IC.folder+'<span>'+esc(linked?linked.name:'Add project')+'</span>';b.setAttribute('aria-label',linked?'Open project: '+linked.name:'Add a project for this conversation');b.title=linked?'Open the project '+linked.name:'Track this conversation as a project, or add it to one';
  b.classList.toggle('linked',Boolean(linked));
  b.onclick=()=>{
@@ -514,7 +542,6 @@ function paintChatProject(s){
   const pref=readLocal('pc-projects-open','tab');
   if(pref==='window')openInWindow('projects/'+linked.id);else if(pref==='beside'&&!PANE&&!SOLO&&isWide()&&typeof openBeside==='function')openBeside('projects/'+linked.id);else location.hash=viewHref('projects/'+linked.id);
  };
- if(!boardSnap)loadBoard().then(()=>paintChatProject()).catch(()=>{});
 }
 /* ---------- tabs, rail, home and badges ---------- */
 function rememberOpenView(id,title){
@@ -549,5 +576,5 @@ function paintProjectBadges(){
  if(typeof paintTaskBadges==='function'&&dueListView()==='tasks')paintTaskBadges();else if(typeof paintAppBadge==='function')paintAppBadge();
 }
 // Keep the due counts and an open view fresh without a reload; the list poll is cheap and private.
-function projectsTick(){if(!projectsOn()||document.visibilityState!=='visible'||!(boardView||railView()==='projects'||document.querySelector('[data-projects-home],[data-projects-badge]')||(typeof taskView!=='undefined'&&taskView)||railView()==='tasks'))return;loadBoard(true).then(()=>{paintProjectsView();paintRailProjects();paintProjectBadges();if(typeof repaintDue==='function')repaintDue();if(typeof paintOpenSessions==='function')paintOpenSessions();}).catch(()=>{});}
+function projectsTick(){if(!projectsOn()||document.visibilityState!=='visible'||!(boardView||railView()==='projects'||document.querySelector('[data-projects-home],[data-projects-badge],#chat-project-link')||(typeof taskView!=='undefined'&&taskView)||railView()==='tasks'))return;loadBoard(true).then(()=>{paintProjectsView();paintRailProjects();paintProjectBadges();if(typeof repaintDue==='function')repaintDue();if(typeof paintOpenSessions==='function')paintOpenSessions();}).catch(()=>{});}
 setInterval(projectsTick,30000);onListsStale(projectsTick);

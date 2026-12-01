@@ -1978,6 +1978,7 @@ function filteredSessions() {
      sessionFilter === 'attention' && inAttention(s) || sessionFilter === 'new' && isUnread(s) || sessionFilter==='pinned'&&s.pinned || sessionFilter==='hidden'));
 }
 function sessionRowHTML(s) {
+  const project = linkedProject(s.id);
   const state = listState(s), running = state.kind === 'running', background = state.kind === 'background';
   const complete = state.kind === 'finished' && state.done && !sessionsStale; // unread and ended with a Complete card
   const detail = running && state.startedAt ? `Started ${rel(state.startedAt)}`
@@ -1989,6 +1990,7 @@ function sessionRowHTML(s) {
   return `<div class="session-item ${s.id === chatId ? 'cur' : ''} ${s.pinned ? 'pinned' : ''}" data-item="${esc(s.id)}">
     <button class="row" data-id="${esc(s.id)}">
       <span class="body"><span class="title">${esc(s.title)}</span>
+      ${project ? `<span class="session-project" title="Project: ${esc(project.name)}">${IC.railProjects}<span>Project · ${esc(project.name)}</span></span>` : ''}
       <span class="meta">${s.cwd && s.cwd !== sessionsHome ? esc(projName(s.cwd)) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : ''}
       <span class="session-status state-${sessionsStale ? 'unknown' : state.kind}">${running && !sessionsStale ? '<span class="ember" aria-hidden="true"></span>' : background && !sessionsStale ? '<span class="ember dim" aria-hidden="true"></span>' : ''}${sessionsStale ? 'Status unavailable' : esc(state.label)}${isUnread(s) ? '<span class="unread">New</span>' : ''}${running && state.queued ? ` · ${state.queued} queued` : ''}${typeof CheckBacks !== 'undefined' ? CheckBacks.rowClock(s) : ''}</span>
       <span class="activity-detail">${esc(detail)}${running?' · <span data-run-age></span>':''}</span></span>
@@ -2159,6 +2161,19 @@ function paintAssistantHome() {
   }
 }
 const sessionListPainted = new WeakMap(); // 1.119: each list's HTML as last written
+function paintSessionResults() {
+  document.querySelectorAll('[data-session-results]').forEach(el => {
+    if (pinDragging) return;                                   // a background refresh must not pull the row out from under the pointer
+    const focus = el.contains(document.activeElement) ? document.activeElement?.dataset : null;
+    const id = focus?.id, more = focus?.more, grip = focus?.grip, pin = focus?.pinToggle;
+    const list = filteredSessions(), html = reviewBarHTML(list) + groupedSessionsHTML(list);
+    // 1.119: a refresh that changes nothing leaves the rows alone (a row's clock, its pin, the node under the pointer);
+    // a control a tap disabled is still reset by the repaint, as before.
+    if (sessionListPainted.get(el) === html && el.firstElementChild && !el.querySelector('button:disabled')) return;
+    el.innerHTML = html; sessionListPainted.set(el, html); bindSessionRows(el);
+    if (id || more || grip || pin) el.querySelector(`[${grip ? 'data-grip' : pin ? 'data-pin-toggle' : more ? 'data-more' : 'data-id'}="${CSS.escape(grip || pin || more || id)}"]`)?.focus({preventScroll:true});
+  });
+}
 function paintSessionPanels() {
   paintAssistantHome();
   paintWorkspaceFilters();
@@ -2171,17 +2186,7 @@ function paintSessionPanels() {
     el.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { sessionFilter = b.dataset.filter; paintSessionPanels(); el.querySelector(`[data-filter="${sessionFilter}"]`)?.focus(); });
     if (focused) el.querySelector(`[data-filter="${focused}"]`)?.focus({preventScroll:true});
   });
-  document.querySelectorAll('[data-session-results]').forEach(el => {
-    if (pinDragging) return;                                   // a background refresh must not pull the row out from under the pointer
-    const focus = el.contains(document.activeElement) ? document.activeElement?.dataset : null;
-    const id = focus?.id, more = focus?.more, grip = focus?.grip, pin = focus?.pinToggle;
-    const list = filteredSessions(), html = reviewBarHTML(list) + groupedSessionsHTML(list);
-    // 1.119: a refresh that changes nothing leaves the rows alone (a row's clock, its pin, the node under the pointer);
-    // a control a tap disabled is still reset by the repaint, as before.
-    if (sessionListPainted.get(el) === html && el.firstElementChild && !el.querySelector('button:disabled')) return;
-    el.innerHTML = html; sessionListPainted.set(el, html); bindSessionRows(el);
-    if (id || more || grip || pin) el.querySelector(`[${grip ? 'data-grip' : pin ? 'data-pin-toggle' : more ? 'data-more' : 'data-id'}="${CSS.escape(grip || pin || more || id)}"]`)?.focus({preventScroll:true});
-  });
+  paintSessionResults();
   document.querySelectorAll('[data-session-warning]').forEach(el => { el.textContent = sessionWarnings.join(' '); el.hidden = !sessionWarnings.length; });
   const current = allSessions.find(s => s.id === chatId);
   // 1.124.5: a reply started somewhere else (another device, a job key, the API) on the conversation this page has open.
@@ -3419,7 +3424,9 @@ async function renderChat(id, { away = false } = {}) {
       <button class="icon" id="header-toggle" aria-label="Collapse conversation header" title="Collapse conversation header" aria-expanded="true" aria-controls="open-sessions cproj chat-statebar run-confirmation">${IC.up1}</button>
       ${PANE ? `<button class="icon" id="pane-close" aria-label="Close this pane">${IC.x}</button>` : ''}
     </header>
-    <section class="conversation-controls" id="conversation-controls" aria-label="Conversation controls"><p class="lineage" id="lineage" hidden></p><p class="origin-line" id="origin-line" hidden></p><p class="origin-line job-request-line" id="job-request-line" hidden><a id="job-request-link" href="#/"></a></p><div class="run-confirmation" id="run-confirmation" data-state="unknown"><span id="run-confirmed-state" role="status">Checking server…</span><span id="run-confirmed-at" aria-live="off"></span></div>
+    <section class="conversation-controls" id="conversation-controls" aria-label="Conversation controls">
+    <a id="chat-project-link" class="session-project" hidden>${IC.railProjects}<span>Project · <span class="project-name"></span></span></a>
+    <p class="lineage" id="lineage" hidden></p><p class="origin-line" id="origin-line" hidden></p><p class="origin-line job-request-line" id="job-request-line" hidden><a id="job-request-link" href="#/"></a></p><div class="run-confirmation" id="run-confirmation" data-state="unknown"><span id="run-confirmed-state" role="status">Checking server…</span><span id="run-confirmed-at" aria-live="off"></span></div>
     <button id="agents-open" class="agents-open" aria-haspopup="dialog" hidden></button>
     <div class="question-banner" id="questions-open" hidden>${ENGINE_LABELS[providerOf(id)]} has a question</div>
     <div class="question-banner" id="approvals-open" hidden>Waiting for your OK · Review</div>

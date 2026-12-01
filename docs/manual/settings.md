@@ -297,6 +297,8 @@ the pointer to Settings, with no **Open Settings** button.
 
 ### Projects page
 
+The project link below a conversation title uses this opening preference.
+
 | Control | What it does | Default | Stored |
 |---|---|---|---|
 | **Open projects** (Developer mode, this device only) | Where a project opens on this device: **As a tab, like a conversation**, **Beside the conversation** or **In a new browser window** | As a tab | This browser |

@@ -41,6 +41,32 @@ export async function runProjectModeRegressions({browser,base,rows,out,repo,sett
  try{
   await page.goto(base+'/#/all');await page.waitForSelector('[data-id]');await reset();
 
+  console.log('Linked project in the conversation list and running conversation');
+  await view(1440);
+  const running=rows.find(r=>r.state.kind==='running').id;
+  const railLabel=id=>`#rail [data-id="${id}"] .session-project`;
+  const projectLink='#chat-project-link';
+  await page.goto(base+'/#/chat/'+running);
+  await page.waitForSelector(railLabel(running),{visible:true});
+  assert.match(await page.$eval(railLabel(running),el=>el.textContent),/Project · Warehouse stock report/);
+  assert.equal(await page.$(railLabel(fourth)),null,'a shared workspace alone has no project flag');
+  await page.waitForSelector(projectLink,{visible:true});
+  assert.equal(await page.$eval(projectLink,el=>el.hash),'#/projects/'+WAREHOUSE);
+  await shot('linked-conversation-1440');
+  await view(390);await noOverflow('phone with a linked project');
+  await clickControl(page,'#header-toggle');
+  await page.waitForSelector(projectLink,{visible:true});
+  await axe(projectLink);await shot('linked-conversation-390');
+  await clickControl(page,projectLink);await page.waitForSelector('.project-card');
+  assert.equal(new URL(page.url()).hash,'#/projects/'+WAREHOUSE);
+  settings.projects=false;
+  await page.goto(base+'/?projects=off#/chat/'+running);
+  await page.waitForSelector('#ctitle');
+  assert.equal(await page.$eval(projectLink,el=>el.hidden),true);
+  assert.equal(await page.$('.row .session-project'),null);
+  settings.projects=true;
+  await page.evaluate(()=>localStorage.removeItem('pc-header-collapsed'));
+
   console.log('Project mode: the switch on a card with the mode off, and nothing else');
   await view(1440);await card(WAREHOUSE);
   assert.deepEqual(await page.$eval('[data-mode]',b=>({pressed:b.getAttribute('aria-pressed'),disabled:b.getAttribute('aria-disabled'),text:b.textContent.replace(/\s+/g,' ').trim()})),{pressed:'false',disabled:null,text:'Conductor mode'+LINE});
@@ -264,11 +290,16 @@ export async function runProjectModeRegressions({browser,base,rows,out,repo,sett
   modes.projectMode={[fourth]:{project:{id:WAREHOUSE,name:'Warehouse stock report'},start:'conductor',model:'claude-fable-5-1[1m]',modelLabel:'Fable 5.1',effort:'high',handoffAt:150000}}; // what the server reports once linked
   await clickControl(page,'#project-open');await page.waitForSelector(`.sheet [data-v="${WAREHOUSE}"]`);await clickControl(page,`.sheet [data-v="${WAREHOUSE}"]`);
   await page.waitForSelector('#mode-open:not([hidden])');
+  await page.waitForSelector(projectLink,{visible:true});
+  assert.equal(await page.$eval(projectLink,el=>el.hash),'#/projects/'+WAREHOUSE);
   assert.match(await page.$eval('#c-model',e=>e.textContent),/Fable 5\.1/,'Default names the lead without a reload');
   await page.waitForSelector('.handoff-offer');
   modes.projectMode={};
   await page.evaluate(([p,s])=>boardAct({action:'unlink-session',project:p,expected_revision:projectById(p).revision,session:s}),[WAREHOUSE,fourth]);
   await page.waitForFunction(()=>document.getElementById('mode-open').hidden&&!document.querySelector('.handoff-offer'));
+
+  await page.waitForSelector(projectLink,{hidden:true});
+  assert.equal(await page.$(railLabel(fourth)),null);
 
   console.log('Project mode: Assistant mode shows no switch, no Works in and no Start choice (1.106.1)');
   settings.assistantMode=true;

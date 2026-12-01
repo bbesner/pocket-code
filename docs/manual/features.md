@@ -238,7 +238,7 @@ The rail's head switches between **Chats** and whichever of **Projects**, **File
 
 ### Projects and Conductor mode
 
-**What it is.** A card for each piece of work you decide to track: where you left off, the next step, what it is waiting for, a checklist of remaining steps, reminders, notes and the conversations that worked on it. Nothing becomes a project on its own.
+**What it is.** A card for each piece of work you decide to track: where you left off, the next step, what it is waiting for, a checklist of remaining steps, reminders, notes and the conversations that worked on it. Linked conversations show the project flag and name in the list and below their title. Nothing becomes a project on its own.
 
 **How it works.** Cards live in `projects.json` (up to 200 projects, 50 linked conversations each). You track a project from the Projects list, a conversation's **Add project** chip, or **Start a project** on New conversation. A card has status Active, Waiting or Done, a summary and next step (600 characters each), steps with optional **Passes when** checks, and at most one open reminder per project and per step. **Start conversation** on a card opens a new conversation in the project's directory with a briefing already written. Due reminders are announced once by push, email and the server's hook (see [Notifications](#notifications-push-email-and-reminders)).
 

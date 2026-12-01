@@ -46,7 +46,9 @@ From **New conversation**, click **Start a project** above the setup card (1.107
 
 The **Track a project** form has **Name** (required), **Where we left off**, **Next step**, **Directory** and **Link**. The directory must be a full path; agents working in that directory, or any folder inside it, find this card automatically. The link must be a full `http` or `https` address, for a plan or document kept elsewhere.
 
-Once a conversation is linked, its chip shows the project's name and opens the card.
+Once a conversation is linked, a flag and the project name appear in the conversation list and below the conversation title. Select the name below the title to open the card, even while a reply is running. The message toolbar also opens the card. Conversations that only share the project's directory get a flag once they are linked.
+
+You can return to the project and open the linked conversation to pick up the thread. The card's **Where we left off** and **Next** show the last updates you or the agent saved.
 
 ### What a card holds
 
