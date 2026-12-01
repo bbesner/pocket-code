@@ -323,6 +323,20 @@ try {
   assert.equal(edited.id, morning.id);
   assert.deepEqual([edited.schedule.every, edited.schedule.unit, edited.schedule.days], [2, 'hour', [1, 2, 3, 4, 5]]);
 
+  // Editing only the task preserves an exact cutoff supplied by a proposal.
+  const cutoff = new Date(Date.parse(edited.next) + 9 * 86400000);
+  cutoff.setUTCHours(12, 0, 0, 0);
+  await call(agentApi + '/assignments/' + edited.id, { action: 'update', task: edited.task, repeat: 'schedule',
+    next: edited.next, timeZone: edited.timeZone, every: 2, unit: 'hour', until: cutoff.toISOString() });
+  await page.reload();
+  await page.waitForSelector(morningRow);
+  await page.click(morningRow + ' [data-agent-action="edit"]');
+  await page.waitForSelector(dialog + ' [name=until]', { visible: true });
+  await fill(dialog + ' [name=task]', 'Review revised inventory totals.');
+  await page.click(dialog + ' [type=submit]');
+  await page.waitForSelector(dialog, { hidden: true });
+  assert.equal((await call(agentApi)).assignments.find(a => a.id === edited.id).schedule.until, cutoff.toISOString());
+
   // An email rule and a webhook, whose address is shown once and starts a run when called.
   await page.click('[data-agent-assign]');
   await page.waitForSelector(dialog + ' [name=task]', { visible: true });
@@ -433,6 +447,11 @@ try {
   await waitForText('[data-archive-agent]', 'Restore agent');
   await page.click('a[aria-label="Back to agent roster"]');
   await waitForText('.specialists-view details summary', 'Archived agents (1)');
+  const once = await call('/specialists/sam-seo/assignments', { type: 'task', repeat: 'now', task: 'Check a sample total.' });
+  const onceRow = () => call('/specialists/sam-seo').then(result => result.assignments.find(a => a.id === once.id));
+  await until(async () => (await onceRow())?.next === null, 'one-shot occurrence consumed');
+  await call('/specialists/sam-seo/assignments/' + once.id, { action: 'update', type: 'task', repeat: 'now', task: 'Correct the wording.' });
+  assert.equal((await onceRow()).next, null, 'a wording edit keeps the completed occurrence consumed');
   assert.deepEqual(errors, []);
   console.log('Agent roster, profile, source proposals, concurrent chat and Inbox run, schedules, edit, email and webhook triggers, history, archive, legacy Sam links and accessibility passed.');
 } catch (error) {

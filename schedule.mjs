@@ -157,19 +157,26 @@ function nextInterval(s, after, clock) {
   }
 }
 function nextWindowed(s, after, clock, anchor) {
-  const step = s.every * (s.unit === 'hour' ? 60 : 1);
-  const from = s.window ? minutesOf(s.window.from) : 0, to = s.window ? minutesOf(s.window.to) : 24 * 60 - 1;
-  const local = wallDateTime(clock, after);
-  const startDay = Date.parse(`${local.slice(0, 10)}T00:00:00.000Z`);
-  const nowMin = minutesOf(local.slice(11, 16));
-  for (let i = 0; i <= 14; i++) {
-    const day = startDay + i * DAY;
-    if (s.days?.length && !s.days.includes(new Date(day).getUTCDay())) continue;
-    let j = i === 0 ? Math.max(0, Math.floor((nowMin - from) / step)) : 0;
-    for (let minute = from + j * step; minute <= to; minute = from + ++j * step) {
-      const at = wallInstant(clock, `${isoDate(day)}T${pad(Math.floor(minute / 60))}:${pad(minute % 60)}:00.000`);
+  // Filter the anchor's wall-clock grid. Starting a new grid each day
+  // changes both the phase and the frequency of intervals over midnight.
+  const step = s.every * UNITS[s.unit];
+  const anchorWall = Date.parse(wallDateTime(clock, anchor) + 'Z');
+  const afterWall = Date.parse(wallDateTime(clock, after) + 'Z');
+  const from = s.window ? minutesOf(s.window.from) : 0;
+  const to = s.window ? minutesOf(s.window.to) : 1439;
+  const first = Math.max(0, Math.floor((afterWall - anchorWall) / step));
+  // The weekday and minute repeat when the grid returns to its first
+  // position in a week. Include that position again for the strict cutoff.
+  const week = 7 * DAY;
+  const start = anchorWall + first * step;
+  for (let wall = start; ; wall += step) {
+    const date = new Date(wall);
+    const minute = date.getUTCHours() * 60 + date.getUTCMinutes();
+    if (minute >= from && minute <= to && (!s.days?.length || s.days.includes(date.getUTCDay()))) {
+      const at = wall === anchorWall ? anchor : wallInstant(clock, date.toISOString().slice(0, -1));
       if (at > after && at >= anchor) return at;
     }
+    if (wall > start && (wall - start) % week === 0) break;
   }
   return null;
 }

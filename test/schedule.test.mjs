@@ -88,3 +88,11 @@ test('schedules read in plain words', () => {
   assert.equal(describeSchedule({ every: 2, unit: 'week', anchor: '2026-12-01T14:00:00Z', until: '2027-01-15T05:00:00Z' }, NY),
     'Every 2 weeks on Tuesday at 9:00 AM · until Jan 15, 2027');
 });
+
+test('weekday and hour restrictions filter intervals from their original start', () => {
+  const anchor = '2026-12-01T10:15:00.000Z';
+  const next = s => new Date(nextRun({ ...s, anchor, days: [1,2,3,4,5] }, Date.parse(anchor), 'UTC')).toISOString();
+  assert.equal(next({ every: 48, unit: 'hour' }), '2026-12-03T10:15:00.000Z');
+  assert.equal(next({ every: 90, unit: 'minute', window: { from: '09:00', to: '18:00' } }), '2026-12-01T11:45:00.000Z');
+  assert.equal(nextRun({ every: 168, unit: 'hour', anchor, days: [1] }, Date.parse(anchor), 'UTC'), null);
+});

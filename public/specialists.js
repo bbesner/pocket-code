@@ -529,7 +529,10 @@ function agentScheduleDraft(draft) {
   const base = { pattern: 'times', times: ['09:00'], days: [0, 1, 2, 3, 4, 5, 6], every: 1, unit: 'hour', from: '', to: '',
     monthMode: 'dates', dates: '1', lastDay: false, nth: '1', weekday: '1', cronText: '', until: '' };
   const untilValue = schedule.until || draft.until;
-  if (untilValue) try { base.until = agentWallTime(new Date(untilValue), draft.timeZone || agentLocalZone()).slice(0, 10); } catch {}
+  if (untilValue) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(untilValue)) base.until = untilValue;
+    else try { base.until = agentWallTime(new Date(untilValue), draft.timeZone || agentLocalZone()).slice(0, 10); } catch {}
+  }
   const every = schedule.every || draft.every;
   if (every) {
     const days = schedule.days || (draft.days ? String(draft.days).split(',').map(Number) : null);
@@ -592,8 +595,8 @@ function agentScheduleFieldset(draft) {
       <label class="voice-field">Rules<textarea name="cronText" rows="3" spellcheck="false" autocapitalize="off" placeholder="0 8 * * 1-5">${esc(d.cronText)}</textarea></label>
       <p class="specialist-note">One rule per line: minute, hour, day of the month, month, weekday. Use L for the last day, 5L for the last Friday, 2#1 for the first Tuesday.</p>
     </div>
-    <label class="voice-field">Ends<input type="date" name="until" value="${esc(d.until)}"></label>
-    <p class="specialist-note">Leave Ends empty to keep repeating.</p>
+    <label class="voice-field">Ends<input type="date" name="until" value="${esc(d.until)}" data-original="${esc(draft.schedule?.until || draft.until || '')}"></label>
+    <p class="specialist-note">Leave Ends empty to keep repeating.${draft.schedule?.until ? ' Current cutoff: ' + esc(agentWhen(draft.schedule.until, draft.timeZone)) + ' (' + esc(draft.timeZone || agentLocalZone()) + ').' : ''}</p>
     <p class="specialist-note agent-preview" data-agent-preview role="status" aria-live="polite"></p>
   </fieldset>`;
 }
@@ -645,7 +648,8 @@ function agentScheduleValues(form) {
   const visible = selector => form.querySelector(`[data-agent-recur] ${selector}`);
   const days = root => [...root.querySelectorAll('[data-day][aria-pressed="true"]')].map(b => Number(b.dataset.day));
   const times = root => [...root.querySelectorAll('[data-time]')].map(input => input.value).filter(Boolean);
-  const out = { until: form.elements.until.value || '' };
+  const end = form.elements.until;
+  const out = { until: end.value === end.defaultValue && end.dataset.original ? end.dataset.original : end.value };
   const lines = (list, dom, dow) => list.map(t => { const [h, m] = t.split(':').map(Number); return `${m} ${h} ${dom} * ${dow}`; });
   if (pattern === 'times') {
     const root = visible('[data-pattern="times"]'), chosen = days(root), list = times(root);

@@ -8574,6 +8574,7 @@ app.post('/api/specialists/:agent/assignments/:id', requireAuth, ownerControl, s
       const item = newAssignment({ ...b, type: assignment.type,
         ...(assignment.type === 'seo' ? { property: b.property ?? assignment.property, keywords: b.keywords ?? assignment.keywords } : { task: b.task ?? assignment.task }) });
       item.id = id;
+      if (assignment.repeat === 'now' && item.repeat === 'now') item.next = assignment.next;
       checkAgentTrigger(agent.id, item);
       const keepHook = item.repeat === 'webhook' && assignment.repeat === 'webhook' && assignment.hookHash;
       const hook = item.repeat === 'webhook' && !keepHook ? newAgentHook(item) : null;
