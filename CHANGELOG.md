@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.133.2] — Unreleased · build 251
+## [1.133.2] — 2026-12-01 · build 251
 
 - **Agent access and names.** Agents created from a Review actions conversation keep Review actions, even on an installation that defaults to Full access. Editing an agent that can run with Full access requires a Full access conversation or the owner’s settings. Creating, renaming or restoring an agent checks active names. If older agents share a name, use the agent ID in a direct assignment.
 - **Assignment delivery.** Pocket confirms a saved assignment even when it cannot confirm the chat reply. Follow-up assignments configured for failure also run when the provider refuses to start the original assignment. Pocket records pending follow-ups with the run result and retries delivery after an interruption.
