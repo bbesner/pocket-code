@@ -73,11 +73,13 @@ export function startBriefing({ note, page, device, received }) {
   return out.join('\n');
 }
 export const startTitle = ({ note, page }) => line(page ? page.title : note, 160);
-// A task: the note is the task, or the page's title when there is no note; the page goes in the summary.
+// A task: the note's first line is the task (or the page's title when there is no note); the rest of the note and the
+// page go in its summary.
 export function taskFields({ note, page }) {
-  const text = line(note || `Read: ${page.title}`, 600);
-  const summary = page ? [`Page: ${page.title}`, page.url, ...(page.selection ? ['', 'Selected text:', page.selection] : [])].join('\n').slice(0, 2000) : '';
-  return { text, summary };
+  const [first, ...rest] = note.split('\n');
+  const parts = [rest.join('\n').trim()];
+  if (page) parts.push([`Page: ${page.title}`, page.url, ...(page.selection ? ['', 'Selected text:', page.selection] : [])].join('\n'));
+  return { text: line(first || `Read: ${page.title}`, 600), summary: parts.filter(Boolean).join('\n\n').slice(0, 2000) };
 }
 
 // ---------- the store ----------

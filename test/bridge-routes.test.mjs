@@ -169,7 +169,8 @@ test('send: a start card or a task, the page fenced as information, nothing else
   assert.ok(lines.includes('Address: https://shop.example.com/pricing?coupon=SECRET#tiers'));
   assert.equal(lines.filter(l => l === '````').length, 2, 'the selection is fenced past its own backticks');
   assert.equal(lines.at(-1), '--- End of the web page. ---');
-  assert.equal((await s.owner('/sessions')).body.sessions?.length || 0, 0, 'no conversation was started');
+  assert.deepEqual((await s.owner('/sessions')).body.sessions, [], 'no conversation was started');
+  assert.equal(fs.existsSync(path.join(s.dir, 'calls')), false, 'and no agent was run');
 
   // A task needs Tasks on.
   r = await s.ext(token, '/bridge/send', { kind: 'task', note: 'Renew the domain' });

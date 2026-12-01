@@ -137,10 +137,11 @@ test('a start card puts the owner\'s note first and fences the page as informati
   assert.equal(startTitle({ note: 'Only a note\nsecond line', page: null }), 'Only a note second line');
 });
 
-test('a task is the note, or "Read: <title>"; the page goes in its summary', () => {
+test('a task is the note\'s first line, or "Read: <title>"; the rest and the page go in its summary', () => {
   const page = { title: 'Plans', url: 'https://example.com/p', selection: 'Some text' };
   assert.deepEqual(taskFields({ note: '', page }), { text: 'Read: Plans', summary: 'Page: Plans\nhttps://example.com/p\n\nSelected text:\nSome text' });
-  assert.deepEqual(taskFields({ note: 'Call Dana\nabout it', page: null }), { text: 'Call Dana about it', summary: '' });
+  assert.deepEqual(taskFields({ note: 'Call Dana', page: null }), { text: 'Call Dana', summary: '' });
+  assert.deepEqual(taskFields({ note: 'Call Dana\nabout the quote\n\nbefore Friday', page }), { text: 'Call Dana', summary: 'about the quote\n\nbefore Friday\n\nPage: Plans\nhttps://example.com/p\n\nSelected text:\nSome text' });
   const long = taskFields({ note: 'x'.repeat(900), page: { ...page, selection: 'y'.repeat(5000) } });
   assert.equal(long.text.length, 600);
   assert.equal(long.summary.length, 2000);
