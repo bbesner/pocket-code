@@ -670,7 +670,7 @@ const proxied = req => Boolean(req.get('cf-connecting-ip') || req.get('x-forward
 // A request made on this box straight to the port: a loopback socket and no proxy header. A proxy that adds none (nginx's
 // proxy_pass on its own) looks the same as this box, so docs/install.md has it send X-Forwarded-For.
 const directLoopback = req => LOOPBACK.has(req.socket.remoteAddress) && !proxied(req);
-// Cookie, or the loopback CLI token: mounted only on /api/board* and /api/documents*.
+// Cookie, or the loopback CLI token: mounted only on loopback CLI endpoints (/api/board*, /api/tasks*, /api/documents*, /api/inbox*, /api/start*, /api/coordination*, /api/cli/*).
 async function requireBoardAuth(req, res, next) {
   if (checkCookie(getCookie(req, 'pc_auth'))) return next();
   const m = /^Bearer ([0-9a-f]{64})$/.exec(req.get('authorization') || '');
@@ -5613,6 +5613,185 @@ app.get('/api/start/:id', requireBoardAuth, (req, res) => {
     ...(entry.startedSession ? { startedTitle: titleOf(entry.startedSession) || 'New conversation' } : {}),
     ...(entry.project ? { projectName: board.projects.find(p => p.id === entry.project)?.name || null } : {}) }; // Project mode
   res.set('Cache-Control', 'private, no-store').json({ ok: true, ...entry, ...extra });
+});
+
+// Read-only loopback status routes for local CLI tools and companion assistants (scripts/pocket-status.mjs).
+// Approval details (tool arguments) and raw tool payloads are intentionally omitted so secrets stay inside the conversation.
+function cliApprovalSummary(turn) {
+  return (turn?.approvals?.list() || []).map(({ id, kind, title, status, createdAt, agent }) => ({
+    id, kind, title, status, createdAt, ...(agent ? { agent } : {}),
+  }));
+}
+function cliQuestionSummary(turn) {
+  return (turn?.questions?.list() || []).map(({ id, blocking, createdAt, agent, questions }) => ({
+    id, blocking, createdAt, ...(agent ? { agent } : {}),
+    questions: (questions || []).map(q => ({
+      header: q.header || '',
+      question: q.question,
+      options: (q.options || []).map(o => o.label),
+    })),
+  }));
+}
+function cliMessageSummary(m, maxChars = 1600) {
+  const cap = s => {
+    const t = String(s || '').trim();
+    return t.length > maxChars ? t.slice(0, maxChars - 1) + '…' : t;
+  };
+  if (m.role === 'user') {
+    const text = cap(m.text);
+    return text ? { role: 'user', ...(m.ts ? { ts: m.ts } : {}), text } : null;
+  }
+  const parts = [];
+  for (const b of m.blocks || []) {
+    if (b.t === 'text' && b.text) parts.push(String(b.text).trim());
+    else if (b.t === 'question' && b.text) parts.push(`Question: ${String(b.text).trim()}`);
+    else if (b.t === 'choices' && Array.isArray(b.options) && b.options.length) parts.push(`Choices: ${b.options.join(' | ')}`);
+    else if (b.t === 'done' && b.text) parts.push(`Done: ${String(b.text).trim()}`);
+  }
+  const text = cap(parts.filter(Boolean).join('\n\n'));
+  return text ? { role: 'assistant', ...(m.ts ? { ts: m.ts } : {}), text } : null;
+}
+app.get('/api/cli/sessions', requireBoardAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const limit = Math.max(1, Math.min(Number(req.query.limit) || 25, 100));
+    const filter = String(req.query.filter || 'all').toLowerCase();
+    const query = String(req.query.q || '').trim().toLowerCase();
+    const raw = await listAllSessions(filter === 'all' && !query ? Math.max(limit, 60) : 200);
+    const cbRows = checkbackRows();
+    const all = raw.map(s => {
+      const turn = ownedTurn(s.id);
+      const approvals = cliApprovalSummary(turn);
+      const questions = cliQuestionSummary(turn);
+      const jr = jobRequestFor(s.id);
+      const active = Boolean(s.active || s.state?.kind === 'running');
+      const waiting = Boolean(s.state?.kind === 'input' || approvals.length || questions.length || jr?.jobRequest);
+      return {
+        id: s.id,
+        title: s.title,
+        provider: s.provider,
+        cwd: s.cwd || null,
+        mtimeMs: s.mtimeMs || 0,
+        active,
+        waiting,
+        pinned: Boolean(s.pinned),
+        muted: mutes.has(s.id),
+        state: s.state,
+        ...lastOriginOf(s.id),
+        ...(cbRows.has(s.id) ? { checkback: cbRows.get(s.id) } : {}),
+        ...(jr?.jobRequest ? { jobRequest: jr.jobRequest } : {}),
+        ...(approvals.length ? { approvals } : {}),
+        ...(questions.length ? { questions } : {}),
+        link: jobLink(s.id),
+      };
+    });
+    const counts = {
+      total: all.length,
+      running: all.filter(s => s.active).length,
+      waiting: all.filter(s => s.waiting).length,
+      approvals: all.reduce((n, s) => n + (s.approvals?.length || 0), 0),
+      questions: all.reduce((n, s) => n + (s.questions?.length || 0), 0),
+    };
+    let rows = all;
+    if (filter === 'active') rows = rows.filter(s => s.active);
+    else if (filter === 'waiting') rows = rows.filter(s => s.waiting);
+    else if (filter === 'attention') rows = rows.filter(s => s.active || s.waiting || s.state?.kind === 'failed');
+    if (query) {
+      rows = rows.filter(s =>
+        String(s.title || '').toLowerCase().includes(query) ||
+        String(s.cwd || '').toLowerCase().includes(query) ||
+        String(s.id || '').toLowerCase().includes(query));
+    }
+    const held = coordLive() ? coord.state.holds.map(h => ({ name: h.name, reason: h.reason || '', title: coordHolderTitle(h.holder) })) : [];
+    res.json({
+      sessions: rows.slice(0, limit),
+      counts,
+      pause: pauseBanner(),
+      held,
+      warnings: raw.warnings || [],
+      checkedAt: Date.now(),
+    });
+  } catch {
+    res.status(503).json({ error: 'Conversation status is unavailable. Please retry.' });
+  }
+});
+app.get('/api/cli/session/:id', requireBoardAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const id = req.params.id;
+  if (!anyId(id)) return res.status(400).json({ error: 'Invalid conversation' });
+  const limit = Math.max(1, Math.min(Number(req.query.limit) || 6, 20));
+  const chars = Math.max(200, Math.min(Number(req.query.chars) || 1600, 4000));
+  const before = smeta[id]?.outcome;
+  const turn = ownedTurn(id);
+  const approvals = cliApprovalSummary(turn);
+  const questions = cliQuestionSummary(turn);
+  const jr = jobRequestFor(id);
+  let title = '', cwd = null, mtimeMs = 0, provider = sessionEngine(id), rawMessages = [], totalMessages = 0, state = null;
+  if (isAcpId(id)) {
+    if (!acpOn(id)) return res.status(404).json({ error: 'not found' });
+    const row = acpListOf(id).rows.find(r => r.id === id);
+    try { rawMessages = await acpMessages(id, turn); }
+    catch { if (!turn) return res.status(404).json({ error: 'not found' }); rawMessages = []; }
+    rawMessages = withPendingUser(rawMessages.map(acp.forClient), turn);
+    cwd = turn?.cwd || row?.cwd || null;
+    mtimeMs = row?.mtimeMs || turn?.startedAt || 0;
+    title = smeta[id]?.name || (row && !row.untitled ? row.title : '') || turn?.userText?.slice(0, 120) || 'New conversation';
+    ({ state, messages: rawMessages } = replyView({ id, cwd, mtimeMs }, rawMessages, before));
+    totalMessages = rawMessages.length;
+  } else if (isCx(id)) {
+    const tid = codex.bareId(id);
+    const meta = await codex.codexThreadMeta(tid).catch(() => null);
+    if (!meta && !turn) return res.status(404).json({ error: 'not found' });
+    try { ({ msgs: rawMessages, total: totalMessages } = await codex.readCodexThread(tid)); }
+    catch {
+      if (turn?.userText) { rawMessages = [{ role: 'user', text: turn.userText }]; totalMessages = 1; }
+      else return res.status(502).json({ error: 'Could not read conversation history.' });
+    }
+    rawMessages = withPendingUser(rawMessages.map(codex.forClient), turn);
+    cwd = meta?.cwd || turn?.cwd || null;
+    mtimeMs = meta?.mtimeMs || turn?.startedAt || 0;
+    title = smeta[id]?.name || (meta ? capTitle(finishTitle({ ...meta, untitled: meta.untitled }).title) : turn?.userText?.slice(0, 120)) || 'New conversation';
+    ({ state, messages: rawMessages } = replyView({ id, mtimeMs }, rawMessages, before));
+  } else {
+    const file = await findSessionFile(id);
+    if (!file) {
+      if (!turn) return res.status(404).json({ error: 'not found' });
+      cwd = turn.cwd || null;
+      mtimeMs = turn.startedAt || 0;
+      title = titleOf(id) || turn.userText?.slice(0, 120) || 'New conversation';
+      state = stateFor({ id });
+      rawMessages = turn.userText ? [{ role: 'user', text: turn.userText }] : [];
+      totalMessages = rawMessages.length;
+    } else {
+      const meta = await sessionMeta(file, id);
+      ({ msgs: rawMessages, total: totalMessages } = await readTranscript(file));
+      rawMessages = withPendingUser(rawMessages, turn);
+      const finished = finishTitle(meta);
+      title = finished.title;
+      cwd = meta.cwd || turn?.cwd || null;
+      mtimeMs = meta.mtimeMs || turn?.startedAt || 0;
+      ({ state, messages: rawMessages } = replyView({ ...meta, id }, rawMessages, before));
+    }
+  }
+  const readable = rawMessages.map(m => cliMessageSummary(m, chars)).filter(Boolean);
+  res.json({
+    id,
+    title,
+    provider,
+    cwd,
+    mtimeMs,
+    active: Boolean(turn || state?.kind === 'running'),
+    waiting: Boolean(state?.kind === 'input' || approvals.length || questions.length || jr?.jobRequest),
+    state,
+    ...lastOriginOf(id),
+    ...(jr?.jobRequest ? { jobRequest: jr.jobRequest } : {}),
+    approvals,
+    questions,
+    link: jobLink(id),
+    totalMessages,
+    messages: readable.slice(-limit),
+    checkedAt: Date.now(),
+  });
 });
 // A briefing on a session for a task created from it: the whole session so far, through the titles helper model.
 app.post('/api/tasks/summary', requireAuth, tasksOn, async (req, res) => {
