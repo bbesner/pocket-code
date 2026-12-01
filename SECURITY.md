@@ -392,10 +392,9 @@ The browser bridge lets a browser the owner paired (the Ultra Bookmarks extensio
   the status (including the titles of up to three waiting conversations) and fill your start cards and tasks, until you
   remove that browser. The extension keeps it in the browser's local storage and doesn't sync it. Remove a browser you no
   longer use or may have lost.
-- **Page text inside a task is not labelled.** A task made from a page carries the page's title, address and selected text in
-  its context, and **Start** on that task copies the context into the message box under *Context from the earlier
-  conversation*, without the information-not-instructions label a start card has. You read and send that message yourself;
-  read it before you do.
+- **A task made from a page carries the page as information.** Its title, address and selected text sit in the task's
+  context under the same information-not-instructions label a start card has, with the selected text fenced. **Start** on
+  that task copies the context into the message box; you read and send that message yourself.
 
 ## Answering action approvals away from the app
 

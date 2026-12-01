@@ -63,12 +63,10 @@ in its "Browser bridge" section.
 - "The token can read counts": it also reads the titles (up to 120 characters) and links of up to three conversations
   waiting for the owner. This is what the new tab strip shows. `bridge-routes.test.mjs` ("status: counts and nothing
   private") checks the keys and an empty `waiting` list, but no test covers a non-empty one.
-- "Page content arrives fenced and labelled as information": true for start cards. A task made from a page puts the
-  title, address and selected text in the task's context without the label or the fence, and the task's Start copies that
-  into the message box under "Context from the earlier conversation". The owner sends that message, so nothing runs
-  unseen, but the label is missing and the heading is wrong for a page. Not changed here.
-- Wording: the extension's Options (`extension/options.html`) and the server's `bad_token` message say
-  "Settings → Browser bridge"; the page is at Settings → Features → Browser bridge.
+- "Page content arrives fenced and labelled as information": true for start cards and for tasks. A task made from a
+  page carries the page in its context under the same label, with the selected text fenced, so starting the task
+  puts it in the message box marked as information. The context holds 2000 characters; the selected text is cut to
+  fit, never the label or the closing line (`bridge.test.mjs`).
 - The send limit is kept in memory, so a restart clears it.
 
 ## Slices C and D: approved intent, not built

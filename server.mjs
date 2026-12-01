@@ -9277,7 +9277,7 @@ function bridgeCaller(req, res, next) {
   }
   bridgeAudit('bad_token', null); // never the token presented
   log('bridge call refused: unknown token');
-  res.status(401).json({ error: 'This browser is not paired with this Pocket, or its pairing was removed. Pair it again in Settings → Browser bridge.', code: 'bad_token' });
+  res.status(401).json({ error: 'This browser is not paired with this Pocket, or its pairing was removed. Pair it again in Settings → Features → Browser bridge.', code: 'bad_token' });
 }
 const bridgeSeen = (d, opts) => { try { bridgeStore.seen(d.id, opts); } catch (e) { log(`bridge: could not note ${d.id} was seen: ${e.message}`); } };
 // What the new tab page shows: counts, and the conversations waiting on the owner by title. Read at most every few seconds.
