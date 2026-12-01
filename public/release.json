@@ -1,7 +1,8 @@
 {
- "version": "1.135.2",
+ "version": "1.135.3",
  "assetV": 253,
  "notes": [
+  "Claude stays signed in. A quick Claude check that ran slowly could be stopped while it was renewing your Claude sign-in, so the next conversation asked you to sign in again, sometimes every day. Pocket now lets the check finish.",
   "The pocket-status command reports a pause only while Pause all is on. It printed a PAUSED line on every install, paused or not.",
   "In the Inbox, an entry that has a conversation shows a green chat badge under its dot. Tap the badge to go straight to that conversation. The badge is clay while the conversation has not had the entry’s latest mail.",
   "Local scripts and companion assistants can check live conversation status, pending approvals and questions, and recent readable messages through the read-only pocket-status CLI over loopback without seeing tool arguments or secret details.",

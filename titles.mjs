@@ -6,6 +6,7 @@
 // Scheduled runs that announce themselves ("[cron:<id> Job name] …") are labelled automated and use
 // the job name as their title, so they can be grouped away from the sessions you started.
 import { spawn } from 'node:child_process';
+import { CLI_LIMIT_MS } from './environment.mjs';
 
 const CRON_RE = /^\s*\[cron:[^\s\]]+\s+([^\]]+)\]\s*/i;
 // Other unattended agent runs that open with a fixed preamble instead of a request.
@@ -55,10 +56,15 @@ export function runClaude(bin, input, { system, timeoutMs = 30_000, model = 'hai
         '--setting-sources', '', '--system-prompt', system, '--settings', '{"alwaysThinkingEnabled":false}',
         '--output-format', 'json'], { stdio: ['pipe', 'pipe', 'ignore'], env, cwd: env.HOME || process.cwd() });
     } catch { return finish(null); }
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { } finish(null); }, timeoutMs);
-    child.on('error', () => finish(null));
+    // 1.135.3: past timeoutMs the title is given up on, but the CLI is left to finish (up to CLI_LIMIT_MS).
+    // This call can be the one that renews the claude.ai sign-in, and killing it mid-renewal loses the new
+    // refresh token, so the next conversation asks the owner to sign in again.
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    const ceiling = setTimeout(() => { try { child.kill('SIGKILL'); } catch { } }, Math.max(timeoutMs, CLI_LIMIT_MS));
+    child.on('error', () => { clearTimeout(ceiling); finish(null); });
     child.stdout.on('data', c => { out += c; if (out.length > 256_000) { try { child.kill(); } catch { } } });
     child.on('close', () => {
+      clearTimeout(ceiling);
       try { const j = JSON.parse(out); finish(j.is_error || typeof j.result !== 'string' ? null : { text: j.result, model: Object.keys(j.modelUsage || {})[0] || model }); }
       catch { finish(null); }
     });

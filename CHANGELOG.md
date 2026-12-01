@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.135.3] — 2026-12-01 · build 253
+
+- **Claude stays signed in.** Pocket killed `claude auth status` after 10 seconds (at every start, for title availability and in Settings) and a title call after 30 seconds. Any of those calls can be the one that renews the claude.ai sign-in, and the sign-in server can take longer than that to answer, so the renewal was lost and the next conversation stopped with *OAuth session expired and could not be refreshed*. Installs that sit idle overnight and restart often hit it every few days. Pocket still waits the same time for an answer, but the CLI now runs to completion (stopped only after two minutes), and status checks that overlap share one CLI run.
+
 ## [1.135.2] — 2026-12-01 · build 253
 
 - **pocket-status: no false pause.** `pocket-status summary` opened with *PAUSED: Pocket Code is paused* on every install, whether or not **Pause all** was on, so a script or companion assistant reading it could report a pause that did not exist. It now prints that line only while the install is paused. The `--json` output is unchanged: `pause` always carries the pause settings, and `pause.paused` is `null` unless the install is paused.
