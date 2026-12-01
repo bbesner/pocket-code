@@ -280,6 +280,8 @@ try {
   assert.equal(await text('#toast'), 'Added from your browser (Laptop): Mounting guide. It is attached to your next message.');
   assert.equal(await p.$eval('#box', x => x.value), '', 'nothing is typed for the owner');
   assert.equal(agentCalls().length, 1, 'and nothing was sent');
+  assert.ok(await p.evaluate(() => { const t = document.querySelector('#toast').getBoundingClientRect(), c = document.querySelector('#attrow').getBoundingClientRect(); return t.bottom <= c.top; }), 'the line sits above the chips it is about');
+  await sleep(300); // the line has faded in
   await p.screenshot({ path: path.join(shots, 'attached-to-open-1440-dark.png') });
   await phone(); await sleep(150); await p.screenshot({ path: path.join(shots, 'attached-to-open-390-dark.png') }); await desk();
   assert.equal((await call('/sessions')).body.bridgeIn, undefined, 'taken once');

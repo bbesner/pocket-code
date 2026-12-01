@@ -798,10 +798,10 @@ const projName = cwd => !cwd ? '' : projShort(cwd) === '~' ? '~' : (cwd.split('/
 let toastT;
 // 1.111: a toast may carry one action (Undo). It then stays ten seconds, like the Mark all reviewed bar, and takes
 // clicks; the button leaves with the toast, so nothing invisible stays in the tab order.
-function toast(msg, { action, onAction } = {}) {
+function toast(msg, { action, onAction, high } = {}) {
   if (msg === 'login') return; // 1.124.5: api()'s marker for "the sign-in screen is up"; several callers toasted the bare word
-  const t = $('#toast'), hide = () => { t.classList.remove('show', 'has-action'); t.querySelector('button')?.remove(); };
-  t.textContent = msg; t.classList.toggle('has-action', Boolean(action));
+  const t = $('#toast'), hide = () => { t.classList.remove('show', 'has-action', 'high'); t.querySelector('button')?.remove(); };
+  t.textContent = msg; t.classList.toggle('has-action', Boolean(action)); t.classList.toggle('high', Boolean(high)); // high: above the message box's chips, for a line about them
   if (action) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-act'; b.textContent = action;
     b.onclick = () => { clearTimeout(toastT); hide(); onAction?.(); };
@@ -2252,7 +2252,7 @@ async function takeBridgeIn() {
     try { localStorage.setItem('pc-attachments-' + id, JSON.stringify(files)); } catch { }
     if (tb?.key === id) { tb.attachments = files; renderToolbar(); }
     const from = got.find(f => typeof f.title === 'string' && f.title) || {};
-    toast(`Added from ${from.device ? 'your browser (' + from.device + ')' : 'your browser'}${from.title ? ': ' + (from.title.length > 60 ? from.title.slice(0, 59) + '…' : from.title) : ''}. It is attached to your next message.`);
+    toast(`Added from ${from.device ? 'your browser (' + from.device + ')' : 'your browser'}${from.title ? ': ' + (from.title.length > 60 ? from.title.slice(0, 59) + '…' : from.title) : ''}. It is attached to your next message.`, { high: true });
   } catch { } finally { bridgeTaking = false; }
 }
 // A window that was behind another one (the installed app, say) asks at once when it comes forward.

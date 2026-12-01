@@ -320,6 +320,7 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 /* 1.111: a toast with one action (Undo) takes clicks while it shows. */
 #toast.has-action { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 18px; bottom: calc(190px + var(--sab)); } /* above the message box and its chips: it stays ten seconds */
 #toast.has-action.show { pointer-events: auto; }
+#toast.high { bottom: calc(190px + var(--sab)); } /* 1.137: a line about the attachment chips sits above them, not over them */
 .toast-act { min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--clay); }
 .toast-act:hover { background: var(--surface); }
 .toast-act:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
