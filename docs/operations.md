@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.0
+checked: 1.133.2
 sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs
 -->
 # Operations, upgrades and recovery
@@ -356,6 +356,8 @@ drafts and preferences need browser storage; they are not included in a server b
 Do not copy another instance's `.env`, restore stale state, or downgrade the frontend
 asset number. If code changes require rollback after browsers cached a release, ship
 a reverted patch with a fresh asset number so those clients load it reliably.
+
+**1.133.2 Inbox Watch and agent follow-ups.** On first opening its state database, the watcher moves pending email triggers from the old retry list into the SQLite `mail_outbox` table. It clears the old list in the same transaction. The next live checks retry those messages. Pocket also records undelivered follow-ups with their run in `job-keys.json`. A rollback to 1.133.1 leaves these pending deliveries unread by the older code. Before a planned rollback, let the updated watcher and daemon drain them, or retain the current state for recovery with the updated version.
 
 ### Updating from Pocket
 

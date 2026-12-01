@@ -35,15 +35,13 @@ reply creates at most three agents.
      --instructions-file /tmp/april.md [--engine claude] [--model <id>] [--effort high] [--access full]
    ```
 
-   Leave `--engine`, `--model` and `--effort` out to use Pocket's defaults. `--access full` (Full access) works only
-   when this reply itself runs with Full access; otherwise the agent gets Review actions and the user can raise it in the
-   agent's settings. The command prints the agent's id and its link (`/#/agents/<id>`).
+   Leave `--engine`, `--model` and `--effort` out to use Pocket's defaults. Only request `--access full` from a Full access reply. A Review actions reply creates an agent with Review actions when access is omitted. The user can raise access in the agent's settings. The command prints the agent's ID and its link (`/#/agents/<id>`).
 4. **Set up requested assignments in chat.** Run `pocket-agent prepare --file <path|->` with a JSON array of one to three assignments. Each entry takes the stable `agent` ID and the same task, timing and trigger fields as the assignment form. Give each webhook a unique `vaultName`. To reconnect an existing task webhook created in this conversation, use `pocket-agent show <agent> --json` to find its ID in `sessionAssignments`. Prepare `{ "agent": "…", "reconnect": "…", "vaultName": "…" }` and tell the owner its old address will expire. A webhook made by an older form link can also be identified by its full, unique original task using `reconnectTask` in place of `reconnect`. Describe the exact tasks, triggers, access and token names. Put the returned confirmation text in a choices button. When the owner sends it, Pocket assigns the work and stores webhook addresses in Vault. A typed “set this up” also works when exactly one such offer is on the latest reply. Vault command-use approvals retain the item's policy. The existing assignment form is available for edits.
 5. **Tell the user** the agent's name, what it will do, its access, and the link. Mention that they can edit everything
    under **⋯ → Agent settings**.
 
 `pocket-agent show <id>` prints one agent with its instructions. `pocket-agent update <id> --instructions-file f`
-replaces the instructions; any flag you leave out keeps its value, and `--access default` clears the saved access.
+replaces the standing instructions. Other profile details such as name and role keep their values unless you change them. A Review actions reply saves Review actions and can edit only agents whose profile and assignments run with Review actions. In a Full access reply, `--access default` restores the installation default.
 Archiving and deleting stay with the user.
 
 ## Good standing instructions

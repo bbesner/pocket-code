@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.133.2] — Unreleased · build 251
+
+- **Agent access and names.** Agents created from a Review actions conversation keep Review actions, even on an installation that defaults to Full access. Editing an agent that can run with Full access requires a Full access conversation or the owner’s settings. Creating, renaming or restoring an agent checks active names. If older agents share a name, use the agent ID in a direct assignment.
+- **Assignment delivery.** Pocket confirms a saved assignment even when it cannot confirm the chat reply. Follow-up assignments configured for failure also run when the provider refuses to start the original assignment. Pocket records pending follow-ups with the run result and retries delivery after an interruption.
+- **Schedules.** Editing a completed **Run now** assignment keeps it complete. A filtered interval stays anchored to its start time, including when it spans multiple days. Editing a task preserves the original end time unless you change the end date.
+- **Inbox Watch.** The watcher saves new mail for agent triggers before archiving it. If Pocket is unavailable, the watcher retains pending messages and retries in batches limited by count and size. Rules can match a custom Gmail label by its name or ID. On upgrade, the watcher moves its existing retry list into a SQLite outbox. See the [upgrade and rollback notes](docs/operations.md#upgrade-an-existing-installation).
+- **Browser caching.** Pocket respects gzip preferences for static files and tells shared caches to distinguish compressed and uncompressed responses.
+
 ## [1.133.1] — 2026-11-30 · build 250
 
 - Agents offer reply buttons when they recommend a next action, ask for typed input when a detail is missing, and show Complete when the whole request is settled. A scheduled check-back keeps the conversation open.

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.1
+checked: 1.133.2
 sources: chat-assignments.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
@@ -21,7 +21,7 @@ it first. The agent shows under **Agents** at once; change anything later under 
   queue, a retry or a coordination wake is refused, and so is a terminal or code-server. So is a conversation that a job
   or an assignment has run in, because what it sent could be steering it.
 - The agent never gets more access than the reply that created it. A conversation running with Review actions creates
-  an agent with Review actions; you can raise it in the agent's settings.
+  an agent with Review actions, even if the installation defaults to Full access. To edit an agent whose profile or assignments use Full access, use a Full access conversation or open the agent’s settings.
 - One reply creates at most three agents, and a name already in use is refused.
 - Creating an agent starts nothing: it runs when you write to it or tap **Assign**. Archiving and deleting stay with you.
 - Each create and change is recorded in Pocket's automation log with the agent, the conversation and the field names,
@@ -31,9 +31,9 @@ it first. The agent shows under **Agents** at once; change anything later under 
 
 Choose the agent and describe the task. A conversation can propose a recipient, task and schedule in a link. Review the form and choose **Assign** to authorize the work. The source conversation links to the assignment result. Each run has its own native conversation, so you can keep talking to the agent while it works.
 
-You can set up work in the conversation. Ask the session to arrange the assignments. It can group up to three, explain what each does, and give you one **Assign work** reply. Send that reply, or type “set this up” when the latest reply has one assignment offer. Pocket saves the assignments using your signed-in message. A webhook goes straight into Vault under the name shown. For a lost address, ask the original conversation to reconnect the assignment, or give another conversation its exact task. This replaces the old address and preserves the assignment and its history. Each Vault item keeps the installation’s normal command-use policy.
+You can set up work in the conversation. Ask the session to arrange the assignments. It can group up to three, explain what each does, and give you one **Assign work** reply. Send that reply, or type “set this up” when the latest reply has one assignment offer. Pocket saves the assignments using your signed-in message. If the chat says “Work assigned” and cannot confirm delivery of the reply, the assignment is already saved. Open the agent’s **Assignments** to check its status. A webhook goes straight into Vault under the name shown. For a lost address, ask the original conversation to reconnect the assignment, or give another conversation its exact task. This replaces the old address and preserves the assignment and its history. Each Vault item keeps the installation’s normal command-use policy.
 
-For a single task in an open conversation, you can also give the complete instruction in one message, such as “Have Sam review the incoming report when a webhook arrives.” Pocket picks a Vault name and the session can look it up. For example, `Assign Sam now: Review last week’s search traffic.` Or use `Assign Sam by webhook search-review: Review the incoming report.` The latter stores the private address as the Vault token `search-review`.
+For a single task in an open conversation, you can also give the complete instruction in one message, such as “Have Sam review the incoming report when a webhook arrives.” If two existing agents share a name, use the agent ID in place of the name. For a webhook, Pocket picks a Vault name and the session can look it up. For example, `Assign Sam now: Review last week’s search traffic.` Or use `Assign Sam by webhook search-review: Review the incoming report.` The latter stores the private address as the Vault token `search-review`.
 
 ### When it runs
 
@@ -56,13 +56,13 @@ The owner's task supplies the instructions. An email, Inbox entry, webhook body 
 
 ### Change an assignment
 
-Choose **Edit** on an assignment to change its task, schedule, trigger, time zone or permission. Its history stays. When you change the trigger, events already waiting for the old one are dropped. A webhook keeps its address when you edit it.
+Choose **Edit** on an assignment to change its task, schedule, trigger, time zone or permission. Its history stays. Editing a completed **Run now** assignment keeps it complete. If a schedule has an exact cutoff, the form shows it in the schedule’s time zone. Keeping the same end date preserves that cutoff. When you change the trigger, events already waiting for the old one are dropped. A webhook keeps its address when you edit it.
 
 Each agent has two background slots. The installation has four by default. A due occurrence waits while an assignment or all slots are busy. Missed scheduled starts coalesce. An approval or question appears in the run conversation. Use the assignment controls to pause future starts, resume, or cancel an active run. **Pause all** and the installation’s unattended limits govern manual and automatic runs. Antigravity supports owner chat only.
 
 A conversation handoff starts with that conversation’s permission choice. The owner can override it or select the agent setting. The install-wide Full access restriction and each Vault item’s own policy still apply. Results and discussions use Pocket’s native transcript capture. Where MemStem is configured, agents can search and read previous runs.
 
-Archiving an agent pauses its assignments and preserves history. Running conversations can finish. Restore the agent to chat again, then resume each assignment you want to enable.
+Archiving an agent pauses its assignments and preserves history. Running conversations can finish. Active names must be unique when you create, rename or restore an agent. After restoring it, resume each assignment you want to enable.
 
 ## Installation and pilot migration
 

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.1
+checked: 1.133.2
 sources: scripts/pocket-agent.mjs, skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
@@ -239,8 +239,7 @@ pocket-agent show <id|name> [--json]
   `job_conversation`), because what it sent could be steering you; a terminal or code-server has no runner token (403 `no_runner`); an
   OpenRouter or Antigravity conversation is refused (400 `engine_unsupported`). `list` and `show` work in any Pocket
   conversation.
-- **Access:** `--access full` needs this reply to run with Full access (otherwise 403 `access_above_reply`). Leave it
-  out and the agent uses the installation's default, normally Review actions. `--access default` in `update` clears it.
+- **Access.** A Review actions reply saves Review actions even when access is omitted or set to `default`. It cannot edit an agent whose profile or assignments use Full access (403 `access_above_reply`). In a Full access reply, omitting access at creation uses the installation default, and `--access default` on update restores that default.
 - **Limits:** three agents per reply (409 `reply_limit`); a name already used by an active agent is refused (409
   `name_taken`); instructions up to 10,000 characters; refused where `POCKET_LOCK_CWD` pins conversations to one folder.
 - **Defaults:** avatar 🤖, and Pocket's default engine, model and reasoning level.
