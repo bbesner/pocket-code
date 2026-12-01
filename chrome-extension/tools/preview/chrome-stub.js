@@ -21,7 +21,10 @@
   };
   const realFetch = window.fetch.bind(window);
   window.fetch = async (url, init = {}) => {
-    if (!String(url).startsWith(base)) return realFetch(url, init);
+    // The stubbed Pocket is one origin; anything else is the preview's own files.
+    let origin = '';
+    try { origin = new URL(String(url), location.href).origin; } catch {}
+    if (origin !== base) return realFetch(url, init);
     log('fetch', String(url), init.method || 'GET', init.body || '');
     await new Promise(r => setTimeout(r, 120));
     const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
