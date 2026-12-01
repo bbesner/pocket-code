@@ -770,7 +770,7 @@ def test_new_mail_goes_to_pocket_once_and_waits_when_pocket_cannot_take_it():
     pocket = MailPocket(fail=True)
     E.DELIVERIES = [pocket]
     mail_run(store, gmail, MailArchive(known={"seen"}))
-    pending = json.loads(store.get("mail_forward_pending"))
+    pending = [json.loads(row[0]) for row in store.db.execute("select event from mail_outbox")]
     assert [m["id"] for m in pending] == ["new"], pending
     m = pending[0]
     assert m["from"] == "Billing <billing@example.com>" and m["subject"] == "Invoice new" and m["attachments"] == ["inv-7.pdf"], m
@@ -780,7 +780,7 @@ def test_new_mail_goes_to_pocket_once_and_waits_when_pocket_cannot_take_it():
     pocket.fail, pocket.rules = False, 0
     mail_run(store, MailGmail({}), MailArchive())
     assert [[x["id"] for x in batch] for batch in pocket.forwarded] == [["new"]], pocket.forwarded
-    assert store.get("mail_forward_pending") == "[]"
+    assert store.db.execute("select count(*) from mail_outbox").fetchone()[0] == 0
     mail_run(store, gmail, MailArchive(known={"old", "seen", "new", "junk"}))
     assert len(pocket.forwarded) == 1, pocket.forwarded
 
@@ -791,6 +791,66 @@ def test_no_rules_means_no_mail_leaves_the_watcher():
     E.DELIVERIES = [pocket]
     mail_run(store, MailGmail({A: [raw_message("new", A)]}), MailArchive())
     assert pocket.forwarded == [] and store.get("mail_forward_pending", "[]") == "[]"
+
+def test_rule_lookup_outage_and_archive_crash_keep_mail():
+    store, _ = setup()
+    class Offline(MailPocket):
+        def mail_rules(self):
+            raise RuntimeError("offline")
+    E.DELIVERIES = [Offline()]
+    archive = MailArchive()
+    gmail = MailGmail({A: [raw_message("saved", A, labels=("Label_27",))]})
+    mail_run(store, gmail, archive)
+    assert archive.known(["saved"])
+    pocket = MailPocket()
+    E.DELIVERIES = [pocket]
+    gmail.label_map = lambda: {"Label_27": "Billing"}
+    mail_run(store, gmail, archive)
+    assert [m["labels"] for batch in pocket.forwarded for m in batch] == [["Label_27", "Billing"]]
+    class Broken(MailArchive):
+        def add(self, rows):
+            raise RuntimeError("archive unavailable")
+    try:
+        mail_run(store, MailGmail({A: [raw_message("crash", A)]}), Broken())
+    except RuntimeError:
+        pass
+    assert store.db.execute("select id from mail_outbox").fetchone()[0] == "crash"
+
+
+def test_previous_pending_mail_migrates_once_with_bounded_headers():
+    store, _ = setup()
+    dbfile = store.db.execute("pragma database_list").fetchone()[2]
+    store.set("mail_forward_pending", json.dumps([{"id": "old", "subject": "S" * 9999}]))
+    store.commit()
+    store.db.close()
+    for _ in range(2):
+        reopened = E.Store(Path(dbfile))
+        rows = reopened.db.execute("select event from mail_outbox").fetchall()
+        assert len(rows) == 1 and len(json.loads(rows[0][0])["subject"]) == 300
+        assert reopened.get("mail_forward_pending") == "[]"
+        reopened.db.close()
+
+
+def test_bounded_mail_batches_resume_after_partial_success():
+    store, _ = setup()
+    messages = [{"id": str(i), "body": "é" * 4000} for i in range(510)]
+    E.stage_mail(store, messages)
+    accepted = []
+    class Receiver(MailPocket):
+        def forward_mail(self, batch):
+            assert len(batch) <= 500 and len(json.dumps({"messages": batch}).encode()) <= 2 * 1024 * 1024
+            if accepted and self.fail:
+                raise RuntimeError("retry")
+            accepted.extend(m["id"] for m in batch)
+            return len(batch)
+    pocket = Receiver(fail=True)
+    E.DELIVERIES = [pocket]
+    E.forward_mail(store, None, True)
+    assert 0 < len(accepted) < len(messages)
+    pocket.fail = False
+    E.forward_mail(store, None, True)
+    assert accepted == [m["id"] for m in messages]
+
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):

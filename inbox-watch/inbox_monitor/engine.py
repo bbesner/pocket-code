@@ -530,7 +530,8 @@ def parse_message(m: dict) -> dict:
     }
 
 
-MAIL_FORWARD_MAX = 500  # messages kept for the next run when Pocket could not take them
+MAIL_BATCH_COUNT = 500
+MAIL_BATCH_BYTES = 1_900_000  # leave headroom below Pocket’s 2 MiB request limit
 MAIL_FORWARD_AGE_S = 2 * 86400  # older mail in a changed thread is not new mail
 
 
@@ -555,11 +556,11 @@ def mail_event(m: dict) -> dict:
     return {
         "id": m["id"],
         "thread": m.get("threadId", ""),
-        "from": frm,
-        "to": "; ".join(x for x in (header(m, "To"), header(m, "Cc")) if x),
-        "subject": header(m, "Subject"),
+        "from": frm[:300],
+        "to": "; ".join(x for x in (header(m, "To"), header(m, "Cc")) if x)[:1000],
+        "subject": header(m, "Subject")[:300],
         "body": (strip_links(trim_quoted(body_text(m.get("payload", {})))) or m.get("snippet", ""))[:4000],
-        "labels": labels,
+        "labels": [label[:200] for label in labels[:40]],
         "attachments": attachment_names(m.get("payload", {})),
         "at": dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat().replace("+00:00", "Z"),
         "gmail": f"https://mail.google.com/mail/u/0/#all/{m.get('threadId', '')}",
@@ -567,7 +568,7 @@ def mail_event(m: dict) -> dict:
     }
 
 
-def mail_rules_active() -> bool:
+def mail_rules_active() -> bool | None:
     pocket = pocket_inbox()
     if pocket is None or not hasattr(pocket, "mail_rules"):
         return False
@@ -575,27 +576,50 @@ def mail_rules_active() -> bool:
         return pocket.mail_rules() > 0
     except Exception as e:
         log(f"email triggers: could not read the rules: {e}")
-        return False
+        return None
 
 
-def forward_mail(store: Store, messages: list[dict]) -> None:
-    """Send new messages to Pocket's email triggers. What Pocket could not take waits for the next run."""
-    pending = json.loads(store.get("mail_forward_pending") or "[]") + messages
-    if not pending:
-        return
-    seen, unique = set(), []
-    for m in pending:
-        if m["id"] not in seen:
-            seen.add(m["id"])
-            unique.append(m)
-    try:
-        matched = pocket_inbox().forward_mail(unique)
-        store.set("mail_forward_pending", "[]")
-        log(f"email triggers: {len(unique)} new message(s) checked, {matched} matched")
-    except Exception as e:
-        store.set("mail_forward_pending", json.dumps(unique[-MAIL_FORWARD_MAX:]))
-        log(f"email triggers: Pocket did not take {len(unique)} message(s), kept for the next run: {e}")
+def stage_mail(store, messages, uncertain=False):
+    # Commit before the separate archive DB marks these IDs as seen. A crash
+    # before the archive write simply stages the same IDs again.
+    store.db.executemany("insert or ignore into mail_outbox(id, event, uncertain) values (?, ?, ?)",
+                         [(m["id"], json.dumps(m), int(uncertain)) for m in messages])
     store.commit()
+
+
+def forward_mail(store, gmail, active):
+    if active is None:
+        return  # the rule lookup will be retried with the staged messages intact
+    if not active:
+        store.db.execute("delete from mail_outbox where uncertain=1")
+        store.commit()
+    label_map = None
+    while True:
+        rows = store.db.execute("select id, event from mail_outbox order by rowid limit ?", (MAIL_BATCH_COUNT,)).fetchall()
+        if not rows:
+            return
+        messages, size = [], len('{"messages":[]}')
+        try:
+            for row in rows:
+                message = json.loads(row["event"])
+                labels = message.get("labels", [])
+                if any(label.startswith("Label_") for label in labels):
+                    if label_map is None:
+                        label_map = gmail.label_map()
+                    names = [label_map[label][:200] for label in labels if label in label_map]
+                    message["labels"] = list(dict.fromkeys(labels + names))
+                cost = len(json.dumps(message, ensure_ascii=True).encode()) + 1
+                if messages and size + cost > MAIL_BATCH_BYTES:
+                    break
+                messages.append(message)
+                size += cost
+            matched = pocket_inbox().forward_mail(messages)
+        except Exception as e:
+            log(f"email triggers: delivery pending for next check: {e}")
+            return
+        store.db.executemany("delete from mail_outbox where id=?", [(m["id"],) for m in messages])
+        store.commit()
+        log(f"email triggers: {len(messages)} messages checked, {matched} matched")
 
 
 def clean_subject(s: str) -> str:
@@ -721,6 +745,16 @@ class Store:
         for col, typ in JUDGE_CALL_COLUMNS.items():
             if col not in have:
                 self.db.execute(f"alter table judge_calls add column {col} {typ}")
+        self.db.execute("create table if not exists mail_outbox(id text primary key, event text not null, uncertain integer not null)")
+        legacy = self.get("mail_forward_pending")
+        if legacy and legacy != "[]":
+            for message in json.loads(legacy):
+                # Older watcher versions buffered unbounded headers and label lists.
+                for key, limit in (("from", 300), ("to", 1000), ("subject", 300)):
+                    message[key] = message.get(key, "")[:limit]
+                message["labels"] = [label[:200] for label in message.get("labels", [])[:40]]
+                self.db.execute("insert or ignore into mail_outbox values (?, ?, 0)", (message["id"], json.dumps(message)))
+            self.set("mail_forward_pending", "[]")
         self.db.commit()
 
     def get(self, key: str, default: str | None = None) -> str | None:
@@ -2474,17 +2508,19 @@ def process(store: Store, archive: Archive, gmail: Gmail, run_id: int, thread_id
         except MAIL_ERRORS as e:
             log(f"prefetch: {e}")
     added = {r["thread_id"]: r["state"] for r in store.db.execute("select thread_id, state from label_sync where state in (?,?)", INCOMING)}
-    forward = fetch_live and not dry_run and (mail_rules_active() or store.get("mail_forward_pending", "[]") != "[]")
-    new_mail: list[dict] = []
+    live_mail = fetch_live and not dry_run
+    active_rules = mail_rules_active() if live_mail else False
     for tid in thread_ids:
         if fetch_live:
             try:
                 raw = gmail.thread_raw(tid)
-                if forward:
+                if active_rules is not False:
                     known = archive.known([m["id"] for m in raw])
                     fresh_after = now_ts() - MAIL_FORWARD_AGE_S
-                    new_mail += [mail_event(m) for m in raw if m["id"] not in known and int(m.get("internalDate", 0)) // 1000 >= fresh_after
+                    new_mail = [mail_event(m) for m in raw if m["id"] not in known and int(m.get("internalDate", 0)) // 1000 >= fresh_after
                                  and not {"SPAM", "TRASH"} & set(m.get("labelIds") or [])]
+                    if new_mail:
+                        stage_mail(store, new_mail, uncertain=active_rules is None)
                 archive.add([parse_message(m) for m in raw])
             except MAIL_ERRORS as e:
                 log(f"thread {tid}: {e.resp.status}")
@@ -2511,8 +2547,8 @@ def process(store: Store, archive: Archive, gmail: Gmail, run_id: int, thread_id
                 mark_label(store, tid, "dropped")
                 log(f"label: thread {tid} was labelled in Gmail but is not mail the watcher reads (Promotions, spam, trash); the label comes off")
     store.commit()
-    if forward:
-        forward_mail(store, new_mail)
+    if live_mail:
+        forward_mail(store, gmail, active_rules)
     mark_added(store, bundles)
     bundles = first_pass(store, run_id, bundles, cursor_note)
     by_thread = {b["thread_id"]: b for b in bundles}
