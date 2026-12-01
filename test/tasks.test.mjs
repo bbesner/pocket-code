@@ -156,7 +156,7 @@ test('HTTP: tasks are off until Settings turns them on, the loopback token serve
   assert.match(logs,/task due task=[0-9a-f]{12} push=off hook=yes/);
   // The CLI: add, list, show, done, edit, remove, and a clear message when the feature is off.
   const cli=args=>new Promise(r=>execFile(process.execPath,[path.join(repo,'scripts/pocket-tasks.mjs'),...args],{cwd:dir,env:{...cleanEnv(),PORT:String(port),POCKET_ENV_FILE:'',POCKET_DATA_DIR:path.join(dir,'data')}},(e,stdout,stderr)=>r({code:e?e.code:0,stdout,stderr})));
-  let out=await cli(['add','Call Litware about aisle 4','--due','2026-12-01T09:00','--session',S1,'--summary','Counting aisle 4.\nFourteen units short.']);
+  let out=await cli(['add','Call Litware about aisle 4','--due','2099-12-01T09:00','--session',S1,'--summary','Counting aisle 4.\nFourteen units short.']);
   assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Call Litware about aisle 4  \([0-9a-f]{12}\)  due /);assert.match(out.stdout,/Session: 1111/);assert.match(out.stdout,/Context: Counting aisle 4\.\n\s+Fourteen units short\./);assert.match(out.stdout,/by an agent/);
   const id=/\(([0-9a-f]{12})\)/.exec(out.stdout)[1];
   out=await cli(['list']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Overdue .*DUE/m);assert.match(out.stdout,/Call Litware/);assert.doesNotMatch(out.stdout,/^\[x\]/m);

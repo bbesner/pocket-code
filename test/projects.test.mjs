@@ -177,7 +177,7 @@ test('HTTP: the board is off until Settings turns it on, the loopback token serv
   out=await cli(['status'],path.join(dir,'work','sub'));assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/Next: Write tests/,'the current directory finds its project');
   out=await cli(['task','add','Ship it'],path.join(dir,'work'));assert.match(out.stdout,/\[ \] Ship it  \(/);
   const taskId=/\[ \] Ship it  \(([0-9a-f]+)\)/.exec(out.stdout)[1];
-  out=await cli(['remind','--at','2026-12-01T09:00','--task',taskId],path.join(dir,'work'));assert.match(out.stdout,/Reminder .*Ship it/);
+  out=await cli(['remind','--at','2099-12-01T09:00','--task',taskId],path.join(dir,'work'));assert.match(out.stdout,/Reminder .*Ship it/);
   out=await cli(['task','done',taskId],path.join(dir,'work'));assert.match(out.stdout,/\[x\] Ship it/);assert.doesNotMatch(out.stdout,/Reminder/);
   out=await cli(['scheduled']);assert.match(out.stdout,/DUE .*Blog cleanup: Overdue/);
   out=await cli(['context','--hook'],path.join(dir,'work','sub'));assert.equal(out.code,0,out.stderr);const ctx=JSON.parse(out.stdout);assert.equal(ctx.hookSpecificOutput.hookEventName,'SessionStart');assert.match(ctx.hookSpecificOutput.additionalContext,/Tracked project for this directory: CLI project/);assert.match(ctx.hookSpecificOutput.additionalContext,/Next: Write tests/);
