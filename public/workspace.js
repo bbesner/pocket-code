@@ -819,7 +819,7 @@ const SETTINGS_ALIASES={appearance:'display',conversation:'conversations',librar
 const SETTINGS_FEATURES=[ // [switch selector, page key or 'inbox' (its own sheet), name for the open button]
  ['#s-projects','f-projects','Projects'],['#s-documents','f-files','Files'],['#s-tasks','f-tasks','Tasks'],
  ['#s-inbox','inbox','Inbox Watch'],['#s-vault','f-vault','Vault'],['#s-checkbacks-switch','f-checkbacks','Check-backs'],
- ['#s-jobs-switch','f-jobs','Job keys'],['#s-answers-switch','f-answers','Answers from notifications'],['!#s-coordination','',''],['#s-router-on','f-router','Automatic model choice'],
+ ['#s-jobs-switch','f-jobs','Job keys'],['#s-answers-switch','f-answers','Answers from notifications'],['!#s-coordination','',''],['!#s-bridge','f-bridge','Browser bridge'],['#s-router-on','f-router','Automatic model choice'],
 ];
 function organizeSettings(sh, {category='',scrollTop=0}={}) {
  const am=assistantMode(),locked=am&&featuresLocked(),DEVICE='This device only',ALL='All your devices';
@@ -842,6 +842,7 @@ function organizeSettings(sh, {category='',scrollTop=0}={}) {
   ['f-jobs','Job keys','',[[ALL,['#s-jobs-auto']]],'features'],
   ['f-answers','Answers from notifications','',[[ALL,['#s-answers-auto']]],'features'], // 1.126
   ['f-router','Automatic model choice','',[[ALL,['!#s-router']]],'features'],
+  ['f-bridge','Browser bridge','',[[ALL,['!#s-bridge-page']]],'features'],
  ];
  const pickAll=sel=>{if(sel.startsWith('!')){if(am)return [];sel=sel.slice(1);}const field=sel.startsWith('^');return [...sh.querySelectorAll(field?sel.slice(1):sel)].map(el=>field?el.closest('.title-settings'):el).filter(Boolean);},pick=sel=>pickAll(sel)[0]||null;
  // Features: each switch, with a › beside it that opens the feature's page (Inbox Watch: its own sheet).

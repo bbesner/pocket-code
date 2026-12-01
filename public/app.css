@@ -2494,6 +2494,9 @@ a.job-run:hover { background: var(--raised); }
 .job-key-once .job-once-file { margin: 0 14px 14px; overflow-wrap: anywhere; }
 .job-key-once .vault-key-actions { margin-bottom: 14px; }
 @media (max-width: 420px) { .job-model-pair { grid-template-columns: 1fr; } }
+/* The browser bridge's page (public/bridge.js) is built from the settings blocks above; while its switch is off the name
+   field and Pair read as inactive, the way a disabled settings row does. */
+.bridge-settings :is(input, .chip):disabled { opacity: .55; cursor: default; }
 /* Job keys: a conversation asked for a key. Under the Job keys switch, "Waiting for you" holds one card per request in
    the Vault request's vocabulary (who asked as the 650 lead, the name in mono, the dim where/when line, Deny outlined and
    Allow filled at 44px, Edit first a chip between them), bordered like the home view's Waiting for you cards (amber means

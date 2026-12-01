@@ -1134,6 +1134,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     <button class="opt" id="s-tasks" disabled aria-pressed="false"><span class="dot"></span><span>Tasks<span class="sub" id="s-tasks-state">Loading the Tasks setting…</span></span></button>
     <div class="title-settings" id="s-tasks-order-wrap"><label class="voice-field">Default order<select id="s-tasks-order" aria-describedby="s-tasks-order-note">${TASK_ORDERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label><p class="title-note" id="s-tasks-order-note">How the Tasks list is sorted when it opens, on every device. Picking an order in the list changes this too.</p></div>
     ${assistantMode() ? '' : '<button class="opt" id="s-coordination" disabled aria-pressed="false"><span class="dot"></span><span>Coordination<span class="sub" id="s-coordination-state">Loading the Coordination setting…</span></span></button>'}
+    ${Bridge.settingsHTML()}
     <button class="opt" id="s-inbox" disabled aria-pressed="false"><span class="dot"></span><span>Inbox Watch<span class="sub" id="s-inbox-state">Loading the Inbox setting…</span></span></button>
     <button class="opt" id="s-inbox-watch" hidden>${IC.sliders}<span>${assistantMode() ? 'Inbox Watch schedule' : 'Schedule, models and cost'}<span class="sub">${assistantMode() ? 'When it checks your mail, quiet hours, the digest and look-ahead' : 'When Inbox Watch checks your mail, which models judge it, what it cost each day'}</span></span></button>
     <button class="opt" id="s-vault" disabled aria-pressed="false"><span class="dot"></span><span>Vault<span class="sub" id="s-vault-state">Loading the Vault setting…</span></span></button>
@@ -1181,6 +1182,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
   sh.querySelector('#s-theme').onchange = e => PocketTheme.setPreference(e.target.value);
   Voice.bindSettings(sh);
   Automation.bindSettings(sh); // 1.117
+  Bridge.bindSettings(sh); // the browser bridge: its switch and Settings → Features → Browser bridge
   Automation.bindDevice(sh, { approvalTest }); // 1.126: Allow button on this device (approvalTest: the test notification's link)
   sh.querySelector('#s-environment').onclick = openEnvironment;
   sh.querySelector('#s-connectors').onclick = () => openConnectors();
@@ -1783,7 +1785,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     try {
       srv = await api('/settings', {signal:AbortSignal.timeout(8000)});
       if (!sh.isConnected) return;
-      paintTitles(); paintNotifySettings(); paintModelOffer(); paintContext(); paintTrusted(); paintRouter(); paintAccess(); paintProjectsSetting(); paintDocumentsSetting(); paintTasksSetting(); paintOrderSettings(); paintCoordSetting(); paintInboxSetting(); paintVaultSetting(); paintSecretsSetting(); paintFeaturesNote();
+      paintTitles(); paintNotifySettings(); paintModelOffer(); paintContext(); paintTrusted(); paintRouter(); paintAccess(); paintProjectsSetting(); paintDocumentsSetting(); paintTasksSetting(); paintOrderSettings(); paintCoordSetting(); paintInboxSetting(); paintVaultSetting(); paintSecretsSetting(); paintFeaturesNote(); Bridge.fromSettings(srv);
       btn.disabled = false; btn.setAttribute('aria-pressed', String(Boolean(srv.titleSync)));
       btn.querySelector('.dot').classList.toggle('on', Boolean(srv.titleSync));
       paintSyncState();
