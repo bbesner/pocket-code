@@ -28,6 +28,9 @@ export async function runInboxNewsRegressions({browser,base,rows,out,settings,re
  const doneShown=()=>page.$eval('#msgs',m=>Boolean(m.querySelector('.done-card:not([hidden])')));
  const listRow=()=>page.evaluate(id=>{const r=document.querySelector(`.session-item[data-item="${id}"]`);return r?{label:r.querySelector('.session-status').firstChild?.textContent||'',detail:r.querySelector('.activity-detail').textContent,tick:Boolean(r.querySelector('.done-close'))}:null;},sid);
  const tabLabel=()=>page.evaluate(id=>document.querySelector(`.open-session[data-tab="${id}"] .tab-state`)?.getAttribute('aria-label')||'',sid);
+ // The glyph's ink against a token, the badge's drawn size, and whether its link is still a 44px target.
+ const tone=(sel,token)=>page.evaluate((sel,token)=>{const i=document.querySelector(sel),p=document.createElement('i');p.style.color=`var(${token})`;document.body.append(p);const want=getComputedStyle(p).color;p.remove();
+  const r=i.getBoundingClientRect(),a=i.closest('a').getBoundingClientRect();return {same:getComputedStyle(i).color===want,badge:Math.round(r.width)+'x'+Math.round(r.height),target:a.width>=44&&a.height>=44};},sel,token);
  const sentSince=(n,re)=>received.slice(n).find(b=>typeof b.text==='string'&&re.test(b.text));
  const until=async(fn,what,tries=80)=>{for(let i=0;i<tries&&!await fn();i++)await new Promise(r=>setTimeout(r,50));assert.ok(await fn(),what);};
  // 1.124.10: a send is done for the page when the server's answer arrives and the outbox is cleared, not when the server
@@ -93,8 +96,14 @@ export async function runInboxNewsRegressions({browser,base,rows,out,settings,re
   console.log('Inbox news: the entry sheet offers the three ways on, before anything is sent');
   await fixture('n=2&start=0123456789f1');
   const second=inboxStore.entries.find(e=>e.story==='harbor-gate-0123456789f1');
-  await open(1440,'#/inbox');await page.evaluate(async()=>{await loadInbox(true);});
+  await open(1440,'#/inbox');await page.evaluate(async()=>{await loadInbox(true);paintInboxView();});
+  // 1.135.1: the row's bubble is a badge, clay while the conversation has not had the latest mail, and it says so
+  const behindRow=`.inbox-view .inbox-item[data-item="${second.id}"] .inbox-chat`;await page.waitForSelector(behindRow+'.behind');
+  assert.deepEqual(await tone(behindRow+' .i','--clay'),{same:true,badge:'28x28',target:true},'a behind bubble is a clay badge in a 44px link');
+  assert.match(await page.$eval(behindRow,a=>a.getAttribute('aria-label')+'|'+a.title),/^Continue the conversation, new mail: .+\|Continue the conversation\. It has not had the new mail$/);
+  await scan('bubble-behind-1440','.inbox-view');
   await page.evaluate(id=>inboxSheet(id),second.id);await page.waitForSelector('.inbox-sheet [data-continue]');
+  assert.deepEqual(await tone('.inbox-sheet .opt-chat.behind > .i','--clay'),{same:true,badge:'28x28',target:true},'and so is the bubble on Continue the conversation');
   const opts=await page.$eval('.inbox-sheet',s=>[...s.querySelectorAll('.opt')].slice(0,3).map(o=>({label:o.querySelector('span').firstChild.textContent,sub:o.querySelector('.sub').textContent})));
   assert.deepEqual(opts.map(o=>o.label),['Continue the conversation','New conversation, hand-off from the last one','New conversation, separate subject']);
   assert.match(opts[0].sub,/^Brings the new mail into it\. Started /);
@@ -154,8 +163,17 @@ export async function runInboxNewsRegressions({browser,base,rows,out,settings,re
   assert.deepEqual(inboxStore.newsFor(sid).filter(n=>n.id===fourth.id),[],'and it has nothing left to catch up on');
 
   console.log('Inbox news: an entry whose conversation is up to date offers Open, hand-off and Start another');
-  await open(1440,'#/inbox');await page.evaluate(async()=>{await loadInbox(true);});
+  await open(1440,'#/inbox');await page.evaluate(async()=>{await loadInbox(true);paintInboxView();});
+  // 1.135.1: up to date, the bubble is a green badge in the list and on Open the conversation, and the option's text keeps its edge
+  const calmRow=`.inbox-view .inbox-item[data-item="${fourth.id}"] .inbox-chat`;await page.waitForSelector(calmRow+':not(.behind)');
+  assert.deepEqual(await tone(calmRow+' .i','--ok'),{same:true,badge:'28x28',target:true},'an up-to-date bubble is a green badge in a 44px link');
+  assert.match(await page.$eval(calmRow,a=>a.getAttribute('aria-label')),/^Open the conversation: /);
+  await scan('bubble-1440','.inbox-view');
+  await theme('light');assert.equal((await tone(calmRow+' .i','--ok')).same,true,'green in the light theme too');await scan('bubble-1440-light','.inbox-view');await theme('dark');
   await page.evaluate(id=>inboxSheet(id),fourth.id);await page.waitForSelector('.inbox-sheet [data-chat]');
+  assert.deepEqual(await tone('.inbox-sheet .opt-chat:not(.behind) > .i','--ok'),{same:true,badge:'28x28',target:true},'the same badge on Open the conversation');
+  assert.ok(await page.$eval('.inbox-sheet',s=>{const x=[...s.querySelectorAll('.opt')].slice(0,2).map(o=>Math.round(o.querySelector('span').getBoundingClientRect().left));return x[0]===x[1];}),'the badge does not push the option text off the other options’ edge');
+  await scan('sheet-open-1440','.inbox-sheet');
   const calm=await page.$eval('.inbox-sheet',s=>[...s.querySelectorAll('.opt')].slice(0,3).map(o=>({label:o.querySelector('span').firstChild.textContent,sub:o.querySelector('.sub').textContent})));
   assert.deepEqual(calm.map(o=>o.label),['Open the conversation','New conversation, hand-off from the last one','Start another conversation']);
   assert.equal(calm[1].sub,'The last one writes a briefing, and a fresh conversation starts from that');

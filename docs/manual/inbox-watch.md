@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.2
+checked: 1.135.1
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -221,8 +221,9 @@ mode up to three open alerts also wait on the home screen as **Waiting for you**
   only the new ones. **Done** holds what is resolved, not useful or dismissed, each row showing why.
 - **Search titles and stories** narrows the list by title, story or text.
 - Each row shows the title, the first sentence, the time, the story and the kind. The **dot** beside the title is
-  filled while unread; tap it to mark the entry read or unread. A **speech bubble** under it opens the conversation
-  you started from that entry.
+  filled while unread; tap it to mark the entry read or unread. A **speech bubble badge** under it opens the
+  conversation you started from that entry in one tap, without the sheet. The badge is green when that conversation
+  is up to date, and clay while it has not had the entry's latest mail.
 - Tap the row, or **…**, to open the entry's sheet. Opening it marks it read.
 
 The entry's sheet shows the whole text, with each citation a link to that email in Gmail, and these choices:

@@ -203,6 +203,20 @@ The first block of the Inbox Watch sheet, both modes: the set head *Your rules*,
 useful adds to them, a plain textarea (the field style of *Name*, 200px tall, vertical resize, three example rules as the
 placeholder) and a character count as a `.title-note`. No new colour.
 
+## Inbox: the conversation badge (1.135.1)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 1, density 7; existing tokens and the existing
+glyph, no new colour, no motion. Read: an owner scanning a dense list who must see at a glance which entries already
+have a conversation, and that the bubble is the one-tap way into it. The 1.77 bubble was `--text` at 17px, the title's
+own ink, and was missed. It keeps its meaning, shape and place, and becomes a badge: the 16px glyph at stroke 2 in a
+28px circle washed 22% in its own colour (34% on hover), inside the same 44px link. The colour follows the 1.115 rule.
+**Green (`--ok`)**: the entry is connected to a conversation that is up to date. **Clay**: that conversation has not had
+the entry's latest mail, so a tap continues it and the news card there offers to bring the mail in; the link's name
+says so (*Continue the conversation, new mail: …*), so the state is not carried by colour alone. Behind is never green.
+The sheet's first option (**Open the conversation** / **Continue the conversation**) wears the same badge, pulled in
+3px a side so its text keeps the other options' edge, and a digest card's **Open the conversation** chip has a green
+glyph. The unread dot stays the stronger mark: filled clay at 16px against a washed badge. Asked for by a colleague.
+
 ## Inbox: the read dot and the started conversation (1.77)
 
 Pinned Operate refinement (design-studio → impeccable): variance 2, motion 1, density 7; existing tokens and icons, no

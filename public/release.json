@@ -1,7 +1,8 @@
 {
- "version": "1.135.0",
- "assetV": 252,
+ "version": "1.135.1",
+ "assetV": 253,
  "notes": [
+  "In the Inbox, an entry that has a conversation shows a green chat badge under its dot. Tap the badge to go straight to that conversation. The badge is clay while the conversation has not had the entry’s latest mail.",
   "Local scripts and companion assistants can check live conversation status, pending approvals and questions, and recent readable messages through the read-only pocket-status CLI over loopback without seeing tool arguments or secret details.",
   "Linked conversations show a project flag and name in the conversation list and below the open conversation title. Select the name below the title to return to the project card, even while a reply is running.",
   "Agents created from a Review actions conversation keep that access. Pocket checks the agent’s access and its assignments before allowing edits. If two existing agents share a name, use the agent ID to assign work to the right one.",

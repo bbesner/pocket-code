@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.135.1] — 2026-12-01 · build 253
+
+- **Inbox: the chat bubble stands out.** An entry with a conversation started from it shows the bubble under its dot as a round badge, and the badge is the one-tap link into that conversation (the row still opens the sheet). It is green when the conversation is up to date and clay while it has not had the entry’s latest mail, where the link reads **Continue the conversation**. The sheet’s **Open the conversation** and **Continue the conversation** carry the same badge, and a digest card’s **Open the conversation** chip has a green bubble. Asked for by a colleague.
+
 ## [1.135.0] — 2026-12-01 · build 252
 
 - Local scripts and companion assistants can check live conversation status, pending approvals and questions, and recent readable messages through the read-only pocket-status CLI over loopback without seeing tool arguments or secret details.

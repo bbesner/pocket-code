@@ -2087,8 +2087,18 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .inbox-item span.inbox-mark { cursor: default; }
 .inbox-item span.inbox-mark:hover { background: none; color: var(--dim); }
 .inbox-marks:has(.inbox-chat) .inbox-mark { flex: none; min-height: 40px; } /* the bubble sits right under the dot, by the title */
-.inbox-item .inbox-chat { flex: none; color: var(--text); text-decoration: none; }
-.inbox-item .inbox-chat .i { width: 17px; height: 17px; }
+/* 1.135.1: the bubble was the title's ink at 17px and got missed, though it is the one-tap way into the entry's conversation.
+   It is now a 28px badge in the Complete card's wash: green (--ok) because the entry is connected to a conversation, clay
+   while that conversation has not had the latest mail (1.115: behind is never green). The sheet's first option and a
+   digest card's chip wear the same colour. The link stays 44px. Asked for by a colleague. */
+.inbox-item .inbox-chat { flex: none; text-decoration: none; }
+.inbox-item .inbox-chat:hover { background: none; }
+.inbox-item .inbox-chat .i, .inbox-sheet .opt-chat > .i { box-sizing: content-box; width: 16px; height: 16px; padding: 6px; border-radius: 50%; stroke-width: 2; color: var(--ok); background: color-mix(in srgb, var(--ok) 22%, transparent); }
+.inbox-item .inbox-chat:hover .i, .inbox-sheet .opt-chat:hover > .i { background: color-mix(in srgb, var(--ok) 34%, transparent); }
+.inbox-item .inbox-chat.behind .i, .inbox-sheet .opt-chat.behind > .i { color: var(--clay); background: color-mix(in srgb, var(--clay) 22%, transparent); }
+.inbox-item .inbox-chat.behind:hover .i, .inbox-sheet .opt-chat.behind:hover > .i { background: color-mix(in srgb, var(--clay) 34%, transparent); }
+.inbox-sheet .opt-chat > .i { margin: -3px; } /* 28px badge in the 22px icon column, so the option's text keeps the other options' edge */
+.inbox-sheet [data-item-chat] .i, .inbox-items-wrap [data-item-chat] .i { color: var(--ok); }
 .inbox-item .inbox-text { display: block; margin-top: 2px; font-size: 14px; line-height: 1.45; color: var(--dim); overflow-wrap: anywhere; }
 .inbox-item.state-opened .row .title, .inbox-item.state-resolved .row .title, .inbox-item.state-not_useful .row .title, .inbox-item.state-dismissed .row .title { color: var(--dim); }
 .inbox-item .inbox-x { color: var(--dim); }
