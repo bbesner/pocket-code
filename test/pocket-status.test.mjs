@@ -111,6 +111,18 @@ test('CLI status auth, read-only guard, and error handling', { timeout: 60_000 }
   const parsed = JSON.parse(empty.out);
   assert.equal(parsed.counts.running, 0);
   assert.equal(parsed.counts.waiting, 0);
+  // 1.135.2: the summary says PAUSED only while Pause all is on. The route always sends the banner's settings in `pause`.
+  assert.equal(parsed.pause.paused, null);
+  const calm = await s.cli(['summary']);
+  assert.equal(calm.code, 0, calm.err);
+  assert.ok(!/paused/i.test(calm.out), `an install that is not paused must not report a pause: ${calm.out}`);
+  assert.equal((await s.call('/pause', { method: 'POST', body: {} })).status, 200);
+  const held = await s.cli(['summary']);
+  assert.equal(held.code, 0, held.err);
+  assert.ok(held.out.startsWith('PAUSED: Pocket Code is paused (own messages still run).'), held.out);
+  assert.equal((await s.call('/resume', { method: 'POST', body: {} })).status, 200);
+  const resumed = await s.cli(['summary']);
+  assert.ok(!/paused/i.test(resumed.out), resumed.out);
 });
 
 test('CLI status reports active, pending approval (without secret details), and finished conversation tail', { timeout: 90_000 }, async t => {

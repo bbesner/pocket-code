@@ -106,7 +106,8 @@ switch (cmd) {
     if (opts.json) { console.log(JSON.stringify(data, null, 1)); break; }
     const c = data.counts || {};
     const lines = [];
-    if (data.pause) lines.push(`PAUSED: Pocket Code is paused (${data.pause.ownMessages === 'blocked' ? 'own messages blocked' : 'own messages still run'}).`);
+    // 1.135.2: `pause` is always sent (the banner's settings); only `pause.paused` says Pause all is on
+    if (data.pause?.paused) lines.push(`PAUSED: Pocket Code is paused (${data.pause.ownMessages === 'blocked' ? 'own messages blocked' : 'own messages still run'}).`);
     lines.push(`Pocket Code: ${c.running || 0} running, ${c.waiting || 0} waiting (${c.approvals || 0} approvals, ${c.questions || 0} questions), ${c.total || 0} recent.`);
     if (data.held?.length) {
       lines.push('Holds: ' + data.held.map(h => `${h.name} (${h.title || h.reason || 'held'})`).join('; '));
