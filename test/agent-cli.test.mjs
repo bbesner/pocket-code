@@ -177,6 +177,26 @@ test('Never from a conversation a job ran in, even in the owner\'s own reply the
   await s.stopTurn(id);
 });
 
+test('An assignment stays confirmed and receipted after its conversation reply cannot start', {timeout: 30_000}, async t => {
+  const s = await boot(t, 19839, { POCKET_SPECIALISTS: '1' });
+  const id = await s.start('Review assignment confirmation __HANG__', 'review');
+  await s.tokenFor(id);
+  await s.stopTurn(id);
+  const turnLogs = path.join(s.data, 'turnlogs');
+  fs.renameSync(turnLogs, turnLogs + '-fixture');
+  fs.writeFileSync(turnLogs, 'Fixture cannot start a reply');
+  const message = { text: 'Assign Sam now: review the fixture.', approvalMode: 'review', clientMessageId: 'assignment-receipt-01' };
+  const route = '/session/' + id + '/message';
+  const result = await s.call(route, message);
+  assert.equal(result.status, 202, result.text);
+  assert.deepEqual(result.body, { ok: true, assigned: true, replyUnconfirmed: true });
+  fs.unlinkSync(turnLogs);
+  fs.renameSync(turnLogs + '-fixture', turnLogs);
+  assert.deepEqual((await s.call(route, message)).body, result.body);
+  const assignments = (await s.call('/specialists/sam-seo')).body.assignments;
+  assert.equal(assignments.filter(a => a.task === 'review the fixture.').length, 1);
+});
+
 test('Signed-in chat activates a batch, rotates an existing webhook and keeps the URLs in Vault', {timeout: 90_000}, async t => {
   const s = await boot(t, 19812, { POCKET_SPECIALISTS: '1', POCKET_VAULT_KEY: Buffer.alloc(32, 7).toString('base64') });
   assert.equal((await s.call('/settings', { vault: true })).status, 200);
