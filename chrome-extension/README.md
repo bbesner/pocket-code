@@ -51,7 +51,7 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | `alarms` | Re-reads Pocket's status about once a minute while paired, so the badge stays current after Chrome puts the worker to sleep. No alarm while not paired. |
 | `contextMenus` | The right-click **Send to Pocket** menu, shown only while paired. |
 | `activeTab` | Lets the popup read the title and address of the tab you clicked it on, to send it. Nothing about the page is read until you click. |
-| Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect. |
+| Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. |
 
 It does not ask for `tabs`, `history`, `bookmarks`, `scripting` or `debugger`. Because it cannot run code in a page,
 the popup cannot see text you have selected; to send a selection, right-click it and use **Send to Pocket**, which

@@ -23,7 +23,11 @@ async function refresh() {
 
 // ---- pairing changes: the menu and the alarm follow it ----
 
-async function setup() {
+// One at a time: install and a pairing change can arrive together, and two runs would create the menu twice.
+let queue = Promise.resolve();
+const setup = () => (queue = queue.then(doSetup, doSetup));
+
+async function doSetup() {
   const paired = Boolean(await getPocket());
   await chrome.contextMenus.removeAll();
   if (paired) {

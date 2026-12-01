@@ -30,6 +30,8 @@ $('#pocket-form').addEventListener('submit', async e => {
   const res = await call({ base: target.base, token }, '/api/bridge/status');
   $('#pocket-connect').disabled = false;
   if (!res.ok) {
+    // Nothing was paired, so the site's access goes back too. Chrome asks again on the next try.
+    await chrome.permissions.remove({ origins: [target.pattern] }).catch(() => {});
     return say(res.reason === 'signin' ? `Open ${target.base} in this browser and sign in first, then choose Connect again.`
       : res.reason === 'unpaired' ? 'Pocket Code does not know that token. Pair this browser again and paste the new token.' : res.message, 'err');
   }
