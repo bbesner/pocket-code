@@ -143,7 +143,8 @@ export class JobKeyStore {
     // A run left starting by a crash never started (the start happens after the reservation is saved and is settled at once).
     // Not quite always (1.124.4): a crash between the engine's start and the server's `working` save (for Codex and
     // OpenRouter, while their start call is answered), or after that save failed, leaves a reply that runs on, adopted.
-    if (this.runs.some(r => r.status === 'starting')) this.commit(this.keys, this.runs.map(r => r.status === 'starting' ? { ...r, status: 'failed', outcome: 'not_started', endedAt: iso(this.now()) } : r));
+    if (this.runs.some(r => r.status === 'starting')) this.commit(this.keys, this.runs.map(r => r.status === 'starting' ? { ...r, status: 'failed', outcome: 'not_started', endedAt: iso(this.now()),
+      ...(r.specialistPhase === 'launching' && { afterRecovery: true }) } : r));
   }
   write(data) {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -154,10 +155,10 @@ export class JobKeyStore {
   // A change is computed on copies, written, and installed only once the file holds it; a failed write changes nothing.
   commit(keys, runs, proposals = this.proposals) {
     const now = this.now(), keep = Math.max(KEEP.minMs, Number(this.keepMs()) || 0), ids = new Set(keys.map(k => k.id));
-    const finished = runs.filter(r => !ACTIVE.has(r.status) && (specialistJobKey(r.keyId) || (ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)))
+    const finished = runs.filter(r => !ACTIVE.has(r.status) && !r.pendingAfter && !r.afterRecovery && (specialistJobKey(r.keyId) || (ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)))
       .reverse().sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, KEEP.runs); // a tie keeps the later start
     const kept = new Set(finished);
-    const next = runs.filter(r => ACTIVE.has(r.status) || kept.has(r));
+    const next = runs.filter(r => ACTIVE.has(r.status) || r.pendingAfter || r.afterRecovery || kept.has(r));
     // Pending proposals stay (the expiry pass marks them); answered and expired ones go after PROPOSAL.keepMs.
     const props = proposals.filter(p => p.status === 'pending' || now - Date.parse(p.answeredAt || p.expiresAt) < PROPOSAL.keepMs);
     this.write({ version: 1, keys, runs: next, proposals: props });
@@ -219,9 +220,9 @@ export class JobKeyStore {
     return this.runs.find(r => r.keyId === keyId && r.idempotencyKey === idem && r.outcome !== 'not_started' && Date.parse(r.startedAt) >= since) || null;
   }
   // Reserved before the gate: counted at once, so a second call can't pass the limits meanwhile.
-  reserve(key, { idempotencyKey, conversation } = {}) {
+  reserve(key, { idempotencyKey, conversation, chainDepth } = {}) {
     const r = { run: 'jr-' + hex(6), keyId: key.id, keyName: key.name, conversation: conversation || null, engine: key.engine, status: 'starting', startedAt: iso(this.now()),
-      ...(idempotencyKey ? { idempotencyKey } : {}), ...(specialistJobKey(key.id) ? { specialistPhase: 'reserved' } : {}) };
+      ...(idempotencyKey ? { idempotencyKey } : {}), ...(specialistJobKey(key.id) ? { specialistPhase: 'reserved', ...(chainDepth && { chainDepth }) } : {}) };
     while (this.run(r.run)) r.run = 'jr-' + hex(6);
     this.commit(this.keys, [...this.runs, r]);
     return r;

@@ -34,8 +34,8 @@ import {QuestionInbox} from './questions.mjs';
 import {descendantCpu, commandLine, signalGroup, startTime, BOOT_ID} from './proctree.mjs';
 import {ApprovalInbox,approvalAudit,approvalMode,claudePermissionSettings} from './approvals.mjs';
 import {parseRuleList, validateRules, matchTrusted} from './trusted.mjs';
-import { assignmentReply, directAssignment, prepareAssignments, applyAssignments } from './chat-assignments.mjs';
-import {SAM, SpecialistStore, cleanProfile, newAssignment, assignmentTiming, advance, specialistBrief, EVENTS as AGENT_EVENTS, mailMatches, queueEvent} from './specialist.mjs';
+import { confirmedAssignmentDelivery, assignmentReply, directAssignment, prepareAssignments, applyAssignments } from './chat-assignments.mjs';
+import {SAM, SpecialistStore, cleanProfile, newAssignment, assignmentTiming, advance, specialistBrief, EVENTS as AGENT_EVENTS, mailMatches, queueEvent, deliverCompletion} from './specialist.mjs';
 import { describeSchedule, nextRun } from './schedule.mjs';
 import {UsageStore,getSessionContext,atomicWrite,sinceCost} from './usage.mjs';
 import { readStore } from './store-file.mjs'; // 1.124.3: the settings and the conversation records, as the other stores
@@ -4555,9 +4555,18 @@ const deliverMessage = withDeliveryReceipt(deliveryReceipts, async (req, res) =>
   const mode=req.body.mode || 'auto';
   if(!['auto','steer','queue'].includes(mode))return res.status(400).json({error:'Invalid delivery mode'});
   if (req.route?.path === '/api/session/:id/message') {
-    try { await commitChatSetup(req, id, text); }
+    let assigned;
+    try { assigned = await commitChatSetup(req, id, text); }
     catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+    if (assigned) {
+      const result = await confirmedAssignmentDelivery(response => sendToConversation(req, response, id, text, mode, stillWaiting));
+      return res.status(202).json(result);
+    }
   }
+  return sendToConversation(req, res, id, text, mode, stillWaiting);
+});
+async function sendToConversation(req, res, id, text, mode, stillWaiting) {
+  const changed = () => res.status(409).json({ error: 'This decision has changed. Open the latest reply.' });
   if(mode==='steer'&&!ownedTurn(id))return res.status(409).json({error:'The reply has ended. Review the conversation, then send a new message.'});
   if(mode==='queue'&&!takesUnattended(engineForSessionId(id)))return res.status(409).json({error:noQueueText(id)});
   if(mode==='queue'&&!ownedTurn(id)){
@@ -4671,7 +4680,7 @@ const deliverMessage = withDeliveryReceipt(deliveryReceipts, async (req, res) =>
     // 1.124.3: a start refused before anything reached the CLI is 503 not_started, which the delivery receipt does not keep
     res.status(e.code === 409 ? 409 : e.notStarted ? 503 : 500).json({ error: String(e.message), ...(e.reason && { code: e.reason, jobs: e.jobs }), ...(e.code !== 409 && e.notStarted && { code: 'not_started' }) });
   }
-});
+}
 app.post('/api/session/:id/message', requireAuth, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard, deliverMessage);
 
 // ---------- 1.23: saved prompts and recent starts (New session screen) ----------
@@ -7635,7 +7644,7 @@ const JOB_BOOT_AT = Date.now();
 function recoverSpecialistRun(id, turn) {
   const run = jobStore.run(turn.originRef);
   if (turn.rootOrigin === 'job' && specialistJobKey(run?.keyId) && run.outcome === 'not_started')
-    jobStore.updateRun(run.run, { status: 'working', conversation: id, outcome: undefined, endedAt: undefined });
+    jobStore.updateRun(run.run, { status: 'working', conversation: id, outcome: undefined, endedAt: undefined, afterRecovery: undefined });
 }
 if (specialistStore) {
   for (const [id, turn] of turns) recoverSpecialistRun(id, turn);
@@ -7727,7 +7736,7 @@ function jobEndRun(runId, outcome, why) {
   const r = jobStore.run(runId);
   if (!r || r.status !== 'working') return null;
   jobBootWorking.delete(r.run); jobOrphanSeen.delete(r.run);
-  const done = jobStore.finishRun(r.run, 'failed', outcome, { error: JOB_ENDED[outcome] || JOB_ENDED.interrupted });
+  const done = finishAgentAwareRun(r.run, 'failed', outcome, { error: JOB_ENDED[outcome] || JOB_ENDED.interrupted });
   log(`job run ${outcome} run=${r.run} key=${r.keyId} session=${r.conversation} (${why})`);
   jobEnded(done, r.conversation, outcome);
   return done;
@@ -7789,7 +7798,7 @@ function jobFinished(id, turn, { outcome, cost, tokens }) {
   const ok = outcome === 'ok', line = ok ? replyFirstLine(turn.events.filter(e => e.type === 'assistant').map(e => e.msg)) : '';
   if (ok) { jobReplies.set(r.run, jobReplyText(turn)); while (jobReplies.size > JOB_REPLY_KEEP) jobReplies.delete(jobReplies.keys().next().value); }
   jobOrphanSeen.delete(r.run);
-  const done = jobStore.finishRun(r.run, ok ? 'done' : 'failed', outcome, { conversation: r.conversation || id, ...(line ? { reply: line } : {}), ...spent });
+  const done = finishAgentAwareRun(r.run, ok ? 'done' : 'failed', outcome, { conversation: r.conversation || id, ...(line ? { reply: line } : {}), ...spent });
   log(`job run ${ok ? 'done' : outcome} run=${r.run} key=${r.keyId} session=${id}`);
   jobEnded(done, id, outcome, line);
 }
@@ -7801,7 +7810,7 @@ function jobEnded(done, id, outcome, line = '') {
   const k = jobStore.key(done.keyId), ok = done.status === 'done';
   if (outcome === 'stopped') return;
   if(isSpecialistRun(done.run)){
-    emitAfterEvents(done);
+    deliverAfterEvents(done);
     if(id && mutes.has(id) && jobSettings().jobPushRespectsMute)return;
     const source = specialistStore?.state.agents.flatMap(agent => agent.assignments
       .filter(a => specialistKey(agent.id, a.id) === done.keyId)).at(0)?.source;
@@ -8119,6 +8128,13 @@ function agentCliProfile(body, turn, existing) {
   if (input.approvalMode === 'full' && turn.approvalMode !== 'full')
     throw Object.assign(Error('This reply runs with Review actions, so it can\'t give an agent Full access. Leave access out (the agent uses Review actions) and tell the owner they can change it in the agent\'s settings.'), { status: 403, code: 'access_above_reply' });
   if (input.engine && !specialistEngines().includes(input.engine)) throw Object.assign(Error(`The ${input.engine} engine is not available here. Choose one of: ${specialistEngines().join(', ')}.`), { status: 400 });
+  if (turn.approvalMode !== 'full') {
+    if (existing && (specialistMode(null, existing.profile.approvalMode) === 'full' ||
+        existing.assignments.some(a => specialistMode(null, a.approvalMode || existing.profile.approvalMode) === 'full'))) {
+      throw Object.assign(Error('This agent has Full access. Change its settings from a Full access conversation or in Agents.'), { status: 403, code: 'access_above_reply' });
+    }
+    input.approvalMode = 'review';
+  }
   if (!existing && !input.avatar) input.avatar = '🤖';
   return readSpecialistProfile(input, existing?.profile);
 }
@@ -8224,6 +8240,7 @@ async function commitChatSetup(req, session, text) {
   if (!draft.done && draft.access === 'full' && access !== 'full') throw Error('Prepare these assignments with the current conversation access.');
   applyAssignments({ store: specialistStore, draft, make: setupItem, vault: vaultLive() ? vault : null, hookUrl: agentHookUrl });
   if (!draft.done) autoAudit({ action: 'agent', event: 'work-assigned-in-chat', session, count: draft.specs.length });
+  return true;
 }
 app.post('/api/specialists/agent/create', requireBoardAuth, specialistGate, (req, res) => {
   const who = agentCaller(req); if (who.error) return agentCliFail(res, who);
@@ -8251,6 +8268,7 @@ app.post('/api/specialists/agent/update', requireBoardAuth, specialistGate, (req
     const fields = AGENT_CLI_FIELDS.filter(k => Object.hasOwn(req.body || {}, k));
     if (!fields.length) return agentCliFail(res, cbFail(400, 'nothing_to_change', 'Say what to change: --name, --avatar, --duty, --instructions-file, --engine, --model, --effort or --access.'));
     const profile = agentCliProfile(req.body, set.turn, agent);
+    if (!agent.archived && profile.name !== agent.profile.name) specialistStore.checkName(profile.name, agent.id);
     specialistStore.update(s => { s.agents.find(a => a.id === agent.id).profile = profile; });
     const saved = specialistStore.get(agent.id);
     agentCliAudit('changed', who, saved, fields);
@@ -8262,6 +8280,8 @@ app.post('/api/specialists/:agent/profile', requireAuth, ownerControl, specialis
     const id = req.specialist.id;
     if ('archived' in req.body && typeof req.body.archived !== 'boolean') throw Error('Invalid archive setting.');
     const profile = readSpecialistProfile(req.body, req.specialist.profile);
+    if (!(req.body.archived ?? req.specialist.archived) && (req.specialist.archived || profile.name !== req.specialist.profile.name))
+      specialistStore.checkName(profile.name, id);
     specialistStore.update(s => {
       const agent = s.agents.find(a => a.id === id);
       agent.profile = profile;
@@ -8418,7 +8438,12 @@ app.post('/api/agent-hooks/:secret', (req, res) => {
 // 1.131: chaining. When an agent run ends, every assignment set to follow it queues one event with the result.
 // A chain stops after 5 steps, so two assignments that follow each other cannot loop forever.
 const CHAIN_MAX = 5;
-function emitAfterEvents(done) {
+function finishAgentAwareRun(id, status, outcome, extra) {
+  const run = jobStore.run(id);
+  const after = run && outcome !== 'stopped' && planAfterEvents({ ...run, ...extra, status });
+  return jobStore.finishRun(id, status, outcome, { ...extra, ...(after && { pendingAfter: after }) });
+}
+function planAfterEvents(done) {
   if (!specialistStore || !isSpecialistRun(done.run)) return;
   const source = specialistStore.state.agents.flatMap(agent => agent.assignments.filter(a => specialistKey(agent.id, a.id) === done.keyId)
     .map(a => ({ agent, a })))[0];
@@ -8429,23 +8454,29 @@ function emitAfterEvents(done) {
     .filter(a => a.repeat === 'after' && !a.paused && a.afterAgent === source.agent.id && a.afterAssignment === source.a.id &&
       (a.afterOutcome === 'any' || a.afterOutcome === status)).map(a => ({ agent, a })));
   if (!followers.length) return;
-  if (depth > CHAIN_MAX) return log(`agent chain stopped after ${CHAIN_MAX} steps run=${done.run}`);
+  if (depth > CHAIN_MAX) {
+    log(`agent chain stopped after ${CHAIN_MAX} steps run=${done.run}`);
+    return;
+  }
   const task = source.a.type === 'seo' ? source.a.keywords.join(', ') : source.a.task;
-  const event = { id: 'after:' + done.run, kind: 'after', depth, at: done.endedAt || new Date().toISOString(),
+  const event = { id: 'after:' + done.run, kind: 'after', sourceAgent: source.agent.id, sourceAssignment: source.a.id, depth, at: done.endedAt || new Date().toISOString(),
     agent: source.agent.profile.name, task: String(task).slice(0, 500), status, summary: String(done.reply || '').slice(0, 2000),
     conversation: done.conversation || '' };
+  return { event, targets: followers.map(({ agent, a }) => ({ agentId: agent.id, assignmentId: a.id })) };
+}
+function deliverAfterEvents(run) {
+  if (!run?.pendingAfter) return;
   try {
-    specialistStore.update(state => {
-      for (const { agent, a } of followers) queueEvent(state.agents.find(g => g.id === agent.id).assignments.find(g => g.id === a.id), event);
-    });
-  } catch (e) { log('Agent chain: ' + e.message); }
+    deliverCompletion(jobStore, specialistStore, run);
+  } catch (error) { log('Agent chain delivery pending: ' + error.message); }
 }
 const specialistStarting = new Set();
 // An engine refusal is known in this daemon even when its final state cannot
 // be written. Retry that one write before the next scheduling pass.
 const failedSpecialistStarts = new Set();
 function finishFailedSpecialistStart(runId) {
-  jobStore.finishRun(runId, 'failed', 'not_started', { error: 'Could not start the agent run.' });
+  const done = finishAgentAwareRun(runId, 'failed', 'not_started', { error: 'Could not start the agent run.' });
+  deliverAfterEvents(done);
   failedSpecialistStarts.delete(runId);
 }
 const slotSetting = Number(process.env.POCKET_SPECIALIST_INSTALL_SLOTS);
@@ -8520,7 +8551,7 @@ async function runSpecialist(agentId, id, manual) {
   specialistStarting.add(keyId);
   let run, started = false;
   try {
-    run = jobStore.reserve(k, { idempotencyKey: occurrence });
+    run = jobStore.reserve(k, { idempotencyKey: occurrence, chainDepth: event?.depth });
     jobStarting.add(run.run);
     jobStore.updateRun(run.run, { model: p.model, effort: p.effort });
     const gate = await gateUnattended({ origin: 'job', rootOrigin: 'job', originRef: run.run, engine: k.engine, hold: run.run });
@@ -8533,7 +8564,7 @@ async function runSpecialist(agentId, id, manual) {
       if (a.held !== reason) update(x => { x.held = reason; });
       throw Error('Held: ' + reason);
     }
-    jobStore.updateRun(run.run, { specialistPhase: 'launching', ...(event?.depth ? { chainDepth: event.depth } : {}) });
+    jobStore.updateRun(run.run, { specialistPhase: 'launching' });
     const conversation = await startJobTurn(k, run, assignmentBrief(a, event), null);
     started = true;
     const live = jobStore.run(run.run);
@@ -8615,6 +8646,11 @@ if (specialistsOn()) setInterval(async () => {
   specialistTickBusy = true;
   try {
     for (const runId of failedSpecialistStarts) finishFailedSpecialistStart(runId);
+    for (let run of jobStore.runs) {
+      // Adoption at boot has already restored any surviving native turn.
+      if (run.afterRecovery) run = jobStore.updateRun(run.run, { afterRecovery: undefined, pendingAfter: planAfterEvents(run) });
+      if (run.pendingAfter) deliverAfterEvents(run);
+    }
     flushAgentChats();
     receiveSpecialistEvents();
     for (const agent of specialistStore.state.agents) for (const a of agent.assignments) {

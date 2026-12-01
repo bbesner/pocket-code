@@ -301,7 +301,13 @@ export class SpecialistStore {
     if (!agent) throw Error('Unknown agent.');
     return this.#provision(agent.id);
   }
+  checkName(name, exceptId) {
+    if (this.state.agents.some(a => !a.archived && a.id !== exceptId &&
+        a.profile.name.toLowerCase() === name.toLowerCase()))
+      throw Object.assign(Error('An active agent already uses that name.'), { status: 409, code: 'name_taken' });
+  }
   create(profile) {
+    this.checkName(profile.name);
     const id = randomUUID();
     const agent = { id, profile: { ...profile, id }, chats: [], assignments: [], archived: false };
     this.#provision(id, () => this.update(state => state.agents.push(agent)), false);
@@ -323,4 +329,23 @@ export function specialistBrief(profile) {
     'When an assignment benefits from independent research, use native subagents if the engine and the owner permit delegation.',
     profile.id === SAM && 'Use read-only SEO data. Routine keyword checks do not require helper agents.',
   ].filter(Boolean).join('\n');
+}
+
+// The terminal run and its follower list were saved together. Only clear the
+// run's outbox after the assignment store acknowledges the queued events.
+export function deliverCompletion(jobs, specialists, run) {
+  const { event, targets } = run.pendingAfter;
+  const remaining = [];
+  specialists.update(state => {
+    for (const { agentId, assignmentId } of targets) {
+      const agent = state.agents.find(a => a.id === agentId);
+      const assignment = agent?.assignments.find(a => a.id === assignmentId);
+      if (assignment?.repeat === 'after' && !agent.archived && !assignment.paused &&
+          (assignment.afterOutcome === 'any' || assignment.afterOutcome === event.status) &&
+          assignment.afterAgent === event.sourceAgent && assignment.afterAssignment === event.sourceAssignment &&
+          queueEvent(assignment, event) === 'full') remaining.push({ agentId, assignmentId });
+    }
+  });
+  if (remaining.length < targets.length)
+    jobs.updateRun(run.run, { pendingAfter: remaining.length ? { event, targets: remaining } : undefined });
 }

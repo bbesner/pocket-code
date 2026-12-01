@@ -226,3 +226,25 @@ test('1.131: recurring schedules, email rules, webhooks and chains are validated
   assert.equal(queueEvent(a, { id: 'overflow' }), 'full');
   assert.equal(a.eventReceipts.includes('overflow'), false, 'a refused event can be sent again later');
 });
+
+test('a persisted completion retries a failed follower write and deduplicates after a failed acknowledgement', async () => {
+  const { deliverCompletion, PENDING_MAX } = await import('../specialist.mjs');
+  const follower = { id: 'follow', repeat: 'after', afterAgent: 'source', afterAssignment: 'a', afterOutcome: 'failed' };
+  const state = { agents: [{ id: 'dest', assignments: [follower] }] };
+  const pending = { run: 'run', pendingAfter: { event: { id: 'after:run', sourceAgent: 'source', sourceAssignment: 'a', status: 'failed' },
+    targets: [{ agentId: 'dest', assignmentId: 'follow' }] } };
+  const jobs = { updateRun: () => { throw Error('write'); } };
+  assert.throws(() => deliverCompletion(jobs, { update() { throw Error('offline'); } }, pending), /offline/);
+  const specialists = { update(fn) { fn(state); } };
+  assert.throws(() => deliverCompletion(jobs, specialists, pending), /write/);
+  let ack;
+  deliverCompletion({ updateRun: (_id, patch) => { ack = patch; } }, specialists, structuredClone(pending));
+  assert.equal(follower.pendingEvents.length, 1);
+  assert.deepEqual(ack, { pendingAfter: undefined });
+  const full = { ...follower, id: 'full', eventReceipts: [], pendingEvents: Array(PENDING_MAX).fill({ id: 'earlier' }) };
+  state.agents[0].assignments.push(full);
+  const blocked = { agentId: 'dest', assignmentId: 'full' };
+  pending.pendingAfter.targets.push(blocked);
+  deliverCompletion({ updateRun: (_id, patch) => { ack = patch; } }, specialists, pending);
+  assert.deepEqual(ack.pendingAfter.targets, [blocked]);
+});

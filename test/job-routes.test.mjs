@@ -1329,6 +1329,26 @@ for (const [when, port] of [['after restart', 19787], ['after storage recovers',
   });
 }
 
+test('A refused provider start delivers the failure to its follower exactly once', { timeout: 30_000 }, async t => {
+  const h = await boot(t, 19838, { env: specialistEnv });
+  const agent = await createAgent(h);
+  const source = await createAgentAssignment(h, agent, { repeat: 'webhook', next: null });
+  const follow = await createAgentAssignment(h, agent, { repeat: 'after', next: null, afterOutcome: 'failed',
+    afterAgent: agent.split('/').pop(), afterAssignment: source });
+  const turnLogs = path.join(h.data, 'turnlogs');
+  fs.renameSync(turnLogs, turnLogs + '-fixture');
+  fs.writeFileSync(turnLogs, 'Fixture provider cannot start');
+  await h.call(agent + '/assignments/' + source, { action: 'run' });
+  fs.unlinkSync(turnLogs);
+  fs.renameSync(turnLogs + '-fixture', turnLogs);
+  const failed = await waitForAgentRun(h, agent, source, 'failed');
+  const key = 'event:after:' + failed.run;
+  const runs = () => JSON.parse(fs.readFileSync(path.join(h.data, 'job-keys.json'), 'utf8')).runs;
+  await h.until(() => runs().some(r => r.keyId.endsWith(':' + follow) && r.idempotencyKey === key));
+  assert.equal(runs().filter(r => r.idempotencyKey === key).length, 1);
+  assert.equal(runs().find(r => r.run === failed.run).pendingAfter, undefined);
+});
+
 test('An adopted agent run still holds its assignment when its working state could not be saved', { timeout: 30_000 }, async t => {
   const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) };
   let h = await boot(t, 19788, { dir, env });

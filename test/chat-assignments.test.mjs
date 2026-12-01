@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareAssignments, applyAssignments, directAssignment } from '../chat-assignments.mjs';
+import { confirmedAssignmentDelivery, prepareAssignments, applyAssignments, directAssignment } from '../chat-assignments.mjs';
 
 test('Recover a webhook setup after the specialist write fails without creating a second secret', () => {
   const agent = { id: 'example', assignments: [], profile: { name: 'Example' } };
@@ -26,4 +26,18 @@ test('Recover a webhook setup after the specialist write fails without creating 
   assert.equal(saved.size, 1);
   assert.equal(agent.assignments[0].hookHash.length, 64);
   assert.ok(!JSON.stringify(store.state).includes('/api/agent-hooks/'));
+});
+
+test('ambiguous active names require a stable ID', () => {
+  const agents = ['one', 'two'].map(id => ({ id, profile: { name: 'Example' } }));
+  assert.throws(() => directAssignment('Assign Example now: review', agents), /agent ID/);
+  assert.equal(directAssignment('Assign two now: review', agents)[0].agent, 'two');
+  agents.push({ id: 'three', profile: { name: 'two words' } });
+  assert.equal(directAssignment('Assign two words now: review', agents)[0].agent, 'three');
+});
+
+test('assignment receipt reflects the committed work when conversation delivery fails', async () => {
+  for (const send of [res => res.status(409).json({error:'busy'}), () => { throw Error('offline'); }])
+    assert.deepEqual(await confirmedAssignmentDelivery(send), { ok: true, assigned: true, replyUnconfirmed: true });
+  assert.deepEqual(await confirmedAssignmentDelivery(res => res.status(202).json({queued:true})), { assigned:true, queued:true });
 });

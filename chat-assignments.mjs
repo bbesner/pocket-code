@@ -13,12 +13,15 @@ export function directAssignment(text, agents) {
   const rest = text.trim().slice(prefix[0].length);
   // Match a known name first. This also handles spaces in a specialist's name.
   const choices = agents.filter(a => !a.archived).flatMap(a => [a.id, a.profile.name].map(name => ({ name, agent: a })));
-  const match = choices.sort((a, b) => b.name.length - a.name.length).find(x => rest.toLowerCase().startsWith(x.name.toLowerCase() + ' '));
+  const matches = choices.filter(x => rest.toLowerCase().startsWith(x.name.toLowerCase() + ' ')).sort((a, b) => b.name.length - a.name.length);
+  const match = matches.find(x => x.name.length === matches[0].name.length && x.name === x.agent.id) || matches[0];
   if (!match) return null;
   const instruction = rest.slice(match.name.length).trim();
   const form = /^(now|by webhook ([a-z][a-z0-9-]{0,63})):(?=\s)/i.exec(instruction);
   const ending = / (when (?:a|the) webhook (?:arrives|fires)|now)[.!]?$/i.exec(instruction);
   if (!form && !ending) return null;
+  if (match.name !== match.agent.id && matches.some(x => x.agent !== match.agent && x.name.toLowerCase() === match.name.toLowerCase()))
+    throw Error('Several agents have that name. Assign the work using the agent ID.');
   const task = form ? instruction.slice(form[0].length).trim() : instruction.slice(0, ending.index).replace(/^to +/i, '').trim();
   if (!task) return null;
   const hook = form ? Boolean(form[2]) : ending[1].toLowerCase() !== 'now';
@@ -94,4 +97,17 @@ export function applyAssignments({ store, draft, make, vault, hookUrl, now = Dat
     }
     state.setupDrafts.find(x => x.session === draft.session && x.code === draft.code).done = true;
   });
+}
+
+// Assignment storage already committed. A subsequent conversation-delivery failure
+// must still acknowledge the assignment to the outbox and its delivery receipt.
+export async function confirmedAssignmentDelivery(send) {
+  const response = {
+    statusCode: 200,
+    status(n) { this.statusCode = n; return this; },
+    json(body) { this.body = body; },
+  };
+  try { await send(response); } catch { /* Delivery may already have reached the provider. */ }
+  if (response.statusCode < 300 && response.body) return { ...response.body, assigned: true };
+  return { ok: true, assigned: true, replyUnconfirmed: true };
 }
