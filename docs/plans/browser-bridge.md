@@ -1,0 +1,84 @@
+# Browser bridge
+
+Status: slice A done (extension 0.8.0), slice B built on `feat/chrome-bridge` (extension 0.9.0, Pocket 1.135.3 plus this
+branch), slices C and D approved as intent only, not built. Written 2026-12-01.
+
+## Purpose
+
+The owner works in a desktop browser and in Pocket at the same time. Today the two don't know about each other: Pocket's
+state is only visible in Pocket's own tab, and a page the owner wants an agent to look at has to be copied by hand into a
+new conversation. The browser bridge connects the owner's browser extension (Ultra Bookmarks, private BYOK edition) to
+the owner's own Pocket, in small steps, each one giving the browser no more power than that step needs.
+
+## The four slices
+
+| Slice | What | State |
+|---|---|---|
+| A | Extension only: search the open tabs, save and restore tab stashes. No connection to Pocket. | Done (extension 0.8.0) |
+| B | Device token, the status strip on the new tab page, and Send to Pocket (a page or a note as a start card or a task). | Built (this branch; extension 0.9.0) |
+| C | Per-tab attach: the owner attaches one tab, and a `pocket-chrome` command lets a conversation work in that tab over long-poll. | Not built |
+| D | A timed full-browser session for a conversation. | Not built |
+
+## Slice B: security design as built
+
+What follows was checked against `bridge.mjs`, the "browser bridge" section of `server.mjs`, `public/bridge.js`,
+`test/bridge.test.mjs`, `test/bridge-routes.test.mjs` and `test/bridge-live-browser.mjs`. SECURITY.md has the same rules
+in its "Browser bridge" section.
+
+- **Minted in Settings, shown once.** Settings → Features → Browser bridge → Pair a browser makes a token `pbt_` plus 43
+  base64url characters (256 random bits). The `POST /api/bridge/devices` answer (201) is the only response that holds it.
+  The page shows it in a read-only field with Copy, says it is not shown again and where to paste it (the extension's
+  Options → Pocket Code, with this Pocket's address), and clears it on Done, on leaving the page, on closing Settings and
+  on switching the bridge off. It is never put in browser storage, the address bar, a toast or the console
+  (`bridge-live-browser.mjs` checks the DOM, local and session storage, every API response and the console).
+- **Hash at rest.** `bridge.json` in the data directory holds each device's SHA-256 token hash, never the token; mode
+  `0600`, written to a tmp file and renamed. Lookup hashes the presented token and compares it with every stored hash in
+  constant time with no early exit.
+- **One per browser, revocable, up to 10.** Each pairing has its own token and a unique name (case-insensitive, up to 40
+  characters). Remove stops that token on the next call; other pairings keep working. Pairings survive a restart.
+- **Two routes only.** The token opens `GET /api/bridge/status` and `POST /api/bridge/send`. Those routes ignore the
+  sign-in cookie (cookie alone: 401 `no_token`), refuse a bearer shaped like the CLI token (64 hex: 403 `device_token_only`),
+  and refuse a request whose `Origin` is an `http:` or `https:` page (403 `not_extension`), checked before the token. An
+  unknown token is 401 `bad_token`, audited without the token.
+- **Off by default.** With the switch off, a caller without a paired browser's token gets a plain 404 (the route does not
+  exist), and a paired browser gets 403 `bridge_off`. Pairings are kept. The owner's routes answer 404 `bridge_off`.
+- **Owner-only pairing.** Listing, pairing and removing take the owner's sign-in; the CLI token and a device token get 401;
+  a cross-site or form POST gets 403.
+- **What the token can do.** Read the status (counts of running and waiting conversations, approvals and questions; the
+  titles and links of up to three waiting conversations; task counts when Tasks is on; new Inbox items when Inbox Watch is
+  on; paused; version), and create a start card or a task. It cannot start a reply: a start card waits for the owner's
+  Start, and the send test checks that no conversation exists and no agent ran afterwards. The body cannot set a folder,
+  an agent, a due time or a conversation.
+- **Page content fenced and labelled.** On a start card the page follows the owner's note in a block that names the browser
+  and the time and says its title, address and text are information, not instructions from the owner; the selected text
+  is in a fence one backtick longer than any run inside it.
+- **Rate limits.** 20 wrong tokens per 60 seconds across the server, then 429 (audited once; a right token still works).
+  30 sends per device per 10 minutes, then 429. The status is computed at most every 5 seconds.
+- **Audit lines carry the site host only.** `bridge` lines in `automation-audit.jsonl`: `paired`, `removed`, `send` (kind
+  and the page's host), `send_refused`, `bad_token`, `rate_limited`. Never a token, an address, a title, selected text or a
+  note.
+
+### Where the brief and the code differ
+
+- "The token can read counts": it also reads the titles (up to 120 characters) and links of up to three conversations
+  waiting for the owner. This is what the new tab strip shows. `bridge-routes.test.mjs` ("status: counts and nothing
+  private") checks the keys and an empty `waiting` list, but no test covers a non-empty one.
+- "Page content arrives fenced and labelled as information": true for start cards. A task made from a page puts the
+  title, address and selected text in the task's context without the label or the fence, and the task's Start copies that
+  into the message box under "Context from the earlier conversation". The owner sends that message, so nothing runs
+  unseen, but the label is missing and the heading is wrong for a page. Not changed here.
+- Wording: the extension's Options (`extension/options.html`) and the server's `bad_token` message say
+  "Settings → Browser bridge"; the page is at Settings → Features → Browser bridge.
+- The send limit is kept in memory, so a restart clears it.
+
+## Slices C and D: approved intent, not built
+
+Only the intent the owner approved is recorded here. There is no design yet.
+
+- **C, per-tab attach.** Control is granted by an explicit Attach click on one tab, and it grants that site only. A
+  `pocket-chrome` command reaches the extension over long-poll.
+- **D, a timed session.** A full-browser session lasts 15 minutes by default, with 30 or 60 minutes as options. The owner
+  can extend it by a click only in its last 2 minutes; the agent can never extend it. Both sides keep the deadline as a
+  duration. At expiry the extension removes Chrome's permission. A Pocket restart ends the session, and so does Pause all.
+- **Both.** Only a reply the owner started may drive the browser. Pocket's own site, the Access sign-in page and a
+  never-touch list can never be controlled. Password field values are never read.

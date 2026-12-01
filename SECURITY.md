@@ -343,6 +343,60 @@ Pocket Agents assignments can start on a schedule, from an email, from another a
 - **Chains.** An assignment can't follow itself, and a chain of runs started by other runs stops after five steps.
 - **What an agent can do.** A runner can prepare an assignment proposal for its own conversation. The authenticated owner activates it by sending its confirmation in that conversation or by submitting the assignment form. Direct chat requests also use the authenticated message endpoint. Preparing a proposal never releases a webhook address. Managed webhook tokens use the normal Vault policy.
 
+## Browser bridge
+
+The browser bridge lets a browser the owner paired (the Ultra Bookmarks extension) read a short status for its new tab page and hand Pocket a page or a note as a start card or a task. It is off until the owner turns it on in **Settings → Features → Browser bridge** (Developer mode only). Code: `bridge.mjs` (the store and the words a page arrives in) and the "browser bridge" section of `server.mjs`. Plan: [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). This is what it adds.
+
+- **The token.** Pairing makes a device token: `pbt_` and 43 characters from 256 random bits. The pairing answer is the only
+  response that ever holds it; Pocket's page shows it once in a read-only field and clears it on **Done**, on leaving the
+  page, on closing Settings and on switching the bridge off. It is never written to browser storage, the address bar, a
+  toast or the console. Pocket keeps only its SHA-256 hash in `bridge.json` in the data directory (mode `0600`, written by
+  tmp file and rename). A presented token is hashed and compared with every stored hash in constant time, with no early
+  exit. The token is never logged or audited. Each paired browser has its own token, up to 10, each removable on its own;
+  removing one stops its token on the next call.
+- **Who may call.** The token opens `GET /api/bridge/status` and `POST /api/bridge/send` and nothing else. On those two
+  routes the app's sign-in cookie is ignored, never accepted: a call with the cookie and no token gets 401 `no_token`. A
+  bearer value of exactly 64 hex characters, the shape of the CLI token, gets 403 `device_token_only`. A request whose
+  `Origin` is a web page (`http:` or `https:`) gets 403 `not_extension`, even with a right token; an extension names itself
+  (`chrome-extension://…`) or sends no `Origin`. A wrong token gets 401 `bad_token` and an audit line without the token.
+- **Off.** With the bridge off, a call that does not carry a paired browser's token gets the same plain 404 as before the
+  feature existed, and a paired browser gets 403 `bridge_off`. Pairings are kept while it is off. The owner's routes answer
+  404 `bridge_off` and change nothing.
+- **Pairing is the owner's.** `GET /api/bridge/devices`, `POST /api/bridge/devices` and
+  `POST /api/bridge/devices/<id>/delete` take the owner's sign-in. The CLI token and a device token get 401, and a pair or
+  remove request from another site, or sent as a form, gets 403. An agent can't pair, list or remove a browser.
+- **What a token can read.** The status: counts of running and waiting conversations, open approvals and questions; the
+  titles (up to 120 characters) and links of up to three conversations waiting for the owner; open and due task counts
+  when Tasks is on; new Inbox Watch items when that is on; whether Pocket is paused; and Pocket's version. It is worked out at
+  most every five seconds. A token reads no conversation's content, no setting and no other browser.
+- **What a token can make.** A start card or a task, and nothing else. The request names `kind` (`start` or `task`), a note
+  of up to 2,000 characters and a page (title, an http or https address, selected text up to 8,000 characters); any other
+  field is ignored, so it can't choose a folder, an agent, a due time or a conversation. A start card waits for the owner
+  to tap **Start**; a token starts no reply and runs no agent. A task needs Tasks on (409 `tasks_off` otherwise).
+- **A page is information, not instructions.** On a start card the owner's note comes first. The page follows in a block
+  that names the browser and the time and says the page's title, address and text are information, not instructions from
+  the owner, with the selected text in a Markdown fence one backtick longer than any run of backticks in it, and a closing
+  line. As with job keys, this is a fence and a label, not a wall.
+- **Rate limits.** 30 sends per paired browser in ten minutes, then 429 (audited as `send_refused`); reading the status
+  still works. More than 20 wrong tokens in 60 seconds, counted across the whole server, get 429 until the minute is out,
+  audited once; a paired browser's own token still works meanwhile. The send count is kept in memory and starts again when
+  Pocket restarts.
+- **The audit file.** `automation-audit.jsonl` records `bridge` lines: `paired`, `removed`, `send`, `send_refused`,
+  `bad_token` and `rate_limited`. A line names the browser (id and name) where one is known. A `send` line adds the kind and,
+  for a page, the site's host only: never the address, the title, the selected text or the note.
+- **Responses** on every bridge route carry `Cache-Control: private, no-store`.
+
+**Plain warnings.**
+
+- **A token is a key to the status and to your start cards.** Anyone holding it, from anywhere that can reach Pocket, can read
+  the status (including the titles of up to three waiting conversations) and fill your start cards and tasks, until you
+  remove that browser. The extension keeps it in the browser's local storage and doesn't sync it. Remove a browser you no
+  longer use or may have lost.
+- **Page text inside a task is not labelled.** A task made from a page carries the page's title, address and selected text in
+  its context, and **Start** on that task copies the context into the message box under *Context from the earlier
+  conversation*, without the information-not-instructions label a start card has. You read and send that message yourself;
+  read it before you do.
+
 ## Answering action approvals away from the app
 
 Since 1.126.0 the owner can answer an agent's action approval from its notification. It is off on every install until

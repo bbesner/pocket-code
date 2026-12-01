@@ -58,6 +58,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Files](#files) | Library of reports and documents, with sharing | Off | Both | **Features → Files** | [files.md](files.md) |
 | [Tasks](#tasks) | To-dos with due times and a Start button | Off | Both | **Features → Tasks** | [tasks.md](tasks.md) |
 | [Coordination](#coordination) | Holds on shared things such as staging | Off | Developer | **Features → Coordination** | [coordination.md](coordination.md) |
+| [Browser bridge](browser-bridge.md) | A paired browser's new tab shows what is waiting; Send to Pocket makes a start card or a task | Off | Developer | **Features → Browser bridge** | [browser-bridge.md](browser-bridge.md) |
 | [Pause all and unattended-work limits](#pause-all-and-unattended-work-limits) | Emergency stop, and caps on automatic work | Always available; limits preset | Both | **Unattended work** | [automation.md](automation.md#pause-all) |
 | [Check-backs](#check-backs) | A conversation looks again later and reports | Off | Both | **Features → Check-backs** | [automation.md](automation.md#check-backs) |
 | [Job keys](#job-keys) | A script on the server starts a conversation | Off | Both | **Features → Job keys** | [automation.md](automation.md#job-keys) |
@@ -524,7 +525,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Voice (beta)** | Mute voice on this device, Speak replies, Spoken reply length, Review before sending, Announce conversations, Hands-free: wait for my reply, Voice, Names and terms to recognize, Play a sample |
 | **Accounts & sign-in** | Claude and Codex accounts, Connectors, Sign in with Cloudflare Access (Developer mode), Sign out |
 | **Agents** (Developer mode) | Models offered in the picker, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
-| **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode) and Automatic model choice, each with a **›** |
+| **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Browser bridge (Developer mode) and Automatic model choice, each with a **›** |
 | **Features → Projects** | Open projects (this device) |
 | **Features → Files** | Keep files from replies, Files button, Open files and links |
 | **Features → Tasks** | Show check-backs in Tasks, Show job keys in Tasks |
