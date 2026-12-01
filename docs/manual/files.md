@@ -145,7 +145,9 @@ Neither mark removes anything or changes who can open a file. They tell **Clean 
 
 Every group but the last starts ticked. Untick what you want to keep, then **Move to the trash**. The files go to the trash for 30 days, like any removed file.
 
-A file you have shared, by link or publicly, is never listed, because removing it would stop its link. The sheet names the shared files it left out. Make one private first if you want it gone.
+A file you have shared, by link or publicly, is never ticked for you, because removing it stops its link. When one of the reasons above fits a shared file, it appears in a last group, **Shared, and look finished with**, with who can open it and why it is listed. Tick one and the button becomes **Unshare … and move … to the trash**; Pocket then asks once more, naming each shared file, before its sharing ends. A link that has stopped cannot be brought back: a restored file comes back private. Shared files that only *Not opened or changed lately* fits are counted and left out.
+
+The **Clean up** button carries a number when there is something to look at: the files a reason fits, shared ones included.
 
 Clean up never removes anything by itself, and nothing is listed for a reason the table does not give.
 
@@ -236,7 +238,7 @@ The file you `add` must be inside the home directory of the user Pocket runs as 
 | `share <id> [--expires <n>d\|none] [--wait <s>]` | Asks the user to make the file link-visible, or to give an already shared file a new link (the old one stops working, and the command says so). Once allowed, prints the address, once. `--expires` takes a number of days followed by `d` (`7d`, `30d`), or `none`. Without it, a new link has no expiry and a renewed link keeps its old expiry. |
 | `set <id> [--title "…"] [--project <id>] [--visibility private\|link\|public] [--expires <n>d\|none] [--replaces <id>\|none] [--working \| --no-working] [--keep-days <n>\|none] [--wait <s>]` | Changes the title, project, visibility or link expiry, and prints the file. `--replaces`, `--working`, `--no-working` and `--keep-days` set or clear the marks Clean up reads. Making it private or its link shorter-lived happens at once; `link`, `public` or a later expiry asks the user first, and setting `link` prints the new address once allowed. `--project` must be the id of an existing project (`pocket-board status --all` lists them); an empty `--project ""` removes the project. |
 | `wait <request-id> [--wait <s>]` | Continues a share or publish the user was asked to allow: prints the result once allowed (a link's address included), `pending <id>` again if they have not answered yet. Only the conversation (or terminal) that asked can continue it, once. |
-| `cleanup [--days <n>] [--json]` | Lists what **Clean up** would suggest and why, with each file's id. `--days` adds files not opened or changed in that many days. It removes nothing, and a shared file is never in the list. |
+| `cleanup [--days <n>] [--json]` | Lists what **Clean up** would suggest and why, with each file's id. `--days` adds files not opened or changed in that many days. It removes nothing. Shared files a reason fits are listed apart; removing one is the user's choice, so ask before you trash it. |
 | `trash <id>` | Moves the file to the trash (restorable for 30 days). Only when the user asks. |
 | `restore <id>` | Brings a file back from the trash, as private. |
 | `import <dashboard-files-meta.json>` | One-time import of an older dashboard's file metadata for files already in the library's folder. From an agent every file comes in private, and the command lists the ones the metadata had shared; the user shares them, or ask for each with `share` or `set`. |

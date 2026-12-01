@@ -142,11 +142,11 @@ switch (cmd) {
     const days = opts.days === undefined ? 0 : Number(opts.days); if (!Number.isInteger(days) || days < 0) die('--days takes a whole number of days');
     const r = await call('/api/documents/cleanup?days=' + days);
     if (opts.json) { console.log(JSON.stringify(r, null, 1)); break; }
-    if (!r.count) console.log('Nothing to clean up.');
+    if (!r.count) console.log(r.held.some(f => f.reason !== 'unused') ? 'Nothing private to clean up.' : 'Nothing to clean up.');
     for (const g of r.groups) { console.log(`${REASONS[g.reason] || g.reason} (${g.files.length}):`); for (const f of g.files) console.log(`  ${f.id}  ${f.kind.padEnd(6)} ${size(f.size).padStart(8)}  ${f.title}${f.byTitle ? `  (newer: ${f.byTitle})` : ''}`); }
     if (r.count) console.log(`${r.count} file(s), ${size(r.size)}. Nothing was removed: the owner removes them with Clean up in Files, or pocket-docs trash <id> moves one to the trash.`);
     const named = r.held.filter(f => f.reason !== 'unused'), quiet = r.held.length - named.length;
-    if (named.length) console.log(`Left out because they are shared: ${named.map(f => f.title).join('; ')}`);
+    if (named.length) { console.log(`Shared, and look finished with (${named.length}). The owner decides: removing one ends its link for good, so ask before you trash it.`); for (const f of named) console.log(`  ${f.id}  ${f.visibility.padEnd(6)} ${size(f.size).padStart(8)}  ${f.title}${f.byTitle ? `  (newer: ${f.byTitle})` : ''}`); }
     if (quiet) console.log(`Also left out: ${quiet} shared file(s) not opened lately.`);
     break;
   }

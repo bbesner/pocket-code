@@ -215,10 +215,10 @@ function libraryHTML(){
  const projects=typeof boardSnap!=='undefined'&&boardSnap?boardSnap.projects:[];
  const count=v=>all.filter(d=>d.visibility===v).length;
  const chip=(v,label,n)=>`<button class="chip" data-vis="${v}" aria-pressed="${docFilterVis===v}">${label} <span>${n}</span></button>`;
- const filtered=docFilterProject||docFilterVis||docFilterKind||q,older=all.filter(d=>d.replacedBy).length;
+ const filtered=docFilterProject||docFilterVis||docFilterKind||q,older=all.filter(d=>d.replacedBy).length,cleanN=(docsSnap.cleanup?.count||0)+(docsSnap.cleanup?.shared||0);
  const heading=docFilterProject?projects.find(p=>p.id===docFilterProject)?.name||'Project':docFilterVis?visLong[docFilterVis]:docFilterKind?KIND_GROUPS.find(g=>g[0]===docFilterKind)[1]:q?'Matching':'All';
  const grid=gridOn();
- return keptAsideHTML(docsSnap.keptAside)+`<div class="session-home-head"><h2>Files</h2><span class="project-head-actions"><span class="doc-layout" role="group" aria-label="Layout"><button class="icon" data-layout="list" aria-pressed="${!grid}" aria-label="List" title="List">${IC.list}</button><button class="icon" data-layout="grid" aria-pressed="${grid}" aria-label="Grid with previews" title="Grid with previews">${IC.grid}</button></span>${all.length||pick?`<button class="chip" id="doc-select" aria-pressed="${pick}">${pick?IC.tick+'Done':IC.task+'Select'}</button>`:''}${all.length&&!pick?`<button class="chip" id="doc-cleanup">${IC.spark}Clean up</button>`:''}${pick?'':`<button class="chip" id="doc-upload">${IC.up}Upload</button>`}${pick?'':'<input type="file" id="doc-file" multiple hidden>'}</span></div>
+ return keptAsideHTML(docsSnap.keptAside)+`<div class="session-home-head"><h2>Files</h2><span class="project-head-actions"><span class="doc-layout" role="group" aria-label="Layout"><button class="icon" data-layout="list" aria-pressed="${!grid}" aria-label="List" title="List">${IC.list}</button><button class="icon" data-layout="grid" aria-pressed="${grid}" aria-label="Grid with previews" title="Grid with previews">${IC.grid}</button></span>${all.length||pick?`<button class="chip" id="doc-select" aria-pressed="${pick}">${pick?IC.tick+'Done':IC.task+'Select'}</button>`:''}${all.length&&!pick?`<button class="chip" id="doc-cleanup" ${cleanN?`title="${cleanN===1?'1 file looks':cleanN+' files look'} finished with${docsSnap.cleanup.shared?', '+docsSnap.cleanup.shared+' of them shared':''}"`:''}>${IC.spark}Clean up${cleanN?` <span class="chip-count">${cleanN}</span>`:''}</button>`:''}${pick?'':`<button class="chip" id="doc-upload">${IC.up}Upload</button>`}${pick?'':'<input type="file" id="doc-file" multiple hidden>'}</span></div>
   ${pick?'':docRequestsHTML()}
   <div class="documents-tools"><div class="session-search">${IC.search}<input type="search" id="doc-query" placeholder="Search files" aria-label="Search files by title, file name, project or conversation" value="${esc(docQuery)}" autocomplete="off"></div>
    ${projects.length?`<label class="voice-field doc-project-filter">Project<select id="doc-project"><option value="">All projects</option>${projects.map(p=>`<option value="${esc(p.id)}" ${docFilterProject===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`:''}
@@ -412,29 +412,31 @@ function docReplacesSheet(id){
  sheet('This file replaces',rows,d.replaces||'',async v=>{if(v===(d.replaces||''))return;if(await docAct(id,{replaces:v},v?'Stacked over the older version':'No longer a newer version'))loadDocs(true).then(()=>{paintDocumentsView();paintRailDocuments();}).catch(()=>{});},{search:others.length>8?'files':'',note:'The older file folds under this one in the library, and Clean up offers to remove it.'});
 }
 /* ---------- Clean up: what could go, by reason; the owner unticks what to keep and the rest moves to the trash ---------- */
-const CLEAN_REASONS={replaced:['Replaced by a newer version','A newer file was kept as its replacement.'],version:['Older versions, by their titles','The same title with a lower version number, or the same title kept earlier.'],working:['Working files with a later result','Stills, tests and drafts, with a later file kept from the same work.'],expired:['Automatic reports past their days','Kept for a set number of days, which have passed.'],unused:['Not opened or changed lately','Nothing else says these are finished with, so none is ticked.']};
+const CLEAN_REASONS={replaced:['Replaced by a newer version','A newer file was kept as its replacement.'],version:['Older versions, by their titles','The same title with a lower version number, or the same title kept earlier.'],working:['Working files with a later result','Stills, tests and drafts, with a later file kept from the same work.'],expired:['Automatic reports past their days','Kept for a set number of days, which have passed.'],unused:['Not opened or changed lately','Nothing else says these are finished with, so none is ticked.'],shared:['Shared, and look finished with','A reason above fits these, but each has a link or a public address, so none is ticked. Ticking one ends its sharing: the link stops working for good when the file moves to the trash.']};
+const CLEAN_WHY={replaced:'Replaced by a newer version',version:'An older version by its title',working:'A working file with a later result',expired:'An automatic report past its days'};
 const CLEAN_DAYS=[[0,'Off'],[3,'3 days'],[7,'7 days'],[30,'30 days'],[90,'90 days']];
-// Shared files a reason fits are named, so the owner knows why one is missing from the list; the ones only "not opened
-// lately" fits are counted, since a shared file sitting unopened is what sharing looks like.
+// A shared file a reason fits is put to the owner in a group of its own, never ticked for them: removing it ends its link,
+// and that is theirs to choose. The shared files only "not opened lately" fits are counted and left out, since a shared
+// file sitting unopened is what sharing looks like.
+const cleanupShared=held=>held.filter(f=>f.reason!=='unused');
 function cleanupHeldHTML(held){
- const named=held.filter(f=>f.reason!=='unused'),quiet=held.length-named.length;if(!held.length)return '';
- return `<p class="sheet-help cleanup-held">${named.length?`Left out because ${named.length===1?'it is':'they are'} shared: ${named.map(f=>esc(f.title)).join('; ')}. `:''}${quiet?`${named.length?'Also left out: ':'Left out: '}${nFiles(quiet)} you have shared and not opened lately. `:''}Make a file private first if you want it removed.</p>`;
+ const quiet=held.length-cleanupShared(held).length;
+ return quiet?`<p class="sheet-help cleanup-held">Left out: ${nFiles(quiet)} you have shared and not opened lately. Make a file private first if you want it removed.</p>`:'';
 }
 async function cleanupSheet(){
  const scrim=document.createElement('div');scrim.className='scrim';const sh=document.createElement('div');sh.className='sheet cleanup-sheet';
  let days=Number(readLocal('pc-documents-cleanup-days',0))||0,snap=null,picked=new Set();
- sh.innerHTML=`<h2>Clean up files</h2><p class="sheet-help">Files that look finished with. Untick any you want to keep; the rest move to the trash, where they stay for ${docsSnap?.limits?.trashDays||30} days. A file you have shared is never listed.</p>
+ sh.innerHTML=`<h2>Clean up files</h2><p class="sheet-help">Files that look finished with. Untick any you want to keep; the rest move to the trash, where they stay for ${docsSnap?.limits?.trashDays||30} days. A file you have shared is never ticked for you.</p>
   <label class="voice-field cleanup-days">Also list files not opened in<select id="cleanup-days">${CLEAN_DAYS.map(([v,l])=>`<option value="${v}" ${v===days?'selected':''}>${l}</option>`).join('')}</select></label>
   <div id="cleanup-body" aria-live="polite"><p class="sheet-help">Looking…</p></div>
   <div class="doc-selectbar cleanup-bar" role="group" aria-label="Files to remove"><span class="doc-selectcount" role="status"></span><span class="doc-selectactions"><button class="chip doc-danger" id="cleanup-go" disabled>${IC.x}Move to the trash</button></span></div>`;
  const body=sh.querySelector('#cleanup-body'),go=sh.querySelector('#cleanup-go'),count=sh.querySelector('.doc-selectcount');
  const all=()=>snap?snap.groups.flatMap(g=>g.files):[];
- const bar=()=>{const rows=all().filter(f=>picked.has(f.id)),size=rows.reduce((a,f)=>a+f.size,0);count.textContent=rows.length?`${nFiles(rows.length)} ticked · ${fmtSize(size)}`:snap&&snap.count?'Tick the files to remove':'';go.disabled=!rows.length;go.innerHTML=IC.x+(rows.length?`Move ${rows.length} to the trash`:'Move to the trash');
+ const bar=()=>{const rows=all().filter(f=>picked.has(f.id)),size=rows.reduce((a,f)=>a+f.size,0),links=rows.filter(f=>f.visibility!=='private').length;count.textContent=rows.length?`${nFiles(rows.length)} ticked · ${fmtSize(size)}${links?` · ${links} shared`:''}`:all().length?'Tick the files to remove':'';go.disabled=!rows.length;go.innerHTML=IC.x+(rows.length?`${links?`Unshare ${links} and move`:'Move'} ${rows.length} to the trash`:'Move to the trash');
   sh.querySelectorAll('[data-clean-group]').forEach(b=>{const g=snap.groups.find(x=>x.reason===b.dataset.cleanGroup),n=g.files.filter(f=>picked.has(f.id)).length;b.checked=n===g.files.length;b.indeterminate=n>0&&n<g.files.length;});};
- const why=f=>f.reason==='unused'?'Last used '+rel(Date.parse(f.last)):f.reason==='expired'?'Kept until '+new Date(f.keepUntil).toLocaleDateString('en-US',{dateStyle:'medium'}):f.byTitle?'Newer: '+f.byTitle:'';
+ const why=f=>f.visibility!=='private'?`${visLong[f.visibility]} · ${CLEAN_WHY[f.reason]||''}${f.byTitle?' ('+f.byTitle+')':''}`:f.reason==='unused'?'Last used '+rel(Date.parse(f.last)):f.reason==='expired'?'Kept until '+new Date(f.keepUntil).toLocaleDateString('en-US',{dateStyle:'medium'}):f.byTitle?'Newer: '+f.byTitle:'';
  const paint=()=>{
-  if(!snap.count){body.innerHTML=`<p class="sheet-help project-empty">Nothing to clean up${days?'':'. Choose a number of days above to list files you have not opened'}.</p>`+cleanupHeldHTML(snap.held);return bar();}
-  body.innerHTML=snap.groups.map(g=>`<section class="cleanup-group"><h3><label><input type="checkbox" class="doc-pick-box" data-clean-group="${esc(g.reason)}"><span>${esc(CLEAN_REASONS[g.reason]?.[0]||g.reason)} <span class="cleanup-n">${g.files.length} · ${esc(fmtSize(g.files.reduce((a,f)=>a+f.size,0)))}</span></span></label></h3><p class="sheet-help">${esc(CLEAN_REASONS[g.reason]?.[1]||'')}</p>
+  body.innerHTML=(snap.groups.length?'':`<p class="sheet-help project-empty">Nothing to clean up${days?'':'. Choose a number of days above to list files you have not opened'}.</p>`)+snap.groups.map(g=>`<section class="cleanup-group"><h3><label><input type="checkbox" class="doc-pick-box" data-clean-group="${esc(g.reason)}"><span>${esc(CLEAN_REASONS[g.reason]?.[0]||g.reason)} <span class="cleanup-n">${g.files.length} · ${esc(fmtSize(g.files.reduce((a,f)=>a+f.size,0)))}</span></span></label></h3><p class="sheet-help">${esc(CLEAN_REASONS[g.reason]?.[1]||'')}</p>
    ${g.files.map(f=>`<label class="cleanup-row"><input type="checkbox" class="doc-pick-box" data-clean="${esc(f.id)}" ${picked.has(f.id)?'checked':''}><span class="body"><span class="title"><span class="doc-kind">${KIND_WORD[f.kind]||'FILE'}</span>${esc(f.title)}</span><span class="meta">${esc([fmtSize(f.size),'added '+rel(Date.parse(f.added)),why(f)].filter(Boolean).join(' · '))}</span></span></label>`).join('')}</section>`).join('')
    +cleanupHeldHTML(snap.held);
   body.querySelectorAll('[data-clean]').forEach(b=>b.onchange=()=>{b.checked?picked.add(b.dataset.clean):picked.delete(b.dataset.clean);bar();});
@@ -445,14 +447,18 @@ async function cleanupSheet(){
  const load=async()=>{
   const before=new Set(all().map(f=>f.id)),was=picked;
   try{snap=await api('/documents/cleanup?days='+days);}catch(e){body.innerHTML=`<p class="sheet-help">Could not look: ${esc(e.message||'try again')}</p>`;return;}
-  picked=new Set(all().filter(f=>before.has(f.id)?was.has(f.id):f.reason!=='unused').map(f=>f.id));
+  const shared=cleanupShared(snap.held);if(shared.length)snap.groups.push({reason:'shared',files:shared});
+  picked=new Set(all().filter(f=>before.has(f.id)?was.has(f.id):f.reason!=='unused'&&f.visibility==='private'&&!shared.includes(f)).map(f=>f.id));
   if(sh.isConnected)paint();
  };
  sh.querySelector('#cleanup-days').onchange=e=>{days=Number(e.target.value)||0;writeLocal('pc-documents-cleanup-days',days);load();};
- go.onclick=async()=>{const ids=all().filter(f=>picked.has(f.id)).map(f=>f.id);if(!ids.length)return;go.disabled=true;
-  const r=await docBulk('/documents/bulk',{action:'trash',ids},k=>`Moved ${nFiles(k)} to the trash`);
-  if(!r){go.disabled=false;return;}
-  closeCurrentSheet?.();loadDocs(true).then(()=>{paintDocumentsView();paintRailDocuments();}).catch(()=>{});};
+ // Shared files among the ticked are asked about once more, by name: a link that stops cannot be brought back.
+ go.onclick=()=>{const rows=all().filter(f=>picked.has(f.id)),ids=rows.map(f=>f.id),links=rows.filter(f=>f.visibility!=='private');if(!ids.length)return;
+  const run=async()=>{go.disabled=true;const r=await docBulk('/documents/bulk',{action:'trash',ids},k=>`Moved ${nFiles(k)} to the trash`);
+   if(!r){if(go.isConnected)go.disabled=false;return;}
+   if(sh.isConnected)closeCurrentSheet?.();loadDocs(true).then(()=>{paintDocumentsView();paintRailDocuments();}).catch(()=>{});};
+  if(!links.length)return run();
+  confirmSheet(`Unshare and remove ${nFiles(links.length)}?`,`${links.map(f=>f.title).join('; ')}. ${links.length===1?'Its link stops':'Their links stop'} working at once and cannot be brought back; a restored file comes back private. ${ids.length>links.length?`${nFiles(ids.length-links.length)} that ${ids.length-links.length===1?'is':'are'} not shared ${ids.length-links.length===1?'moves':'move'} to the trash with ${links.length===1?'it':'them'}.`:''}`,`Unshare and move ${ids.length} to the trash`,run);};
  mountSheet(scrim,sh);
  load();
 }

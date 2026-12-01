@@ -6702,7 +6702,7 @@ app.post('/api/kept-aside/dismiss', requireAuth, sameOrigin, (req, res) => {
 app.get('/api/documents', requireBoardAuth, docsOn, (req, res) => {
   const project = typeof req.query.project === 'string' ? req.query.project : '', q = typeof req.query.q === 'string' ? req.query.q : '';
   const owner = req.boardActor !== 'cli'; // PC-04: the requests waiting for the owner are the owner's to see
-  sendIfChanged(req, res, { documents: docs.list({ project, q }), trash: docs.list({ trashed: true }), dir: DOCS_DIR, limits: { inlineHtml: DOC_LIMITS.inlineHtml, trashDays: DOC_LIMITS.trashDays }, thumbs: thumbs.capabilities(), ...(owner ? { requests: docs.pendingRequests(), answered: docs.answeredRequests() } : {}), ...keptAside(req, 'documents') });
+  sendIfChanged(req, res, { documents: docs.list({ project, q }), trash: docs.list({ trashed: true }), dir: DOCS_DIR, limits: { inlineHtml: DOC_LIMITS.inlineHtml, trashDays: DOC_LIMITS.trashDays }, thumbs: thumbs.capabilities(), cleanup: docs.cleanupSummary(), ...(owner ? { requests: docs.pendingRequests(), answered: docs.answeredRequests() } : {}), ...keptAside(req, 'documents') });
 });
 app.post('/api/documents', requireAuth, docsOn, express.raw({ type: () => true, limit: '30mb' }), (req, res) => {
   try {

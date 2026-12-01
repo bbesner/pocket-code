@@ -121,7 +121,9 @@ pocket-docs restore <id>
 
 When the user asks to tidy or clean up their files, run `cleanup` and show them the list
 with the reasons. They remove the files with **Clean up** in Files, or tell you which to
-trash. A file that is shared is never in the list; do not trash one without asking.
+trash. A shared file that looks finished with is listed apart, under "Shared, and look finished
+with". Tell the user which ones they are and ask before you trash one: removing it ends
+its link for good.
 
 There is no delete. If the user wants a file gone for good, move it to the trash and tell them
 **Delete forever** (or **Empty trash**) is in Files' Trash; only they can do it.

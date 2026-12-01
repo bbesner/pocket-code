@@ -2022,6 +2022,8 @@ button[data-accent="purple"] .accent-dot { background: var(--accent-purple); }
 .cleanup-row .title { overflow-wrap: anywhere; }
 .cleanup-row .meta { color: var(--faint); font-size: 13px; overflow-wrap: anywhere; }
 .cleanup-held { margin-top: 14px; }
+/* Clean up says when there is something to look at: the number of files a reason fits, shared ones included. */
+#doc-cleanup .chip-count { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--clay-deep); color: var(--clay); font-size: 12px; font-weight: 600; }
 /* The bar stays at the foot of the sheet while its list scrolls, so the sheet's own foot padding moves into the bar. */
 .sheet.cleanup-sheet { padding-bottom: 0; }
 .cleanup-sheet .cleanup-bar { margin: 12px -10px 0; padding: 10px 24px calc(16px + var(--sab)); }

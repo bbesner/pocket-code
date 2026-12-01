@@ -289,7 +289,7 @@ test('HTTP: documents are off until Settings turns them on; raw is sandboxed; pu
   let shelf=(await call('/api/documents')).body.documents;assert.equal(shelf.find(d=>d.id===memoId).replacedBy,twoId);
   assert.deepEqual((({older,working,replaces,opened})=>[older,working,replaces,opened])(shelf.find(d=>d.id===twoId)),[1,true,memoId,undefined]);assert.ok(shelf.find(d=>d.id===twoId).keepUntil);
   out=await cli(['cleanup']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,new RegExp('Replaced by a newer version \\(1\\):\\n  '+memoId+' .*Memo to staff  \\(newer: Memo to staff, second go\\)'));assert.match(out.stdout,/Nothing was removed/);
-  assert.ok((await call('/api/documents')).body.documents.some(d=>d.id===memoId),'cleanup only lists');
+  assert.ok((await call('/api/documents')).body.documents.some(d=>d.id===memoId),'cleanup only lists');assert.deepEqual((await call('/api/documents')).body.cleanup,{count:1,shared:0});
   const clean=(await call('/api/documents/cleanup?days=0',null,bearer)).body;assert.equal(clean.groups[0].reason,'replaced');assert.equal(clean.groups[0].files[0].by,twoId);
   assert.equal((await call('/api/documents/cleanup?days=x')).status,400);assert.equal((await call('/api/documents/cleanup',null,{})).status,401);
   out=await cli(['add','memo.txt','--replaces','000000000000']);assert.equal(out.code,1);assert.match(out.stderr,/not in the library/);
@@ -366,6 +366,7 @@ test('DocumentStore Clean up: stacks fold older versions, and cleanup lists what
   // A shared file is never suggested: it is listed as left out.
   s.update(v1.id,{visibility:'link'});s.update(q1.id,{visibility:'public'});c=s.cleanup();
   assert.deepEqual(ids(c,'replaced'),sorted(v2));assert.deepEqual(ids(c,'version'),sorted(d1,d31));assert.deepEqual(c.held.map(f=>[f.id,f.reason]).sort(),[[v1.id,'replaced'],[q1.id,'version']].sort());
+  assert.deepEqual(s.cleanupSummary(),{count:5,shared:2},'the library\'s count: what a reason fits, and the shared files that wait for the owner');
   s.update(v1.id,{visibility:'private'});s.update(q1.id,{visibility:'private'});
   // Kept days pass; not opened lately is asked for by a number of days, and an open counts.
   clock+=8*day;assert.deepEqual(ids(s.cleanup(),'expired'),sorted(digest));

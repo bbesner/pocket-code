@@ -18,7 +18,8 @@
 // rest under it), that it is working material (`working`: a still, a test, a draft made on the way to something else), how
 // long it is wanted (`keepUntil`) and when the owner last opened it (`opened`). cleanup() reads those, and titles that carry
 // a version number, and suggests what could go. It only suggests: nothing is removed until the owner removes it, and a file
-// that is shared (a link or a public address) or waiting for a share answer is never suggested.
+// that is shared (a link or a public address) or waiting for a share answer is never suggested for removal: it is listed
+// apart (`held`), for the owner to unshare and remove if they choose.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, createHash, createHmac, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -431,6 +432,9 @@ export class DocumentStore {
     const files = groups.flatMap(g => g.files);
     return { days: n, groups: groups.filter(g => g.files.length), held, count: files.length, size: files.reduce((a, f) => a + (f.size || 0), 0) };
   }
+  // What the library shows on its Clean up button: how many files a reason fits now, and how many more are shared and so
+  // wait for the owner to say (never "not opened lately", which is only looked for when asked).
+  cleanupSummary() { const c = this.cleanup(); return { count: c.count, shared: c.held.length }; }
   // Trash and restore move the file first, then the record (a bulk step installs each record and saves once at the end).
   trash(id, { save = true } = {}) {
     const live = this.get(id); if (live.trashedAt) return this.view(live);
