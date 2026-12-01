@@ -1,6 +1,8 @@
 # Documentation image provenance
 
-The workspace screenshots below were recaptured from the **1.106.0 / build 198** frontend on
+The **desktop split** and **desktop Assistant home** screenshots were recaptured with the docs-only browser fixture on 2026-12-01 for **1.134.0 / build 252**. Both show the linked project names in the conversation rail. The split view also shows the project link below the running conversation title.
+
+The previous set of workspace screenshots was recaptured from the **1.106.0 / build 198** frontend on
 2026-11-15 with the docs-only browser mode, so the project card shows Conductor mode (the fixture switches it on for that one capture and off again). The set was last retaken before that at 1.73.0 / build 142 on 2026-10-20. They
 show synthetic sessions, projects, files, tasks and Vault items supplied by the browser
 test fixture, with no production data or model calls. Desktop captures are emulated Chromium

@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.134.0] — Unreleased · build 252
+
+- Linked conversations show a project flag and name in the conversation list and below the open conversation title. Select the name below the title to return to the project card, even while a reply is running.
+
 ## [1.133.2] — 2026-12-01 · build 251
 
 - **Agent access and names.** Agents created from a Review actions conversation keep Review actions, even on an installation that defaults to Full access. Editing an agent that can run with Full access requires a Full access conversation or the owner’s settings. Creating, renaming or restoring an agent checks active names. If older agents share a name, use the agent ID in a direct assignment.

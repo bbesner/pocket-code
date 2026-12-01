@@ -1,7 +1,8 @@
 {
- "version": "1.133.2",
- "assetV": 251,
+ "version": "1.134.0",
+ "assetV": 252,
  "notes": [
+  "Linked conversations show a project flag and name in the conversation list and below the open conversation title. Select the name below the title to return to the project card, even while a reply is running.",
   "Agents created from a Review actions conversation keep that access. Pocket checks the agent’s access and its assignments before allowing edits. If two existing agents share a name, use the agent ID to assign work to the right one.",
   "Chat confirms a saved assignment even if its reply cannot start. Follow-up assignments survive a restart and can respond when the previous assignment fails to start.",
   "Editing a completed Run now assignment keeps it complete. Weekday and working-hour filters preserve the interval you chose, and editing the task preserves its exact end time.",
