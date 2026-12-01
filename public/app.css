@@ -2006,6 +2006,25 @@ button[data-accent="purple"] .accent-dot { background: var(--accent-purple); }
 .chip.doc-danger { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
 @media (max-width: 600px) { .doc-trash-head { flex-direction: column; } }
 .doc-pickable label.row { display: flex; align-items: flex-start; gap: 14px; }
+/* Clean up: the marks a row carries for a version stack or a working file, and the sheet that lists what could go by
+   reason. Its rows are the library's pickable rows; the bar at its foot is the select bar, inside the sheet. */
+.doc-mark { color: var(--faint); }
+#doc-older[aria-pressed="true"] { color: var(--clay); border-color: var(--clay); background: var(--clay-deep); }
+.cleanup-sheet > .cleanup-days { margin: 4px 14px 8px; }
+.cleanup-sheet > #cleanup-body { margin-inline: 14px; }
+.cleanup-group { margin-top: 14px; }
+.cleanup-group h3 { margin: 0; font-size: 15px; }
+.cleanup-group h3 label, .cleanup-row { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.cleanup-group .sheet-help { margin: 2px 0 6px 32px; }
+.cleanup-n { color: var(--faint); font-weight: 400; margin-left: 6px; }
+.cleanup-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.cleanup-row .body { display: grid; gap: 2px; min-width: 0; }
+.cleanup-row .title { overflow-wrap: anywhere; }
+.cleanup-row .meta { color: var(--faint); font-size: 13px; overflow-wrap: anywhere; }
+.cleanup-held { margin-top: 14px; }
+/* The bar stays at the foot of the sheet while its list scrolls, so the sheet's own foot padding moves into the bar. */
+.sheet.cleanup-sheet { padding-bottom: 0; }
+.cleanup-sheet .cleanup-bar { margin: 12px -10px 0; padding: 10px 24px calc(16px + var(--sab)); }
 /* The Trash opens like the other disclosures (▸/▾ beside its heading), not with a marker on a line of its own. */
 .doc-trash > summary { display: flex; align-items: baseline; gap: 8px; padding-left: 18px; list-style: none; }
 .doc-trash > summary::-webkit-details-marker { display: none; }

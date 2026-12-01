@@ -6717,11 +6717,17 @@ app.post('/api/documents/add', requireBoardAuth, docsOn, async (req, res) => {
   try {
     checkDocProject(req.body?.project);
     const real = await documentSource(req.body?.path), wanted = VISIBILITY_OK(req.body?.visibility), agent = req.boardActor === 'cli';
-    const d = docs.addFromPath(real, { title: req.body?.title, project: req.body?.project, session: req.body?.session || null, visibility: agent ? 'private' : wanted, addedBy: agent ? 'cli' : 'ui' });
+    const d = docs.addFromPath(real, { title: req.body?.title, project: req.body?.project, session: req.body?.session || null, visibility: agent ? 'private' : wanted, addedBy: agent ? 'cli' : 'ui', replaces: typeof req.body?.replaces === 'string' ? req.body.replaces : '', working: req.body?.working === true, keepDays: req.body?.keepDays });
     log(`document added ${d.id} ${d.file} by ${req.boardActor || 'ui'}`);
     if (agent && wanted !== 'private') return await shareRequest(req, res, d.id, { to: wanted, expiresAt: null }, { source: real, kept: d });
     res.json(d);
   } catch (e) { docError(res, e); }
+});
+// Clean up: what could go and why (DocumentStore.cleanup). Reading it changes nothing, so an agent may read it too; removing
+// several files at once stays the owner's (the bulk route below), and a shared file is never in the list.
+app.get('/api/documents/cleanup', requireBoardAuth, docsOn, (req, res) => {
+  try { res.set('Cache-Control', 'private, no-store').json({ ...docs.cleanup({ days: typeof req.query.days === 'string' && req.query.days ? req.query.days : 0 }), limits: { trashDays: DOC_LIMITS.trashDays } }); }
+  catch (e) { docError(res, e); }
 });
 const VISIBILITY_OK = v => ['private', 'link', 'public'].includes(v) ? v : 'private';
 // Keep as document from a session's Results: the path must be one of that session's file results.
@@ -6744,6 +6750,7 @@ app.post('/api/documents/import', requireBoardAuth, docsOn, (req, res) => {
 app.get('/api/documents/:id/raw', requireAuth, docsOn, (req, res) => {
   let r; try { r = docs.get(req.params.id); } catch (e) { return docError(res, e); }
   if (r.trashedAt && req.query.trash !== '1') return res.status(404).end();
+  docs.markOpened(r.id); // Clean up: when the owner last opened it
   sendDocument(res, r, { download: req.query.download === '1', framed: true });
 });
 // 1.32: the thumbnail for the grid. Made on first request, then served from the cache; 404 when this install has no

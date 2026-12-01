@@ -60,8 +60,19 @@ Accepted types: `.html .htm .pdf .md .txt .png .jpg .jpeg .gif .webp .csv .tsv .
 3. **Tell the user** by the file's title: "It's in Files as *Warehouse stock report*."
    Do not give them a server path as the way to open it.
 
-To replace an earlier version, keep the new file and say which one is current; remove the
-old one only if the user asks.
+**A newer version.** When the file replaces one you kept earlier (a second cut, a corrected
+report), keep it with `--replaces <id of the older file>`. Files folds the older one under
+the new one, and the user's **Clean up** offers to remove it. Say which one is current.
+Do not remove the old one yourself unless the user asks.
+
+**Working files.** A still, a test, an audition or a draft the user looks at on the way to
+something else is kept with `--working`. Clean up offers it once a later file from the
+same conversation is kept without that mark.
+
+```bash
+pocket-docs add ./promo-v2.mp4 --title "Promo v2 (with music)" --session <session-id> --replaces <id of v1>
+pocket-docs add ./stills.jpg --title "Promo: scene stills" --session <session-id> --working
+```
 
 ## Sharing
 
@@ -102,9 +113,15 @@ since the old address then stops working.
 pocket-docs list [--q "stock"] [--project <id>]   # newest first
 pocket-docs show <id>
 pocket-docs set <id> --title "New title" [--project <id>]
+pocket-docs set <id> --replaces <older id>   # or none; --working / --no-working
+pocket-docs cleanup [--days 30]   # what Clean up would suggest and why; removes nothing
 pocket-docs trash <id>       # only when the user asks; restorable for 30 days
 pocket-docs restore <id>
 ```
+
+When the user asks to tidy or clean up their files, run `cleanup` and show them the list
+with the reasons. They remove the files with **Clean up** in Files, or tell you which to
+trash. A file that is shared is never in the list; do not trash one without asking.
 
 There is no delete. If the user wants a file gone for good, move it to the trash and tell them
 **Delete forever** (or **Empty trash**) is in Files' Trash; only they can do it.

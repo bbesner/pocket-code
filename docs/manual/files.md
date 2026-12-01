@@ -122,6 +122,33 @@ A file knows the conversation and the project it came from. In the file's option
 
 Only you can delete a file for good. An agent can move a file to the trash or restore it, but never delete one.
 
+### Versions and working files
+
+Work often leaves several files on the way to the one you wanted: a first cut, a second, stills, a test.
+
+- **A newer version.** When a file replaces an older one, the older one folds under it. The library shows the newest, marked *2 older versions*, and the **Older versions** chip (or a search) shows the rest. An agent says which file a new one replaces when it keeps it. You can say it too: in the newer file's options, **Newer version of…** picks the older file, and **Nothing** undoes it.
+- **A working file.** A still, a test or a draft made on the way to something else carries the mark *working file*. **Mark as a working file** in a file's options turns it on or off.
+
+Neither mark removes anything or changes who can open a file. They tell **Clean up** what you are probably finished with.
+
+### Clean up
+
+**Clean up** in the library header lists files that look finished with, grouped by why:
+
+| Group | What is in it |
+|---|---|
+| Replaced by a newer version | A file a newer one was kept to replace. |
+| Older versions, by their titles | Files of the same kind from the same project or conversation whose titles differ only by a lower version number (*Promo v3* beside *Promo v5*, *Draft V1* beside *Draft V3.2*), and an earlier file with exactly the same title. Every file that carries the highest number stays. |
+| Working files with a later result | A working file, once a file that is not one was kept later from the same conversation or project. |
+| Automatic reports past their days | A file kept for a set number of days (a digest or a look-ahead from [Inbox Watch](inbox-watch.md) is kept for 14), after those days. |
+| Not opened or changed lately | Only when you choose a number of days under **Also list files not opened in**: files you have not opened, renamed or re-shared in that long. Pocket records an open from this version on; before that it goes by when the file was kept or changed. |
+
+Every group but the last starts ticked. Untick what you want to keep, then **Move to the trash**. The files go to the trash for 30 days, like any removed file.
+
+A file you have shared, by link or publicly, is never listed, because removing it would stop its link. The sheet names the shared files it left out. Make one private first if you want it gone.
+
+Clean up never removes anything by itself, and nothing is listed for a reason the table does not give.
+
 ## How it works
 
 ### Where files live
@@ -189,7 +216,7 @@ Sharing or publishing asks the user first. `share`, `set --visibility link|publi
 
 While Files is on, every conversation Pocket runs gets this instruction, with the install's command path and the conversation's id filled in:
 
-> This Pocket Code keeps a Files library. When the user says files, my files, documents, my documents or docs, they mean this library (not a folder on the server or another drive, unless they name one); the pocket-files skill has the full procedure. When you produce a deliverable for the user to read (an HTML report or dashboard, a PDF, an image, a Markdown write-up, a CSV or spreadsheet), or the user asks to save something there, keep it with `add <path> --session <id> [--title "…"] [--project <id>]` so it appears in Pocket's Files, linked to this session; link it to the directory's tracked project when there is one. Files are private unless the user asks to share; use `share <id>` for a link only when asked. Sharing or publishing asks the user to allow it in Pocket: if the command prints `pending <id>`, tell the user it is waiting for their Allow and continue with `wait <id>`. Mention the file by its title in your reply, not by server path.
+> This Pocket Code keeps a Files library. When the user says files, my files, documents, my documents or docs, they mean this library (not a folder on the server or another drive, unless they name one); the pocket-files skill has the full procedure. When you produce a deliverable for the user to read (an HTML report or dashboard, a PDF, an image, a Markdown write-up, a CSV or spreadsheet), or the user asks to save something there, keep it with `add <path> --session <id> [--title "…"] [--project <id>]` so it appears in Pocket's Files, linked to this session; link it to the directory's tracked project when there is one. When the file is a newer version of one already kept, add `--replaces <id of the older file>` so Files stacks them, and add `--working` to a still, a test or a draft made on the way to something else. Files are private unless the user asks to share; use `share <id>` for a link only when asked. Sharing or publishing asks the user to allow it in Pocket: if the command prints `pending <id>`, tell the user it is waiting for their Allow and continue with `wait <id>`. Mention the file by its title in your reply, not by server path.
 
 The [pocket-files skill](../../skills/pocket-files/SKILL.md) has the full procedure. While Files is on, Pocket installs it into `~/.claude/skills/pocket-files` and, when Codex is installed, `$CODEX_HOME/skills/pocket-files`, with the exact command for this server. It never overwrites a same-named folder it did not create.
 
@@ -203,12 +230,13 @@ The file you `add` must be inside the home directory of the user Pocket runs as 
 
 | Command | What it does |
 |---|---|
-| `add <path> [--title "…"] [--project <id>] [--session <id>] [--visibility private\|link\|public] [--wait <s>]` | Copies the file into the library as private. With `--visibility link` or `public` it then asks the user (see above); once allowed, a link's address is printed, once. `--project` must name an existing project. `--session` is a Claude session id, or `cx:<id>` for Codex. |
+| `add <path> [--title "…"] [--project <id>] [--session <id>] [--visibility private\|link\|public] [--replaces <id>] [--working] [--keep-days <n>] [--wait <s>]` | Copies the file into the library as private. `--replaces` names the older file this one is a newer version of, so the older one folds under it. `--working` marks a still, a test or a draft made on the way to something else. `--keep-days` is for an automatic report wanted for that many days. See [Versions and working files](#versions-and-working-files). With `--visibility link` or `public` it then asks the user (see above); once allowed, a link's address is printed, once. `--project` must name an existing project. `--session` is a Claude session id, or `cx:<id>` for Codex. |
 | `list [--project <id>] [--q text] [--json]` | Files, newest first: id, visibility, kind, title, project, stored name and date. `--q` matches the title and stored file name. Prints how many are in the trash. |
 | `show <id> [--json]` | One file, from the library or the trash, with its public address when it is public. For a link it says a link is open and when it expires, not the address: only the signed-in owner can read that again, with **Copy link** in Files. |
 | `share <id> [--expires <n>d\|none] [--wait <s>]` | Asks the user to make the file link-visible, or to give an already shared file a new link (the old one stops working, and the command says so). Once allowed, prints the address, once. `--expires` takes a number of days followed by `d` (`7d`, `30d`), or `none`. Without it, a new link has no expiry and a renewed link keeps its old expiry. |
-| `set <id> [--title "…"] [--project <id>] [--visibility private\|link\|public] [--expires <n>d\|none] [--wait <s>]` | Changes the title, project, visibility or link expiry, and prints the file. Making it private or its link shorter-lived happens at once; `link`, `public` or a later expiry asks the user first, and setting `link` prints the new address once allowed. `--project` must be the id of an existing project (`pocket-board status --all` lists them); an empty `--project ""` removes the project. |
+| `set <id> [--title "…"] [--project <id>] [--visibility private\|link\|public] [--expires <n>d\|none] [--replaces <id>\|none] [--working \| --no-working] [--keep-days <n>\|none] [--wait <s>]` | Changes the title, project, visibility or link expiry, and prints the file. `--replaces`, `--working`, `--no-working` and `--keep-days` set or clear the marks Clean up reads. Making it private or its link shorter-lived happens at once; `link`, `public` or a later expiry asks the user first, and setting `link` prints the new address once allowed. `--project` must be the id of an existing project (`pocket-board status --all` lists them); an empty `--project ""` removes the project. |
 | `wait <request-id> [--wait <s>]` | Continues a share or publish the user was asked to allow: prints the result once allowed (a link's address included), `pending <id>` again if they have not answered yet. Only the conversation (or terminal) that asked can continue it, once. |
+| `cleanup [--days <n>] [--json]` | Lists what **Clean up** would suggest and why, with each file's id. `--days` adds files not opened or changed in that many days. It removes nothing, and a shared file is never in the list. |
 | `trash <id>` | Moves the file to the trash (restorable for 30 days). Only when the user asks. |
 | `restore <id>` | Brings a file back from the trash, as private. |
 | `import <dashboard-files-meta.json>` | One-time import of an older dashboard's file metadata for files already in the library's folder. From an agent every file comes in private, and the command lists the ones the metadata had shared; the user shares them, or ask for each with `share` or `set`. |

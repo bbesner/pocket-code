@@ -14,6 +14,11 @@
 // exposes a file more (a link, a new or longer-lived link, a public address) waits for the owner's Allow, the way a Vault
 // request does: one request per document and change, answered once by the owner, and carried out only if the file's content
 // and its sharing are still what the owner was shown.
+// Clean up: a record may say which file it replaces (`replaces`, a version stack: the library shows the newest and folds the
+// rest under it), that it is working material (`working`: a still, a test, a draft made on the way to something else), how
+// long it is wanted (`keepUntil`) and when the owner last opened it (`opened`). cleanup() reads those, and titles that carry
+// a version number, and suggests what could go. It only suggests: nothing is removed until the owner removes it, and a file
+// that is shared (a link or a public address) or waiting for a share answer is never suggested.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, createHash, createHmac, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -25,13 +30,24 @@ import { openChecked } from './thumbnails.mjs';
 export const KINDS = { '.html': 'html', '.htm': 'html', '.pdf': 'pdf', '.md': 'md', '.txt': 'txt', '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image', '.csv': 'table', '.tsv': 'table', '.json': 'json', '.docx': 'office', '.xlsx': 'office', '.pptx': 'office', '.mp4': 'video' };
 export const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.pdf': 'application/pdf', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.csv': 'text/csv; charset=utf-8', '.tsv': 'text/tab-separated-values; charset=utf-8', '.json': 'application/json; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.mp4': 'video/mp4' };
 const THUMB_RE = /^([0-9a-f]{12})-\d+-\d+\.(?:jpg|png)$/; // thumbnails.mjs's file names
-export const LIMITS = { documents: 5000, title: 200, inlineHtml: 10 * 1024 * 1024, trashDays: 30, name: 120 };
+export const LIMITS = { documents: 5000, title: 200, inlineHtml: 10 * 1024 * 1024, trashDays: 30, name: 120, keepDays: 3650 };
 export const VISIBILITIES = ['private', 'link', 'public'];
 // Only these render inside Pocket; office files and video open in the device's viewer or download.
 export const INLINE_KINDS = new Set(['html', 'pdf', 'md', 'txt', 'image', 'table', 'json']);
 const fail = (message, status = 400, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 const str = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
 const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+// Clean up: an open is recorded at most this often per file; the reasons a file is suggested, strongest first.
+export const CLEANUP = { openedEveryMs: 10 * 60 * 1000, reasons: ['replaced', 'version', 'working', 'expired', 'unused'] };
+// A version number in a title ("Promo v4", "Draft V3.2", "Table read (revision 2)"): what comes before it is the stem two
+// versions share. A title with none is its own stem.
+const VERSION_RE = /\b(?:v|ver|version|rev|revision|draft\s+v?|take)\.?\s*(\d+(?:\.\d+)*)\b/i;
+const plain = t => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export function versionOf(title) {
+  const m = VERSION_RE.exec(String(title));
+  return m ? { stem: plain(title.slice(0, m.index)), version: m[1].split('.').map(Number) } : { stem: plain(title), version: null };
+}
+const versionOrder = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d; } return 0; };
 const SESSION_RE = /^(cx:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hash = t => createHash('sha256').update(t).digest('hex');
 // The key a share link's token is sealed with, from the server's secret: a use of its own, so it is no other key.
@@ -60,7 +76,7 @@ export function titleFor(file, text) {
 export function documentInstructions(cli, sessionId) {
   cli = shellArg(cli); // 1.73.8: one shell word even with a space in the install path
   const sid = sessionId ? ` --session ${sessionId}` : '';
-  return `This Pocket Code keeps a Files library. When the user says files, my files, documents, my documents or docs, they mean this library (not a folder on the server or another drive, unless they name one); the pocket-files skill (\`${path.join(path.dirname(cli), '..', 'skills', 'pocket-files', 'SKILL.md')}\`) has the full procedure. When you produce a deliverable for the user to read (an HTML report or dashboard, a PDF, an image, a Markdown write-up, a CSV or spreadsheet), or the user asks to save something there, keep it with \`node ${cli} add <path>${sid} [--title "…"] [--project <id>]\` so it appears in Pocket's Files, linked to this session; link it to the directory's tracked project when there is one. Files are private unless the user asks to share; use \`node ${cli} share <id>\` for a link only when asked. Sharing or publishing asks the user to allow it in Pocket: if the command prints \`pending <id>\`, tell the user it is waiting for their Allow and continue with \`node ${cli} wait <id>\`. Mention the file by its title in your reply, not by server path.`;
+  return `This Pocket Code keeps a Files library. When the user says files, my files, documents, my documents or docs, they mean this library (not a folder on the server or another drive, unless they name one); the pocket-files skill (\`${path.join(path.dirname(cli), '..', 'skills', 'pocket-files', 'SKILL.md')}\`) has the full procedure. When you produce a deliverable for the user to read (an HTML report or dashboard, a PDF, an image, a Markdown write-up, a CSV or spreadsheet), or the user asks to save something there, keep it with \`node ${cli} add <path>${sid} [--title "…"] [--project <id>]\` so it appears in Pocket's Files, linked to this session; link it to the directory's tracked project when there is one. When the file is a newer version of one already kept, add \`--replaces <id of the older file>\` so Files stacks them, and add \`--working\` to a still, a test or a draft made on the way to something else. Files are private unless the user asks to share; use \`node ${cli} share <id>\` for a link only when asked. Sharing or publishing asks the user to allow it in Pocket: if the command prints \`pending <id>\`, tell the user it is waiting for their Allow and continue with \`node ${cli} wait <id>\`. Mention the file by its title in your reply, not by server path.`;
 }
 
 export class DocumentStore {
@@ -107,16 +123,32 @@ export class DocumentStore {
     return file;
   }
   // What a new record must satisfy; checked before a file is copied in. `count` is the library size the record would join.
-  check({ session, visibility } = {}, count = this.documents.length) {
+  check({ session, visibility, replaces, keepDays } = {}, count = this.documents.length) {
     if (count >= LIMITS.documents) throw fail(`The Files library holds up to ${LIMITS.documents} files.`, 409);
     if (session && !SESSION_RE.test(session)) throw fail('That is not a session id.');
     if (visibility && !VISIBILITIES.includes(visibility)) throw fail('Visibility must be private, link or public.');
+    if (replaces) this.replaceable(replaces);
+    if (keepDays !== undefined && keepDays !== null && keepDays !== '') this.keepUntil(keepDays, 0);
+  }
+  // The file a new version names as the one it replaces: one that is in the library now.
+  replaceable(id, self = null) {
+    const r = this.documents.find(x => x.id === id);
+    if (!r || r.trashedAt) throw fail('The file it replaces is not in the library. pocket-docs list shows the ids.');
+    if (self) { const seen = new Set([self]); for (let at = r; at; at = this.documents.find(x => x.id === at.replaces && !x.trashedAt)) { if (seen.has(at.id)) throw fail('A file cannot replace itself, or a file that replaces it.'); seen.add(at.id); } }
+    return r.id;
+  }
+  keepUntil(days, from) {
+    const n = Number(days); if (!Number.isInteger(n) || n < 1 || n > LIMITS.keepDays) throw fail(`Keep days is a whole number from 1 to ${LIMITS.keepDays}.`);
+    return iso(from + n * 86400000);
   }
   // A new record (not yet in the list: the caller writes the list it joins, then installs it).
-  record(file, { title, project, session, visibility, addedBy, size, at, source }, count) {
-    this.check({ session, visibility }, count);
+  record(file, { title, project, session, visibility, addedBy, size, at, source, replaces, working, keepDays }, count) {
+    this.check({ session, visibility, replaces, keepDays }, count);
     const r = { id: randomBytes(6).toString('hex'), file, title: str(title, LIMITS.title) || titleFor(file, this.peek(path.join(this.dir, file))), kind: kindOf(file), size, added: at, addedBy, updated: at, session: session || null, project: str(project, 80) || null, visibility: visibility || 'private', share: null, shareHash: null, trashedAt: null };
     if (source) r.source = String(source).slice(0, 1000); // 1.61: the kept file's original path
+    if (replaces) r.replaces = replaces;
+    if (working === true) r.working = true;
+    if (keepDays !== undefined && keepDays !== null && keepDays !== '') r.keepUntil = this.keepUntil(keepDays, Date.parse(at));
     this.pendingToken = r.visibility === 'link' ? this.mintShare(r, null) : null;
     return r;
   }
@@ -140,10 +172,21 @@ export class DocumentStore {
   }
   list({ project = '', q = '', trashed = false } = {}) {
     this.scan();
-    const needle = q.trim().toLowerCase();
+    const needle = q.trim().toLowerCase(), st = trashed ? null : this.stacks();
     return this.documents.filter(r => Boolean(r.trashedAt) === trashed && (!project || r.project === project) && (!needle || (r.title + ' ' + r.file).toLowerCase().includes(needle)))
-      .sort((a, b) => Date.parse(b.added) - Date.parse(a.added)).map(r => this.view(r));
+      .sort((a, b) => Date.parse(b.added) - Date.parse(a.added)).map(r => trashed ? this.view(r) : this.stacked(r, st));
   }
+  // Version stacks among the files in the library: a file is replaced by the newest file that names it (through any number
+  // of versions between), and the file at the top counts the ones under it. A link to a file that has gone is no link.
+  stacks() {
+    const live = this.documents.filter(r => !r.trashedAt), ids = new Set(live.map(r => r.id)), next = new Map();
+    for (const r of [...live].sort((a, b) => Date.parse(a.added) - Date.parse(b.added))) if (r.replaces && r.replaces !== r.id && ids.has(r.replaces)) next.set(r.replaces, r.id);
+    const head = id => { const seen = new Set([id]); let at = id; while (next.has(at)) { at = next.get(at); if (seen.has(at)) return id; seen.add(at); } return at; };
+    const replacedBy = new Map(), older = new Map();
+    for (const r of live) { const h = head(r.id); if (h !== r.id) { replacedBy.set(r.id, h); older.set(h, (older.get(h) || 0) + 1); } }
+    return { replacedBy, older };
+  }
+  stacked(r, st) { return { ...this.view(r), ...(st.replacedBy.has(r.id) ? { replacedBy: st.replacedBy.get(r.id) } : {}), ...(st.older.has(r.id) ? { older: st.older.get(r.id) } : {}) }; }
   // Copy a file in (the server checks the source path first). The name is made safe and unique.
   addFromPath(src, opts = {}) {
     const name = safeName(src); if (!name) throw fail('That file type cannot be kept in Files.');
@@ -204,6 +247,9 @@ export class DocumentStore {
     if ('project' in input) r.project = str(input.project, 80) || null;
     if ('session' in input) { const s = str(input.session, 64); if (s && !SESSION_RE.test(s)) throw fail('That is not a session id.'); r.session = s || null; }
     if ('expiresAt' in input) { const e = input.expiresAt ? Date.parse(input.expiresAt) : NaN; if (input.expiresAt && Number.isNaN(e)) throw fail('That expiry is not a valid time.'); if (r.share) r.share.expiresAt = input.expiresAt ? iso(e) : null; }
+    if ('replaces' in input) { const id = str(input.replaces, 40); if (id) r.replaces = this.replaceable(id, r.id); else delete r.replaces; }
+    if ('working' in input) { if (typeof input.working !== 'boolean') throw fail('Working is true or false.'); if (input.working) r.working = true; else delete r.working; }
+    if ('keepDays' in input) { if (input.keepDays === null || input.keepDays === '') delete r.keepUntil; else r.keepUntil = this.keepUntil(input.keepDays, this.now()); }
     if ('visibility' in input) {
       if (!VISIBILITIES.includes(input.visibility)) throw fail('Visibility must be private, link or public.');
       if (input.visibility !== r.visibility) {
@@ -333,6 +379,57 @@ export class DocumentStore {
       if (!row.answer) { if (!row.answering && Date.parse(row.expiresAt) <= now) this.settle(row, { decision: 'expired' }); continue; } // kept a while so the agent learns it expired
       if (Date.parse(row.answer.at) + REQUEST_LIMITS.ttlMs <= now) { row.token = null; this.requests.delete(id); }
     }
+  }
+  // The owner opened the file (the server calls this when it sends one to the signed-in owner). Written at most once in ten
+  // minutes per file, on the record itself: it is no change to the file, so `updated` and a waiting share request stand.
+  markOpened(id) {
+    const r = this.documents.find(x => x.id === id); if (!r || r.trashedAt) return false;
+    const now = this.now(); if (r.opened && now - Date.parse(r.opened) < CLEANUP.openedEveryMs) return false;
+    const was = r.opened; r.opened = iso(now);
+    try { this.save(); return true; } catch { if (was) r.opened = was; else delete r.opened; return false; }
+  }
+  // What could go, by reason, each file under the first reason that fits:
+  //   replaced  a newer file says it replaces this one (a version stack)
+  //   version   same kind, same project or conversation, and a title that differs only by a lower version number, or an
+  //             identical title added earlier
+  //   working   marked as working material, and a file that is not was kept later in the same conversation or project
+  //   expired   kept with a number of days (an automatic report), and they have passed
+  //   unused    (only with `days`) not added, changed or opened in that many days
+  // `held` lists files a reason fits that are left out because they are shared or waiting for a share answer.
+  cleanup({ days = 0 } = {}) {
+    this.scan();
+    const n = Number(days); if (!Number.isInteger(n) || n < 0 || n > LIMITS.keepDays) throw fail(`Days is a whole number from 0 to ${LIMITS.keepDays}.`);
+    const now = this.now(), live = this.documents.filter(r => !r.trashedAt && !r.missing), byId = new Map(live.map(r => [r.id, r])), st = this.stacks();
+    const waiting = new Set([...this.requests.values()].filter(x => !x.answer).map(x => x.doc));
+    const found = new Map(), put = (r, reason, by = null) => { if (!found.has(r.id)) found.set(r.id, { reason, by }); };
+    // Times are kept to the second, and files kept together share one: the order they were kept in settles a tie.
+    const added = r => Date.parse(r.added), nth = new Map(live.map((r, i) => [r.id, i])), later = (b, a) => added(b) - added(a) || nth.get(b.id) - nth.get(a.id);
+    const newest = rows => rows.reduce((a, b) => later(b, a) > 0 ? b : a);
+    for (const r of live) if (st.replacedBy.has(r.id)) put(r, 'replaced', st.replacedBy.get(r.id));
+    const stems = new Map();
+    for (const r of live) { const v = versionOf(r.title); if (v.stem.length < 3) continue; const key = [r.kind, r.project || r.session || '', v.stem].join('\0'); stems.set(key, [...(stems.get(key) || []), { r, version: v.version || [0], title: plain(r.title) }]); }
+    for (const rows of stems.values()) {
+      if (rows.length < 2) continue;
+      const top = rows.reduce((a, b) => versionOrder(b.version, a.version) > 0 ? b : a).version, tops = rows.filter(x => !versionOrder(x.version, top)), keep = newest(tops.map(x => x.r));
+      for (const x of rows) if (versionOrder(x.version, top) < 0) put(x.r, 'version', keep.id);
+      for (const x of tops) { const same = newest(tops.filter(y => y.title === x.title).map(y => y.r)); if (same !== x.r) put(x.r, 'version', same.id); }
+    }
+    for (const r of live) {
+      if (!r.working) continue;
+      const after = live.filter(f => !f.working && later(f, r) > 0 && ((r.session && f.session === r.session) || (r.project && f.project === r.project)));
+      if (after.length) put(r, 'working', newest(after).id);
+    }
+    for (const r of live) if (r.keepUntil && Date.parse(r.keepUntil) <= now) put(r, 'expired');
+    const last = r => Math.max(added(r), Date.parse(r.updated) || 0, Date.parse(r.opened) || 0);
+    if (n) for (const r of live) if (last(r) <= now - n * 86400000) put(r, 'unused');
+    const groups = CLEANUP.reasons.map(reason => ({ reason, files: [] })), held = [];
+    for (const r of [...live].sort((a, b) => added(b) - added(a))) {
+      const f = found.get(r.id); if (!f) continue;
+      const row = { ...this.view(r), reason: f.reason, last: iso(last(r)), ...(f.by ? { by: f.by, byTitle: byId.get(f.by)?.title || '' } : {}) };
+      if (r.visibility !== 'private' || waiting.has(r.id)) held.push(row); else groups.find(g => g.reason === f.reason).files.push(row);
+    }
+    const files = groups.flatMap(g => g.files);
+    return { days: n, groups: groups.filter(g => g.files.length), held, count: files.length, size: files.reduce((a, f) => a + (f.size || 0), 0) };
   }
   // Trash and restore move the file first, then the record (a bulk step installs each record and saves once at the end).
   trash(id, { save = true } = {}) {
