@@ -305,6 +305,9 @@ test('send: the page\'s text and screenshot are saved as the owner\'s files and 
     r = await s.ext(token, '/bridge/send', { kind: 'start', page: p });
     assert.equal(r.status, 400, r.text); assert.equal(r.body.code, code);
   }
+  // A request over 2 MB is refused before the bridge reads it: 413, which the extension answers by sending without the picture.
+  r = await s.ext(token, '/bridge/send', { kind: 'start', page: { ...page, shot: 'data:image/jpeg;base64,' + 'A'.repeat(2_200_000) } });
+  assert.equal(r.status, 413, r.text.slice(0, 200));
   assert.equal(uploaded(s).length, before);
   // The audit says a text and a screenshot came, and still nothing a page said.
   const sends = s.audit().filter(l => l.event === 'send');
