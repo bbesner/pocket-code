@@ -58,7 +58,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Files](#files) | Library of reports and documents, with sharing | Off | Both | **Features → Files** | [files.md](files.md) |
 | [Tasks](#tasks) | To-dos with due times and a Start button | Off | Both | **Features → Tasks** | [tasks.md](tasks.md) |
 | [Coordination](#coordination) | Holds on shared things such as staging | Off | Developer | **Features → Coordination** | [coordination.md](coordination.md) |
-| [Browser bridge](browser-bridge.md) | A paired browser's new tab shows what is waiting; Send to Pocket makes a start card or a task | Off | Developer | **Features → Browser bridge** | [browser-bridge.md](browser-bridge.md) |
+| [Browser bridge](browser-bridge.md) | A paired browser's toolbar button shows what is waiting; Send to Pocket makes a start card or a task | Off | Developer | **Features → Browser bridge** | [browser-bridge.md](browser-bridge.md) |
 | [Pause all and unattended-work limits](#pause-all-and-unattended-work-limits) | Emergency stop, and caps on automatic work | Always available; limits preset | Both | **Unattended work** | [automation.md](automation.md#pause-all) |
 | [Check-backs](#check-backs) | A conversation looks again later and reports | Off | Both | **Features → Check-backs** | [automation.md](automation.md#check-backs) |
 | [Job keys](#job-keys) | A script on the server starts a conversation | Off | Both | **Features → Job keys** | [automation.md](automation.md#job-keys) |

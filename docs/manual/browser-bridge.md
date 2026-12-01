@@ -4,7 +4,9 @@ sources: bridge.mjs, public/bridge.js, server.mjs
 -->
 # Browser bridge
 
-The browser bridge connects Pocket to the Ultra Bookmarks browser extension on a computer you pair. The extension's new tab page then shows what is waiting for you in Pocket, and its **Send to Pocket** button hands Pocket the page you are on, or a note, as a start card or a task. Nothing runs until you tap **Start** in Pocket.
+The browser bridge connects Pocket to the Pocket for Chrome browser extension on a computer you pair. The extension's toolbar button then shows what is waiting for you in Pocket, and it can hand Pocket the page you are on, or a note, as a start card or a task (from its popup, or **Send to Pocket** on the right-click menu). Nothing runs until you tap **Start** in Pocket.
+
+The extension lives in this repository's `chrome-extension` folder; its README covers installing it, its permissions and its toolbar badge.
 
 A paired browser holds a device token. The token can read a short status and make start cards and tasks. It cannot start a reply, read a conversation, change a setting or pair another browser.
 
@@ -21,7 +23,7 @@ Turning it off keeps the paired browsers. While it is off, a paired browser is t
 
 1. On the **Browser bridge** page, under **Pair a browser**, name the browser (up to 40 characters, for example `Office desktop`) and choose **Pair**.
 2. Pocket shows the token once, with a **Copy** button, and this Pocket's address with its own **Copy**.
-3. In the extension, open **Options → Pocket Code**, paste the address and the token, and save.
+3. In Pocket for Chrome, open **Options** (the gear in its popup), paste the address and the token, and choose **Connect**. Chrome asks to let the extension reach that address; allow it.
 4. Choose **Done**. The token is cleared from the page.
 
 The token is not shown again. Pocket keeps only a hash of it, so it cannot show it later. If you lose it before pasting it, remove that browser and pair it again.
@@ -38,7 +40,7 @@ Leaving the page, closing Settings or turning the bridge off also clears a token
 
 ## What the extension gets
 
-**Status** (what the new tab page shows): how many conversations are running, how many are waiting for you and how many approvals and questions are open, the titles and links of up to three conversations waiting for you, open and due task counts when Tasks is on, the number of new Inbox Watch items when Inbox Watch is on, whether Pocket is paused, and Pocket's version. Pocket works this out at most every five seconds.
+**Status** (what the toolbar button and its popup show): how many conversations are running, how many are waiting for you and how many approvals and questions are open, the titles and links of up to three conversations waiting for you, open and due task counts when Tasks is on, the number of new Inbox Watch items when Inbox Watch is on, whether Pocket is paused, and Pocket's version. Pocket works this out at most every five seconds.
 
 **Send to Pocket**:
 
@@ -54,13 +56,16 @@ Only web pages (http or https) can be sent. A note can be up to 2,000 characters
 
 ## Troubleshooting
 
+The popup names the problem; the toolbar button shows **!** and its hover text says the same.
+
 | What the extension says | Why |
 |---|---|
-| *The browser bridge is switched off in Pocket Code* | Turn on **Browser bridge** in **Settings → Features**. |
-| *This browser is not paired with Pocket Code any more* | The pairing was removed, or the token was pasted wrong. Pair it again. |
-| *Sign in to Pocket Code in this browser* | Pocket sits behind a sign-in page such as Cloudflare Access, and this browser is not signed in to it. Open Pocket in this browser and sign in. The token still does the pairing; the sign-in only lets the request reach Pocket. |
+| *The browser bridge is off in Pocket* | Turn on **Browser bridge** in **Settings → Features**. |
+| *This browser is no longer paired* | The pairing was removed, or the token was pasted wrong. Pair it again and paste the new token in the extension's **Options**. |
+| *Sign in to Pocket* | Pocket sits behind a sign-in page such as Cloudflare Access, and this browser is not signed in to it. Open Pocket in this browser and sign in. The token still does the pairing; the sign-in only lets the request reach Pocket. |
 | *Tasks is off on this Pocket* | Turn on Tasks in **Settings → Features**, or send it as a conversation. |
-| *Pocket Code did not answer at that address* | Check the address in **Options → Pocket Code**. To a browser that is not paired, a bridge that is off looks like an address with no Pocket, so also check the switch and the pairing. |
+| *Pocket is not answering* | Check the address in the extension's **Options**. To a browser that is not paired, a bridge that is off looks like an address with no Pocket, so also check the switch and the pairing. |
+| *Chrome is not allowed to reach Pocket* | The extension's permission for Pocket's address was taken away in Chrome. Connect again in **Options**. |
 
 ## For agents
 

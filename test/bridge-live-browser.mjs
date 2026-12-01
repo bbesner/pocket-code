@@ -106,7 +106,7 @@ try {
   assert.equal(await p.$eval('#s-features-list [data-feature="f-bridge"] .feature-open', x => x.getAttribute('aria-label')), 'Browser bridge settings');
   await closeSheet();
   await openPage();
-  assert.match(await text('#s-bridge-lead'), /^Pairing lets the Ultra Bookmarks browser extension .* A paired browser cannot start or read a conversation\. Nothing runs until you tap Start\.$/);
+  assert.match(await text('#s-bridge-lead'), /^Pairing lets the Pocket for Chrome browser extension .* A paired browser cannot start or read a conversation\. Nothing runs until you tap Start\.$/);
   assert.equal(await text('#s-bridge-off'), 'These apply when Browser bridge is on.');
   assert.equal(await p.$eval('#s-bridge-off', x => x.hidden), false);
   assert.deepEqual(await p.$eval(PAGE, x => [x.querySelector('#s-bridge-name').disabled, x.querySelector('#s-bridge-pair').disabled]), [true, true]);
@@ -140,7 +140,7 @@ try {
   assert.match(token1, TOKEN_RE);
   assert.equal(await text('#s-bridge-once-h'), 'Paired “Office desktop”. This is the only time the token is shown.');
   assert.equal(await p.$eval('#s-bridge-origin', x => x.value), base);
-  assert.match(await text('#s-bridge-where'), /Options → Pocket Code .* It is not shown again\.$/);
+  assert.match(await text('#s-bridge-where'), /^In Pocket for Chrome, open Options .* It is not shown again\.$/);
   assert.equal(await p.evaluate(() => document.activeElement?.id), 's-bridge-copy', 'focus on Copy');
   assert.equal(await p.$eval('#s-bridge-name', x => x.value), '', 'the name field is cleared');
   await p.waitForFunction(() => document.querySelectorAll('#s-bridge-list [data-bridge-device]').length === 1);

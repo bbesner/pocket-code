@@ -11,7 +11,7 @@
    turning the switch off each empty the field. */
 const Bridge = (() => {
   const on = () => Boolean(window.pocketFeatures?.bridge);
-  const LEAD = 'Pairing lets the Ultra Bookmarks browser extension show what is waiting in Pocket on its new tab page, and send a page or a note here as a start card or a task. A paired browser cannot start or read a conversation. Nothing runs until you tap Start.';
+  const LEAD = 'Pairing lets the Pocket for Chrome browser extension show what is waiting in Pocket on its toolbar button, and send a page or a note here as a start card or a task. A paired browser cannot start or read a conversation. Nothing runs until you tap Start.';
   let host = null, devices = null, limit = 10, loading = null, after = null; // after: what to say (and focus) once Settings reopens after a remove
 
   /* ---------- words ---------- */
@@ -25,7 +25,7 @@ const Bridge = (() => {
     return out.join(' · ');
   }
   const switchWords = v => v ? 'On: a browser you pair can show what is waiting in Pocket and send a page or a note here'
-    : 'Off. Turn on to pair the Ultra Bookmarks extension, so a browser can see what is waiting and send pages here';
+    : 'Off. Turn on to pair the Pocket for Chrome extension, so a browser can see what is waiting and send pages here';
 
   /* ---------- markup ---------- */
   // The switch row (Features' list) and the page; organizeSettings moves each to its place. Nothing in Assistant mode.
@@ -50,7 +50,7 @@ const Bridge = (() => {
         <label class="vault-key-label" for="s-bridge-token">Token</label>
         <textarea class="vault-key" id="s-bridge-token" readonly rows="2" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" aria-describedby="s-bridge-where"></textarea>
         <div class="vault-key-actions"><button type="button" class="chip" id="s-bridge-copy">${IC.copy}Copy</button></div>
-        <p class="sheet-help" id="s-bridge-where">In the extension, open Options → Pocket Code and paste the token with this Pocket's address. It is not shown again.</p>
+        <p class="sheet-help" id="s-bridge-where">In Pocket for Chrome, open Options and paste the token with this Pocket's address. It is not shown again.</p>
         <label class="vault-key-label" for="s-bridge-origin">This Pocket's address</label>
         <textarea class="vault-key" id="s-bridge-origin" readonly rows="1" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off"></textarea>
         <div class="vault-key-actions"><button type="button" class="chip" id="s-bridge-copy-origin">${IC.copy}Copy</button><button type="button" class="primary" id="s-bridge-done">Done</button></div>

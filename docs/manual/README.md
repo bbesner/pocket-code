@@ -25,7 +25,7 @@ say conversation.
 | [Files](files.md) | The Files library, sharing and publishing, and the `pocket-docs` command |
 | [Tasks](tasks.md) | To-dos with due times, reminders and a Start button, and the `pocket-tasks` command |
 | [Coordination](coordination.md) | Which conversation holds staging or a deploy, who is waiting, and the `pocket-coord` command |
-| [Browser bridge](browser-bridge.md) | Pair the Ultra Bookmarks extension so new tabs show what is waiting and Send to Pocket makes a start card or a task |
+| [Browser bridge](browser-bridge.md) | Pair the Pocket for Chrome extension so its toolbar button shows what is waiting and Send to Pocket makes a start card or a task |
 | [Agents](agents.md) | Create specialists, ask them questions and assign scheduled or Inbox Watch work |
 | [Automation](automation.md) | Pause all, check-backs (a conversation looks again later), job keys (a script on the server starts a reply, and a conversation can ask you to allow one), who started a reply, and limits on work that runs without you |
 | [Inbox Watch](inbox-watch.md) | Alerts, digests and look-aheads from your mailbox, setup, and the `pocket-inbox` command |
@@ -56,7 +56,7 @@ Code, and [Operations](../operations.md) covers upgrades, restarts, backups and 
 | How do I ask a conversation to set up a job that runs by itself, and what do I allow? | [Automation](automation.md#let-a-conversation-set-one-up) |
 | How do I set up Inbox Watch? | [Inbox Watch](inbox-watch.md#set-it-up) |
 | How do I connect Gmail, Calendar or Drive? | [Gmail, Calendar and Drive](google.md#connect-gmail-calendar-and-drive) |
-| How do I see what is waiting in Pocket from a new tab, or send a web page to Pocket? | [Browser bridge](browser-bridge.md#pair-a-browser) |
+| How do I see what is waiting in Pocket from Chrome, or send a web page to Pocket? | [Browser bridge](browser-bridge.md#pair-a-browser) |
 | How do I give an agent an API key without pasting it? | [Vault](vault.md#store-a-secret-from-a-conversation) |
 | Where is a setting, and is it per device? | [Settings](settings.md) |
 

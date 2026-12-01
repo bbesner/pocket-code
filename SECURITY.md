@@ -345,7 +345,7 @@ Pocket Agents assignments can start on a schedule, from an email, from another a
 
 ## Browser bridge
 
-The browser bridge lets a browser the owner paired (the Ultra Bookmarks extension) read a short status for its new tab page and hand Pocket a page or a note as a start card or a task. It is off until the owner turns it on in **Settings → Features → Browser bridge** (Developer mode only). Code: `bridge.mjs` (the store and the words a page arrives in) and the "browser bridge" section of `server.mjs`. Plan: [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). This is what it adds.
+The browser bridge lets a browser the owner paired (the Pocket for Chrome extension, `chrome-extension/`) read a short status for its toolbar button and popup and hand Pocket a page or a note as a start card or a task. It is off until the owner turns it on in **Settings → Features → Browser bridge** (Developer mode only). Code: `bridge.mjs` (the store and the words a page arrives in) and the "browser bridge" section of `server.mjs`. Plan: [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). This is what it adds.
 
 - **The token.** Pairing makes a device token: `pbt_` and 43 characters from 256 random bits. The pairing answer is the only
   response that ever holds it; Pocket's page shows it once in a read-only field and clears it on **Done**, on leaving the
