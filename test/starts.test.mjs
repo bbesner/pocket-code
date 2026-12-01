@@ -103,3 +103,18 @@ test('StartStore (1.124.3): a starts.json that does not parse is kept aside and 
   assert.equal(fs.readFileSync(kept,'utf8'),torn,'the next link leaves the kept copy alone');assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).entries.length,1);
   fs.rmSync(dir,{recursive:true,force:true});
 });
+
+// 1.137: files Pocket saved for the link (a page's text and screenshot from the paired browser).
+test('StartStore: attachments come from the server, never from the body',()=>{
+  const dir=tmp(),file=path.join(dir,'starts.json');
+  const s=new StartStore(file,{});
+  const fromBody=s.add({text:'x',attachments:[{path:'/etc/passwd',name:'passwd'}]},{actor:'cli'});
+  assert.equal(fromBody.attachments,undefined,'a body cannot attach a file');
+  const files=Array.from({length:12},(_,i)=>({path:'/home/u/pocket-uploads/2026-12/f'+i+'.md',name:'f'+i+'.md',title:'dropped'}));
+  const a=s.add({text:'x'},{actor:'bridge',attachments:files});
+  assert.equal(a.attachments.length,10,'at most ten');
+  assert.deepEqual(a.attachments[0],{path:'/home/u/pocket-uploads/2026-12/f0.md',name:'f0.md'});
+  assert.equal(s.add({text:'x'},{actor:'bridge',attachments:[]}).attachments,undefined);
+  assert.deepEqual(new StartStore(file,{}).get(a.id).attachments,a.attachments,'kept in the file');
+  fs.rmSync(dir,{recursive:true,force:true});
+});

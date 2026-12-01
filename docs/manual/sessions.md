@@ -588,6 +588,9 @@ names selected. The link's folder wins over the default workspace: it is selecte
 listed workspaces and filled in as a custom path when it is not. Nothing starts until you press Start. A
 link that has expired shows *That start link has expired.*
 
+A start link made by the [browser bridge](browser-bridge.md#what-is-on-the-page) for a web page can come with the page's
+text and a screenshot. They open as attachments on the unsent conversation, and you can remove either before Start.
+
 On a computer each unsent conversation has a tab, named after the link's title or the briefing's first
 line, so you can open several (**Start a conversation** on one Inbox alert, then on another) and send
 them in any order. Starting another, or pressing the plus for a plain New conversation, never replaces

@@ -2232,8 +2232,31 @@ async function fetchSessionList() {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { sessionsEtag = ''; throw new Error(j.error || r.statusText); }
   sessionsEtag = r.headers.get('etag') || '';
+  bridgeIn = Array.isArray(j.bridgeIn) ? j.bridgeIn : []; // 1.137: unchanged on a 304, like the list itself
   return j;
 }
+// 1.137: a page the paired browser added to a conversation (Pocket for Chrome, "Add to open conversation") waits on the
+// server until a window with that conversation open and in view takes it. Its files join the message box's attachments,
+// unsent: the owner reads what arrived, types the question and sends. The list above says which conversations have one.
+let bridgeIn = [], bridgeTaking = false;
+async function takeBridgeIn() {
+  const id = chatId;
+  if (bridgeTaking || !id || tb?.key !== id || !bridgeIn.includes(id) || document.visibilityState !== 'visible' || loadOutbox(id)) return;
+  bridgeTaking = true;
+  try {
+    const r = await api('/bridge/incoming', { method: 'POST', body: JSON.stringify({ session: id }) });
+    bridgeIn = bridgeIn.filter(x => x !== id);
+    const got = (Array.isArray(r.files) ? r.files : []).filter(f => f && typeof f.path === 'string' && typeof f.name === 'string');
+    if (!got.length) return;
+    const files = loadAttachments(id).concat(got.map(f => ({ path: f.path, name: f.name })));
+    try { localStorage.setItem('pc-attachments-' + id, JSON.stringify(files)); } catch { }
+    if (tb?.key === id) { tb.attachments = files; renderToolbar(); }
+    const from = got.find(f => typeof f.title === 'string' && f.title) || {};
+    toast(`Added from ${from.device ? 'your browser (' + from.device + ')' : 'your browser'}${from.title ? ': ' + (from.title.length > 60 ? from.title.slice(0, 59) + '…' : from.title) : ''}. It is attached to your next message.`);
+  } catch { } finally { bridgeTaking = false; }
+}
+// A window that was behind another one (the installed app, say) asks at once when it comes forward.
+addEventListener('focus', () => { if (chatId && !document.querySelector('.login')) refreshSessions(); });
 function paintConversationTitle(title) {
   const element = $('#ctitle');
   if (!element) return;
@@ -2272,7 +2295,7 @@ async function refreshSessions() {
   sessionFetch = (async () => {
     try { const d = await fetchSessionList(); allSessions = d.sessions; coordHeld = d.held || []; sessionsHome = d.home || ''; sessionWarnings = d.warnings || []; sessionsPause = d.pause || null; if(!Number.isFinite(d.checkedAt)||d.checkedAt<=0||d.checkedAt<=sessionCheckedAt)throw new Error('No fresh server confirmation');sessionCheckedAt = d.checkedAt;serverSkew = d.checkedAt - Date.now();sessionProofReceivedAt=performance.now();sessionProofReceivedWallAt=Date.now(); sessionsStale = false; syncSeen(askedAt); const current = allSessions.find(s => s.id === chatId); if (current) markRead(chatId, current.state); }
     catch { sessionsStale = true; }
-    finally { sessionFetch = null; paintSessionPanels(); followChatTitle(); if (!sessionsStale) Voice.onSessions(allSessions); if (!sessionsStale && sessionsPause) Automation.fromList(sessionsPause, askedAt); else Automation.poll(); } // 1.117: a second device sees Pause all too, from the list itself
+    finally { sessionFetch = null; paintSessionPanels(); followChatTitle(); takeBridgeIn(); if (!sessionsStale) Voice.onSessions(allSessions); if (!sessionsStale && sessionsPause) Automation.fromList(sessionsPause, askedAt); else Automation.poll(); } // 1.117: a second device sees Pause all too, from the list itself
   })();
   return sessionFetch;
 }
@@ -4475,7 +4498,12 @@ async function openStartLink(id) {
     if (s.startedSession) { forgetNewSlot(id); location.replace('#/chat/' + s.startedSession); return; } // 1.96: a handoff starts once
     // 1.112: the link's own draft. Opened again (from the Inbox, say), it comes back as you left it: the briefing goes in
     // only while the draft is empty, and a start still being delivered is never touched.
-    if (!loadDraft(key) && !loadOutbox(key)) { saveDraft(key, s.text || ''); writeLocal('pc-new-briefing-' + key, s.text || ''); }
+    if (!loadDraft(key) && !loadOutbox(key)) {
+      saveDraft(key, s.text || ''); writeLocal('pc-new-briefing-' + key, s.text || '');
+      // 1.137: files Pocket saved with the link (a page's text and screenshot from the paired browser) come as attachments.
+      const files = (Array.isArray(s.attachments) ? s.attachments : []).filter(f => f && typeof f.path === 'string' && typeof f.name === 'string').slice(0, 10).map(f => ({ path: f.path, name: f.name }));
+      if (files.length && !loadAttachments(key).length) try { localStorage.setItem('pc-attachments-' + key, JSON.stringify(files)); } catch { }
+    }
     // 1.81: the link's folder rides in its start like a project's, so New selects it, or fills it in when it is not listed.
     // 1.107: a handoff that continues in a project shows that project and its start on New (the server links from the handoff).
     // 1.112: its agent and a title for the tab ride there too, and the draft starts from New's model and effort.

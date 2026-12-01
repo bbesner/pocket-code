@@ -1,7 +1,8 @@
 {
- "version": "1.136.0",
- "assetV": 254,
+ "version": "1.137.0",
+ "assetV": 255,
  "notes": [
+  "Pocket for Chrome 0.2.0. A page you send from your browser can now carry what is on it: its visible text and a screenshot, attached to the start card. Add to open conversation puts the page in the message box of the conversation you have open, and you press send. A send opens in the Pocket window you already have open. Update the extension to 0.2.0 to get these.",
   "Browser bridge. Pair a desktop browser with the new Pocket for Chrome extension in Settings → Features → Browser bridge. Its toolbar button shows what is waiting for you, and it sends the page you are on, or a quick note, to Pocket as a start card or a task. Nothing runs until you tap Start in Pocket. The bridge is off until you switch it on.",
   "Claude stays signed in. A quick Claude check that ran slowly could be stopped while it was renewing your Claude sign-in, so the next conversation asked you to sign in again, sometimes every day. Pocket now lets the check finish.",
   "The pocket-status command reports a pause only while Pause all is on. It printed a PAUSED line on every install, paused or not.",

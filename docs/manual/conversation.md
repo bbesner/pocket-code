@@ -47,6 +47,9 @@ Type in the message box at the bottom and press the send button.
 - Wait for **Uploading … files** to finish before sending; Pocket will not send while an upload is in flight. An upload
   stays with the conversation it started in, even if you switch conversations meanwhile.
 - Attachments go with a new message only. While the agent is working, attach after the reply finishes.
+- With the [browser bridge](browser-bridge.md#add-to-open-conversation) on, **Add to open conversation** in Pocket for Chrome
+  attaches the web page you are on (its text and a screenshot) to the conversation you have open. The files appear here,
+  unsent, with a line saying which browser and page they came from.
 
 Uploaded files are saved on the server under `~/pocket-uploads/<year-month>/` (in the home directory of the user Pocket
 runs as). The agent receives the message with a list of the attached file paths and reads them as needed. Attachment

@@ -38,7 +38,9 @@ export class StartStore {
   // body: { text, directory?, provider?, title?, ttlDays? } → the stored entry. The caller decides who may add.
   // `handoff` (1.96) comes from the server, never from the body: { from, fromTitle, approvalMode, project?, projectStart? }, the conversation the
   // runner token proved and the approval mode the new conversation may not exceed. `providers` adds agents this box offers.
-  add(body, { actor = 'ui', handoff = null, providers = PROVIDERS } = {}) {
+  // `attachments` (1.137) comes from the server too: [{ path, name }], files Pocket itself saved (a page's text and
+  // screenshot from the paired browser). They join the draft's attachments when the link is opened.
+  add(body, { actor = 'ui', handoff = null, providers = PROVIDERS, attachments = null } = {}) {
     const text = str(body.text, LIMITS.text);
     if (!text) throw fail('A start link needs the briefing text.');
     if (typeof body.text === 'string' && body.text.trim().length > LIMITS.text) throw fail(`The briefing is too long (at most ${LIMITS.text} characters).`);
@@ -56,6 +58,7 @@ export class StartStore {
     do { id = randomBytes(6).toString('hex'); } while (next.some(e => e.id === id));
     const t = this.now();
     const entry = { id, text, directory, provider, title, by: actor, createdAt: iso(t), expiresAt: iso(t + ttl * 86400_000) };
+    if (Array.isArray(attachments) && attachments.length) entry.attachments = attachments.slice(0, 10).map(a => ({ path: String(a.path), name: str(a.name, 120) }));
     if (handoff) Object.assign(entry, { kind: 'handoff', from: str(handoff.from, 200), fromTitle: str(handoff.fromTitle, LIMITS.title), approvalMode: MODES.includes(handoff.approvalMode) ? handoff.approvalMode : 'review' });
     // Project mode: written by a conversation in a project's Conductor mode, the next one joins that project and starts the same way.
     if (handoff?.project) Object.assign(entry, { project: str(handoff.project, 80), projectStart: handoff.projectStart === 'solo' ? 'solo' : 'conductor' });

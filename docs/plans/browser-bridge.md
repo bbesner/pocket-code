@@ -1,8 +1,10 @@
 # Browser bridge
 
 Status: slice A done in Ultra Bookmarks (0.8.0). Slice B released in Pocket Code 1.136.0 (build 254): the server side, and
-the browser side as its own extension, Pocket for Chrome 0.1.0 (`chrome-extension/`). Slices C and D approved as intent
-only, not built. Written 2026-12-01; the split recorded the same day.
+the browser side as its own extension, Pocket for Chrome 0.1.0 (`chrome-extension/`). Slice B+ (1.137.0, Pocket for Chrome
+0.2.0): a sent page carries its text and a screenshot, a page can be added to the open conversation's message box, and a
+send opens in the Pocket window already open. Slices C and D approved as intent only, not built. Written 2026-12-01; the
+split recorded the same day.
 
 ## Purpose
 
@@ -31,6 +33,7 @@ that will later drive tabs carries nothing else:
 |---|---|---|
 | A | Extension only: search the open tabs, save and restore tab stashes. No connection to Pocket. | Done (Ultra Bookmarks 0.8.0) |
 | B | Device token, Pocket's status in the browser, and Send to Pocket (a page or a note as a start card or a task). | Server built (`feat/chrome-bridge`); browser side in Pocket for Chrome 0.1.0 (toolbar badge and popup, not a New Tab strip) |
+| B+ | What the owner asked for after a day of use: a send carries the page's visible text and a screenshot (saved as attachments); **Add to open conversation** leaves the page in the open conversation's message box, unsent; a send opens in the Pocket window already open. One read of one page at the owner's click (`activeTab` + `scripting`); no control of the page. | Built (1.137.0, Pocket for Chrome 0.2.0) |
 | C | Per-tab attach: the owner attaches one tab, and a `pocket-chrome` command lets a conversation work in that tab over long-poll. | Not built (Pocket for Chrome) |
 | D | A timed full-browser session for a conversation. | Not built (Pocket for Chrome) |
 
@@ -83,6 +86,14 @@ in its "Browser bridge" section.
   puts it in the message box marked as information. The context holds 2000 characters; the selected text is cut to
   fit, never the label or the closing line (`bridge.test.mjs`).
 - The send limit is kept in memory, so a restart clears it.
+- 1.137.0 widens what a token can do beyond the brief's "read the strip's data and create Tasks and Start cards": it
+  can read one conversation's title by id, save a page's text and screenshot in the uploads folder, and leave those
+  files as unsent attachments in a conversation's message box. It still starts no reply and sends no message. The
+  owner asked for this on 2026-12-01 ("Build 1, 2 and add to open conversation"). Pages waiting for a message box are
+  kept in memory, so a restart forgets them (the files stay).
+- An in-chat "Chrome tab" picker (choose any open tab from inside Pocket) was asked about and not built: listing tabs
+  and reading a tab the owner did not click needs the `tabs` permission and site access beyond `activeTab`. It belongs
+  with slice C and gets a mock with its permission prompts first.
 
 ## Slices C and D: approved intent, not built
 

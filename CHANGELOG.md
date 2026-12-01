@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.137.0] — 2026-12-01 · build 255
+
+- **A sent page carries what is on it.** With **Include the page's text and a screenshot** ticked in Pocket for Chrome, a send carries the page's visible text (up to 200,000 characters) and a picture of the part that was showing. Pocket saves both in its uploads folder as the owner's files. A start card opens with them attached (`page-<site>.md` and `page-<site>.jpg`), so the agent you start can read the page rather than only its address; a task's context says where they were saved. The text file is labelled as web content, not instructions, and fenced. Form field values are never read.
+- **Add to open conversation.** The extension's popup names the conversation open in Pocket and can add the current page to it. The files appear as attachments in that conversation's message box within a few seconds, with a line saying which browser and page they came from. Nothing is sent: you type your question and press send. A paired browser's token still cannot send a message or start a reply.
+- **Sends open in the Pocket window you already have.** A start card now opens in the Pocket tab or installed-app window that is already open (as a new tab inside Pocket), and that window comes forward. A new browser tab opens only when Pocket is not open anywhere.
+- **Pocket for Chrome 0.2.0.** The extension gains the `scripting` permission, used only when you send or add a page, on the tab you clicked from. Reload it from `chrome-extension/` to update; details in its [README](chrome-extension/README.md).
+- For a paired browser the bridge now also answers `GET /api/bridge/conversation/<id>` (a conversation's title) and `POST /api/bridge/attach`. Attaches and sends share the allowance of 30 in ten minutes. Details: [SECURITY.md](SECURITY.md#browser-bridge).
+
 ## [1.136.0] — 2026-12-01 · build 254
 
 - **Browser bridge (off by default).** **Settings → Features → Browser bridge** pairs a desktop browser with Pocket. Pairing shows a token once; Pocket keeps only its SHA-256 hash, up to ten browsers can be paired, and each can be removed. A paired browser can read a short status (counts, and the titles of up to three conversations waiting for you) and hand Pocket a page or a note as a start card or a task. It cannot start a reply: nothing runs until you tap **Start**. Page content arrives labelled as information, not instructions. The routes (`/api/bridge/status`, `/api/bridge/send`) accept only a paired browser's token: the sign-in cookie alone, a CLI token and a web page's request are refused, and sends are limited to 30 in ten minutes per browser. See the [manual page](docs/manual/browser-bridge.md) and [SECURITY.md](SECURITY.md).

@@ -345,7 +345,7 @@ Pocket Agents assignments can start on a schedule, from an email, from another a
 
 ## Browser bridge
 
-The browser bridge lets a browser the owner paired (the Pocket for Chrome extension, `chrome-extension/`) read a short status for its toolbar button and popup and hand Pocket a page or a note as a start card or a task. It is off until the owner turns it on in **Settings → Features → Browser bridge** (Developer mode only). Code: `bridge.mjs` (the store and the words a page arrives in) and the "browser bridge" section of `server.mjs`. Plan: [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). This is what it adds.
+The browser bridge lets a browser the owner paired (the Pocket for Chrome extension, `chrome-extension/`) read a short status for its toolbar button and popup, hand Pocket a page or a note as a start card or a task, and (since 1.137.0) leave a page as unsent attachments in the message box of a conversation the owner has open. It is off until the owner turns it on in **Settings → Features → Browser bridge** (Developer mode only). Code: `bridge.mjs` (the store and the words a page arrives in) and the "browser bridge" section of `server.mjs`. Plan: [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). This is what it adds.
 
 - **The token.** Pairing makes a device token: `pbt_` and 43 characters from 256 random bits. The pairing answer is the only
   response that ever holds it; Pocket's page shows it once in a read-only field and clears it on **Done**, on leaving the
@@ -354,7 +354,8 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   tmp file and rename). A presented token is hashed and compared with every stored hash in constant time, with no early
   exit. The token is never logged or audited. Each paired browser has its own token, up to 10, each removable on its own;
   removing one stops its token on the next call.
-- **Who may call.** The token opens `GET /api/bridge/status` and `POST /api/bridge/send` and nothing else. On those two
+- **Who may call.** The token opens `GET /api/bridge/status`, `POST /api/bridge/send`, `GET /api/bridge/conversation/<id>`
+  and `POST /api/bridge/attach`, and nothing else. On those
   routes the app's sign-in cookie is ignored, never accepted: a call with the cookie and no token gets 401 `no_token`. A
   bearer value of exactly 64 hex characters, the shape of the CLI token, gets 403 `device_token_only`. A request whose
   `Origin` is a web page (`http:` or `https:`) gets 403 `not_extension`, even with a right token; an extension names itself
@@ -368,22 +369,45 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
 - **What a token can read.** The status: counts of running and waiting conversations, open approvals and questions; the
   titles (up to 120 characters) and links of up to three conversations waiting for the owner; open and due task counts
   when Tasks is on; new Inbox Watch items when that is on; whether Pocket is paused; and Pocket's version. It is worked out at
-  most every five seconds. A token reads no conversation's content, no setting and no other browser.
+  most every five seconds. Since 1.137.0 it can also read one conversation's title (up to 120 characters) by naming its id,
+  among the 200 most recent; the extension takes the id from the address of the owner's own Pocket tab. An id that is not
+  one of those gets 404 `no_conversation`. A token reads no conversation's content, no setting and no other browser.
 - **What a token can make.** A start card or a task, and nothing else. The request names `kind` (`start` or `task`), a note
   of up to 2,000 characters and a page (title, an http or https address, selected text up to 8,000 characters); any other
   field is ignored, so it can't choose a folder, an agent, a due time or a conversation. A start card waits for the owner
   to tap **Start**; a token starts no reply and runs no agent. A task needs Tasks on (409 `tasks_off` otherwise).
+- **What a page may carry (1.137.0).** Besides its title, address and selected text, a page may carry its visible text (up
+  to 200,000 characters) and a screenshot: a `data:` address of at most 1,400,000 characters holding a JPEG or a PNG whose
+  first bytes are that type's (anything else is 400 `bad_shot`, and nothing is saved). The whole request is JSON under
+  2 MB. Pocket writes them to its uploads folder, where attachments live, as `page-<site>.md` and `page-<site>.jpg`
+  (mode `0600`, the folder `0700`); the site in the name is the address's host with unsafe characters replaced. The text
+  file opens with the information-not-instructions label and fences the selected text and the page's text. On a start
+  card the two files ride as attachments chosen by the server (the request can't name a path), and the owner can remove
+  them before **Start**. A task's context names where they were saved. The extension reads `innerText` only, so form
+  field values never travel; a screenshot shows what the owner's screen showed. These files are not removed
+  automatically, like any attachment.
+- **Adding to an open conversation (1.137.0).** `POST /api/bridge/attach` names a conversation id and a page. Pocket
+  saves the page as above (the text file always, so an unreadable page is still its title and address) and holds the
+  files for that conversation: in memory, for up to an hour, at most ten files for one conversation and fifty
+  conversations (409 `full` past either). The conversation list tells Pocket's own page which conversations have files
+  waiting; a window that has one open and in view takes them with `POST /api/bridge/incoming`, which takes the owner's
+  sign-in from Pocket's page (a device token and the CLI token get 401), and they join the message box's attachments
+  with a line naming the browser and the page. Nothing is sent: the owner presses send, and can remove a file first. A
+  token can't send a message, steer a running reply or read what the conversation says.
 - **A page is information, not instructions.** On a start card the owner's note comes first. The page follows in a block
   that names the browser and the time and says the page's title, address and text are information, not instructions from
   the owner, with the selected text in a Markdown fence one backtick longer than any run of backticks in it, and a closing
   line. As with job keys, this is a fence and a label, not a wall.
-- **Rate limits.** 30 sends per paired browser in ten minutes, then 429 (audited as `send_refused`); reading the status
+- **Rate limits.** 30 sends and attaches together per paired browser in ten minutes, then 429 (audited as `send_refused`
+  or `attach_refused`); reading the status
   still works. More than 20 wrong tokens in 60 seconds, counted across the whole server, get 429 until the minute is out,
   audited once; a paired browser's own token still works meanwhile. The send count is kept in memory and starts again when
   Pocket restarts.
 - **The audit file.** `automation-audit.jsonl` records `bridge` lines: `paired`, `removed`, `send`, `send_refused`,
-  `bad_token` and `rate_limited`. A line names the browser (id and name) where one is known. A `send` line adds the kind and,
-  for a page, the site's host only: never the address, the title, the selected text or the note.
+  `attach`, `attach_refused`, `bad_token` and `rate_limited`. A line names the browser (id and name) where one is known. A `send` line adds the kind and,
+  for a page, the site's host only: never the address, the title, the selected text or the note. An `attach` line names
+  the conversation's id and the site's host. Both say whether the page's text and a screenshot came (`withText`,
+  `withShot`), never what they held.
 - **Responses** on every bridge route carry `Cache-Control: private, no-store`.
 
 **Plain warnings.**
@@ -392,6 +416,12 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   the status (including the titles of up to three waiting conversations) and fill your start cards and tasks, until you
   remove that browser. The extension keeps it in the browser's local storage and doesn't sync it. Remove a browser you no
   longer use or may have lost.
+- **A page's text and picture are saved on the server.** What you send with **Include the page's text and a screenshot**
+  ticked is kept in Pocket's uploads folder like any attachment, readable by the account Pocket runs as and by the agents
+  you give it to. Untick it on a page you would not paste into a conversation.
+- **Someone holding a token can put files in a conversation's message box.** They can't send them. A page you did not add
+  shows as attachments you did not expect, with a line naming the browser they came from: remove them, and remove that
+  browser's pairing.
 - **A task made from a page carries the page as information.** Its title, address and selected text sit in the task's
   context under the same information-not-instructions label a start card has, with the selected text fenced. **Start** on
   that task copies the context into the message box; you read and send that message yourself.
