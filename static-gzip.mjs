@@ -22,7 +22,7 @@ export function staticGzip(root, { maxAge = 300, noCache = ['index.html', 'sw.js
   const base = path.resolve(root), kept = new Map(); // file -> { mtimeMs, size, body, etag }
   return (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-    if (req.headers.range || !/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return next();
+    if (req.headers.range) return next();
     let rel; try { rel = decodeURIComponent(req.path); } catch { return next(); }
     if (rel.includes('\0')) return next();
     if (rel.endsWith('/')) rel += 'index.html';
@@ -31,13 +31,14 @@ export function staticGzip(root, { maxAge = 300, noCache = ['index.html', 'sw.js
     const file = path.join(base, rel); if (!file.startsWith(base + path.sep)) return next();
     let st; try { st = fs.statSync(file); } catch { return next(); }
     if (!st.isFile() || st.size < minBytes) return next();
+    res.vary('Accept-Encoding');
+    if (req.acceptsEncodings('gzip', 'identity') !== 'gzip') return next();
     let hit = kept.get(file);
     if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) {
       let raw; try { raw = fs.readFileSync(file); } catch { return next(); }
       hit = { mtimeMs: st.mtimeMs, size: st.size, body: zlib.gzipSync(raw, { level: 9 }), etag: `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}-gz"` };
       kept.set(file, hit);
     }
-    res.setHeader('Vary', 'Accept-Encoding');
     res.setHeader('ETag', hit.etag);
     res.setHeader('Last-Modified', new Date(st.mtimeMs).toUTCString());
     res.setHeader('Cache-Control', noCache.includes(path.basename(file)) ? 'no-cache' : `public, max-age=${maxAge}`);
