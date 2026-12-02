@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.141.0] — 2026-12-02 · build 259
+
+- **See which agent is running.** The count badge on **Agents** now carries through to each running agent's row in both the Agents rail and the **All agents** roster, alongside a live clay active-run count, and appears on **Assignments** in the agent's **⋯** menu. `GET /api/specialists` and `GET /api/specialists/:agent` include `activeRuns` per agent.
+- **Tell agent-managed tabs and conversations apart.** Tabs for Pocket Agent conversations (and agent views) carry the agent icon and a subtle dashed frame so background agent tabs stand apart from conversations you drive yourself. In **Chats** (and Assistant mode home), agent-managed conversations carry the same subtle surface tint and an **Agent · Name** pill under the title, and drop the raw agent UUID folder name from row metadata and the chat header. `GET /api/sessions` includes lightweight `agent` identity on agent conversations.
+
 ## [1.140.1] — 2026-12-02 · build 258
 
 - **The shortcut that takes everything back is now Alt+Shift+K.** 1.140.0 named Alt+Shift+P. Chrome on Windows and Linux keeps that key for itself (it starts a new tab group) and never hands such a key to an extension, so the shortcut was never set and pressing it opened a tab while Chrome stayed lent. Found on the owner's Chrome in the first live test.

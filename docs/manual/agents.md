@@ -1,10 +1,10 @@
 <!-- manual
-checked: 1.133.2
+checked: 1.141.0
 sources: chat-assignments.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
 
-On desktop, choose **Agents** beside **Chats** to show the roster while keeping your current work open. Select an agent to open its latest conversation in a side pane. You can keep typing in the original session while the agent is open. The arrow beside each agent opens it in a separate browser tab. Its chat header shows the avatar selected in its settings. If the agent has no conversations yet, type its first message. Pocket saves an unfinished first message on this device.
+On desktop, choose **Agents** beside **Chats** to show the roster while keeping your current work open. When an agent has active background runs, the count badge on **Agents** is mirrored on each running agent's row in both the rail and the full **All agents** roster, alongside a live running count, and inside that agent's **⋯** menu on **Assignments**. Select an agent to open its latest conversation in a side pane. You can keep typing in the original session while the agent is open. The arrow beside each agent opens it in a separate browser tab. Its chat header shows the avatar selected in its settings. Agent-managed conversations are marked with the agent icon and an **Agent · Name** label in **Chats**, and with a dashed frame and the agent icon in the desktop tab bar so you can tell them apart from conversations you run yourself. If the agent has no conversations yet, type its first message. Pocket saves an unfinished first message on this device.
 
 To add an agent, choose **Create agent**, or ask for one in a conversation (see [Ask a conversation to create one](#ask-a-conversation-to-create-one)). Give the agent a name, avatar, role and standing instructions. Choose an available engine, model, reasoning level and permission mode, or keep the defaults. The engine default is the first available in the install’s standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket creates the workspace. You can edit these details later under **⋯ → Agent settings**. Links follow the agent across a rename.
 

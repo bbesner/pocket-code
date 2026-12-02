@@ -1591,3 +1591,22 @@ Rows add one `--dim` line saying what starts the assignment (*Email from "billin
 Mira · Weekly counts finishes*, *When its webhook is called*) and the state line carries the schedule in words and the
 queued count. **Edit** replaces **Reschedule** and opens the same sheet titled *Edit assignment* with the agent and
 type fixed, the stored schedule decoded back into the simplest pattern that fits (custom rule otherwise).
+
+## Agent active-run badges and agent-managed tabs and rows
+
+Pinned Operate refinement (design-studio → impeccable): VARIANCE 2, MOTION 1, DENSITY 7; existing warm-ink tokens,
+`IC.agents` drawn SVG glyph, `.badge` and `.ember` vocabulary, no new colour, font or added animation. Read: one
+operator managing interactive chats alongside autonomous Pocket Agents needs to see at a glance which agent owns the
+active count on the **Agents** rail button, and tell agent-managed tabs and session rows apart from interactive work
+without opening them.
+
+- **Per-agent active-run indicators.** Each agent in the Agents rail and **All agents** roster mirrors the top-left
+  **Agents** count badge (`.badge.specialist-run-badge`, right-aligned) and adds one clay running line (`.specialist-active`
+  with the existing 8px `.ember` dot and *1 active run* / *N active runs*) when `activeRuns > 0`; idle agents stay
+  quiet. The agent's **⋯** menu carries the same count on **Assignments**.
+- **Agent-managed tabs and session rows.** One visual grammar across dark, light and all three accents (orange, blue,
+  purple) without claiming another colour: a 1px dashed hairline border, recessed surface tint and the drawn `IC.agents`
+  glyph. Open tabs for Pocket Agent conversations and agent views take `.open-session.agent-tab` with a 13px `.tab-agent`
+  icon (`role="img"`, keeping link `textContent` strictly the title). Conversation rows in **Chats** take
+  `.session-item.agent-session` with `.session-agent` (*Agent · Name*) below the title — the sibling slot to
+  `.session-project`, never an eyebrow — and omit the raw agent UUID folder basename from `.meta` and `#cproj`.

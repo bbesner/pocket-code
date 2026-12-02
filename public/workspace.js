@@ -270,8 +270,10 @@ function paintWorkspaceFilters(){
 }
 // A tab keeps its place when it is opened again. 1.112: tabs can be dragged into any order, so the one closed to make
 // room for a 13th is the least recently opened, not the leftmost. Rows saved before 1.112 have no time and go first.
-function rememberTab(id,title){
- const row={id,title,at:Date.now()},index=openSessions.findIndex(r=>r.id===id);
+function rememberTab(id,title,extra){
+ const prev=openSessions.find(r=>r.id===id);
+ const agent=extra&&'agent' in extra?extra.agent:prev?.agent;
+ const row={id,title,at:Date.now(),...(agent?{agent}:{})},index=openSessions.findIndex(r=>r.id===id);
  if(index<0)openSessions.push(row);else openSessions[index]=row;
  while(openSessions.length>12){
   const old=openSessions.reduce((pick,r,i)=>r.id!==id&&(pick<0||(r.at||0)<(openSessions[pick].at||0))?i:pick,-1);
@@ -280,14 +282,26 @@ function rememberTab(id,title){
  writeLocal('pc-open-sessions',openSessions);
 }
 function rememberOpenSession(s){
- rememberTab(s.id,s.title);writeLocal('pc-last-session',s.id);paintOpenSessions();
+ const agent=s?.agent?{id:s.agent.id,name:s.agent.name}:null;
+ rememberTab(s.id,s.title,s&&'agent' in s?{agent}:undefined);writeLocal('pc-last-session',s.id);paintOpenSessions();
 }
 // 1.112: a tab's name follows the conversation's. It was saved once, when the conversation opened, so a new Codex thread
 // (named after its first turn) kept "New conversation" until you left and came back (owner request). Views name themselves.
 function followTabTitles(){
  if(typeof allSessions==='undefined'||!allSessions.length)return;
- const live=new Map(allSessions.map(s=>[s.id,s.title]));let changed=false;
- openSessions=openSessions.map(t=>{const title=!isViewId(t.id)&&live.get(t.id);if(!title||title===t.title)return t;changed=true;return {...t,title};});
+ const live=new Map(allSessions.map(s=>[s.id,s]));let changed=false;
+ openSessions=openSessions.map(t=>{
+  if(isViewId(t.id))return t;
+  const row=live.get(t.id);if(!row)return t;
+  const title=row.title||t.title;
+  const agent=row.agent?{id:row.agent.id,name:row.agent.name}:null;
+  const sameAgent=(!agent&&!t.agent)||(agent&&t.agent&&agent.id===t.agent.id&&agent.name===t.agent.name);
+  if(title===t.title&&sameAgent)return t;
+  changed=true;
+  const next={...t,title};
+  if(agent)next.agent=agent;else delete next.agent;
+  return next;
+ });
  if(changed)writeLocal('pc-open-sessions',openSessions);
 }
 // The tab goes; the conversation and its history stay. -> whether there was one.
@@ -321,17 +335,25 @@ function tabCache(id){
  const st=cacheStatus(c);if(!st||st.kind==='warm')return null;
  return st.kind==='cold'?{kind:'cold',label:'Prompt cache expired: '+fmtTokens(c.cached)+' tokens to write again'}:{kind:'cooling',label:'Prompt cache expiring soon'};
 }
+function tabAgent(s){
+ if(!s)return null;
+ if(s.id==='agents')return {id:'agents',name:'Agents',view:true};
+ if(s.id.startsWith('agents/'))return {id:s.id.slice(7),name:s.title||'Agent',view:true};
+ const live=typeof allSessions!=='undefined'?allSessions.find(r=>r.id===s.id):null;
+ const ag=live?.agent||s.agent||null;
+ return ag?{id:ag.id,name:ag.name,view:false}:null;
+}
 function paintOpenSessions(){
  const el=document.getElementById('open-sessions');if(!el)return;
  if(tabDrag)return; // a list refresh must not rebuild the strip under the pointer; the drop repaints it
  followTabTitles();
  const list=orderedOpenSessions();
  // Repaint only when something shows differently: the list refreshes every few seconds and must not snap the strip's scroll back.
- const states=list.map(s=>tabState(s.id)),caches=list.map(s=>tabCache(s.id));
+ const states=list.map(s=>tabState(s.id)),caches=list.map(s=>tabCache(s.id)),agents=list.map(s=>tabAgent(s));
  const current=id=>id===chatId||(!chatId&&id===currentView());
- const key=JSON.stringify([chatId,currentView(),list.map((s,i)=>[s.id,s.title,Boolean(pinnedSession(s.id)),states[i]?.kind,states[i]?.label,caches[i]?.label])]);
+ const key=JSON.stringify([chatId,currentView(),list.map((s,i)=>[s.id,s.title,Boolean(pinnedSession(s.id)),states[i]?.kind,states[i]?.label,caches[i]?.label,agents[i]?.id,agents[i]?.name])]);
  if(el.dataset.key===key)return;el.dataset.key=key;
- el.innerHTML=list.map((s,i)=>{const pinned=Boolean(pinnedSession(s.id)),st=states[i],ca=caches[i];return `<span class="open-session ${current(s.id)?'current':''} ${pinned?'pinned':''}" data-tab="${esc(s.id)}"><a href="${tabHref(s.id)}" draggable="false" ${current(s.id)?'aria-current="page"':''} title="${esc(s.title)}${pinned?' · Pinned':''}${st?' · '+esc(st.label):''}${ca?' · '+esc(ca.label):''}">${st?`<span class="tab-state ${st.kind==='running'?'ember':st.kind==='background'?'ember dim':'tab-'+st.kind}" role="img" aria-label="${esc(st.label)}"></span>`:''}${pinned?`<span class="pinmark">${IC.pin}</span><span class="vh">Pinned: </span>`:''}${ca?`<span class="tab-cache tab-cache-${ca.kind}" role="img" aria-label="${esc(ca.label)}">${ca.kind==='cold'?IC.snow:IC.hourglass}</span>`:''}${esc(s.title)}</a><button data-close-session="${esc(s.id)}" aria-label="Close tab for ${esc(s.title)}">${IC.x}</button></span>`;}).join('');
+ el.innerHTML=list.map((s,i)=>{const pinned=Boolean(pinnedSession(s.id)),st=states[i],ca=caches[i],ag=agents[i],agLabel=ag?(ag.id==='agents'?'Agents':'Agent: '+ag.name):'';return `<span class="open-session ${current(s.id)?'current':''} ${pinned?'pinned':''}${ag?' agent-tab':''}" data-tab="${esc(s.id)}"><a href="${tabHref(s.id)}" draggable="false" ${current(s.id)?'aria-current="page"':''} title="${esc(s.title)}${agLabel?' · '+esc(agLabel):''}${pinned?' · Pinned':''}${st?' · '+esc(st.label):''}${ca?' · '+esc(ca.label):''}">${st?`<span class="tab-state ${st.kind==='running'?'ember':st.kind==='background'?'ember dim':'tab-'+st.kind}" role="img" aria-label="${esc(st.label)}"></span>`:''}${ag?`<span class="tab-agent" role="img" aria-label="${esc(agLabel)}">${IC.agents}</span>`:''}${pinned?`<span class="pinmark">${IC.pin}</span><span class="vh">Pinned: </span>`:''}${ca?`<span class="tab-cache tab-cache-${ca.kind}" role="img" aria-label="${esc(ca.label)}">${ca.kind==='cold'?IC.snow:IC.hourglass}</span>`:''}${esc(s.title)}</a><button data-close-session="${esc(s.id)}" aria-label="Close tab for ${esc(s.title)}">${IC.x}</button></span>`;}).join('');
  el.querySelectorAll('[data-close-session]').forEach(b=>b.onclick=()=>{
   const id=b.dataset.closeSession;
   openSessions=openSessions.filter(s=>s.id!==id);writeLocal('pc-open-sessions',openSessions);
