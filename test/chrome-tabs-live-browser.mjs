@@ -1,0 +1,166 @@
+// Lending a Chrome tab, the app on the real server (docs/plans/browser-bridge.md, "Slice C"). public/chrome-tabs.js runs
+// against the real server.mjs on temp data, with a stand-in extension that long-polls with a paired browser's token.
+//
+// Idle: the globe button beside the paperclip, the Chrome tabs picker (Pocket's own tab and a never-touch site listed but
+// disabled), the ask, the "Click the Pocket button in Chrome" fallback, the Using Chrome tab strip, Take it back.
+//
+// While a reply runs: the message box has no paperclip row, and a lent tab is used during a reply, so the globe button
+// sits in the Working row before Stop and the strip sits under that row. The owner's Allow test on 2026-12-02 found both
+// missing there. This checks the button opens the picker mid-reply, a tab lent from the extension's popup shows with Take
+// it back, Take it back ends it on the server, and Stop brings the button back beside the paperclip.
+// Screenshots go to POCKET_TABS_SHOTS (default /tmp/chrome-tabs-shots), at 1440 and 390. axe runs on the message box in
+// both working states. With POCKET_DESIGN_DETECT (the path of impeccable's launcher) its detector scans the rendered
+// page at both widths with a tab in use, and the findings are written beside the screenshots.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import puppeteer from 'puppeteer-core';
+import { freePort } from './free-port.mjs';
+import { killStrays } from './stray-runners.mjs';
+
+const repo = path.resolve(import.meta.dirname, '..');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-tabs-live-')));
+const home = path.join(dir, 'home'), data = path.join(dir, 'data');
+for (const d of [home, data, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), path.join(dir, 'documents')]) fs.mkdirSync(d, { recursive: true });
+const shots = process.env.POCKET_TABS_SHOTS || '/tmp/chrome-tabs-shots'; fs.mkdirSync(shots, { recursive: true });
+const secret = 'chrome-tabs-live-secret', port = await freePort(), base = `http://127.0.0.1:${port}`;
+const exp = String(Date.now() + 3600_000), cookie = exp + '.' + createHmac('sha256', secret).update(exp).digest('hex');
+const EXT = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(POCKET|VAPID|CODEX|CLAUDE|OPENCODE|FAKE)_/.test(k)));
+const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
+  ...env, HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_UPDATE_CHECK: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0',
+  POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_CODEX: '0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: data,
+  POCKET_DOCUMENTS_DIR: path.join(dir, 'documents'), POCKET_TEST_CALLS: path.join(dir, 'calls'), POCKET_INBOX_RUNNER: '0', CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
+  POCKET_DEFAULT_CWD: repo, // the bridge finds a conversation through the list, which leaves out folders under /tmp
+} });
+let logs = ''; server.stdout.on('data', d => logs += d); server.stderr.on('data', d => logs += d);
+const exited = new Promise(r => server.once('exit', r));
+for (let i = 0; ; i++) { try { if ((await fetch(base + '/api/health')).ok) break; } catch { } if (i > 300) throw new Error('server did not start: ' + logs); await sleep(30); }
+
+const call = async (p, body, headers = { cookie: 'pc_auth=' + cookie }) => {
+  const r = await fetch(base + '/api' + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
+  let j = null; try { j = await r.json(); } catch { } return { status: r.status, body: j };
+};
+
+const TABS = [
+  { tabId: 11, windowId: 1, window: 1, title: 'XNV-8082R camera specifications', site: 'cams.example.com', active: true, blocked: null },
+  { tabId: 12, windowId: 1, window: 1, title: 'Quote 1204 · Books', site: 'books.example.com', active: false, blocked: null },
+  { tabId: 21, windowId: 2, window: 2, title: 'Pocket', site: '127.0.0.1', active: true, blocked: null },
+  { tabId: 23, windowId: 2, window: 2, title: 'Accounts · Bank', site: 'secure.bank.example', active: false, blocked: 'never' },
+];
+
+const detect = process.env.POCKET_DESIGN_DETECT || '', debugPort = detect ? await freePort() : 0;
+const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/opt/google/chrome/chrome', headless: true, args: ['--no-sandbox', ...(debugPort ? ['--remote-debugging-port=' + debugPort] : [])] });
+const errors = [], t0 = Date.now(), asks = [];
+let p = null, stop = false;
+try {
+  assert.equal((await call('/settings', { bridge: true })).status, 200);
+  const paired = (await call('/bridge/devices', { name: 'Office desktop' })).body;
+  assert.ok(paired?.token, 'paired a browser');
+  const ext = (q, body) => call(q, body, { authorization: 'Bearer ' + paired.token, origin: EXT });
+  const started = await call('/new', { provider: 'claude', cwd: repo, text: 'Check the lens on this camera against the quote', approvalMode: 'full' });
+  const id = started.body.id; assert.ok(id, 'conversation started');
+  for (let i = 0; ; i++) { const b = (await call('/session/' + id)).body; if (b && !b.active && b.state?.kind !== 'running') break; if (i > 400) throw new Error('the first reply did not end'); await sleep(50); }
+
+  // The stand-in extension: answers the tab list, and reports that Chrome could not come forward for an ask.
+  (async () => {
+    while (!stop) {
+      const r = await ext('/bridge/poll?wait=5').catch(() => null);
+      for (const m of r?.body?.msgs || []) {
+        if (m.type === 'tabs') await ext('/bridge/reply', { id: m.id, ok: true, data: { tabs: TABS } });
+        if (m.type === 'ask') { asks.push(m.request); await ext('/bridge/request/' + m.request.id, { state: 'fallback' }); }
+      }
+      if (!r) await sleep(200);
+    }
+  })();
+
+  p = await browser.newPage(); p.setDefaultTimeout(15000);
+  p.on('pageerror', x => errors.push(x.message));
+  await p.setBypassCSP(true); // the real server's CSP blocks the injected axe
+  await p.setCookie({ name: 'pc_auth', value: cookie, url: base });
+  await p.setViewport({ width: 1440, height: 900 });
+  await p.goto(base + '/#/chat/' + id); await p.waitForSelector('#box');
+  const shot = name => p.screenshot({ path: path.join(shots, name + '.png') });
+  const attach = async () => (await call('/chrome/state?session=' + id)).body.attach;
+  const scan = async name => {
+    if (!await p.evaluate(() => typeof axe !== 'undefined')) await p.addScriptTag({ path: path.join(repo, 'node_modules/axe-core/axe.min.js') });
+    assert.deepEqual(await p.evaluate(async () => (await axe.run('#comp')).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => [n.target, n.any?.[0]?.message || '']) }))), [], 'axe: ' + name);
+    if (!detect) return;
+    const r = spawnSync(detect, ['detect', '--json', '--cdp', String(debugPort), '--target', '/#/chat/'], { encoding: 'utf8', timeout: 120000 });
+    fs.writeFileSync(path.join(shots, 'design-' + name + '.json'), r.stdout || JSON.stringify({ error: r.stderr || String(r.error || 'no output') }));
+    assert.notEqual(r.status, 1, 'the design detector could not scan ' + name + ': ' + (r.stderr || '').slice(0, 300));
+  };
+  const clickTakeBack = () => p.evaluate(() => { const b = [...document.querySelectorAll('.tab-live button')].find(x => /Take it back/.test(x.textContent)); if (!b) return false; b.click(); return true; });
+
+  console.log('Chrome tabs: idle, the globe sits beside the paperclip and the picker lists the browser\'s tabs');
+  await p.waitForSelector('#composer-actions #c-tab');
+  assert.equal(await p.$eval('#c-tab', b => b.previousElementSibling?.id || ''), 'c-att', 'the globe follows the paperclip');
+  await p.click('#c-tab'); await p.waitForSelector('.tab-list .opt');
+  const rows = await p.$$eval('.tab-list .opt', els => els.map(e => [e.innerText.replace(/\s+/g, ' ').trim(), e.getAttribute('aria-disabled')]));
+  assert.equal(rows.length, 4);
+  assert.ok(rows.some(r => /Pocket/.test(r[0]) && r[1] === 'true'), 'Pocket\'s own tab cannot be chosen');
+  assert.ok(rows.some(r => /Bank/.test(r[0]) && r[1] === 'true'), 'a never-touch site cannot be chosen');
+  await shot('idle-picker-1440');
+
+  console.log('Chrome tabs: the ask, the toolbar-button fallback, the strip and Take it back');
+  await p.click('.tab-list .opt[data-i="0"]'); await p.click('.tab-acts [data-act="use"]');
+  await p.waitForFunction(() => /Click the Pocket button in Chrome on Office desktop/.test(document.querySelector('#tab-wait-line')?.innerText || ''));
+  assert.equal(asks[0]?.site, 'cams.example.com'); assert.equal(asks[0]?.tabId, 11);
+  assert.equal((await ext('/bridge/request/' + asks[0].id + '/allow', { tabId: 11, site: 'cams.example.com', title: 'XNV-8082R camera specifications' })).status, 200);
+  await p.waitForFunction(() => /Using Chrome tab: XNV-8082R camera specifications/.test(document.querySelector('#attrow .tab-live')?.innerText || ''));
+  await p.waitForFunction(() => !document.querySelector('.tab-sheet'));
+  await shot('idle-in-use-1440');
+  assert.equal(await clickTakeBack(), true);
+  await p.waitForFunction(() => !document.querySelector('.tab-live'));
+  assert.equal(await attach(), null);
+
+  console.log('Chrome tabs: while a reply runs, the globe sits in the Working row before Stop');
+  await p.type('#box', 'Keep going on the lens question __HANG__'); await p.click('#send');
+  await p.waitForSelector('.workrow #stopb');
+  await p.waitForSelector('.workrow #c-tab');
+  assert.equal(await p.$('#composer-actions'), null, 'no paperclip row while a reply runs');
+  assert.equal(await p.$eval('#c-tab', b => b.nextElementSibling?.id || ''), 'stopb', 'the globe is the control before Stop');
+  assert.equal(await p.$eval('#c-tab', b => b.classList.contains('wbell') && !b.classList.contains('on')), true, 'it is a Working row icon, not lit with no tab lent');
+  const size = await p.$eval('#c-tab', b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+  assert.ok(size[0] >= 44 && size[1] >= 44, 'a 44px target: ' + size);
+  await shot('working-1440');
+  await p.click('#c-tab'); await p.waitForSelector('.tab-list .opt');
+  assert.equal((await p.$$('.tab-list .opt')).length, 4, 'the picker opens mid-reply');
+  await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('.tab-sheet'));
+
+  console.log('Chrome tabs: a tab lent from the extension\'s popup mid-reply shows under the Working row with Take it back');
+  assert.equal((await ext('/bridge/tab/attach', { session: id, tabId: 12, site: 'books.example.com', title: 'Quote 1204 · Books' })).status, 200);
+  await p.waitForFunction(() => /Using Chrome tab: Quote 1204 · Books/.test(document.querySelector('#tabrow .tab-live')?.innerText || ''));
+  await p.waitForFunction(() => document.querySelector('#c-tab')?.classList.contains('on'));
+  assert.equal(await p.$eval('#tabrow', r => r.previousElementSibling?.classList.contains('workrow')), true, 'the strip sits under the Working row');
+  await shot('working-in-use-1440'); await scan('working-in-use-1440');
+  await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+  await p.waitForSelector('.workrow #c-tab');
+  const phone = await p.evaluate(() => {
+    const r = document.querySelector('#tabrow .tab-live').getBoundingClientRect(), b = [...document.querySelectorAll('#tabrow .tab-live button')].pop().getBoundingClientRect();
+    return { right: Math.round(r.right), width: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth, takeBackVisible: b.width > 0 && b.right <= innerWidth && b.left >= 0 };
+  });
+  assert.equal(phone.overflow, false, 'no sideways scroll at 390'); assert.ok(phone.right <= phone.width, 'the strip fits at 390'); assert.equal(phone.takeBackVisible, true, 'Take it back is on screen at 390');
+  await shot('working-in-use-390'); await scan('working-in-use-390');
+  await p.setViewport({ width: 1440, height: 900 });
+  await p.waitForSelector('#tabrow .tab-live');
+  assert.equal(await clickTakeBack(), true);
+  await p.waitForFunction(() => !document.querySelector('.tab-live'));
+  await p.waitForFunction(() => !document.querySelector('#c-tab')?.classList.contains('on'));
+  assert.equal(await attach(), null, 'Take it back mid-reply ended it on the server');
+
+  console.log('Chrome tabs: Stop returns the globe to the paperclip row');
+  await p.click('#stopb');
+  await p.waitForSelector('#composer-actions #c-tab');
+  assert.equal(await p.$('.workrow'), null);
+  assert.equal(await p.$eval('#c-tab', b => b.className), 'icon');
+
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ ok: true, chromeTabsLive: true, seconds: Math.round((Date.now() - t0) / 1000), screenshots: shots }));
+} catch (x) { await p?.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => { }); console.error('Page URL:', p?.url(), 'Page errors:', errors); console.error('Server log tail:', logs.slice(-1500)); throw x; }
+finally { stop = true; await browser.close(); server.kill('SIGKILL'); await exited; killStrays(data); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }

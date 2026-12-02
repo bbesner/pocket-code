@@ -86,18 +86,28 @@ const ChromeTabs = (() => {
   function paint() {
     ensure();
     const id = sid(), actions = document.getElementById('composer-actions');
+    // While a reply runs the message box has no paperclip row: the button sits in the Working row, before Stop. A lent
+    // tab is used during a reply, so that is when the owner most needs to reach it.
+    const stop = actions ? null : document.getElementById('stopb');
+    const work = stop && stop.parentNode;
     const known = id && stSession === id ? st : null;
     let b = document.getElementById('c-tab');
-    const want = Boolean(actions && typeof tb !== 'undefined' && tb && tb.key === id && known && known.on && reachable().length);
+    const want = Boolean((actions || work) && typeof tb !== 'undefined' && tb && tb.key === id && known && known.on && reachable().length);
     if (!want) { b?.remove(); }
     else {
       if (!b) {
-        b = document.createElement('button'); b.id = 'c-tab'; b.type = 'button'; b.className = 'icon'; b.innerHTML = IC.globe;
+        b = document.createElement('button'); b.id = 'c-tab'; b.type = 'button'; b.innerHTML = IC.globe;
         b.setAttribute('aria-label', 'Use a Chrome tab'); b.title = 'Use a Chrome tab'; b.setAttribute('aria-haspopup', 'dialog');
       }
-      const att = document.getElementById('c-att');
-      if (att && att.parentNode === actions) { if (att.nextElementSibling !== b) att.after(b); }
-      else if (actions.firstElementChild !== b) actions.prepend(b);
+      if (work) {
+        b.className = 'icon wbell' + (known.attach ? ' on' : '');
+        if (stop.previousElementSibling !== b) stop.before(b);
+      } else {
+        b.className = 'icon';
+        const att = document.getElementById('c-att');
+        if (att && att.parentNode === actions) { if (att.nextElementSibling !== b) att.after(b); }
+        else if (actions.firstElementChild !== b) actions.prepend(b);
+      }
       b.disabled = typeof loadOutbox === 'function' && loadOutbox(tb.key); // a message waiting to be resent holds attachments too
       b.onclick = openFromButton;
     }
@@ -105,7 +115,7 @@ const ChromeTabs = (() => {
     syncSheet();
   }
   function paintStrip(att) {
-    const row = document.getElementById('attrow'); if (!row) return;
+    const row = document.getElementById('attrow') || document.getElementById('tabrow'); if (!row) return; // tabrow: the same strip under the Working row
     let strip = row.querySelector('.tab-live');
     if (!att) { strip?.remove(); return; }
     const key = [att.id, att.title, att.site].join('\n');

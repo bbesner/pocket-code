@@ -9626,7 +9626,7 @@ app.post('/api/chrome/release', requireAuth, ownerControl, tabOwner, bridgeGate,
 
 // -- the agent's side: pocket-chrome (CLI token + runner token) --
 
-const CHROME_ASK_OWNER = 'Ask the user to lend you a tab: the globe button beside the paperclip in Pocket, or Let it use this tab in the Pocket button\'s popup in Chrome.';
+const CHROME_ASK_OWNER = 'Ask the user to lend you a tab: the globe button in Pocket\'s message box, or Let it use this tab in the Pocket button\'s popup in Chrome.';
 function chromeCaller(req) {
   if (req.boardActor !== 'cli') return cbFail(403, 'agent_only', 'pocket-chrome is the agent\'s command. The owner lends a tab from Pocket or the Pocket button in Chrome.');
   const token = String(req.get('x-pocket-runner') || '');

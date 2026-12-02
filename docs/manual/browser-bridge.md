@@ -81,7 +81,7 @@ The files wait on the server until a Pocket window that has the conversation ope
 
 You can lend one Chrome tab to one conversation. The conversation can then read the page and click and type in it, as you would, until you take the tab back. This needs Pocket for Chrome 0.3.0 or later.
 
-**From Pocket.** While a paired browser is connected, a globe button sits beside the paperclip in the message box.
+**From Pocket.** While a paired browser is connected, a globe button sits beside the paperclip in the message box. While a reply is running it sits in the Working row, before Stop, so you can lend a tab or take one back without waiting for the reply to end.
 
 1. Choose the globe button. **Chrome tabs** lists that browser's open tabs by window. With two browsers paired, pick one at the top. Pocket's own tab and sites on your never-touch list show, but can't be chosen.
 2. Pick a tab, then choose **Let it use this tab**, or **Attach a copy** to put the page's text and a screenshot in the message box, unsent.

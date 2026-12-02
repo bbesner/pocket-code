@@ -49,7 +49,7 @@ const MSG = {
   noTabDevice: 'Pocket is not using that tab any more.',
   badSiteAsk: 'Choose a tab from the list first.',
   badTabHub: 'That is not a Chrome tab.',
-  noTab: 'No Chrome tab is lent to this conversation. Ask the user to lend you a tab: the globe button beside the paperclip in Pocket, or Let it use this tab in the Pocket button\'s popup in Chrome.',
+  noTab: 'No Chrome tab is lent to this conversation. Ask the user to lend you a tab: the globe button in Pocket\'s message box, or Let it use this tab in the Pocket button\'s popup in Chrome.',
   takenBack: 'The tab was taken back while the command ran.',
   noShot: 'Chrome sent no screenshot. Is the tab showing in its window?',
   unreach: 'That browser is not connected to Pocket right now. Open Chrome on that computer.',

@@ -4137,7 +4137,7 @@ function setComposer(working) {
     ${working ? `
       <div class="workrow"><span class="ember"></span><span id="work-label">Working</span>
         ${ctxRingHTML()}<button class="icon wbell ${chatMuted ? 'on' : ''}" id="muteb" aria-label="Toggle notifications for this conversation">${chatMuted ? IC.bellOff : IC.bell}</button>${Voice.muteButtonHTML('icon')}<button class="icon wbell conversation-side" id="side-open" hidden></button><button class="icon wbell conversation-branch" id="branch-open" hidden></button><button class="icon wbell conversation-handoff" id="handoff-open" hidden></button><button class="icon wbell conversation-project" id="project-open" hidden></button><button class="icon wbell conversation-task" id="task-open" hidden></button>
-        <button class="chip stopchip" id="stopb" aria-label="Stop">${IC.stop}Stop</button></div>`
+        <button class="chip stopchip" id="stopb" aria-label="Stop">${IC.stop}Stop</button></div><div class="attachrow" id="tabrow"></div>`
       : `<div class="toolbar" id="tbar"></div><div class="attachrow" id="attrow"></div>`}
     <div class="composer-entry">
     ${working && canSteer() && canQueue() ? '<div class="send-mode" role="group" aria-label="When to send"><button data-mode="steer" title="Steer now" aria-label="Steer now">Steer<span class="sm-x"> now</span></button><button data-mode="queue" title="After this reply" aria-label="After this reply">After <span class="sm-x">this </span>reply</button></div>' : ''}
@@ -4147,6 +4147,7 @@ function setComposer(working) {
   if (typeof paintChatProject === 'function') paintChatProject(); // the toolbar's chip, or the working row's folder button
   if (typeof paintChatTask === 'function') paintChatTask();
   SideChat.paintButton();
+  if (working && typeof ChromeTabs !== 'undefined') ChromeTabs.paint(); // the Chrome tab button and the tab in use stay in reach while a reply runs
   if (working) {
     $('#stopb').onclick = async () => {
       try { await api(`/session/${chatId}/stop`, { method: 'POST', body: '{}' }); }

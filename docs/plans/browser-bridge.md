@@ -104,7 +104,9 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
 ### What the owner sees
 
 - **In Pocket.** A globe button beside the paperclip, shown only while a paired browser is reachable (it polled Pocket in
-  the last 45 seconds). It opens **Chrome tabs**: the open tabs of that browser grouped by window, with Pocket's own tab
+  the last 45 seconds). While a reply is running the message box has no paperclip row, so the button sits in the Working
+  row before Stop and the in-use strip sits under that row (found in the owner's Allow test on 2026-12-02: a lent tab is
+  used during a reply, and neither control was there). It opens **Chrome tabs**: the open tabs of that browser grouped by window, with Pocket's own tab
   and never-touch sites listed but disabled with the reason. Two actions: **Attach a copy** (the page's text and a
   screenshot go into the message box, unsent, as B+'s Add to open conversation) and **Let it use this tab** (the
   conversation may read and click in that tab until it is taken back). The first time, the list needs Chrome's optional
