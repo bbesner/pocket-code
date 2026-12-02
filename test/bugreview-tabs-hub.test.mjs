@@ -1905,4 +1905,77 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
     await until(() => !localAttaches()[W2], 2000);
     assert.deepEqual(releases(), [{ attachId: W2, reason: 'closed' }]);
   });
+
+  // ---- hardening (after b1c1263): what Chrome could not do does not leave half a lend behind
+  // giveBack's first read of the attaches after the record was deleted (patternInUse) fails once.
+  const failGiveBackRead = id => addFault('local.get', args => args[0] === 'pocketAttaches' && !chrome.storage.local._data().pocketAttaches?.[id]);
+  it('a give-back that fails does not stop Pocket being told (single tab) or the agent browser\'s window closing', async () => {
+    await bootW({ attaches: { [A1]: rec(A1, 6, 'other.org', P6) }, extraOrigins: [P6] }); await nextPoll();
+    const f = failGiveBackRead(A1);
+    const r = await sendMsg({ type: 'takeBack', attachId: A1 });
+    assert.equal(f.hits, 1, 'the give-back was not made to fail');
+    assert.equal(r?.ok, true, JSON.stringify(r));
+    assert.equal(localAttaches()[A1], undefined);
+    assert.deepEqual(releases(), [{ attachId: A1, reason: 'owner' }]);
+    await sleep(30);
+    // An agent attach holds all sites, which giveBack never touches (background.js:395), so its give-back can fail only for a
+    // record with another pattern: this one stands in for that path.
+    await bootW({ attaches: { [W2]: wrec(W2, 'agent', { windowId: 70, pattern: P6 }) }, wins: [{ id: 70, incognito: true }], extraOrigins: [P6] }); await nextPoll();
+    const g = failGiveBackRead(W2);
+    await sendMsg({ type: 'takeBack', attachId: W2 });
+    assert.equal(g.hits, 1, 'the give-back was not made to fail');
+    assert.deepEqual(H.winRemoves, [70], 'the private window stayed open');
+    assert.deepEqual(releases(), [{ attachId: W2, reason: 'owner' }]);
+    assert.equal(localAttaches()[W2], undefined);
+  });
+  for (const step of ['read', 'write']) {
+    it(`agent browser: the attaches ${step} fails after Pocket accepted -> handed back (blocked), window closed, nothing recorded`, async () => {
+      await bootW(); winMap.delete(50); await nextPoll();
+      H.incognito = true;
+      const accepted = () => posts('/api/bridge/tab/attach').length > 0;
+      const f = step === 'read'
+        ? addFault('local.get', args => args[0] === 'pocketAttaches' && accepted())
+        : addFault('local.set', args => 'pocketAttaches' in (args[0] || {}) && accepted());
+      const al = allowingMsg({ kind: 'agent', pattern: ALLW, site: '' });
+      await sendMsg({ type: 'allowing', allowing: al });
+      const res = await sendMsg({ type: 'allowed', token: al.token });
+      await sleep(30);
+      assert.equal(f.hits, 1, `the ${step} was not made to fail`);
+      assert.equal(res?.value?.ok, false, JSON.stringify(res));
+      const id = lastServerAttach.id;
+      assert.deepEqual(releases(), [{ attachId: id, reason: 'blocked' }]);
+      assert.deepEqual(H.winRemoves, [2001], 'the private window stayed open');
+      assert.deepEqual(localAttaches(), {});
+      assert.equal(note()?.text, 'Chrome could not save it, so nothing was lent.');
+    });
+  }
+  it('open: taken back while the new tab loads -> not_attached, and the tab Pocket opened is closed', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }) } });
+    await cycle({ live: [W1], msgs: [{ type: 'do', id: 'tm_hard0000001', attach: { id: W1, mode: 'chrome', tabId: 5, site: '' }, action: 'open', args: { url: 'https://new.example.org/' }, own: [] }] }, 20);
+    assert.ok(await until(() => H.created.length === 1, 2000), 'no tab opened');
+    const id = [...tabsMap.values()].find(t => t.url === 'https://new.example.org/').id;
+    assert.equal(replyFor('tm_hard0000001'), undefined, 'answered before the tab settled');
+    await sendMsg({ type: 'takeBack', attachId: W1 });
+    const r = await until(() => replyFor('tm_hard0000001'), 4000);
+    assert.equal(r?.body.code, 'not_attached', JSON.stringify(r?.body));
+    assert.ok(!tabsMap.has(id), 'the tab Pocket opened was left behind');
+    assert.deepEqual(H.closedTabs, [id]);
+    assert.ok(tabsMap.has(5), 'the owner\'s tab was closed');
+  });
+  for (const action of ['open', 'go']) {
+    it(`${action}${action === 'go' ? ' with no tab in use' : ''}: recording the new tab fails -> failed, the tab is closed, the attach unchanged`, async () => {
+      await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: action === 'go' ? null : 5 }) } });
+      const before = structuredClone(localAttaches()[W1]);
+      const f = addFault('local.set', args => 'pocketAttaches' in (args[0] || {}) && H.created.length > 0);
+      const r = await wideDo(W1, action, { url: 'https://new.example.org/' });
+      assert.equal(f.hits, 1);
+      assert.equal(r.ok, false);
+      assert.equal(r.code, 'failed');
+      const made = H.created.length === 1 && [...H.closedTabs];
+      assert.equal(made.length, 1, 'the new tab was not closed');
+      assert.ok(!tabsMap.has(made[0]));
+      assert.ok(!(localAttaches()[W1].opened || []).includes(made[0]));
+      assert.deepEqual(localAttaches()[W1], before, 'the attach record changed');
+    });
+  }
 });
