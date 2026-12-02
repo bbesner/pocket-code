@@ -3,6 +3,15 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.142.1] — 2026-12-02 · build 260
+
+- **Inbox Watch reads replies again through Claude Code's Gmail connector.** Since about November 21 the connector's search has named one message of each thread, and for a thread with replies it is often an older one, usually your own sent mail. The watcher took that message for the thread's newest, saw it had read it, and skipped the thread, so a reply in a thread it already knew was never read or was found many hours late. The first email of a new thread was not affected, and neither was a watcher that reads through the Gmail API or Codex's Gmail app. Each check now also lists the threads with mail since the last check and reads their message ids, without the text. A message newer than the newest one the watcher has seen in its thread brings the thread in at that check.
+- **The first check after the update looks back three days** and brings in the replies that were missed (the 50 most recent threads at most, which is all the connector's search returns). Mail the watcher already read with another message is not judged a second time.
+- The same read gives back the labels the search stopped sending, so promotions and, with **What it reads** set to the inbox, an email you started yourself are left out again before their text is read.
+- **Cost.** A check with mail in the last hour makes one more read call, about half a cent at list price; the extra search rides in the call the check already made. A quiet hour costs what it did.
+- `monitor.log` says `follow-ups: N thread(s) had new mail the search did not name` when a check finds some. `follow_ups = false` under `[mail]` turns the read off.
+- Reported, with the cause, from a colleague's install.
+
 ## [1.142.0] — 2026-12-02 · build 260
 
 - **One set of words for Pocket for Chrome, in Chrome and in Pocket.** **Attach** is a one-time copy of a page, put into a conversation's message box, unsent. **Give control** lets a conversation work in a tab, in all of Chrome or in an agent browser, and **Take back control** ends it. **Blocked sites** and **View-only sites** are the block list and the look-only list. **Connected browsers** is the page in Settings that was Browser bridge, and a browser is connected, where it used to be paired. **Add a task** is the popup's quick note. How each of them works is unchanged; the buttons, the messages, `pocket-chrome`, its skill and the manual all use these words now, and a test fails if an old one comes back.

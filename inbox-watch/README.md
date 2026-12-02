@@ -48,6 +48,15 @@ memory is the archive and the story ledger, so a fresh process per call works as
 `before:`, two days late), because since 2026-10-27 the claude.ai connector answers the Unix-seconds form with nothing
 and no error; pages are read newest first and stop at the first with nothing unseen. A check that finds no threads at
 all while `newer_than:1d` does is a blind search: the third in a row fails the check so Pocket shows it (1.83.1).
+**Follow-ups (1.142.1).** Since about 2026-11-21 the claude.ai connector's `search_threads` names one message per thread
+whatever `view` it is asked for (`messageCount` 1, no labels, no date), often not the newest, so a reply in a known thread
+was skipped. Each check therefore also searches `newer_than:Nh` (the hours since the last check; the two searches share
+one call) and reads those threads with `get_thread` in `METADATA_ONLY` format, sixteen to a call: ids, labels and dates,
+no text. A message that is unseen and no older than the newest seen one of its thread makes the thread changed, and
+every message read is marked seen. The first such read reaches back three days and asks the engine's archive what was
+already read, so nothing is judged twice. A failed read fails the check. `follow_ups = false` turns it off. As measured
+on 2026-12-02 the connector's search returns at most 50 threads and no next-page token, so a check after a long gap on
+a busy mailbox sees the newest 50 threads only.
 Threads are read eight to a call; the fetch model (`mail.model`, Haiku by default)
 only makes the calls, and the watcher takes each tool's JSON from the stream, so no message is retyped or summarized.
 Fetch calls are kept in `judge_calls` as `fetch` / `search` and counted in the day's cost.
