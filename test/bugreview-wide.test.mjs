@@ -530,6 +530,15 @@ describe('hub contracts (#1-36)', () => {
     await assert.rejects(s5, e => e.status === 504 && e.code === 'timeout' && e.message === 'The browser did not answer in time.');
     assert.equal(h.reply('d', m5.id, { ok: true }), false, 'late reply after timeout ignored');
   });
+  test('mutation: a tab lent on its own leaves another conversation\'s all of Chrome alone, even on the same tab', () => {
+    const h = new H.TabHub();
+    const { attach: wide } = h.addAttach({ session: 'sw', device: 'd', mode: 'chrome', tabId: 2 });
+    const { attach: one, ended } = h.addAttach({ session: 's1', device: 'd', tabId: 2, site: 'b.com' });
+    assert.deepEqual(ended, [], 'nothing ended'); assert.equal(h.attachFor('sw').id, wide.id); assert.equal(h.attachFor('s1').id, one.id);
+    const { ended: e2 } = h.addAttach({ session: 's2', device: 'd', tabId: 2, site: 'b.com' });
+    assert.deepEqual(e2.map(a => a.id), [one.id], 'a second single lend of that tab replaces the first, and only it');
+    assert.equal(h.attachFor('sw').id, wide.id);
+  });
   test('#17-#21 attaches: add, replace, look up, release', async () => {
     let ms = 5000; const h = new H.TabHub({ now: () => ms });
     throwsWith(() => h.addAttach({ session: 's', device: 'd', mode: 'x', tabId: 1, site: 'a.com' }), 400, 'bad_mode', 'Lend one tab, all of Chrome, or an agent browser.');
@@ -1127,6 +1136,35 @@ describe('worker: take back, restarts, permission removal (#75-#83)', () => {
     assert.ok(w.calls.some(c => c[0] === 'permissions.remove' && (c[1][0].origins || []).includes('https://news.test/*')), 'single grant returned');
     assert.ok(!w.calls.some(c => c[0] === 'permissions.remove' && (c[1][0].origins || []).includes('<all_urls>')), '<all_urls> never removed');
   }));
+  test('mutation: take back gives the site back in the drop itself, before Pocket is told', () => withWorker('m1', {}, async w => {
+    await lendTab(w, 'sT', 3, 'news.test');
+    const id = Object.keys(L(w))[0];
+    let toldFirst = null;
+    w.faults['permissions.remove'] = a => { if (toldFirst === null && (a[0]?.origins || []).includes('https://news.test/*')) toldFirst = w.fetchLog.filter(f => f.path === '/api/bridge/tab/release').length; return false; };
+    await send(w, { type: 'takeBack', attachId: id }); await settle(100);
+    delete w.faults['permissions.remove'];
+    assert.equal(toldFirst, 0, 'the give-back is part of the take-back, not left to the next poll\'s sweep');
+    assert.equal(w.perms.has('https://news.test/*'), false);
+  }));
+  test('mutation: the agent-window sweep never closes an ordinary window, and forgets a note that names one', () => withWorker('m2', {}, async w => {
+    const ordinary = [...w.windows.values()].find(x => !x.incognito);
+    w.session.pocketAgentWins = { [ordinary.id]: Date.now() };
+    await kick(w); await kick(w);
+    assert.equal(w.windows.has(ordinary.id), true, 'the owner\'s window is still open');
+    assert.ok(!w.calls.some(c => c[0] === 'windows.remove'), 'no window was closed');
+    assert.deepEqual(w.session.pocketAgentWins || {}, {});
+  }));
+  test('mutation: a command the worker cannot even start is answered failed, not left to time out', () => withWorker('m3', {}, async w => {
+    await lendChrome(w);
+    w.faults['local.get'] = a => JSON.stringify(a[0] ?? null).includes('pocketAttaches');
+    const o = await outcome(cmd(w, 's1', 'read', {}, 2000));
+    delete w.faults['local.get'];
+    // The worker waits five seconds before it asks Pocket again after a failed check. Let it get back to asking before this
+    // test ends: a stopped worker still sitting in that wait would wake up in a later test's Chrome.
+    const back = await until(() => w.pollsPending > 0, 8000);
+    assert.equal(o.ok, false); assert.equal(o.code, 'failed', `answered, not ${o.code}`); assert.match(o.message, /injected local\.get failure/);
+    assert.equal(back, true, 'and the worker goes back to asking Pocket');
+  }));
   test('#77 takeAll / keyboard command take-back drop every lend', () => withWorker('t2', {}, async w => {
     await lendChrome(w, 's1'); await lendAgent(w, 's2');
     await send(w, { type: 'takeAll' }); await settle(120);
@@ -1460,6 +1498,18 @@ describe('server routes (#51-#66) and CLI', () => {
     const pr = await own(S, 'POST', '/api/bridge/devices', { name: 'Laptop Two' });
     const r = await own(S, 'POST', '/api/chrome/ask', { session: S.session, device: pr.body.device.id, kind: 'list' });
     assert.deepEqual([r.status, r.body.code, r.body.error], [503, 'unreachable', 'Laptop Two is not connected to Pocket right now. Open Chrome on that computer.']);
+  });
+  test('mutation: one paired browser can neither release nor read what another one lent', async () => {
+    const pr = await own(S, 'POST', '/api/bridge/devices', { name: 'Laptop Three' });
+    assert.equal(pr.status, 201); const other = pr.body.token; assert.ok(other);
+    const at = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 9, site: 'example.com', title: 'T' });
+    assert.equal(at.status, 200); const id = at.body.attach.id;
+    const rel = await http(S, 'POST', '/api/bridge/tab/release', { bearer: other, body: { attachId: id, reason: 'owner' } });
+    assert.deepEqual(rel.body, { ok: true, released: false });
+    assert.equal((await own(S, 'GET', `/api/chrome/state?session=${S.session}`)).body.attach?.id, id, 'still lent');
+    assert.equal((await http(S, 'GET', `/api/bridge/tab/${id}`, { bearer: other })).status, 404, 'and not readable by the other browser');
+    assert.equal((await dev(S, 'GET', `/api/bridge/tab/${id}`)).status, 200);
+    assert.deepEqual((await dev(S, 'POST', '/api/bridge/tab/release', { attachId: id, reason: 'owner' })).body, { ok: true, released: true });
   });
   test('single-tab lend through the device route, then the agent route contracts (#55, #64)', async () => {
     const at = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 7, site: 'Example.com', title: 'TITLE-XYZ' });

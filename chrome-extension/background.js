@@ -122,7 +122,10 @@ async function pollLoop() {
           continue;
         }
         const msgs = Array.isArray(res.data.msgs) ? res.data.msgs : [];
-        await serial(() => syncLive(pocket, res.data.live || [], asked));
+        // A failed match (a storage read or write) must not lose this answer's messages: a command in it would go
+        // unanswered and Pocket would wait out its time. They are handled, then the loop waits before it asks again.
+        let unmatched = false;
+        await serial(() => syncLive(pocket, res.data.live || [], asked)).catch(() => { unmatched = true; });
         // Asks: keep only those Pocket still lists as open (a Pocket restart or a lost cancel ends one silently), and skip an
         // ask cancelled in this same answer, so it never marks the toolbar button or brings Chrome forward.
         const open = Array.isArray(res.data.requests) ? new Set(res.data.requests) : null;
@@ -132,6 +135,7 @@ async function pollLoop() {
           if (msg?.type === 'ask' && (cancelled.has(msg.request?.id) || (open && !open.has(msg.request?.id)))) continue;
           handleMsg(pocket, msg).catch(() => {});
         }
+        if (unmatched) await wait(RETRY_MS);
       } catch {
         await wait(RETRY_MS); // a storage write failed: try again shortly rather than stop until the alarm
       }

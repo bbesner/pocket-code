@@ -318,6 +318,8 @@ it, and so does a click that opens a new tab.
   one that no attach owns: a close Chrome refused, or a start that was interrupted before the attach was recorded.
 - A take-back tells Pocket and closes the window even when Chrome cannot save the change in the extension; the next
   poll, where Pocket no longer lists the attach, saves it. A command the worker cannot finish is still answered.
+- When the match against Pocket's list fails (a storage read or write), the messages in that answer are still
+  handled, so a command in it is answered; the worker then waits five seconds before it asks again.
 - A tab lent on its own to another conversation is that conversation's: a session with all of Chrome neither lists
   nor uses it. Commands for one session run one at a time.
 - `back` uses the page's own history: Chrome's Back button skips pages the user never touched, which is every page a

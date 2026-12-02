@@ -249,6 +249,13 @@ not record (DIV-2), a tab left open by a failed or interrupted `open` (DIV-4, DI
 change, a wide command left unanswered after a failed save, an agent window left open by a refused close (DIV-1) or by a
 worker stopped while Pocket was being asked, and a failed screenshot logged as done (DIV-7).
 
+Mutation pass (Opus, 12 single-line bugs planted one at a time): 8 caught. The four misses each got a test, and each
+test fails with its bug planted: the give-back inside a take-back, the agent-window sweep closing only private windows,
+a command whose handler throws still being answered, a single lent tab leaving another conversation's all of Chrome
+alone, and one paired browser being unable to release or read what another lent. Writing the third found a ninth
+fault, fixed with it: when the worker could not read its storage while matching Pocket's list, it dropped that poll's
+messages, so a command in it was never answered and Pocket waited out its 30 seconds.
+
 | Finding | Ruling | Reason |
 |---|---|---|
 | A browser being removed gets the release in its waiting poll, not an empty answer | Not a fault | The spec was wrong. `release()` queues the message and the waiting poll takes it, so the browser drops what it lent at once instead of at its next poll. |
