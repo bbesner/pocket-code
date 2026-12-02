@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.140.1
+checked: 1.141.0
 sources: chat-assignments.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
