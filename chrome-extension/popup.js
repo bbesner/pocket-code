@@ -1,9 +1,10 @@
-// The toolbar popup: Pocket's status, (0.3.0) lending this tab to a conversation, Send this page (or add it to the
+// The toolbar popup: Pocket's status, (0.4.0) all of Chrome or an agent browser lent to a conversation, (0.3.0) lending
+// this tab to a conversation, Send this page (or add it to the
 // conversation open in Pocket), and a quick note that becomes a task. Every link into Pocket, and every start card, opens where Pocket already is (the installed
 // app's window first). The popup reads the status fresh each time it opens; the badge follows on its own
 // (background.js draws it from the copy this read leaves in session storage).
 import { getPocket, getInclude, setInclude, fetchStatus, peekStatus, sendToPocket, attachToConversation, conversationTitle, openInPocket, openConversation, statusModel, noteAsTask, pageOf, pocketUrl, problemText, call } from './lib/pocket.js';
-import { ATTACH_KEY, ASKS_KEY, MOVED_KEY, TAB_NOTE_KEY, BLOCK_WORDS, hostOf, sitePattern, blockedFor, attachOfTab, getNever, sessionGet } from './lib/tabs.js';
+import { ATTACH_KEY, ASKS_KEY, MOVED_KEY, TAB_NOTE_KEY, BLOCK_WORDS, LOOK_WORDS, ALL, hostOf, sitePattern, blockedFor, onSiteList, attachOfTab, wideAttaches, getNever, getLook, sessionGet } from './lib/tabs.js';
 import { capturePage, missedAfter, missedNote } from './lib/capture.js';
 import { el, icon } from './lib/dom.js';
 
@@ -193,12 +194,23 @@ async function attachPage() {
 // own site, paused, and no conversation open. Allowing asks Chrome for this tab's site (or for `tabs`) as the very first
 // thing the click does; Chrome may close this popup while its prompt shows, so the worker is told first and finishes it.
 const T = { attach: null, detail: null, ask: null, moved: null, note: null, never: [], waiting: false };
+// 0.4.0, on every tab: all of Chrome and the agent browser. list: the wide attaches, each with what Pocket says of it
+// (detail); ask: a conversation asking for one; look: the look-only list; incognito: may this extension use private windows.
+const W = { list: [], ask: null, look: [], incognito: false };
+const isWideKind = kind => kind === 'chrome' || kind === 'agent';
 
 async function lookTab() {
   const id = S.tab?.id;
   T.attach = Number.isInteger(id) ? await attachOfTab(id) : null;
   const asks = Object.values(await sessionGet(ASKS_KEY)).sort((a, b) => b.at - a.at);
   T.ask = asks.find(r => r.tabId === id) || asks.find(r => r.kind === 'list') || null;
+  W.ask = asks.find(r => isWideKind(r.kind)) || null;
+  W.look = await getLook();
+  W.incognito = await Promise.resolve(chrome.extension?.isAllowedIncognitoAccess?.()).then(Boolean, () => false);
+  W.list = await Promise.all((await wideAttaches()).sort((a, b) => a.since - b.since).map(async a => {
+    const res = S.pocket ? await call(S.pocket, '/api/bridge/tab/' + encodeURIComponent(a.id)) : null;
+    return { ...a, detail: res?.ok ? res.data : null };
+  }));
   T.moved = Number.isInteger(id) ? (await sessionGet(MOVED_KEY))[id] || null : null;
   const note = await sessionGet(TAB_NOTE_KEY);
   T.note = note?.at && Date.now() - note.at < 60_000 && (note.tabId === null || note.tabId === id) ? note : null;
@@ -209,7 +221,7 @@ async function lookTab() {
     T.detail = res.ok ? res.data : null;
   }
   // The worker waits to hear this popup opened for its ask, to tell Pocket the ask is on screen.
-  const ids = asks.filter(r => r.tabId === id || r.markTab === id).map(r => r.id);
+  const ids = asks.filter(r => r.tabId === id || r.markTab === id || isWideKind(r.kind)).map(r => r.id);
   if (ids.length) chrome.runtime.sendMessage({ type: 'popupOpened', requestIds: ids }).catch(() => {});
 }
 
@@ -217,8 +229,10 @@ const blockOf = () => (S.tab && S.pocket ? blockedFor(S.tab.url, { pocketBase: S
 
 function allow(kind, extra = {}) {
   const token = crypto.randomUUID();
-  const pattern = kind === 'list' ? '' : sitePattern(S.tab.url);
-  const allowing = { kind, token, tabId: kind === 'list' ? null : S.tab.id, site: kind === 'list' ? '' : hostOf(S.tab.url), pattern, ...extra };
+  const wide = isWideKind(kind), one = !wide && kind !== 'list';
+  const pattern = wide ? ALL : one ? sitePattern(S.tab.url) : '';
+  // All of Chrome starts on this tab when it can; the agent browser starts in its own window.
+  const allowing = { kind, token, tabId: one || (kind === 'chrome' && S.tab && !S.tab.incognito) ? S.tab.id : null, site: one ? hostOf(S.tab.url) : '', pattern, ...extra };
   const noted = chrome.runtime.sendMessage({ type: 'allowing', allowing }).catch(() => {});
   // The first thing the click does: Chrome drops the click's permission to ask after an await.
   const asked = kind === 'list' ? chrome.permissions.request({ permissions: ['tabs'] }) : chrome.permissions.request({ origins: [pattern] });
@@ -230,12 +244,13 @@ function allow(kind, extra = {}) {
       await chrome.runtime.sendMessage({ type: 'declined', requestId: extra.requestId || null }).catch(() => {});
       T.waiting = false; await lookTab();
       T.note = { text: kind === 'list' ? 'Not allowed. Pocket still can’t list your tabs.' : 'Not allowed in Chrome, so nothing was lent.', tone: 'err' };
+      if (wide) T.note.wide = true;
       return renderTab();
     }
     await chrome.runtime.sendMessage({ type: 'allowed', token }).catch(() => {});
     T.waiting = false; await lookTab(); renderTab();
   }, async err => {
-    T.waiting = false; T.note = { text: 'Chrome could not ask: ' + (err?.message || err), tone: 'err' }; renderTab();
+    T.waiting = false; T.note = { text: 'Chrome could not ask: ' + (err?.message || err), tone: 'err', wide }; renderTab();
   });
 }
 
@@ -255,7 +270,70 @@ const head = (title, ...acts) => el('div', { class: 'block-head' }, el('h2', {},
 const help = (...kids) => el('p', { class: 'help' }, ...kids);
 const b = text => el('b', {}, text);
 
+// ---- All of Chrome and the agent browser (0.4.0), on every tab ----
+// What is in use (and the way to end it), a conversation asking for one, and the offer for the conversation open in
+// Pocket. Chrome's all-sites permission is asked for by the click itself, the first time only.
+const WIDE = {
+  chrome: { ask: 'asks to use all of Chrome', name: 'All of Chrome', go: 'Let it use all of Chrome', using: 'Pocket is using Chrome', stop: 'Take it back',
+    what: 'It can read, click and type in every tab of your ordinary windows, and open new ones, until you take it back or finish the conversation. Never your block list.' },
+  agent: { ask: 'asks for an agent browser', name: 'Agent browser', go: 'Start an agent browser', using: 'Agent browser', stop: 'Close it',
+    what: 'A private window on this computer with none of your logins, for the conversation to work in. It closes when you take it back or finish the conversation.' },
+};
+const openChromeSettings = () => chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id }).catch(() => {});
+async function takeWide(a) {
+  await chrome.runtime.sendMessage({ type: 'takeBack', attachId: a.id }).catch(() => {});
+  await lookTab(); renderTab();
+}
+
+function renderWide() {
+  const box = $('#wide');
+  const ok = Boolean(S.result?.ok);
+  box.hidden = !ok;
+  if (box.hidden) return;
+  const paused = Boolean(S.result.data.paused);
+  const kids = [];
+  const primary = (text, onclick) => el('button', { class: 'primary', type: 'button', onclick, disabled: T.waiting ? true : null }, text);
+  const chip = (text, onclick) => el('button', { class: 'chip', type: 'button', onclick, disabled: T.waiting ? true : null }, text);
+  const needIncognito = () => [help('The agent browser is a private window. Switch on ', b('Allow in Incognito'), ' for Pocket for Chrome once in Chrome’s settings, then come back.'),
+    el('div', { class: 'acts-row' }, el('button', { class: 'chip', type: 'button', onclick: openChromeSettings }, 'Open Chrome’s settings'))];
+  for (const a of W.list) {
+    const w = WIDE[a.mode], d = a.detail?.attach, title = a.detail?.conversation?.title || a.conversation || 'A conversation';
+    kids.push(head(w.using, el('button', { class: 'chip', type: 'button', onclick: () => takeWide(a) }, w.stop)),
+      el('p', { class: 'who-line' }, el('span', { class: 'mark on', 'aria-hidden': 'true' }), link('/#/chat/' + encodeURIComponent(a.session), '', title)),
+      el('p', { class: 'facts' }, ['since ' + whenOf(d?.since || a.since), d ? `${d.actions} action${d.actions === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')));
+    for (const l of (a.detail?.log || []).slice(-4)) kids.push(el('p', { class: 'last' }, [whenOf(l.at), l.did, l.site].filter(Boolean).join(' · ')));
+    if (a.mode === 'chrome' && S.tab) {
+      const blocked = blockedFor(S.tab.url || '', { pocketBase: S.pocket.base, never: T.never, wide: true });
+      if (S.tab.incognito) kids.push(help('This is a private window of yours, which Pocket can’t use.'));
+      else if (blocked === 'never') kids.push(help('This page is on your block list, so Pocket can’t use it.'));
+      else if (!blocked && onSiteList(S.tab.url, W.look)) kids.push(help(LOOK_WORDS));
+    }
+  }
+  const has = mode => W.list.some(a => a.mode === mode);
+  if (T.waiting && isWideKind(T.waiting.kind)) {
+    kids.push(head(WIDE[T.waiting.kind].name), el('div', { class: 'acts-row' }, primary(WIDE[T.waiting.kind].go), el('span', { class: 'line-state' }, 'Allow it in Chrome’s prompt…')));
+  } else if (W.ask) {
+    const r = W.ask, w = WIDE[r.kind], who = r.conversation || 'A conversation';
+    kids.push(head(`${who} ${w.ask}`), help(w.what));
+    if (r.kind === 'agent' && !W.incognito) kids.push(...needIncognito(), el('div', { class: 'acts-row' }, chip('Not now', () => notNow(r.id))));
+    else kids.push(el('div', { class: 'acts-row' }, primary(w.go, () => allow(r.kind, { requestId: r.id, session: r.session, conversation: r.conversation })), chip('Not now', () => notNow(r.id))));
+  } else if (S.chat && !paused) {
+    const offer = mode => {
+      const w = WIDE[mode];
+      kids.push(head(w.name), help('For ', b(S.chat.title), ', the conversation open in Pocket. ', w.what));
+      if (mode === 'agent' && !W.incognito) kids.push(...needIncognito());
+      else kids.push(el('div', { class: 'acts-row' }, chip(w.go, () => allow(mode, { session: S.chat.session, conversation: S.chat.title }))));
+    };
+    if (!has('chrome')) offer('chrome');
+    if (!has('agent')) offer('agent');
+  }
+  if (T.note && !T.waiting && T.note.wide) kids.push(el('p', { class: 'line-state' + (T.note.tone === 'ok' ? ' ok' : ' err'), role: 'status' }, T.note.text));
+  box.hidden = !kids.length;
+  box.replaceChildren(...kids);
+}
+
 function renderTab() {
+  renderWide();
   const box = $('#tab');
   const ok = Boolean(S.result?.ok);
   box.hidden = !ok || !S.tab;
@@ -264,7 +342,9 @@ function renderTab() {
   const kids = [];
   const primary = (text, onclick) => el('button', { class: 'primary', type: 'button', onclick, disabled: T.waiting ? true : null }, text);
   const chip = (text, onclick) => el('button', { class: 'chip', type: 'button', onclick }, text);
-  if (T.waiting) {
+  if (T.waiting && isWideKind(T.waiting.kind)) {
+    box.hidden = true; return;
+  } else if (T.waiting) {
     kids.push(head(T.waiting.kind === 'list' ? 'Your tab list' : 'Use this tab'), ...(T.waiting.kind === 'list' ? [] : [pageLine()]),
       el('div', { class: 'acts-row' }, primary(T.waiting.kind === 'copy' ? 'Attach a copy' : T.waiting.kind === 'list' ? 'Allow' : 'Let it use this tab'),
         el('span', { class: 'line-state' }, T.waiting.kind === 'list' ? 'Allow it in Chrome’s prompt…' : `Allow ${T.waiting.site} in Chrome’s prompt…`)));
@@ -298,12 +378,12 @@ function renderTab() {
     if (blocked) kids.push(help(`This tab left ${m.site}, so ${who} can’t use it here.`));
     else kids.push(help(`This tab left ${m.site}, so ${who} can’t use it here. Let it use this site too, or take it back.`),
       el('div', { class: 'acts-row' }, primary('Let it use this tab', () => allow('use', { session: m.session, conversation: m.conversation }))));
-  } else if (blocked === 'page') {
-    box.hidden = true; return;
+  } else if (blocked === 'page' || W.list.some(a => a.mode === 'chrome')) {
+    box.hidden = true; return; // all of Chrome is lent: this tab needs no offer of its own
   } else if (blocked === 'own') {
     kids.push(head('Use this tab'), help(BLOCK_WORDS.own));
   } else if (blocked === 'never') {
-    kids.push(head('Use this tab'), pageLine(), help(`Pocket can’t use this tab. ${site} is on your never-touch list, which you can change in `, el('a', { href: '#', onclick: e => { e.preventDefault(); openOptions(); } }, 'Options'), '.'));
+    kids.push(head('Use this tab'), pageLine(), help('Pocket can’t use this tab. This page is on your block list, which you can change in ', el('a', { href: '#', onclick: e => { e.preventDefault(); openOptions(); } }, 'Options'), '.'));
   } else if (paused) {
     kids.push(head('Use this tab'), pageLine(), help('Pocket is paused. Resume it in Pocket before a conversation can use a tab.'));
   } else if (S.chat) {
@@ -315,7 +395,7 @@ function renderTab() {
   } else {
     box.hidden = true; return;
   }
-  if (T.note && !T.waiting) kids.push(el('p', { class: 'line-state' + (T.note.tone === 'ok' ? ' ok' : ' err'), role: 'status' }, T.note.text));
+  if (T.note && !T.waiting && !T.note.wide) kids.push(el('p', { class: 'line-state' + (T.note.tone === 'ok' ? ' ok' : ' err'), role: 'status' }, T.note.text));
   box.replaceChildren(...kids);
 }
 
@@ -376,7 +456,7 @@ async function load({ quiet = false } = {}) {
   S.result = await fetchStatus({ force: true });
   render();
   if (S.result?.ok) { await lookTab(); renderTab(); }
-  if (S.result?.ok && S.page) { await lookChat(); renderTab(); renderSend(); }
+  if (S.result?.ok) { await lookChat(); renderTab(); renderSend(); } // on any tab: all of Chrome and the agent browser need no web page
 }
 
 $('#home').addEventListener('click', e => goPocket(e, '/'));

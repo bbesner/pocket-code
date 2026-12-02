@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Pocket for Chrome",
-  "version": "0.3.1",
-  "description": "Your own Pocket Code in the toolbar: what is waiting for you, Send to Pocket for the page you are on or a quick note, and a tab you lend to a conversation.",
+  "version": "0.4.0",
+  "description": "Your own Pocket Code in the toolbar: what is waiting for you, Send to Pocket for the page you are on or a quick note, and a tab, all of Chrome or an agent browser you lend to a conversation.",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/16.png",
@@ -23,7 +23,8 @@
   "optional_host_permissions": [
     "https://*/*",
     "http://localhost/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js",
@@ -40,5 +41,13 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
+  },
+  "commands": {
+    "take-back": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Take Chrome back from Pocket"
+    }
   }
 }

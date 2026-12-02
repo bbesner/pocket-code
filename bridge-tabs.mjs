@@ -1,10 +1,13 @@
-// Slice C of the browser bridge (docs/plans/browser-bridge.md, "Slice C: per-tab attach"): what Pocket keeps, in memory
-// only, while a paired browser lends a conversation one of its tabs.
+// Slices C and D of the browser bridge (docs/plans/browser-bridge.md): what Pocket keeps, in memory only, while a paired
+// browser lends a conversation one of its tabs (mode 'tab'), all of Chrome ('chrome'), or a private window the extension
+// opened for it ('agent', the agent browser).
 //
 //   - a message queue per browser, which the extension's service worker long-polls (GET /api/bridge/poll);
 //   - messages that wait for the browser's answer (a command, the tab list), each with a deadline;
 //   - attaches: one tab of one browser lent to one conversation, until it is taken back, the tab closes or leaves its site,
-//     the browser is removed, the bridge is turned off, or Pocket restarts (nothing here is written to disk);
+//     the browser is removed, the bridge is turned off, or Pocket restarts (nothing here is written to disk). A whole-Chrome
+//     or agent-browser attach is the same record with a mode: its tab and site are the ones in use now, and change;
+//   - what each attach did (verbs and site names, never page text), kept for a day after it ends so the owner can read it;
 //   - asks: the owner asked from Pocket for a tab, a copy of a tab or the tab list, and Chrome's prompt on that computer
 //     answers it;
 //   - sliding-window allowances.
@@ -23,9 +26,14 @@ export const TABS = Object.freeze({
   cmdMax: 240, cmdWindowMs: 10 * 60_000, // commands per conversation
   askMax: 60, askWindowMs: 10 * 60_000,  // owner asks, all browsers together
 });
-export const KINDS = Object.freeze(['use', 'copy', 'list']);
-export const ACTIONS = Object.freeze(['status', 'read', 'click', 'type', 'screenshot']);
-export const RELEASE_REASONS = Object.freeze(['owner', 'agent', 'closed', 'moved', 'restart', 'blocked', 'replaced', 'removed', 'bridge_off', 'paused']);
+export const KINDS = Object.freeze(['use', 'copy', 'list', 'chrome', 'agent']);
+export const MODES = Object.freeze(['tab', 'chrome', 'agent']);
+export const WIDE_ACTIONS = Object.freeze(['tabs', 'open', 'go', 'switch', 'back', 'close']); // not for a single lent tab
+export const ACTIONS = Object.freeze(['status', 'read', 'click', 'type', 'screenshot', ...WIDE_ACTIONS]);
+export const RELEASE_REASONS = Object.freeze(['owner', 'agent', 'closed', 'moved', 'restart', 'blocked', 'replaced', 'removed', 'bridge_off', 'paused', 'completed']);
+export const LOG_MAX = 100;            // actions kept per attach
+export const PAST_MAX = 30;            // ended attaches kept, newest first out
+export const PAST_MS = 24 * 3600_000;
 export const TAB_ID_MAX = 2 ** 31 - 1;
 
 const newId = prefix => prefix + randomBytes(6).toString('hex');
@@ -78,13 +86,34 @@ export function readCommand(body) {
     args.value = b.value;
     if (b.enter === true) args.enter = true;
   }
+  if (action === 'open' || action === 'go') args.url = readAddress(b.url);
+  if (action === 'switch' || (action === 'close' && b.tab !== undefined && b.tab !== null)) {
+    const n = Number(b.tab);
+    if (!isTabId(n)) throw fail('Say which tab: its number from pocket-chrome tabs.', 400, 'bad_tab');
+    args.tab = n;
+  }
   return { action, args };
 }
+
+// An address the agent asked to open: http or https only, no user name or password in it. "example.com" means https.
+export function readAddress(v) {
+  const raw = typeof v === 'string' ? v.trim() : '';
+  if (!raw) throw fail('Give the address to open, like https://example.com/page.', 400, 'no_url');
+  if (raw.length > 2000) throw fail('That address is longer than 2,000 characters.', 400, 'bad_url');
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[^/]*:\d+(\/|$)/.test(raw) ? raw : 'https://' + raw); } catch { throw fail('That is not a web address.', 400, 'bad_url'); }
+  if (!/^https?:$/.test(u.protocol)) throw fail('Only http and https addresses can be opened.', 400, 'bad_url');
+  if (u.username || u.password) throw fail('An address with a user name or password in it can’t be opened.', 400, 'bad_url');
+  if (!cleanSite(u.hostname)) throw fail('That is not a web address.', 400, 'bad_url');
+  return u.href;
+}
+const hostOfAddress = v => { try { return new URL(v).hostname.toLowerCase(); } catch { return ''; } };
 
 // The words for a command, for the attach's "Last:" line and the popup. Never the typed value.
 export function commandWords(action, args = {}) {
   const which = args.ref ? `control ${args.ref}` : args.text ? `“${String(args.text).slice(0, 60)}”` : '';
-  return { status: 'checked the tab', read: 'read the page', click: `clicked ${which}`, type: `typed into ${which}${args.enter ? ' and pressed Enter' : ''}`, screenshot: 'took a screenshot' }[action] || action;
+  return { status: 'checked the tab', read: 'read the page', click: `clicked ${which}`, type: `typed into ${which}${args.enter ? ' and pressed Enter' : ''}`, screenshot: 'took a screenshot',
+    tabs: 'listed the open tabs', open: `opened ${hostOfAddress(args.url) || 'a page'} in a new tab`, go: `went to ${hostOfAddress(args.url) || 'a page'}`, switch: 'switched to another tab', back: 'went back a page', close: 'closed a tab' }[action] || action;
 }
 
 // ---- the hub ----
@@ -97,6 +126,8 @@ export class TabHub {
     this.pending = new Map();   // message id -> { device, resolve, reject, timer }
     this.attaches = new Map();  // attach id -> attach
     this.requests = new Map();  // request id -> request
+    this.past = new Map();
+    this.exts = new Map();     // device id -> { version, wide, incognito }: what its extension last said of itself on the poll      // conversation -> its last ended attach, with what it did
     this.windows = new Map();   // allowance key -> [times]
   }
 
@@ -170,15 +201,28 @@ export class TabHub {
   attachesOf(deviceId) { return [...this.attaches.values()].filter(a => a.device === deviceId); }
   attach(id) { return ATTACH_ID_RE.test(String(id)) ? this.attaches.get(id) || null : null; }
 
-  // Lends tab `tabId` of browser `device` to `session`. Any other attach of that conversation, and any other attach of that
-  // tab, ends first (reason 'replaced'); the answer lists them so the caller can tell the browser and the audit.
-  addAttach({ session, device, deviceName = '', tabId, site, title }) {
-    if (!isTabId(tabId)) throw fail('That is not a Chrome tab.', 400, 'bad_tab');
+  // Lends tab `tabId` of browser `device` to `session` (mode 'tab'), or all of that browser ('chrome'), or the private
+  // window the extension opened ('agent'). Any other attach of that conversation ends first, and so does any other attach
+  // of that tab (one tab, one conversation) or, for the two wide modes, the browser's other attach of the same mode (one
+  // whole-Chrome session and one agent browser per browser). They end with reason 'replaced'; the answer lists them so
+  // the caller can tell the browser and the audit. A wide attach may start with no tab in use (tabId null, site '').
+  addAttach({ session, device, deviceName = '', mode = 'tab', tabId, site, title }) {
+    if (!MODES.includes(mode)) throw fail('Lend one tab, all of Chrome, or an agent browser.', 400, 'bad_mode');
+    const wide = mode !== 'tab';
     const s = cleanSite(site);
-    if (!s) throw fail('Only a web page (http or https) can be lent to Pocket.', 400, 'bad_site');
+    if (wide) {
+      if (tabId !== null && tabId !== undefined && !isTabId(tabId)) throw fail('That is not a Chrome tab.', 400, 'bad_tab');
+      if (mode === 'agent' && !isTabId(tabId)) throw fail('The agent browser did not open.', 400, 'bad_tab');
+    } else {
+      if (!isTabId(tabId)) throw fail('That is not a Chrome tab.', 400, 'bad_tab');
+      if (!s) throw fail('Only a web page (http or https) can be lent to Pocket.', 400, 'bad_site');
+    }
     const ended = [];
-    for (const a of [...this.attaches.values()]) if (a.session === session || (a.device === device && a.tabId === tabId)) ended.push(this.release(a.id, 'replaced'));
-    const a = { id: newId('ta_'), session, device, deviceName: cleanTitle(deviceName).slice(0, 80), tabId, site: s, title: cleanTitle(title), since: this.now(), actions: 0, last: '' };
+    for (const a of [...this.attaches.values()]) {
+      if (a.session === session || (a.device === device && (wide ? a.mode === mode : a.mode === 'tab' && a.tabId === tabId))) ended.push(this.release(a.id, 'replaced'));
+    }
+    const a = { id: newId('ta_'), session, device, deviceName: cleanTitle(deviceName).slice(0, 80), mode, tabId: isTabId(tabId) ? tabId : null, site: s,
+      title: s || !wide ? cleanTitle(title) : '', since: this.now(), actions: 0, last: '', log: [] };
     this.attaches.set(a.id, a);
     return { attach: a, ended };
   }
@@ -188,12 +232,48 @@ export class TabHub {
     if (!a) return null;
     this.attaches.delete(id);
     this.push(a.device, { type: 'release', attachId: a.id, reason });
+    this.past.delete(a.session); // newest last
+    this.past.set(a.session, { ...attachView(a), log: a.log, endedAt: this.now(), reason });
+    while (this.past.size > PAST_MAX) this.past.delete(this.past.keys().next().value);
     return { ...a, reason };
   }
 
-  noteCommand(id, words) {
+  // The wide attaches end (Pause all): whole Chrome and the agent browser are handed back, a single lent tab only waits.
+  // What a browser's extension says of itself on each poll. An older one says nothing: it lends single tabs only.
+  noteExt(device, version, incognito) {
+    this.exts.set(device, { version: String(version || '').slice(0, 20), wide: wideVersion(version), incognito: incognito === '1' || incognito === true });
+  }
+  ext(device) { return this.exts.get(device) || { version: '', wide: false, incognito: false }; }
+
+  releaseWide(reason = 'paused') {
+    return [...this.attaches.values()].filter(a => a.mode !== 'tab').map(a => this.release(a.id, reason));
+  }
+
+  // One thing the conversation did: the verb's words and the site it was on. Never an address, a title or page text.
+  noteCommand(id, words, site = '') {
     const a = this.attaches.get(id);
-    if (a) { a.actions += 1; a.last = String(words || '').slice(0, 120); }
+    if (!a) return;
+    a.actions += 1;
+    a.last = String(words || '').slice(0, 120);
+    a.log.push({ at: this.now(), did: a.last, site: cleanSite(site) });
+    if (a.log.length > LOG_MAX) a.log.splice(0, a.log.length - LOG_MAX);
+  }
+
+  // The tab a wide attach is using now, as the browser reported it with a command's answer.
+  noteTab(id, tab) {
+    const a = this.attaches.get(id);
+    if (!a || a.mode === 'tab' || !tab || typeof tab !== 'object') return;
+    a.tabId = isTabId(tab.tabId) ? tab.tabId : null;
+    a.site = a.tabId === null ? '' : cleanSite(tab.site);
+    a.title = a.site ? cleanTitle(tab.title) : '';
+  }
+
+  // What the conversation's attach did, and (when none is lent now) what its last one did, for the owner to read.
+  activity(session) {
+    const a = this.attachFor(session);
+    let last = this.past.get(session) || null;
+    if (last && this.now() - last.endedAt > PAST_MS) { this.past.delete(session); last = null; }
+    return { attach: a ? attachView(a) : null, log: a ? a.log.slice() : [], last: a ? null : last };
   }
 
   // ---- asks ----
@@ -210,10 +290,11 @@ export class TabHub {
   // An ask from the owner in Pocket. An earlier open ask of the same conversation is cancelled. The browser is told at once.
   addRequest({ session, conversation = '', device, deviceName = '', kind, tabId = null, site = '', title = '' }) {
     if (!KINDS.includes(kind)) throw fail('Ask for a tab to use, a copy of a tab, or the tab list.', 400, 'bad_kind');
-    if (kind !== 'list' && !isTabId(tabId)) throw fail('Choose a tab first.', 400, 'bad_tab');
+    const oneTab = kind === 'use' || kind === 'copy'; // the others name no tab: the tab list, all of Chrome, an agent browser
+    if (oneTab && !isTabId(tabId)) throw fail('Choose a tab first.', 400, 'bad_tab');
     for (const r of this.requests.values()) if (r.session === session && isOpen(r)) this.endRequest(r.id, 'cancelled');
-    const r = { id: newId('tr_'), session, device, deviceName: cleanTitle(deviceName).slice(0, 80), kind, tabId: kind === 'list' ? null : tabId,
-      site: cleanSite(site), title: cleanTitle(title), state: 'asking', at: this.now(), endedAt: 0, message: '' };
+    const r = { id: newId('tr_'), session, device, deviceName: cleanTitle(deviceName).slice(0, 80), kind, tabId: oneTab ? tabId : null,
+      site: oneTab ? cleanSite(site) : '', title: oneTab ? cleanTitle(title) : '', state: 'asking', at: this.now(), endedAt: 0, message: '' };
     this.requests.set(r.id, r);
     this.push(device, { type: 'ask', request: { id: r.id, kind: r.kind, session, conversation: cleanTitle(conversation).slice(0, 120), tabId: r.tabId, site: r.site, title: r.title } });
     return r;
@@ -285,6 +366,12 @@ export class TabHub {
 const isOpen = r => r.state === 'asking' || r.state === 'fallback';
 
 // What the app's state answer shows of an attach and an ask (no ids of other conversations, nothing of a page but its
-// title and site).
-export const attachView = a => a ? { id: a.id, device: a.device, deviceName: a.deviceName, tabId: a.tabId, title: a.title, site: a.site, since: a.since, actions: a.actions, last: a.last } : null;
+// title and site). function, not const: release() uses it.
+// Can an extension of this version lend all of Chrome or open an agent browser? (Pocket for Chrome 0.4.0 on.)
+export function wideVersion(v) {
+  const m = /^(\d{1,4})\.(\d{1,4})(?:\.\d{1,6}){0,2}$/.exec(String(v || ''));
+  return Boolean(m) && (Number(m[1]) > 0 || Number(m[2]) >= 4);
+}
+
+export function attachView(a) { return a ? { id: a.id, mode: a.mode || 'tab', device: a.device, deviceName: a.deviceName, tabId: a.tabId, title: a.title, site: a.site, since: a.since, actions: a.actions, last: a.last } : null; }
 export const requestView = r => r ? { id: r.id, kind: r.kind, device: r.device, deviceName: r.deviceName, tabId: r.tabId, title: r.title, site: r.site, state: r.state, ...(r.message ? { message: r.message } : {}) } : null;

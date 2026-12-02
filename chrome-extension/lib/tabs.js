@@ -3,13 +3,22 @@
 // https://<host>/* (an optional host permission) when the owner clicks Let it use this tab in the popup, and gives it
 // back when the tab is taken back, closed, goes to another site, or Pocket ends it.
 //
+// 0.4.0 (Slice D): the owner can also lend all of Chrome, or have the extension open a private window for the
+// conversation (the agent browser). Those two "wide" attaches need Chrome's all-sites permission, which stays granted
+// once given (giving it back would take the permission for the paired Pocket's own site with it: Chrome removes every
+// site permission the removed one covers). What limits them is this extension: nothing runs outside an attach the owner
+// started with a click, the block list, and the look-only list.
+//
 // This file holds the rules (which sites are never used), what is kept (the attaches, in chrome.storage.local so they
 // survive the service worker sleeping; asks and notes in chrome.storage.session, memory only), and the functions that run
 // inside the page to read it and click or type in it. Those functions are sent to the page by chrome.scripting, so each
 // one uses nothing outside itself. The pure parts are unit-tested under Node (test/chrome-extension.test.mjs).
 
-export const ATTACH_KEY = 'pocketAttaches';   // local: { [attachId]: { id, tabId, windowId, site, pattern, session, conversation, since } }
-export const NEVER_KEY = 'pocketNever';       // local: the owner's never-touch list, one host per line as typed
+export const ATTACH_KEY = 'pocketAttaches';   // local: { [attachId]: { id, mode, tabId, windowId, site, pattern, session, conversation, since, boot, opened } }
+export const NEVER_KEY = 'pocketNever';       // local: the owner's block list, one site or page per line as typed
+export const LOOK_KEY = 'pocketLook';         // local: the look-only list (read, never click or type), same form
+export const LISTS_KEY = 'pocketListsV';      // local: 2 once a block list from before 0.4.0 was carried over (whole sites)
+export const ALL = '<all_urls>';              // Chrome's all-sites permission, for a wide attach
 export const ASKS_KEY = 'pocketAsks';         // session: { [requestId]: { id, kind, session, conversation, tabId, site, title, at } }
 export const MOVED_KEY = 'pocketMoved';       // session: { [tabId]: { site, conversation, at } } a tab that left its site
 export const ALLOWING_KEY = 'pocketAllowing'; // session: the click waiting on Chrome's prompt (the popup may close under it)
@@ -39,38 +48,65 @@ export function sitePattern(url) {
   return '';
 }
 
-// The never-touch list as typed in Options: one host per line, "*." for every subdomain too, blank lines and "#" notes
-// ignored, an address pasted whole reduced to its host. Answers { hosts, bad } (bad: lines that are not a host).
-export function parseNever(text) {
-  const hosts = [], bad = [];
+const HOST_RE = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+// A list of sites and pages as typed in Options (the block list, the look-only list): one per line, blank lines and "#"
+// notes ignored. "bank.com" is that site; "*.bank.com" is it and every subdomain; "bank.com/transfers" is that page and
+// everything under it (an address pasted whole works: its scheme, port, query and anything after "#" are dropped).
+// Answers { rules, bad }: rules in lower case as "[*.]host[/path]", bad the lines that are not a site.
+export function parseSites(text) {
+  const rules = [], bad = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, '').trim().toLowerCase();
+    if (!line) continue;
+    const wild = line.startsWith('*.');
+    const rest = wild ? line.slice(2) : line;
+    let u = null;
+    try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(rest) ? rest : 'https://' + rest); } catch {}
+    if (!u || !/^https?:$/.test(u.protocol) || !HOST_RE.test(u.hostname)) { bad.push(raw.trim()); continue; }
+    rules.push((wild ? '*.' : '') + u.hostname + u.pathname.replace(/\/+$/, ''));
+  }
+  return { rules: [...new Set(rules)], bad };
+}
+
+// Is the page at `url` on the list? Host and path compare in lower case, so a rule never matches less than it reads.
+export function onSiteList(url, rules) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const h = u.hostname.toLowerCase(), p = u.pathname.toLowerCase();
+  return (rules || []).some(rule => {
+    const wild = rule.startsWith('*.'), body = wild ? rule.slice(2) : rule, cut = body.indexOf('/');
+    const host = cut < 0 ? body : body.slice(0, cut), path = cut < 0 ? '' : body.slice(cut);
+    if (!(wild ? h === host || h.endsWith('.' + host) : h === host)) return false;
+    return !path || p === path || p.startsWith(path + '/');
+  });
+}
+
+// Before 0.4.0 a line was a whole site whatever was typed after the host. The same text read by parseSites would block
+// only the page, so a list saved by an older version is rewritten once as whole sites.
+export function sitesOnly(text) {
+  const out = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
     let line = raw.replace(/#.*$/, '').trim().toLowerCase();
     if (!line) continue;
-    if (/^[a-z][a-z0-9+.-]*:\/\//.test(line)) { try { line = new URL(line).hostname; } catch { bad.push(raw.trim()); continue; } }
+    if (/^[a-z][a-z0-9+.-]*:\/\//.test(line)) { try { line = new URL(line).hostname; } catch { continue; } }
     line = line.replace(/\/.*$/, '').replace(/:\d+$/, '');
-    const wild = line.startsWith('*.');
-    const host = wild ? line.slice(2) : line;
-    if (/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(host)) hosts.push(wild ? '*.' + host : host);
-    else bad.push(raw.trim());
+    if (HOST_RE.test(line.startsWith('*.') ? line.slice(2) : line)) out.push(line);
   }
-  return { hosts: [...new Set(hosts)], bad };
-}
-
-// "*.bank.com" matches bank.com and every subdomain; "bank.com" matches bank.com only.
-export function onNeverList(host, hosts) {
-  const h = String(host || '').toLowerCase();
-  if (!h) return false;
-  return (hosts || []).some(p => p.startsWith('*.') ? h === p.slice(2) || h.endsWith(p.slice(1)) : h === p);
+  return [...new Set(out)].join('\n');
 }
 
 // Why a page can't be lent, or null when it can: 'page' (not a web page), 'own' (Pocket's own site or its sign-in page),
-// 'never' (on the owner's list).
-export function blockedFor(url, { pocketBase = '', never = [] } = {}) {
+// 'never' (on the owner's block list). `wide`: any http or https page counts as a web page (a single lent tab needs a
+// site Chrome can be asked for: https, or http on this computer). `own`: more host names of the paired Pocket.
+export function blockedFor(url, { pocketBase = '', never = [], own = [], wide = false } = {}) {
   const host = hostOf(url);
-  if (!host || !sitePattern(url)) return 'page';
+  if (!host || !(wide || sitePattern(url))) return 'page';
   if (pocketBase && host === hostOf(pocketBase)) return 'own';
+  if ((own || []).includes(host)) return 'own';
   if (ACCESS_RE.test(host)) return 'own';
-  if (onNeverList(host, never)) return 'never';
+  if (onSiteList(url, never)) return 'never';
   return null;
 }
 
@@ -78,8 +114,11 @@ export function blockedFor(url, { pocketBase = '', never = [] } = {}) {
 export const BLOCK_WORDS = {
   page: 'Only web pages can be lent to Pocket.',
   own: 'Pocket can’t use its own site or its sign-in page, so no conversation can click Allow on its own approval card.',
-  never: 'This site is on your never-touch list, which you can change in Options.',
+  never: 'This page is on your block list, which you can change in Options.',
 };
+export const LOOK_WORDS = 'This page is on your look-only list: Pocket can read it, and can’t click or type in it.';
+export const INCOGNITO_WORDS = 'The agent browser is a private window, and Chrome has not let Pocket for Chrome use those yet. Turn on Allow in Incognito for it in Chrome’s extension settings, then try again.';
+export const isWide = a => Boolean(a) && (a.mode === 'chrome' || a.mode === 'agent');
 
 // The open tabs as Pocket's picker shows them: windows numbered in order, each tab's title and host (never its full
 // address), whether it is the one showing, and why it can't be lent.
@@ -101,12 +140,28 @@ export async function getAttaches() {
   return v && typeof v === 'object' ? v : {};
 }
 export const setAttaches = all => chrome.storage.local.set({ [ATTACH_KEY]: all });
+// The single-tab attach of this tab. A wide attach is not "of" a tab: the tab it is using changes.
 export async function attachOfTab(tabId) {
-  return Object.values(await getAttaches()).find(a => a.tabId === tabId) || null;
+  return Object.values(await getAttaches()).find(a => !isWide(a) && a.tabId === tabId) || null;
 }
-export async function getNever() {
-  return parseNever((await chrome.storage.local.get(NEVER_KEY).catch(() => ({})))[NEVER_KEY] || '').hosts;
+export async function wideAttaches() {
+  return Object.values(await getAttaches()).filter(isWide);
 }
+// Once per page or worker: a block list saved before 0.4.0 becomes whole sites (see sitesOnly). A new install has none.
+let carried = null;
+export function carryLists() {
+  return (carried ||= (async () => {
+    const v = await chrome.storage.local.get([LISTS_KEY, NEVER_KEY]);
+    if (v[LISTS_KEY] === 2) return;
+    await chrome.storage.local.set({ [LISTS_KEY]: 2, ...(v[NEVER_KEY] ? { [NEVER_KEY]: sitesOnly(v[NEVER_KEY]) } : {}) });
+  })().catch(() => { carried = null; }));
+}
+async function listOf(key) {
+  await carryLists();
+  return parseSites((await chrome.storage.local.get(key).catch(() => ({})))[key] || '').rules;
+}
+export const getNever = () => listOf(NEVER_KEY);
+export const getLook = () => listOf(LOOK_KEY);
 export async function sessionGet(key) {
   return (await chrome.storage.session.get(key).catch(() => ({})))[key] || {};
 }

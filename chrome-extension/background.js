@@ -1,11 +1,12 @@
 // The service worker: the toolbar badge, the status refresh, "Send to Pocket" on the right-click menu, and (0.3.0)
-// a tab lent to a conversation in Pocket: the long poll, Pocket's asks, and the commands pocket-chrome sends.
+// a tab lent to a conversation in Pocket: the long poll, Pocket's asks, and the commands pocket-chrome sends. 0.4.0:
+// all of Chrome lent to a conversation, and the agent browser (a private window opened for it).
 // Chrome stops this worker when it is idle, so nothing here lives in memory between events: the pairing is in
 // chrome.storage.local, the last status and a send's flash in chrome.storage.session, and the refresh is an alarm.
 import { KEY, CACHE_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, hostOf, blockedFor, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, getNever, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
+import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, LOOK_WORDS, INCOGNITO_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
 const FLASH_END = 'pocket-flash-end';
@@ -14,6 +15,9 @@ const FLASH_END = 'pocket-flash-end';
 
 async function globalBadge() {
   const pocket = await getPocket();
+  // All of Chrome is lent: every tab says so, whatever else is waiting.
+  const whole = pocket ? (await wideAttaches().catch(() => [])).find(a => a.mode === 'chrome') : null;
+  if (whole) return { text: 'ON', color: CLAY, title: `Pocket: ${whole.conversation || 'a conversation'} is using Chrome. Click to take it back.` };
   const result = pocket ? (await peekStatus())?.result : null;
   const flash = (await chrome.storage.session.get(FLASH_KEY).catch(() => ({})))[FLASH_KEY] || null;
   return badgeFor(result, { flash });
@@ -90,6 +94,9 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 // restart ends them. Chrome stops an idle worker; the one-minute alarm starts the loop again.
 
 let polling = false;
+const VERSION = chrome.runtime.getManifest().version;
+const incognitoAllowed = () => Promise.resolve(chrome.extension?.isAllowedIncognitoAccess?.()).then(Boolean, () => false);
+const holdsAll = () => chrome.permissions.contains({ origins: [ALL] }).catch(() => false);
 const POLL_WAIT_S = 20;
 const POLL_TIMEOUT = (POLL_WAIT_S + 15) * 1000;
 const RETRY_MS = 5000;
@@ -102,9 +109,11 @@ async function pollLoop() {
     for (;;) {
       try {
         const pocket = await getPocket();
-        if (!pocket || !(await hasAccess(pocket))) { await dropAll('unpaired'); return; }
+        if (!pocket) { await dropAll('unpaired'); return; }
+        // Options takes the all-sites permission back and asks for this Pocket's site again in one click: look twice.
+        if (!(await hasAccess(pocket))) { await wait(1500); if (!(await hasAccess(pocket))) { await dropAll('unpaired'); return; } }
         const asked = Date.now();
-        const res = await call(pocket, `/api/bridge/poll?wait=${POLL_WAIT_S}`, { timeout: POLL_TIMEOUT });
+        const res = await call(pocket, `/api/bridge/poll?wait=${POLL_WAIT_S}&v=${encodeURIComponent(VERSION)}&inc=${(await incognitoAllowed()) ? 1 : 0}`, { timeout: POLL_TIMEOUT });
         if ((await getPocket())?.base !== pocket.base) continue; // re-paired meanwhile
         if (!res.ok) {
           // No longer paired, the bridge off, signed out: nothing may stay lent. Not answering: try again shortly.
@@ -221,7 +230,7 @@ let finishing = null;        // the token of the allow this worker is finishing 
 
 async function noteAllowing(msg) {
   const a = msg.allowing || {};
-  if (a.pattern) await rememberGrant(a.pattern).catch(() => {}); // before Chrome can grant it, so a sweep can always give it back
+  if (a.pattern && a.pattern !== ALL) await rememberGrant(a.pattern).catch(() => {}); // before Chrome can grant it, so a sweep can always give it back
   await sessionSet(ALLOWING_KEY, { ...a, at: Date.now() });
 }
 
@@ -229,8 +238,9 @@ const finishAllowing = matches => serial(() => finishOne(matches));
 
 async function finishOne(matches) {
   const pending = await sessionGet(ALLOWING_KEY);
-  if (!pending?.at || pending.claimed || !matches(pending)) return null;
-  const note = (text, tone = 'err') => sessionSet(TAB_NOTE_KEY, { tabId: pending.tabId ?? null, text, tone, at: Date.now() });
+  if (!pending?.at || pending.claimed || !(await matches(pending))) return null;
+  const wide = pending.kind === 'chrome' || pending.kind === 'agent';
+  const note = (text, tone = 'err') => sessionSet(TAB_NOTE_KEY, { tabId: wide ? null : pending.tabId ?? null, text, tone, at: Date.now(), ...(wide ? { wide: true } : {}) });
   if (Date.now() - pending.at > ALLOW_MS) {
     await chrome.storage.session.remove(ALLOWING_KEY).catch(() => {});
     await giveBack(pending.pattern);
@@ -257,6 +267,7 @@ async function finishClaimed(pending, note) {
     await note(res.ok ? 'Pocket can list your tabs now.' : res.message, res.ok ? 'ok' : 'err');
     return res;
   }
+  if (pending.kind === 'chrome' || pending.kind === 'agent') return finishWide(pocket, pending, note);
   const tab = await chrome.tabs.get(pending.tabId).catch(() => null);
   const blocked = tab ? blockedFor(tab.url, { pocketBase: pocket.base, never: await getNever() }) : 'page';
   // Pocket is told only about a site Chrome holds right now: a tab lent without it would fail on its first command.
@@ -309,11 +320,67 @@ async function finishClaimed(pending, note) {
   return res;
 }
 
-// Give a site's permission back unless another lent tab still uses it. Pocket's own site is never given back here.
+// All of Chrome, or the agent browser. Chrome must hold all sites now; the agent browser also needs private windows
+// (Allow in Incognito) and is opened here, before Pocket is told, so Pocket never lists one that did not open.
+async function finishWide(pocket, pending, note) {
+  const mode = pending.kind;
+  const decline = async text => {
+    if (pending.requestId) { await reportAsk(pocket, pending.requestId, 'declined'); await dropAsk(pending.requestId); }
+    await note(text);
+    return null;
+  };
+  if (!(await holdsAll())) return decline('Chrome did not allow all sites, so nothing was lent.');
+  let tab = null, win = null;
+  if (mode === 'agent') {
+    if (!(await incognitoAllowed())) return decline(INCOGNITO_WORDS);
+    try { win = await chrome.windows.create({ incognito: true, url: 'about:blank', focused: true }); }
+    catch (e) { return decline('Chrome could not open a private window: ' + String(e?.message || e).slice(0, 160)); }
+    tab = win?.tabs?.[0] || null;
+    if (!win?.incognito || !tab) {
+      if (Number.isInteger(win?.id)) await chrome.windows.remove(win.id).catch(() => {});
+      return decline('Chrome did not open a private window, so the agent browser did not start.');
+    }
+  } else {
+    const t = Number.isInteger(pending.tabId) ? await chrome.tabs.get(pending.tabId).catch(() => null) : null;
+    tab = t && !t.incognito && !blockedFor(t.url, { pocketBase: pocket.base, never: await getNever(), wide: true }) ? t : null;
+  }
+  const shut = () => (win ? chrome.windows.remove(win.id).catch(() => {}) : null);
+  const body = { mode, tabId: tab?.id ?? null, site: tab && mode === 'chrome' ? hostOf(tab.url) : '', title: tab && mode === 'chrome' ? tab.title || '' : '' };
+  const res = pending.requestId
+    ? await call(pocket, `/api/bridge/request/${encodeURIComponent(pending.requestId)}/allow`, { method: 'POST', body })
+    : await call(pocket, '/api/bridge/tab/attach', { method: 'POST', body: { session: pending.session, ...body } });
+  if (pending.requestId) await dropAsk(pending.requestId);
+  if (!res.ok || !res.data.attach?.id) {
+    await shut();
+    await note(res.message || 'Pocket did not start it.');
+    return res;
+  }
+  const a = res.data.attach;
+  // Pocket ended this conversation's other attach and this browser's other one of the same kind: so do we, window and all.
+  for (const old of Object.values(await getAttaches())) if (old.session === pending.session || old.mode === mode) await dropAttach(old.id, { tell: false }).catch(() => {});
+  const all = await getAttaches();
+  all[a.id] = { id: a.id, mode, tabId: tab?.id ?? null, windowId: win?.id ?? tab?.windowId ?? null, site: '', pattern: ALL, session: pending.session,
+    conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId(), opened: win && tab ? [tab.id] : [] };
+  try {
+    await setAttaches(all);
+  } catch {
+    await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: a.id, reason: 'blocked' } });
+    await shut();
+    await note('Chrome could not save it, so nothing was lent.');
+    return { ok: false, reason: 'refused', message: 'Chrome could not save it.' };
+  }
+  if (win && tab) await markTab(tab.id);
+  await paint();
+  await note(`${all[a.id].conversation || 'The conversation'} can use ${mode === 'agent' ? 'the agent browser' : 'Chrome'} now.`, 'ok');
+  return res;
+}
+
+// Give a site's permission back unless another lent tab still uses it. Pocket's own site is never given back here, and
+// neither is all sites (ALL): Chrome would take the paired Pocket's own site away with it. Options turns that one off.
 // A site asked for to lend a tab stays on a list (local storage) until Chrome confirms it was given back, so a removal
 // that failed, a worker stopped mid-allow or an allow that ended oddly is retried by the next sweep.
 async function giveBack(pattern) {
-  if (!pattern) return;
+  if (!pattern || pattern === ALL) return;
   const pocket = await getPocket();
   if (pocket && pattern === cleanBase(pocket.base).pattern) return forgetGrant(pattern);
   if (patternInUse(await getAttaches(), pattern)) return;
@@ -384,8 +451,14 @@ async function dropAttach(attachId, { tell = true, reason = 'owner', moved = nul
   delete all[attachId];
   await setAttaches(all);
   await giveBack(a.pattern);
+  // The agent browser closes with its session. Only a private window of this browser session: after a restart the
+  // number belongs to another window.
+  if (a.mode === 'agent' && Number.isInteger(a.windowId) && a.boot === await bootId()) {
+    const win = await chrome.windows.get(a.windowId).catch(() => null);
+    if (win?.incognito) await chrome.windows.remove(a.windowId).catch(() => {});
+  }
   if (moved) { const m = await sessionGet(MOVED_KEY); m[a.tabId] = { site: a.site, session: a.session, conversation: a.conversation, to: moved, at: Date.now() }; await sessionSet(MOVED_KEY, m); }
-  await markTab(a.tabId);
+  if (isWide(a)) await paint(); else await markTab(a.tabId);
   if (tell) { const pocket = await getPocket(); if (pocket) await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId, reason } }); }
 }
 
@@ -426,6 +499,7 @@ async function runCommand(msg) {
   const no = (error, code) => ({ ok: false, error, code });
   const all = await getAttaches();
   const a = all[msg.attach?.id];
+  if (isWide(a)) return runWide(a, msg);
   if (!a || a.tabId !== msg.attach.tabId) return no('This browser has no such lent tab.', 'not_attached');
   if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since this tab was lent, so it is not lent any more.', 'not_attached'); }
   const tab =await chrome.tabs.get(a.tabId).catch(() => null);
@@ -435,6 +509,7 @@ async function runCommand(msg) {
   const blocked = blockedFor(tab.url, { pocketBase: pocket?.base || '', never: await getNever() });
   if (blocked) { await dropAttach(a.id, { reason: 'blocked' }); return no(BLOCK_WORDS[blocked], 'blocked'); }
   if (!(await chrome.permissions.contains({ origins: [a.pattern] }).catch(() => false))) { await dropAttach(a.id, { reason: 'blocked' }); return no('Chrome no longer lets Pocket use this site.', 'no_permission'); }
+  if ((msg.action === 'click' || msg.action === 'type') && onSiteList(tab.url, await getLook())) return no(LOOK_WORDS, 'read_only');
   const run = async (func, args) => {
     const [first] = await chrome.scripting.executeScript({ target: { tabId: a.tabId }, func, args });
     return first?.result;
@@ -467,6 +542,163 @@ async function runCommand(msg) {
   }
 }
 
+// ---- commands for a wide attach: all of Chrome, or the agent browser ----
+// The tab in use is this record's tabId and changes (open, switch, a click that opens a tab). Every command looks at the
+// page that tab shows now: Pocket's own site, a page on the block list and a page that is not a web page are refused
+// (the attach goes on), and a page on the look-only list is read, never clicked or typed in. All of Chrome means the
+// ordinary windows, never the owner's own private ones; the agent browser means its own window and the tabs it opened.
+
+const settled = async (tabId, ms = 8000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    await wait(150);
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t || t.status === 'complete' || Date.now() > end) return t;
+  }
+};
+
+async function runWide(a, msg) {
+  const no = (error, code) => ({ ok: false, error, code });
+  const agent = a.mode === 'agent';
+  if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since this was lent, so it is not lent any more.', 'not_attached'); }
+  if (!(await holdsAll())) { await dropAttach(a.id, { reason: 'blocked' }); return no('Chrome no longer lets Pocket use all sites.', 'no_permission'); }
+  if (agent && !(await chrome.windows.get(a.windowId).catch(() => null))) { await dropAttach(a.id, { reason: 'closed' }); return no('The agent browser’s window was closed.', 'closed'); }
+  const pocket = await getPocket();
+  const opts = { pocketBase: pocket?.base || '', never: await getNever(), own: [].concat(msg.own || []).filter(h => typeof h === 'string'), wide: true };
+  const look = await getLook();
+  const opened = new Set(a.opened || []);
+  const mine = t => Boolean(t) && (agent ? t.windowId === a.windowId || opened.has(t.id) : !t.incognito);
+  const why = url => { const b = blockedFor(url, opts); return b === 'page' ? 'That tab is not on a web page (an empty tab, or a page of Chrome itself).' : b ? BLOCK_WORDS[b] : ''; };
+  const view = t => (t && mine(t) && !blockedFor(t.url, opts) ? { tabId: t.id, site: hostOf(t.url), title: t.title || '' } : { tabId: t && mine(t) ? t.id : null, site: '', title: '' });
+  let tabId = Number.isInteger(a.tabId) ? a.tabId : null, note = '';
+  const current = async () => { const t = tabId === null ? null : await chrome.tabs.get(tabId).catch(() => null); return mine(t) ? t : null; };
+  // Written back only if the attach is still there: taken back while the page ran it means nothing was lent any more.
+  const done = async data => {
+    const all = await getAttaches();
+    if (!all[a.id]) return no('It was taken back while that ran.', 'not_attached');
+    all[a.id] = { ...all[a.id], tabId, opened: [...opened] };
+    await setAttaches(all);
+    return { ok: true, data: { ...data, tab: view(await current()), ...(note ? { note } : {}) } };
+  };
+  const run = async (id, func, args) => { const [first] = await chrome.scripting.executeScript({ target: { tabId: id }, func, args }); return first?.result; };
+  try {
+    let tab = await current();
+    if (tabId !== null && !tab) tabId = null; // it was closed
+    if (msg.action === 'tabs') {
+      const tabs = await chrome.tabs.query(agent ? {} : { windowType: 'normal' });
+      const order = [...new Set(tabs.filter(mine).map(t => t.windowId))], rows = [];
+      let hidden = 0;
+      for (const t of tabs) {
+        if (!mine(t)) continue;
+        const b = blockedFor(t.url, opts);
+        if (b) { if (b !== 'page') hidden += 1; continue; }
+        rows.push({ tabId: t.id, window: order.indexOf(t.windowId) + 1, title: String(t.title || '').slice(0, 200), site: hostOf(t.url), url: String(t.url).slice(0, 500),
+          active: Boolean(t.active), current: t.id === tabId, opened: opened.has(t.id), lookOnly: onSiteList(t.url, look) });
+      }
+      return done({ tabs: rows.slice(0, 300), hidden });
+    }
+    if (msg.action === 'open' || (msg.action === 'go' && !tab)) {
+      const b = why(msg.args.url);
+      if (b) return no(b, 'blocked_page');
+      let windowId = agent ? a.windowId : tab?.windowId ?? null;
+      if (windowId === null) {
+        const wins = (await chrome.windows.getAll({ windowTypes: ['normal'] })).filter(w => !w.incognito);
+        windowId = (wins.find(w => w.focused) || wins[0])?.id ?? null;
+      }
+      const made = windowId === null ? (await chrome.windows.create({ url: msg.args.url, focused: false })).tabs?.[0]
+        : await chrome.tabs.create({ url: msg.args.url, windowId, active: agent });
+      if (!made) return no('Chrome did not open the tab.', 'failed');
+      opened.add(made.id); tabId = made.id;
+      if (agent) await markTab(made.id);
+      await settled(made.id);
+      return done({});
+    }
+    if (msg.action === 'switch') {
+      const t = await chrome.tabs.get(msg.args.tab).catch(() => null);
+      if (!mine(t)) return no('There is no such tab. List them with pocket-chrome tabs.', 'no_such_tab');
+      const b = why(t.url);
+      if (b) return no(b, 'blocked_page');
+      tabId = t.id;
+      if (agent && !t.active) await chrome.tabs.update(t.id, { active: true }).catch(() => {});
+      return done({});
+    }
+    if (msg.action === 'close') {
+      const id = msg.args.tab ?? tabId;
+      const t = id === null ? null : await chrome.tabs.get(id).catch(() => null);
+      if (!mine(t)) return no('There is no such tab. List them with pocket-chrome tabs.', 'no_such_tab');
+      if (!agent && !opened.has(t.id)) return no('Pocket closes only the tabs it opened itself. The user closes their own.', 'not_yours');
+      if (agent && t.windowId === a.windowId && (await chrome.tabs.query({ windowId: a.windowId })).length < 2)
+        return no('That is the agent browser’s last tab: closing it would close the agent browser. Go to another address in it instead.', 'last_tab');
+      await chrome.tabs.remove(t.id);
+      opened.delete(t.id);
+      if (tabId === t.id) { tabId = null; note = 'No tab is in use now. Switch to one, or open a page.'; }
+      return done({});
+    }
+    // The rest work in the tab in use.
+    if (!tab) return no('No tab is in use. List the tabs with pocket-chrome tabs and switch to one, or open a page.', 'no_current_tab');
+    if (msg.action === 'go') {
+      const b = why(msg.args.url);
+      if (b) return no(b, 'blocked_page');
+      await chrome.tabs.update(tab.id, { url: msg.args.url });
+      await settled(tab.id);
+      return done({});
+    }
+    if (msg.action === 'back') {
+      try { await chrome.tabs.goBack(tab.id); } catch { return no('There is no earlier page to go back to in this tab.', 'failed'); }
+      await settled(tab.id);
+      return done({});
+    }
+    const blocked = why(tab.url);
+    if (blocked) return no(blocked, 'blocked_page');
+    const lookOnly = onSiteList(tab.url, look);
+    if (msg.action === 'read') {
+      const r = await run(tab.id, pageRead, [READ_MAX, CONTROLS_MAX]);
+      if (!r) return no('The page could not be read.', 'unreadable');
+      return done({ title: tab.title || r.title || '', url: tab.url, text: r.text, cut: r.cut, controls: r.controls, ...(lookOnly ? { lookOnly: true } : {}) });
+    }
+    if (msg.action === 'click' || msg.action === 'type') {
+      if (lookOnly) return no(LOOK_WORDS, 'read_only');
+      const before = new Set((await chrome.tabs.query({})).map(t => t.id));
+      const r = msg.action === 'click' ? await run(tab.id, pageClick, [msg.args]) : await run(tab.id, pageType, [msg.args, msg.args.value, Boolean(msg.args.enter)]);
+      if (!r?.ok) return no(r?.error || 'That did not work on this page.', r?.code || 'failed');
+      if (msg.action === 'click' || msg.args.enter) {
+        // A click can open its page in a new tab: that tab becomes the one in use, and the answer says so.
+        await wait(400);
+        const born = (await chrome.tabs.query({})).filter(t => !before.has(t.id) && t.openerTabId === tab.id && (agent ? t.incognito : !t.incognito));
+        if (born.length) {
+          const t = born[born.length - 1];
+          opened.add(t.id); tabId = t.id;
+          if (agent) await markTab(t.id);
+          note = 'That opened a new tab, which is now the tab in use.';
+          await settled(t.id, 5000);
+        } else if ((await chrome.tabs.get(tab.id).catch(() => null))?.status === 'loading') await settled(tab.id, 5000);
+      }
+      return done({});
+    }
+    if (msg.action === 'screenshot') {
+      if (!tab.active) { await chrome.tabs.update(tab.id, { active: true }); await wait(350); }
+      const now = await chrome.tabs.get(tab.id).catch(() => null);
+      if (!now?.active) return no('Chrome could not bring the tab forward to take its picture.', 'not_showing');
+      const b = why(now.url);
+      if (b) return no(b, 'blocked_page');
+      const shot = await shootTab(now.windowId);
+      // The window may have changed tabs while Chrome took it: a picture of another page is never sent.
+      const after = await chrome.tabs.get(tab.id).catch(() => null);
+      if (!shot || !after?.active || why(after.url)) return no('Chrome could not take a picture of this tab. Reading the page works without one.', 'no_shot');
+      return done({ title: after.title || '', shot });
+    }
+    return no('Unknown command.', 'bad_action');
+  } catch (e) {
+    return no(String(e?.message || e).slice(0, 200) || 'Chrome refused.', 'failed');
+  }
+}
+
+// The owner's stop from anywhere (the keyboard shortcut, the popup): everything lent ends.
+async function takeAllBack() {
+  for (const id of Object.keys(await getAttaches())) await dropAttach(id, { reason: 'owner' }).catch(() => {});
+  await paint();
+}
+
 // ---- the toolbar button, per tab ----
 // A lent tab reads ON in clay; a tab Pocket is asking for carries an amber ASK ("Click the Pocket button"). Every tab
 // given its own badge stays on a list (session storage) and is repainted with the status badge, so it follows the status
@@ -474,11 +706,18 @@ async function runCommand(msg) {
 
 const CLAY = '#D97757';
 const MARKED_KEY = 'pocketMarked';
+const ASK_FOR = { list: 'your tab list', chrome: 'all of Chrome', agent: 'an agent browser' };
 async function paintTab(tabId, global) {
-  const a = await attachOfTab(tabId);
+  let a = await attachOfTab(tabId);
+  if (!a) {
+    // A tab of the agent browser's window.
+    const agents = (await wideAttaches()).filter(x => x.mode === 'agent');
+    const t = agents.length ? await chrome.tabs.get(tabId).catch(() => null) : null;
+    a = t ? agents.find(x => x.windowId === t.windowId || (x.opened || []).includes(tabId)) || null : null;
+  }
   const ask = Object.values(await sessionGet(ASKS_KEY)).find(r => (Number.isInteger(r.tabId) ? r.tabId : r.markTab) === tabId);
-  const b = ask ? { text: 'ASK', color: COLORS.attention, title: `Pocket: ${ask.conversation || 'a conversation'} asks for ${ask.kind === 'list' ? 'your tab list' : 'this tab'}. Click to answer.` }
-    : a ? { text: 'ON', color: CLAY, title: `Pocket: ${a.conversation || 'a conversation'} is using this tab` }
+  const b = ask ? { text: 'ASK', color: COLORS.attention, title: `Pocket: ${ask.conversation || 'a conversation'} asks for ${ASK_FOR[ask.kind] || 'this tab'}. Click to answer.` }
+    : a ? { text: 'ON', color: CLAY, title: a.mode === 'agent' ? `Pocket: the agent browser of ${a.conversation || 'a conversation'}` : `Pocket: ${a.conversation || 'a conversation'} is using this tab` }
     : global;
   try {
     await chrome.action.setBadgeBackgroundColor({ tabId, color: b.color });
@@ -516,6 +755,7 @@ const handlers = {
   },
   popupOpened: async msg => { for (const id of [].concat(msg.requestIds || [])) popupSeen.get(id)?.(true); },
   takeBack: msg => dropAttach(msg.attachId, { reason: 'owner' }),
+  takeAll: () => takeAllBack(),
   clearMoved: async msg => { const m = await sessionGet(MOVED_KEY); delete m[msg.tabId]; await sessionSet(MOVED_KEY, m); },
   // A popup send whose page did not all go says so on the badge: the popup closes as Pocket comes forward.
   flash: msg => flash(sendFlash({ ok: true, missed: [].concat(msg.missed || []).filter(k => k === 'text' || k === 'shot') }, msg.kind)),
@@ -528,7 +768,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 // ---- events ----
 
-chrome.runtime.onInstalled.addListener(() => setup());
+chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); });
+chrome.commands?.onCommand?.addListener(cmd => { if (cmd === 'take-back') takeAllBack().catch(() => {}); });
 // Tab ids don't survive a browser restart: everything lent before it ends, with its permission.
 chrome.runtime.onStartup.addListener(async () => {
   await newBoot();
@@ -541,12 +782,24 @@ chrome.runtime.onStartup.addListener(async () => {
 // nothing is waiting for any more (the click expired, the browser was disconnected meanwhile) goes back in the sweep.
 chrome.permissions.onAdded.addListener(perms => {
   for (const pattern of perms.origins || []) fresh.set(pattern, Date.now());
-  finishAllowing(p => (p.pattern && (perms.origins || []).includes(p.pattern)) || (p.kind === 'list' && (perms.permissions || []).includes('tabs')))
+  pollLoop(); // this Pocket's site may be back (Options: all sites turned off, then reconnected)
+  finishAllowing(async p => (p.pattern === ALL ? holdsAll() : p.pattern && (perms.origins || []).includes(p.pattern)) || (p.kind === 'list' && (perms.permissions || []).includes('tabs')))
     .catch(() => {}).then(() => serial(sweepGrants)).catch(() => {});
 });
 // The owner took a site's access back in chrome://extensions: whatever used it ends.
 chrome.permissions.onRemoved.addListener(async perms => {
-  for (const a of Object.values(await getAttaches())) if ((perms.origins || []).includes(a.pattern)) await dropAttach(a.id, { reason: 'blocked' });
+  const all = await holdsAll();
+  for (const a of Object.values(await getAttaches())) {
+    if (isWide(a) ? !all : (perms.origins || []).includes(a.pattern) && !(await chrome.permissions.contains({ origins: [a.pattern] }).catch(() => false))) await dropAttach(a.id, { reason: 'blocked' });
+  }
+});
+// The agent browser's window was closed by hand: its session is over.
+chrome.windows?.onRemoved?.addListener(async windowId => {
+  for (const a of await wideAttaches()) if (a.mode === 'agent' && a.windowId === windowId) await dropAttach(a.id, { reason: 'closed' });
+});
+// A new tab in the agent browser's window carries its mark.
+chrome.tabs.onCreated?.addListener(async tab => {
+  if ((await wideAttaches()).some(a => a.mode === 'agent' && a.windowId === tab.windowId)) await markTab(tab.id);
 });
 chrome.tabs.onRemoved.addListener(async tabId => {
   const a = await attachOfTab(tabId);
