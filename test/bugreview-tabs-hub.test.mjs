@@ -843,7 +843,8 @@ describe('extension lib/tabs.js', () => {
     chrome.storage.local._reset({ pocketNever: 'Bank.com\n*.corp.com\nbad!' });
     assert.deepEqual(await TL.getNever(), ['bank.com', '*.corp.com']);
     addFault('local.get');
-    assert.deepEqual(await TL.getNever(), []);
+    // Bug review 2026-12-02 (1.141.0): a list Chrome could not give us is every site, never an empty list.
+    assert.deepEqual(await TL.getNever(), ['*']);
     assert.deepEqual(await TL.sessionGet('pocketAsks'), {});
     await TL.sessionSet('pocketAsks', { a: 1 });
     assert.deepEqual(await TL.sessionGet('pocketAsks'), { a: 1 });

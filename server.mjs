@@ -9443,7 +9443,8 @@ app.get('/api/bridge/conversation/:id', bridgeCaller, async (req, res) => {
 const BRIDGE_PICK = 6; // what fits in the popup above Attach and Give control without scrolling
 app.get('/api/bridge/conversations', bridgeCaller, async (req, res) => {
   let rows;
-  try { rows = await listAllSessions(60); } catch (e) { log(`bridge conversations: ${e.message}`); return res.status(503).json({ error: 'Pocket\'s conversations are unavailable. Please retry.', code: 'unavailable' }); }
+  // 200, as the title route reads: the list keeps pinned and running rows ahead of recent ones, and a short read could leave out the newest.
+  try { rows = await listAllSessions(200); } catch (e) { log(`bridge conversations: ${e.message}`); return res.status(503).json({ error: 'Pocket\'s conversations are unavailable. Please retry.', code: 'unavailable' }); }
   bridgeSeen(req.bridgeDevice);
   const conversations = rows.filter(s => BRIDGE_SESSION_RE.test(String(s.id))).sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0)).slice(0, BRIDGE_PICK)
     .map(s => ({ session: s.id, title: String(s.title || 'Untitled').slice(0, 120), running: Boolean(s.active || s.state?.kind === 'running'), ...bridgeNoControl(s.id) }));

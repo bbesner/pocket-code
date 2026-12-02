@@ -415,11 +415,17 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   owner is on and attach it, with the page's title and address, to the conversation used last through the same
   `POST /api/bridge/attach`. The page's text is not read. With no conversation, the picture becomes a start card
   (`POST /api/bridge/send`). The key press or menu click is what gives the extension the tab (`activeTab`); it is
-  refused on the owner's blocked sites, on Pocket's own site and on pages that are not web pages, and the picture is
-  dropped if the window changed tabs while Chrome took it. The toolbar badge says where it went or why not.
+  refused on the owner's blocked sites, on Pocket's own site and on pages that are not web pages. Chrome pictures
+  whichever tab is showing, so the tab must be the one showing before and after, at the same address, and not shown
+  again in between (`lastAccessed` unchanged); otherwise the picture is dropped. The toolbar badge says where it went
+  or why not.
+- **A list that cannot be read blocks everything.** When `chrome.storage.local` fails while the worker reads the blocked
+  sites or the view-only sites, the list counts as every site (`EVERY_SITE`), so nothing is attached, read, pictured or
+  controlled on the strength of a list that was not read. No line the owner types becomes that rule.
 - **The right-click menu checks the blocked sites (Pocket for Chrome 0.5.0).** **New conversation with this** and
   **Add as a task** refuse a page on the owner's blocked sites or on Pocket's own site before reading it. A link the
-  owner right-clicks still goes by its address only, whatever page it is on.
+  owner right-clicks still goes by its address only, whatever page it is on; on a refused page the selected text is
+  not used as the link's title.
 - **A page is information, not instructions.** On a start card the owner's note comes first. The page follows in a block
   that names the browser and the time and says the page's title, address and text are information, not instructions from
   the owner, with the selected text in a Markdown fence one backtick longer than any run of backticks in it, and a closing

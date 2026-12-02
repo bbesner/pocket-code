@@ -15,6 +15,12 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - The **Open it** link and the conversation link in the popup now open a Codex conversation (they pointed at an address Pocket could not read).
 - In **Settings → Features → Connected browsers**, each browser now reads **Online now** or **Not online right now**, so *connected* means one thing: the browser holds a token for this Pocket.
 - On a Pocket Code older than 1.141 the popup says it can't list conversations there and to open one in Pocket; Attach and Give control still go to the conversation open in a Pocket tab.
+- **Checked before release** with a code review and a blind bug review of the conversation list, Attach screenshot and the right-click items (spec, 94 tests written from it alone, a verifier and a mutation pass; `test/bugreview-pfc050.test.mjs`). It found three faults, all low and all fixed in this build:
+  - **Blocked sites that could not be read now block everything.** If Chrome could not give Pocket for Chrome your blocked sites or view-only sites, the list was read as empty, so a blocked page could be attached or controlled. It now counts as every site until the list can be read, and the Pocket button says "Pocket for Chrome could not read your blocked sites, so nothing was sent. Try again."
+  - **A screenshot is dropped if the window showed another tab at any point while Chrome took it**, including one it left and came back to, and Chrome is not asked for a picture when the tab is not the one showing. The check used to look only afterwards.
+  - **The popup's list is the newest six however many conversations are pinned or running.** With about 55 or more of those, a newer conversation could be left out.
+- A link you right-click on a blocked page is named by its address. Text selected on that page was used as the link's title.
+- Fixed: a test's cleanup (`test/job-routes.test.mjs`) removed its folder before stopping its server, which could leave the test run waiting until it timed out.
 - **Pocket for Chrome 0.5.0** carries this; reload it from `chrome-extension/`. Chrome sets Alt+Shift+S if nothing else uses it; the **Shortcut to attach a screenshot** row in Options shows the keys in force.
 
 ## [1.140.1] — 2026-12-02 · build 258

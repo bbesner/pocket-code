@@ -794,13 +794,17 @@ describe('extension rule contracts (#37-50)', () => {
     assert.deepEqual(await T.getLook(), ['look.com/a/b']);
     const n = w.calls.length; await T.carryLists(); assert.equal(w.calls.filter((c, i) => i >= n && c[0] === 'local.set').length, 0, 'cached after success');
   });
-  test('#48 new empty install writes version 2; #49 read failure yields empty list', async () => {
+  // #49 changed on purpose (bug review 2026-12-02, R3): a list that cannot be read is every site, never an empty list.
+  test('#48 new empty install writes version 2; #49 read failure yields every site, never an empty list', async () => {
     const w = storeWorld({}); const T = await freshTabs(w);
     await T.carryLists(); assert.equal(w.local.pocketListsV, 2);
     w.local.pocketNever = 'a.com';
     w.faults['local.get'] = () => true;
-    assert.deepEqual(await T.getNever(), []);
-    assert.deepEqual(await T.getLook(), []);
+    assert.deepEqual(await T.getNever(), ['*']);
+    assert.deepEqual(await T.getLook(), ['*']);
+    assert.equal(T.blockedFor('https://not-on-the-list.test/', { never: await T.getNever() }), 'never');
+    delete w.faults['local.get'];
+    assert.deepEqual(await T.getNever(), ['a.com']);
   });
   test('#50 sessionGet / sessionSet swallow failures', async () => {
     const w = storeWorld({}, { pocketMoved: { a: 1 } }); const T = await freshTabs(w);
@@ -1817,8 +1821,9 @@ describe('worker: Attach screenshot, the right-click menu and the chosen convers
     w.tabs.get(2).url = before.url; delete w.session.pocketFlash;
     // The tab was closed meanwhile.
     const g3 = gate(w, 'tabs.captureVisibleTab');
-    w.tabs.set(8, { id: 8, windowId: 1, active: false, index: 4, status: 'complete', title: 'Gone soon', url: 'https://gone.test/', incognito: false, history: ['https://gone.test/'] });
-    press(w, 8); await g3.reached; w.tabs.delete(8); g3.release();
+    w.tabs.get(2).active = false;
+    w.tabs.set(8, { id: 8, windowId: 1, active: true, index: 4, status: 'complete', title: 'Gone soon', url: 'https://gone.test/', incognito: false, history: ['https://gone.test/'] });
+    press(w, 8); await g3.reached; w.tabs.delete(8); w.tabs.get(2).active = true; g3.release();
     assert.equal((await flashOf(w)).title, words);
     delete w.session.pocketFlash;
     // Chrome refused the picture.
@@ -1826,6 +1831,49 @@ describe('worker: Attach screenshot, the right-click menu and the chosen convers
     press(w);
     assert.equal((await flashOf(w)).title, words);
     assert.deepEqual(sent(w), [], 'nothing went to Pocket in any of them');
+  }));
+
+  // Bug review 2026-12-02 (R1): Chrome pictures whichever tab is showing, and a check only afterwards could not tell a
+  // window that showed another tab meanwhile and came back.
+  test('the window showed another tab while Chrome took the picture and came back, or this tab was not the one showing: nothing is attached', () => withWorker('s5b', {}, async w => {
+    pocket(w); choose(w);
+    const words = 'Not attached: Chrome could not take a screenshot of this page.';
+    // Away and back during the picture: Chrome notes each time a tab is shown again (lastAccessed).
+    w.tabs.get(2).lastAccessed = 1000;
+    const g = gate(w, 'tabs.captureVisibleTab');
+    press(w); await g.reached;
+    w.tabs.get(2).lastAccessed = 2000; g.release();
+    assert.equal((await flashOf(w)).title, words);
+    assert.deepEqual(sent(w), []);
+    // Not the tab showing when the key is handled: Chrome is never asked for a picture of whatever is.
+    delete w.session.pocketFlash;
+    const n = shots(w), stale = tab(w, 2);
+    w.tabs.get(2).active = false; w.tabs.get(3).active = true;
+    w.chrome.commands.onCommand.emit('attach-screenshot', stale);
+    assert.equal((await flashOf(w)).title, words);
+    assert.equal(shots(w), n, 'no picture was taken'); assert.deepEqual(sent(w), []);
+    // Left alone in between, it attaches as before.
+    w.tabs.get(3).active = false; w.tabs.get(2).active = true; delete w.session.pocketFlash;
+    press(w);
+    assert.equal((await flashOf(w)).text, '✓'); assert.equal(sent(w).length, 1);
+  }));
+
+  // Bug review 2026-12-02 (R3): a list Chrome could not give us was read as an empty one, so a blocked page went.
+  test('the blocked sites could not be read: nothing is pictured, read or sent, by the shortcut or the right-click items', () => withWorker('s4b', { local: { pocketNever: 'example.com', pocketInclude: true } }, async w => {
+    pocket(w); choose(w);
+    w.tabs.get(2).url = 'https://ordinary.test/page';
+    w.faults['local.get'] = a => /pocketNever/.test(JSON.stringify(a[0]));
+    const words = 'Pocket for Chrome could not read your blocked sites, so nothing was sent. Try again.';
+    for (const [act, lead] of [[() => press(w), 'Not attached: '], [() => menu(w, 'pocket-shot'), 'Not attached: '], [() => menu(w, 'pocket-start'), 'Not added to Pocket: '], [() => menu(w, 'pocket-task'), 'Not added to Pocket: ']]) {
+      delete w.session.pocketFlash; act();
+      const flash = await flashOf(w);
+      assert.deepEqual([flash.text, flash.title], ['!', lead + words]);
+    }
+    assert.equal(shots(w), 0); assert.equal(reads(w), 0); assert.deepEqual(sent(w), []);
+    // Readable again, a page that is not on the list attaches.
+    delete w.faults['local.get']; delete w.session.pocketFlash;
+    press(w);
+    assert.equal((await flashOf(w)).text, '✓'); assert.equal(sent(w).length, 1);
   }));
 
   test('Pocket refuses the attach: the badge says so in Pocket\'s words and the conversation used last does not change', () => withWorker('s6', {}, async w => {
@@ -1896,11 +1944,12 @@ describe('worker: Attach screenshot, the right-click menu and the chosen convers
     assert.deepEqual(sent(w), []);
     // A link you right-clicked on that page is not that page: its address goes, and nothing of the page it is on.
     delete w.session.pocketFlash;
-    menu(w, 'pocket-task', { linkUrl: 'https://elsewhere.test/doc', selectionText: 'The doc' });
+    menu(w, 'pocket-task', { linkUrl: 'https://elsewhere.test/doc', selectionText: 'words selected on the blocked page' });
     assert.equal((await flashOf(w)).text, '✓');
     const posts = sent(w);
     assert.equal(posts.length, 1); assert.equal(posts[0].body.kind, 'task');
-    assert.deepEqual(posts[0].body.page, { title: 'The doc', url: 'https://elsewhere.test/doc' });
+    // Bug review 2026-12-02: what you selected is that page's text, so the link is named by its address there.
+    assert.deepEqual(posts[0].body.page, { title: 'https://elsewhere.test/doc', url: 'https://elsewhere.test/doc' });
     assert.equal(shots(w), 0); assert.equal(reads(w), 0);
   }));
 
@@ -1921,6 +1970,11 @@ describe('worker: Attach screenshot, the right-click menu and the chosen convers
     posts = sent(w);
     assert.deepEqual(posts[0].body.page, { title: 'Example A', url: 'https://example.com/a', selection: 'chosen words' });
     assert.deepEqual([shots(w), reads(w)], [nShots, nReads], 'nothing read, nothing pictured');
+    // A link on a page that may be read is named by the words you selected.
+    delete w.session.pocketFlash; w.fetchLog.length = 0;
+    menu(w, 'pocket-task', { linkUrl: 'https://elsewhere.test/doc', selectionText: 'The doc' });
+    assert.equal((await flashOf(w)).text, '✓');
+    assert.deepEqual(sent(w)[0].body.page, { title: 'The doc', url: 'https://elsewhere.test/doc' });
   }));
 
   test('opening another conversation in Pocket ends the choice made in the popup; anything else leaves it', () => withWorker('s10', {}, async w => {

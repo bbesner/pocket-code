@@ -7,7 +7,7 @@
 import { KEY, CACHE_KEY, TARGET_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation, findTarget, getTarget, setTarget, chatIdOf, pageOf } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
+import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
 const FLASH_END = 'pocket-flash-end';
@@ -78,8 +78,10 @@ async function flash(value) {
 
 // Why this tab's page may not be attached, or '' when it may. Only web pages; never the blocked sites or Pocket's own.
 const NO_ATTACH = { page: 'Only web pages can be attached.', own: 'This is Pocket’s own site, which is never read from Chrome.', never: BLOCK_WORDS.never };
+const NO_LIST = 'Pocket for Chrome could not read your blocked sites, so nothing was sent. Try again.';
 async function noAttach(pocket, url) {
-  return NO_ATTACH[blockedFor(url, { pocketBase: pocket.base, never: await getNever() })] || '';
+  const never = await getNever(), why = blockedFor(url, { pocketBase: pocket.base, never });
+  return why === 'never' && never.includes(EVERY_SITE) ? NO_LIST : NO_ATTACH[why] || '';
 }
 
 async function attachShot(tab) {
@@ -89,10 +91,15 @@ async function attachShot(tab) {
   const page = pageOf(tab);
   const no = await noAttach(pocket, tab.url || '');
   if (no || !page) return refuse(no || NO_ATTACH.page);
+  // Chrome takes a picture of whichever tab is showing in the window, so this tab has to be the one showing before and
+  // after, on the same page, and never switched away from in between (lastAccessed moves each time a tab is shown
+  // again): a picture of another page is never attached under this one's name.
+  const NO_SHOT = 'Chrome could not take a screenshot of this page.';
+  const before = await chrome.tabs.get(tab.id).catch(() => null);
+  if (!before?.active || before.url !== tab.url) return refuse(NO_SHOT);
   const shot = await shootTab(tab.windowId);
-  // The window may have changed tabs while Chrome took it: a picture of another page is never attached.
   const after = await chrome.tabs.get(tab.id).catch(() => null);
-  if (!shot || !after?.active || after.url !== tab.url) return refuse('Chrome could not take a screenshot of this page.');
+  if (!shot || !after?.active || after.url !== tab.url || after.lastAccessed !== before.lastAccessed) return refuse(NO_SHOT);
   const found = await findTarget(pocket.base);
   // Pocket could not say which conversation: its words, and never a start card in that conversation's place.
   if (found.problem) return refuse(found.problem.message);
@@ -114,11 +121,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const kind = info.menuItemId === 'pocket-task' ? 'task' : 'start';
   // The page you are on is read only when it may be: a link goes by its address alone, whatever page it is on.
   const pocket = await getPocket();
-  const no = pocket && !info.linkUrl ? await noAttach(pocket, info.pageUrl || tab?.url || '') : '';
+  const here = pocket ? await noAttach(pocket, info.pageUrl || tab?.url || '') : '';
+  const no = info.linkUrl ? '' : here;
   if (no && no !== NO_ATTACH.page) return flash(sendFlash({ ok: false, message: no }, kind)); // what is not a web page is Pocket's to refuse, as before
   // A link you right-clicked is the page to send, by its address only: the page behind it is not the one you are on.
   const captured = info.linkUrl
-    ? { page: { title: (info.selectionText || info.linkUrl).slice(0, 300), url: info.linkUrl }, missed: [] }
+    // Its title is the text you selected, except on a page that may not be read, where it is the address and nothing else.
+    ? { page: { title: ((here ? '' : info.selectionText) || info.linkUrl).slice(0, 300), url: info.linkUrl }, missed: [] }
     : await capturePage(tab, { include: await getInclude(), page: { title: tab?.title || '', url: info.pageUrl || tab?.url || '', selection: info.selectionText || '' } });
   const res = await sendToPocket({ kind, page: captured.page });
   if (res.ok) {

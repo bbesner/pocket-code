@@ -8,7 +8,7 @@ import path from 'node:path';
 import { cleanBase, readAnswer, statusModel, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, getTarget, setTarget, targetOrder, targetConversation, findTarget, noControlOf, recentConversations, olderThan, LIST_SINCE, TARGET_KEY, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
 import { visibleText, shotSize, fitShot, pageWith, missedAfter, missedNote, capturePage, SHOT_LADDER, SHOT_MAX, TEXT_MAX } from '../chrome-extension/lib/capture.js';
 import { badgeFor, sendFlash, countWords, COLORS, FLASH_MS } from '../chrome-extension/lib/badge.js';
-import { hostOf, sitePattern, parseSites, onSiteList, sitesOnly, isWide, blockedFor, tabRows, patternInUse, getNever, getLook, attachOfTab, wideAttaches, sessionGet, ATTACH_KEY, NEVER_KEY, LOOK_KEY, LISTS_KEY, ALL } from '../chrome-extension/lib/tabs.js';
+import { hostOf, sitePattern, parseSites, onSiteList, EVERY_SITE, sitesOnly, isWide, blockedFor, tabRows, patternInUse, getNever, getLook, attachOfTab, wideAttaches, sessionGet, ATTACH_KEY, NEVER_KEY, LOOK_KEY, LISTS_KEY, ALL } from '../chrome-extension/lib/tabs.js';
 
 const TOKEN = 'pbt_' + 'a'.repeat(43);
 const area = () => {
@@ -710,6 +710,12 @@ test('tabs: the block list as typed; a site covers its subdomains; a path is tha
   assert.equal(on('secure.chase.com.evil.test'), false, 'and only from the end');
   assert.equal(on('SECURE.Chase.com'), true, 'host in any case');
   assert.equal(onSiteList('', rules), false);
+  // A list Chrome could not give us (getNever and getLook answer [EVERY_SITE]) is every web page, and nothing else.
+  assert.equal(EVERY_SITE, '*');
+  assert.equal(onSiteList('https://anything.test/a?b', [EVERY_SITE]), true);
+  assert.equal(onSiteList('chrome://settings', [EVERY_SITE]), false);
+  assert.equal(blockedFor('https://anything.test/', { never: [EVERY_SITE] }), 'never');
+  assert.deepEqual(parseSites('*').rules, [], 'and no line a person types becomes that rule');
   for (const notWeb of ['chrome://settings', 'file:///secure.chase.com', 'ftp://secure.chase.com/', 'javascript:alert(1)']) assert.equal(onSiteList(notWeb, ['secure.chase.com']), false, notWeb);
   assert.equal(onSiteList('http://secure.chase.com/', rules), true, 'http and https alike');
   assert.equal(onSiteList('https://secure.chase.com:8443/x', rules), true, 'any port');

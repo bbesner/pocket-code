@@ -100,7 +100,8 @@ setting is kept in this browser (`chrome.storage.local`) and the right-click men
 **Add as a task** follow it too. **Screenshot only**, **Attach screenshot** and the shortcut always take the picture
 and never read the text. A right-click on a **link** always sends just that link's address: the page behind the link is
 not the one you are on. From 0.5.0 the right-click menu refuses a page on your blocked sites or on Pocket's own site
-(a link is still sent by its address).
+(a link is still sent by its address, and by nothing else from that page). If Chrome cannot give the extension your
+blocked sites, it treats every site as blocked until it can.
 
 Some pages cannot be read: Chrome's own pages, the Chrome Web Store, the PDF viewer. The page still goes, and the
 result says what was left out: "This page can't be read, so only its address went.", "It went without a screenshot."

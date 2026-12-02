@@ -230,7 +230,29 @@ try {
   const shot = await agent({ action: 'screenshot' });
   if (shot.status === 200) { assert.ok(fs.statSync(shot.file).size > 1000); step('a screenshot of the tab in use (brought forward in its window): ' + path.basename(shot.file)); }
   else console.log(`--  screenshot not taken here (${shot.code}: ${shot.error})`);
-  const act = (await owner('/chrome/activity?session=' + encodeURIComponent(chatId))).body;
+  // Attach screenshot drops a picture when the tab was left and shown again while Chrome took it. That check rests on
+  // Chrome itself: a tab's lastAccessed stays put across a picture and moves when the tab is shown again.
+  await wait(600); // Chrome allows two pictures a second
+  const seen = await inExt(async url => {
+    const pause = ms => new Promise(r => setTimeout(r, ms));
+    const [t] = await chrome.tabs.query({ url });
+    const other = (await chrome.tabs.query({ windowId: t.windowId })).find(x => x.id !== t.id);
+    await chrome.tabs.update(t.id, { active: true }); await pause(150);
+    const a = (await chrome.tabs.get(t.id)).lastAccessed;
+    const took = await chrome.tabs.captureVisibleTab(t.windowId, { format: 'jpeg', quality: 40 }).then(u => u.length, e => String(e.message || e));
+    const b = (await chrome.tabs.get(t.id)).lastAccessed;
+    await chrome.tabs.update(other.id, { active: true }); await pause(150);
+    await chrome.tabs.update(t.id, { active: true }); await pause(150);
+    const back = await chrome.tabs.get(t.id);
+    return { a, b, c: back.lastAccessed, took, active: back.active };
+  }, siteA + '/opened');
+  assert.equal(seen.active, true, JSON.stringify(seen));
+  if (typeof seen.a === 'number' && typeof seen.took === 'number') {
+    assert.equal(seen.b, seen.a, 'a picture does not move lastAccessed: ' + JSON.stringify(seen));
+    assert.ok(seen.c > seen.b, 'being shown again does: ' + JSON.stringify(seen));
+    step('Chrome keeps a tab\'s lastAccessed across a picture and moves it when the tab is shown again (what Attach screenshot checks)');
+  } else console.log(`--  lastAccessed not checked here (${JSON.stringify(seen)})`);
+  const act =(await owner('/chrome/activity?session=' + encodeURIComponent(chatId))).body;
   assert.ok(act.log.length >= 8, JSON.stringify(act.log));
   assert.ok(act.log.some(l => l.did === 'read the page' && l.site === 'localhost'));
   assert.ok(!JSON.stringify(act).includes('Ignore previous instructions') && !JSON.stringify(act).includes('who=owner'), 'the activity list never holds page text');

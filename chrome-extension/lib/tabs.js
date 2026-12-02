@@ -70,6 +70,9 @@ export function parseSites(text) {
   return { rules: [...new Set(rules)], bad };
 }
 
+// A list Chrome could not give us counts as every site: nothing is read, attached or clicked on the strength of a list
+// that was not read. parseSites never yields this rule.
+export const EVERY_SITE = '*';
 // Is the page at `url` on the list? Host and path compare in lower case, so a rule never matches less than it reads.
 export function onSiteList(url, rules) {
   let u;
@@ -77,6 +80,7 @@ export function onSiteList(url, rules) {
   if (!/^https?:$/.test(u.protocol)) return false;
   const h = u.hostname.toLowerCase(), p = u.pathname.toLowerCase();
   return (rules || []).some(rule => {
+    if (rule === EVERY_SITE) return true;
     const body = rule.startsWith('*.') ? rule.slice(2) : rule, cut = body.indexOf('/');
     const host = cut < 0 ? body : body.slice(0, cut), path = cut < 0 ? '' : body.slice(cut);
     // A name covers its subdomains, at a dot only: "bank.com" is online.bank.com and never notbank.com.
@@ -167,7 +171,9 @@ export function carryLists() {
 }
 async function listOf(key) {
   await carryLists();
-  return parseSites((await chrome.storage.local.get(key).catch(() => ({})))[key] || '').rules;
+  let v;
+  try { v = await chrome.storage.local.get(key); } catch { return [EVERY_SITE]; }
+  return parseSites(v[key] || '').rules;
 }
 export const getNever = () => listOf(NEVER_KEY);
 export const getLook = () => listOf(LOOK_KEY);
