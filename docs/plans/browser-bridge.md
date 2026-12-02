@@ -314,6 +314,10 @@ it, and so does a click that opens a new tab.
 - Chrome has one private (Incognito) session for all private windows of a profile. The extension therefore refuses to
   start an agent browser while the owner has a private window open, and closes an agent browser lent earlier before
   opening a new one. A private window the owner opens while one runs shares its cookies; the manual says so.
+- The worker notes each agent window it opens (session storage) until it has seen it closed, and on every poll closes
+  one that no attach owns: a close Chrome refused, or a start that was interrupted before the attach was recorded.
+- A take-back tells Pocket and closes the window even when Chrome cannot save the change in the extension; the next
+  poll, where Pocket no longer lists the attach, saves it. A command the worker cannot finish is still answered.
 - A tab lent on its own to another conversation is that conversation's: a session with all of Chrome neither lists
   nor uses it. Commands for one session run one at a time.
 - `back` uses the page's own history: Chrome's Back button skips pages the user never touched, which is every page a

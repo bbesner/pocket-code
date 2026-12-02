@@ -18,7 +18,7 @@ The files bug reviews target here: they hold secrets, write state, start or stop
 - `specialist.mjs`, the Inbox agent delivery queue, and the specialist launch paths in `server.mjs` (reviewed 2026-11-29)
 - `automation.mjs` (reviewed 2026-11-23, 1.124.3)
 - `self-update.mjs` and `scripts/pocket-self-update.sh` (reviewed 2026-11-23, 1.124.3)
-- `bridge-tabs.mjs`, the slice C routes in `server.mjs` (`/api/bridge/poll|reply|request|tab`, `/api/chrome/*`), `scripts/pocket-chrome.mjs`, and the Pocket for Chrome worker (`chrome-extension/background.js`, `lib/tabs.js`) (reviewed 2026-12-02, 1.138.0 before release)
+- `bridge-tabs.mjs`, the slice C routes in `server.mjs` (`/api/bridge/poll|reply|request|tab`, `/api/chrome/*`), `scripts/pocket-chrome.mjs`, and the Pocket for Chrome worker (`chrome-extension/background.js`, `lib/tabs.js`) (reviewed 2026-12-02, 1.138.0 before release; all of Chrome and the agent browser reviewed 2026-12-02, 1.139.0 before release)
 - Not yet reviewed this way: `acp.mjs`, the Claude runner and keeper in `server.mjs`, `store-file.mjs`, `inbox-watch`.
 
 ## Settled findings
@@ -237,3 +237,27 @@ stopped mid-allow), the failed `dropAll` at browser start, and DIV-7/DIV-8 harde
 | A screenshot of a lent tab answers `needs_click` | Deliberate | Chrome's `captureVisibleTab` refuses a site permission alone (needs `activeTab` or `<all_urls>`); documented in the plan, SKILL.md and the README. |
 | Pocket keeps an attach the extension never recorded until the next command | Fixed | The worker now releases, on each poll, any attach Pocket lists that it did not record (after an allow in progress has finished). |
 | Text typed into a rich-text editor (`contenteditable`) is part of `read` | Deliberate (Brad, 2026-12-02) | The owner chose to keep it: hiding it would blank pages such as an email draft or a notes page. Input, text-box and password values are still never read; the docs say what happens. |
+
+## All of Chrome and the agent browser (2026-12-02, 1.139.0 before release)
+
+Blind bug review of slice D: the wide attaches in `bridge-tabs.mjs`, their routes in `server.mjs`, `scripts/pocket-chrome.mjs`,
+and the worker (`chrome-extension/background.js`: `finishWide`, `runWide`, `dropAttach`, `takeAllBack`; `lib/tabs.js`: the
+block list and the look-only list). Spec by GPT-6 Sol (84 contracts, 8 suspected divergences), 120 tests by Opus from the spec
+alone, verifier Opus. 15 tests failed at the reviewed commit. Eight were real faults, all in the worker or the screenshot
+route, all fixed in the same build with their tests (`test/bugreview-wide.test.mjs`): a lend Pocket accepted but Chrome could
+not record (DIV-2), a tab left open by a failed or interrupted `open` (DIV-4, DIV-5), Take back when Chrome cannot save the
+change, a wide command left unanswered after a failed save, an agent window left open by a refused close (DIV-1) or by a
+worker stopped while Pocket was being asked, and a failed screenshot logged as done (DIV-7).
+
+| Finding | Ruling | Reason |
+|---|---|---|
+| A browser being removed gets the release in its waiting poll, not an empty answer | Not a fault | The spec was wrong. `release()` queues the message and the waiting poll takes it, so the browser drops what it lent at once instead of at its next poll. |
+| A wide screenshot fails in the test stand-in | Test bug | Node has no `createImageBitmap` or `OffscreenCanvas`, which `lib/capture.js` needs; Chrome's workers have both. The real screenshot is taken in `chrome-extension/tools/e2e-wide.mjs`. |
+| `open` when Chrome cannot create the tab answers with Chrome's own error text | Not a fault | The code is `failed`, as the spec's own matrix says for an unexpected failure. "Chrome did not open the tab." is only for a create that returns no tab. |
+| DIV-3: a tab the agent browser opened stays usable after the owner drags it to another private window | Deliberate | The agent browser is its window and the tabs opened from it (plan, "The agent browser works only in its own window and the tabs opened from it"), so a click that opens a pop-up window keeps working. Every private window shares one session anyway. Open to the owner to change. |
+| DIV-6: a page added to the block list while a command is already running is not rechecked before its page action | Not a fault | The lists are read once per command; the gap is a few awaits (up to 350 ms for a screenshot). The result is the same as the command having started a moment before the save. The next command reads the new list. |
+| DIV-8: a tab lent on its own to another conversation while a wide command is already running on it | Not a fault | Same gap as DIV-6: the set of single lent tabs is read once per command. The tab was the wide session's to use until the single lend finished. |
+| An owner route called with the CLI token answers 401, not 403 `owner_only` | Not a fault | Stricter than the spec: `requireAuth` takes only the sign-in cookie, so the CLI token is refused before `tabOwner` runs. |
+| The `one_tab` refusal names what was asked ("so it can't list the other tabs") | Deliberate | Reworded in 1.139.0 after the spec was written. |
+| A worker stopped between Chrome opening the agent's private window and the worker noting it leaves the window open | Accepted | The note is the first thing written after `windows.create` answers, so the gap is one storage write; before it the worker has no id to go on, and closing private windows by guesswork could close the owner's own. The owner sees an empty private window and closes it; the next start says to. A stop any later (while Pocket is asked, while the attach is saved) is swept on the next poll. |
+| A screenshot Pocket would not keep (not an image, or the file could not be saved) no longer counts as an action | Deliberate | Changed with DIV-7: a command that answers an error is not on the owner's list as done; the audit has `tab_command_failed` with `no_shot` or `not_saved`. `test/bridge-tabs.test.mjs` pinned the old count and was updated. |
