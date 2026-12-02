@@ -118,6 +118,7 @@ export const BLOCK_WORDS = {
 };
 export const LOOK_WORDS = 'This page is on your look-only list: Pocket can read it, and can’t click or type in it.';
 export const INCOGNITO_WORDS = 'The agent browser is a private window, and Chrome has not let Pocket for Chrome use those yet. Turn on Allow in Incognito for it in Chrome’s extension settings, then try again.';
+export const PRIVATE_OPEN_WORDS = 'Close your other private (Incognito) windows first. Chrome keeps one private session for all of them, so an agent browser opened now would be signed in wherever they are.';
 export const isWide = a => Boolean(a) && (a.mode === 'chrome' || a.mode === 'agent');
 
 // The open tabs as Pocket's picker shows them: windows numbered in order, each tab's title and host (never its full
@@ -151,9 +152,15 @@ export async function wideAttaches() {
 let carried = null;
 export function carryLists() {
   return (carried ||= (async () => {
-    const v = await chrome.storage.local.get([LISTS_KEY, NEVER_KEY]);
-    if (v[LISTS_KEY] === 2) return;
-    await chrome.storage.local.set({ [LISTS_KEY]: 2, ...(v[NEVER_KEY] ? { [NEVER_KEY]: sitesOnly(v[NEVER_KEY]) } : {}) });
+    const carry = async () => {
+      const v = await chrome.storage.local.get([LISTS_KEY, NEVER_KEY]);
+      if (v[LISTS_KEY] === 2) return;
+      await chrome.storage.local.set({ [LISTS_KEY]: 2, ...(v[NEVER_KEY] ? { [NEVER_KEY]: sitesOnly(v[NEVER_KEY]) } : {}) });
+    };
+    // One at a time across the worker, the popup and Options (one lock for the extension's origin): a list the owner
+    // saves in Options a moment after updating is never overwritten by another page's rewrite of the old one.
+    const locks = globalThis.navigator?.locks;
+    return locks?.request ? locks.request('pocket-lists', carry) : carry();
   })().catch(() => { carried = null; }));
 }
 async function listOf(key) {

@@ -29,7 +29,8 @@ It does eight things:
   meanwhile, and the popup lists what the conversation did.
 - **Agent browser (0.4.0).** **Start an agent browser** opens a private (Incognito) window for one conversation:
   none of your logins, on your computer and network. It closes when the session ends. Switch on **Allow in
-  Incognito** for the extension once.
+  Incognito** for the extension once. Chrome shares one private session among private windows, so it will not start
+  while you have a private window of your own open.
 
 ### Where a send opens
 

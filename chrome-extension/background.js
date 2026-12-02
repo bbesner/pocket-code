@@ -6,7 +6,7 @@
 import { KEY, CACHE_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, LOOK_WORDS, INCOGNITO_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
+import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
 const FLASH_END = 'pocket-flash-end';
@@ -302,8 +302,12 @@ async function finishClaimed(pending, note) {
     return res;
   }
   const a = res.data.attach;
+  // Pocket ended this conversation's other attach and this tab's other single lend (replaced). All of Chrome or an agent
+  // browser this conversation held ends properly (its window closes, the badge clears). One another conversation holds
+  // is not this tab's attach and stays: it just can't use this tab any more (see runWide).
+  for (const old of Object.values(await getAttaches())) if (isWide(old) && old.session === pending.session) await dropAttach(old.id, { tell: false }).catch(() => {});
   const all = await getAttaches();
-  for (const [id, old] of Object.entries(all)) if (old.tabId === tab.id || old.session === pending.session) delete all[id]; // Pocket ended those (replaced)
+  for (const [id, old] of Object.entries(all)) if (!isWide(old) && (old.tabId === tab.id || old.session === pending.session)) delete all[id];
   all[a.id] = { id: a.id, tabId: tab.id, windowId: tab.windowId, site: pending.site, pattern: pending.pattern, session: pending.session, conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId() };
   try {
     await setAttaches(all);
@@ -333,6 +337,12 @@ async function finishWide(pocket, pending, note) {
   let tab = null, win = null;
   if (mode === 'agent') {
     if (!(await incognitoAllowed())) return decline(INCOGNITO_WORDS);
+    // Chrome keeps one private session for every private window. The owner's own private windows must be closed first, or
+    // this one would start signed in wherever they are; an agent browser lent earlier closes before the new one opens.
+    const agents = (await wideAttaches()).filter(x => x.mode === 'agent');
+    const windows = await Promise.resolve(chrome.windows.getAll?.()).catch(() => []) || [];
+    if (windows.some(w => w.incognito && !agents.some(x => x.windowId === w.id))) return decline(PRIVATE_OPEN_WORDS);
+    for (const old of agents) await dropAttach(old.id, { reason: 'replaced' }).catch(() => {});
     try { win = await chrome.windows.create({ incognito: true, url: 'about:blank', focused: true }); }
     catch (e) { return decline('Chrome could not open a private window: ' + String(e?.message || e).slice(0, 160)); }
     tab = win?.tabs?.[0] || null;
@@ -495,11 +505,20 @@ async function checkTab(tabId) {
 
 // ---- commands from pocket-chrome ----
 
+const wideLanes = new Map();
+function wideLane(id, fn) {
+  const run = (wideLanes.get(id) || Promise.resolve()).then(fn, fn);
+  const tail = run.catch(() => {});
+  wideLanes.set(id, tail);
+  tail.then(() => { if (wideLanes.get(id) === tail) wideLanes.delete(id); });
+  return run;
+}
 async function runCommand(msg) {
   const no = (error, code) => ({ ok: false, error, code });
   const all = await getAttaches();
   const a = all[msg.attach?.id];
-  if (isWide(a)) return runWide(a, msg);
+  // One command at a time for all of Chrome or an agent browser: each writes back the tab in use and the tabs it opened.
+  if (isWide(a)) return wideLane(a.id, async () => { const now = (await getAttaches())[a.id]; return now ? runWide(now, msg) : no('It is not lent any more.', 'not_attached'); });
   if (!a || a.tabId !== msg.attach.tabId) return no('This browser has no such lent tab.', 'not_attached');
   if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since this tab was lent, so it is not lent any more.', 'not_attached'); }
   const tab =await chrome.tabs.get(a.tabId).catch(() => null);
@@ -572,7 +591,9 @@ async function runWide(a, msg) {
   const opts = { pocketBase: pocket?.base || '', never: await getNever(), own: [].concat(msg.own || []).filter(h => typeof h === 'string'), wide: true };
   const look = await getLook();
   const opened = new Set(a.opened || []);
-  const mine = t => Boolean(t) && (agent ? t.windowId === a.windowId || opened.has(t.id) : !t.incognito);
+  // A tab lent on its own to a conversation is that conversation's alone: this session neither lists nor uses it.
+  const lent = new Set(Object.values(await getAttaches()).filter(x => !isWide(x)).map(x => x.tabId));
+  const mine = t => Boolean(t) && !lent.has(t.id) && (agent ? t.windowId === a.windowId || opened.has(t.id) : !t.incognito);
   const why = url => { const b = blockedFor(url, opts); return b === 'page' ? 'That tab is not on a web page (an empty tab, or a page of Chrome itself).' : b ? BLOCK_WORDS[b] : ''; };
   const view = t => (t && mine(t) && !blockedFor(t.url, opts) ? { tabId: t.id, site: hostOf(t.url), title: t.title || '' } : { tabId: t && mine(t) ? t.id : null, site: '', title: '' });
   let tabId = Number.isInteger(a.tabId) ? a.tabId : null, note = '';

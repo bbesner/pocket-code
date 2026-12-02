@@ -249,6 +249,17 @@ try {
   step('Take it back in the popup, from any tab: ended at once in Pocket, the badge cleared, the activity kept');
 
   // ---- the agent browser ----
+  // Chrome keeps one private session for every private window: with one of the owner's open, none starts.
+  const ownPrivate = await inExt(async () => (await chrome.windows.create({ incognito: true, url: 'about:blank', focused: false })).id);
+  p = await popup(homePage, siteA + '/home');
+  await (await button(p, 'Start an agent browser')).click();
+  await until('the popup to say why not', async () => /Close your other private \(Incognito\) windows first/.test(await text(p, 'body')));
+  assert.equal((await state()).attach, null, 'nothing was lent');
+  assert.equal(await inExt(async () => (await chrome.windows.getAll()).filter(w => w.incognito).length), 1, 'and no second private window was opened');
+  await p.close().catch(() => {});
+  await inExt(id => chrome.windows.remove(id), ownPrivate);
+  await until('the private window to close', async () => !(await inExt(async () => (await chrome.windows.getAll()).some(w => w.incognito))));
+  step('with a private window of the owner\'s open, the agent browser does not start, and says why');
   p = await popup(homePage, siteA + '/home');
   await (await button(p, 'Start an agent browser')).click();
   const ag = await until('Pocket to list the agent browser', async () => { const a = (await state()).attach; return a?.mode === 'agent' && a; }, 15000);

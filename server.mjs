@@ -9463,9 +9463,16 @@ const tabHub = new TabHub();
 function endChromeFor(session, reason) {
   const a = tabHub.attachFor(session);
   if (a) endTabs([tabHub.release(a.id, reason)], reason);
+  // An ask still waiting on a click in Chrome goes too: with no timer, a click after this would lend Chrome to a finished conversation.
+  const open = tabHub.requestFor(session);
+  if (open && (open.state === 'asking' || open.state === 'fallback')) tabHub.endRequest(open.id, 'cancelled');
 }
 const WIDE_WORDS = { chrome: 'all of Chrome', agent: 'an agent browser' };
 const tabOwnHosts = req => [req.get('host'), (() => { try { return new URL(publicBase()).host; } catch { return ''; } })()];
+// The agent's route is called by pocket-chrome on this server, at 127.0.0.1: that says nothing of where Pocket is on the
+// web, and would shut the owner's own local pages out. There, Pocket's names are its public address and the name the
+// lending browser's extension reaches it by.
+const chromeOwnHosts = device => [tabHub.ext(device).host, (() => { try { return new URL(publicBase()).host; } catch { return ''; } })()];
 const tabAudit = (event, extra = {}) => autoAudit({ action: 'bridge', event, ...extra }); // site names and verbs only
 function endTabs(ended, why) {
   for (const a of ended.filter(Boolean)) {
@@ -9483,7 +9490,7 @@ const deviceName = id => bridgeStore.list().find(d => d.id === id)?.name || 'Chr
 app.get('/api/bridge/poll', bridgeCaller, async (req, res) => {
   const d = req.bridgeDevice;
   const wait = Math.min(TABS.pollWaitMs, Math.max(0, Number(req.query.wait) * 1000 || 0));
-  tabHub.noteExt(d.id, req.query.v, req.query.inc);
+  tabHub.noteExt(d.id, req.query.v, req.query.inc, req.get('host'));
   const { promise, cancel } = tabHub.poll(d.id, wait);
   res.on('close', cancel); // res, not req: a GET's request emits close as soon as it has been read
   const msgs = await promise;
@@ -9724,7 +9731,7 @@ app.post('/api/chrome/agent', requireBoardAuth, bridgeGate, async (req, res) => 
     return res.status(409).json({ error: `Only one tab is lent to this conversation, so it can't ${cmd.action === 'tabs' ? 'list' : cmd.action === 'back' ? 'go back in' : cmd.action} tabs or go to other pages. Work in that tab, or ask the user to lend all of Chrome or an agent browser.`, code: 'one_tab' });
   if (pausedNow()) return res.status(409).json({ error: 'Pocket is paused, so no conversation can use a Chrome tab until the owner resumes.', code: 'paused' });
   if (!tabHub.allow('cmd:' + who.sessionId, TABS.cmdMax, TABS.cmdWindowMs)) return res.status(429).json({ error: `More than ${TABS.cmdMax} Chrome commands in 10 minutes. Wait a few minutes.`, code: 'rate_limited' });
-  const own = [...new Set(tabOwnHosts(req).map(h => cleanSite(String(h || '').replace(/:\d+$/, ''))).filter(Boolean))];
+  const own = [...new Set(chromeOwnHosts(a.device).map(h => cleanSite(String(h || '').replace(/:\d+$/, ''))).filter(Boolean))];
   // An address on Pocket's own site is refused here as well as in the browser: a conversation never drives its own Pocket.
   if (cmd.args.url && blockedSite(new URL(cmd.args.url).hostname, own)) return res.status(403).json({ error: 'Pocket can’t use its own site or its sign-in page.', code: 'blocked_site' });
   const before = a.site;
@@ -9739,7 +9746,13 @@ app.post('/api/chrome/agent', requireBoardAuth, bridgeGate, async (req, res) => 
   if (wide) tabHub.noteTab(a.id, data?.tab);
   else if (data && typeof data.title === 'string') a.title = tabTitle(data.title) || a.title;
   // The extension refuses Pocket's own site before it acts; what it sent back from one is dropped here all the same.
-  if (wide && a.site && blockedSite(a.site, own)) { tabHub.noteTab(a.id, { tabId: a.tabId, site: '', title: '' }); return res.status(403).json({ error: 'Pocket can’t use its own site or its sign-in page.', code: 'blocked_site' }); }
+  if (wide && a.site && blockedSite(a.site, own)) {
+    tabHub.noteTab(a.id, { tabId: a.tabId, site: '', title: '' });
+    // It ran, and landed on Pocket: the owner's list and the audit say so, without the site.
+    tabHub.noteCommand(a.id, commandWords(cmd.action, cmd.args), '');
+    tabAudit('tab_command', { deviceId: a.device, session: who.sessionId, mode: a.mode, verb: cmd.action, ended: 'own_site' });
+    return res.status(403).json({ error: 'Pocket can’t use its own site or its sign-in page.', code: 'blocked_site' });
+  }
   const words = commandWords(cmd.action, cmd.args);
   const site = a.site || before;
   tabHub.noteCommand(a.id, words, site);

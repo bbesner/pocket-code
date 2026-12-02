@@ -126,8 +126,8 @@ export class TabHub {
     this.pending = new Map();   // message id -> { device, resolve, reject, timer }
     this.attaches = new Map();  // attach id -> attach
     this.requests = new Map();  // request id -> request
-    this.past = new Map();
-    this.exts = new Map();     // device id -> { version, wide, incognito }: what its extension last said of itself on the poll      // conversation -> its last ended attach, with what it did
+    this.past = new Map();      // conversation -> its last ended attach, with what it did
+    this.exts = new Map();      // device id -> { version, wide, incognito, host }: what its extension last said of itself on the poll
     this.windows = new Map();   // allowance key -> [times]
   }
 
@@ -238,13 +238,14 @@ export class TabHub {
     return { ...a, reason };
   }
 
-  // The wide attaches end (Pause all): whole Chrome and the agent browser are handed back, a single lent tab only waits.
-  // What a browser's extension says of itself on each poll. An older one says nothing: it lends single tabs only.
-  noteExt(device, version, incognito) {
-    this.exts.set(device, { version: String(version || '').slice(0, 20), wide: wideVersion(version), incognito: incognito === '1' || incognito === true });
+  // What a browser's extension says of itself on each poll, and the host name it reaches Pocket by. An older one says no
+  // version: it lends single tabs only.
+  noteExt(device, version, incognito, host = '') {
+    this.exts.set(device, { version: String(version || '').slice(0, 20), wide: wideVersion(version), incognito: incognito === '1' || incognito === true, host: String(host || '').slice(0, 260) });
   }
-  ext(device) { return this.exts.get(device) || { version: '', wide: false, incognito: false }; }
+  ext(device) { return this.exts.get(device) || { version: '', wide: false, incognito: false, host: '' }; }
 
+  // The wide attaches end (Pause all): whole Chrome and the agent browser are handed back, a single lent tab only waits.
   releaseWide(reason = 'paused') {
     return [...this.attaches.values()].filter(a => a.mode !== 'tab').map(a => this.release(a.id, reason));
   }
@@ -353,6 +354,7 @@ export class TabHub {
     const d = this.devices.get(deviceId);
     if (d?.waiter) { const w = d.waiter; d.waiter = null; clearTimeout(w.timer); w.resolve([]); }
     this.devices.delete(deviceId);
+    this.exts.delete(deviceId);
     return ended;
   }
 

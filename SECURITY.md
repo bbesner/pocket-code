@@ -468,7 +468,12 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     own private windows are never used. A refusal for one page does not end the session.
   - *The agent browser.* It needs Allow in Incognito, which the owner switches on in Chrome. It has its own empty
     cookie jar, runs on the owner's computer and network, is visible, and closes with its session. The conversation
-    can't reach the owner's ordinary tabs from it.
+    can't reach the owner's ordinary tabs from it. Chrome shares one private session among all private windows, so
+    the extension refuses to start one while a private window of the owner's is open; one the owner opens later
+    shares the agent browser's cookies until both are closed.
+  - *Pocket's own names.* For the agent's route they are Pocket's public address and the host name the lending
+    browser's extension reaches Pocket by, not the loopback address `pocket-chrome` calls. A tab lent on its own to
+    another conversation is never used by a session that holds all of Chrome.
   - *Activity.* The last 100 actions of a session (time, verb, site) are kept in memory for the owner to read, the last
     ended session of a conversation for a day. No page text, typed value or full address.
 - **Rate limits.** 30 sends and attaches together per paired browser in ten minutes, then 429 (audited as `send_refused`

@@ -284,6 +284,11 @@ it, and so does a click that opens a new tab.
   the background, and does not bring a tab forward except to take a screenshot (Chrome can only picture the tab that is
   showing).
 - The agent browser works only in its own window and the tabs opened from it, and never closes its last tab.
+- Chrome has one private (Incognito) session for all private windows of a profile. The extension therefore refuses to
+  start an agent browser while the owner has a private window open, and closes an agent browser lent earlier before
+  opening a new one. A private window the owner opens while one runs shares its cookies; the manual says so.
+- A tab lent on its own to another conversation is that conversation's: a session with all of Chrome neither lists
+  nor uses it. Commands for one session run one at a time.
 - `back` uses the page's own history: Chrome's Back button skips pages the user never touched, which is every page a
   conversation clicked through.
 - Addresses are http or https only, at most 2,000 characters, without a user name or password.

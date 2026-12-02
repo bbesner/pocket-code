@@ -131,6 +131,8 @@ Then choose **Start an agent browser** in the popup, or from the globe button in
 
 The conversation can use only that window and the tabs opened from it, never your other tabs.
 
+Chrome keeps one private session for all private windows. So Pocket for Chrome won't start an agent browser while you have a private window of your own open: close it first. And while an agent browser is open, a private window you open shares its cookies, so don't sign in to anything there.
+
 ## The block list and the look-only list
 
 Both are in the extension's **Options**, one entry per line:
