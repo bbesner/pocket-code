@@ -9775,6 +9775,17 @@ app.post('/api/chrome/agent', requireBoardAuth, bridgeGate, async (req, res) => 
   }
   const words = commandWords(cmd.action, cmd.args);
   const site = a.site || before;
+  // A screenshot is done when its file is saved: one that was not sent, or could not be written, is a failed command.
+  let shotFile = null;
+  if (cmd.action === 'screenshot') {
+    let unsaved = false;
+    try { shotFile = chromeShot(data?.shot, a); } catch (e) { unsaved = true; log(`chrome screenshot: ${e.message}`); }
+    if (!shotFile) {
+      tabAudit('tab_command_failed', { deviceId: a.device, session: who.sessionId, ...(wide ? { mode: a.mode } : {}), ...(site ? { site } : {}), verb: cmd.action, code: unsaved ? 'not_saved' : 'no_shot' });
+      return unsaved ? res.status(500).json({ error: 'Pocket could not save the screenshot.', code: 'not_saved' })
+        : res.status(502).json({ error: 'Chrome sent no screenshot. Is the tab showing in its window?', code: 'no_shot' });
+    }
+  }
   tabHub.noteCommand(a.id, words, site);
   tabAudit('tab_command', { deviceId: a.device, session: who.sessionId, ...(wide ? { mode: a.mode } : {}), ...(site ? { site } : {}), verb: cmd.action });
   const out = { ok: true, action: cmd.action, mode: a.mode, site: a.site, title: a.title, did: words };
@@ -9790,9 +9801,7 @@ app.post('/api/chrome/agent', requireBoardAuth, bridgeGate, async (req, res) => 
     out.controls = controls;
     if (data?.lookOnly === true) out.lookOnly = true;
   } else if (cmd.action === 'screenshot') {
-    const file = chromeShot(data?.shot, a);
-    if (!file) return res.status(502).json({ error: 'Chrome sent no screenshot. Is the tab showing in its window?', code: 'no_shot' });
-    out.file = file;
+    out.file = shotFile;
   } else if (cmd.action === 'tabs') {
     // Titles and addresses of the owner's tabs are untrusted text from the web too.
     out.tabs = (Array.isArray(data?.tabs) ? data.tabs : []).slice(0, 300).filter(t => isTabId(t?.tabId)).map(t => ({

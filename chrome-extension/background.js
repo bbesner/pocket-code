@@ -151,7 +151,8 @@ async function handleMsg(pocket, msg) {
   if (msg?.type === 'ask') return onAsk(pocket, msg.request);
   if (msg?.type === 'cancel') return dropAsk(msg.requestId);
   if (msg?.type === 'release') return dropAttach(msg.attachId, { tell: false });
-  if (msg?.type === 'do') return answer(pocket, msg.id, await runCommand(msg));
+  // Whatever goes wrong, Pocket gets an answer: a command left unanswered waits out its time in Pocket and invites a retry.
+  if (msg?.type === 'do') return answer(pocket, msg.id, await runCommand(msg).catch(e => ({ ok: false, error: String(e?.message || e).slice(0, 200), code: 'failed' })));
 }
 
 // ---- the tab list (Pocket's picker) ----
@@ -350,11 +351,12 @@ async function finishWide(pocket, pending, note) {
       if (Number.isInteger(win?.id)) await chrome.windows.remove(win.id).catch(() => {});
       return decline('Chrome did not open a private window, so the agent browser did not start.');
     }
+    await noteAgentWin(win.id);   // before anything that can be interrupted: Pocket is asked next
   } else {
     const t = Number.isInteger(pending.tabId) ? await chrome.tabs.get(pending.tabId).catch(() => null) : null;
     tab = t && !t.incognito && !blockedFor(t.url, { pocketBase: pocket.base, never: await getNever(), wide: true }) ? t : null;
   }
-  const shut = () => (win ? chrome.windows.remove(win.id).catch(() => {}) : null);
+  const shut = () => (win ? closeAgentWin(win.id).catch(() => {}) : null);
   const body = { mode, tabId: tab?.id ?? null, site: tab && mode === 'chrome' ? hostOf(tab.url) : '', title: tab && mode === 'chrome' ? tab.title || '' : '' };
   const res = pending.requestId
     ? await call(pocket, `/api/bridge/request/${encodeURIComponent(pending.requestId)}/allow`, { method: 'POST', body })
@@ -461,18 +463,45 @@ async function dropAttach(attachId, { tell = true, reason = 'owner', moved = nul
   const a = all[attachId];
   if (!a) return;
   delete all[attachId];
-  await setAttaches(all);
+  // If Chrome cannot save that, the rest still happens: Pocket is told (so nothing can use it), the window closes, and
+  // the next poll, where Pocket no longer lists it, tries the save again. The failure is thrown at the end.
+  let unsaved = null;
+  try { await setAttaches(all); } catch (e) { unsaved = e; }
   // A give-back that fails is retried by the sweep; it must not stop the agent browser closing or Pocket being told.
   await giveBack(a.pattern).catch(() => {});
   // The agent browser closes with its session. Only a private window of this browser session: after a restart the
   // number belongs to another window.
-  if (a.mode === 'agent' && Number.isInteger(a.windowId) && a.boot === await bootId()) {
-    const win = await chrome.windows.get(a.windowId).catch(() => null);
-    if (win?.incognito) await chrome.windows.remove(a.windowId).catch(() => {});
-  }
-  if (moved) { const m = await sessionGet(MOVED_KEY); m[a.tabId] = { site: a.site, session: a.session, conversation: a.conversation, to: moved, at: Date.now() }; await sessionSet(MOVED_KEY, m); }
-  if (isWide(a)) await paint(); else await markTab(a.tabId);
+  if (a.mode === 'agent' && Number.isInteger(a.windowId) && a.boot === await bootId().catch(() => null)) await closeAgentWin(a.windowId).catch(() => {});
+  try {
+    if (moved) { const m = await sessionGet(MOVED_KEY); m[a.tabId] = { site: a.site, session: a.session, conversation: a.conversation, to: moved, at: Date.now() }; await sessionSet(MOVED_KEY, m); }
+    if (isWide(a)) await paint(); else await markTab(a.tabId);
+  } catch { }
   if (tell) { const pocket = await getPocket(); if (pocket) await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId, reason } }); }
+  if (unsaved) throw unsaved;
+}
+
+// The private windows opened as agent browsers and not yet seen closed (session storage: this browser session only).
+// Closing one can fail (Chrome refuses while a tab is being dragged), and the worker can be stopped between opening one
+// and recording its attach; either would leave a private window nothing owns. The sweep, on every poll, closes those.
+const AGENT_WINS_KEY = 'pocketAgentWins';
+async function noteAgentWin(id) {
+  const wins = await sessionGet(AGENT_WINS_KEY);
+  if (!(id in wins)) { wins[id] = Date.now(); await sessionSet(AGENT_WINS_KEY, wins); }
+}
+// True when the window is gone (or was never a private one, which is not ours to close).
+async function closeAgentWin(id) {
+  const win = await chrome.windows.get(id).catch(() => null);
+  const gone = !win?.incognito || await chrome.windows.remove(id).then(() => true, () => false);
+  if (!gone) { await noteAgentWin(id); return false; }
+  const wins = await sessionGet(AGENT_WINS_KEY);
+  if (id in wins) { delete wins[id]; await sessionSet(AGENT_WINS_KEY, wins); }
+  return true;
+}
+async function sweepAgentWins() {
+  const wins = Object.keys(await sessionGet(AGENT_WINS_KEY)).map(Number);
+  if (!wins.length) return;
+  const owned = new Set((await wideAttaches()).filter(a => a.mode === 'agent').map(a => a.windowId));
+  for (const id of wins) if (!owned.has(id)) await closeAgentWin(id).catch(() => {});
 }
 
 // Match Pocket's attaches (`live`, as of the poll that was sent at `asked`). One Pocket no longer keeps ends here; one
@@ -484,6 +513,7 @@ async function syncLive(pocket, live, asked) {
   const all = await getAttaches();
   for (const [id, a] of Object.entries(all)) if (!keep.has(id) && !(a.since >= asked)) await dropAttach(id, { tell: false });
   for (const id of keep) if (!all[id]) await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: id, reason: 'blocked' } });
+  await sweepAgentWins().catch(() => {});
   await sweepGrants();
 }
 
@@ -606,7 +636,8 @@ async function runWide(a, msg) {
     const all = await getAttaches();
     if (!all[a.id]) return no('It was taken back while that ran.', 'not_attached');
     all[a.id] = { ...all[a.id], tabId, opened: [...opened] };
-    await setAttaches(all);
+    try { await setAttaches(all); }
+    catch (e) { return no(`Chrome could not save which tab is in use (${String(e?.message || e).slice(0, 120)}). What was asked may already be done: read the page before repeating it.`, 'failed'); }
     const now = view(await current());
     if (!note && now.tabId !== null && !now.site) note = 'The tab in use is now on a page Pocket can’t use (not a web page, or on your block list).';
     return { ok: true, data: { ...data, tab: now, ...(note ? { note } : {}) } };

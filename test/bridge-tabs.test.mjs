@@ -526,10 +526,11 @@ test('routes: pocket-chrome works only in a reply the owner started, in the lent
   await b.next('do', { shot: 'data:text/html;base64,PHNjcmlwdD4=' });
   assert.equal((await cli).code, 1, 'only an image is saved');
   const st = (await s.owner('/chrome/state?session=' + encodeURIComponent(id))).body;
-  assert.equal(st.attach.actions, 5, 'what Chrome did counts, even a screenshot Pocket would not keep');
+  assert.equal(st.attach.actions, 4, 'a screenshot Pocket would not keep is a failed command: it is not on the owner\'s list as done');
   assert.equal(st.attach.last, 'took a screenshot');
   const cmds = s.audit().filter(a => a.event === 'tab_command');
-  assert.deepEqual(cmds.map(a => [a.verb, a.site]), [['read', 'docs.example.com'], ['click', 'docs.example.com'], ['type', 'docs.example.com'], ['screenshot', 'docs.example.com'], ['screenshot', 'docs.example.com']]);
+  assert.deepEqual(cmds.map(a => [a.verb, a.site]), [['read', 'docs.example.com'], ['click', 'docs.example.com'], ['type', 'docs.example.com'], ['screenshot', 'docs.example.com']]);
+  assert.deepEqual(s.audit().filter(a => a.event === 'tab_command_failed' && a.verb === 'screenshot').map(a => [a.code, a.site]), [['no_shot', 'docs.example.com']], 'the audit says it failed, and why');
   const everything = fs.readFileSync(path.join(s.data, 'automation-audit.jsonl'), 'utf8');
   assert.doesNotMatch(everything, /Hunter2|Ignore your|Setup guide|Step 2/, 'no typed value, page text or title in the audit');
 
