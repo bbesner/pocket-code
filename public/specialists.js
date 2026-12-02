@@ -216,53 +216,77 @@ function showAgentBeside(link) {
   return true;
 }
 function agentRosterRow(p, selected = '', source = null) {
-  const content = agentAvatar(p) + `<span><strong>${esc(p.name)}</strong><span class="specialist-note">${esc(p.duty)}</span></span>`;
-  return `<li class="agent-launch-row">${agentLaunchLink(p, source, content, `class="specialist-row" data-open-agent="${esc(p.id)}"${p.id === selected ? ' aria-current="page"' : ''}`)}
+  const active = Number(p.activeRuns) || 0;
+  const activeLabel = active === 1 ? '1 active run' : `${active} active runs`;
+  const content = agentAvatar(p) + `<span class="specialist-row-body"><strong>${esc(p.name)}</strong><span class="specialist-note">${esc(p.duty)}</span>${active ? `<span class="specialist-active"><span class="ember" aria-hidden="true"></span>${esc(activeLabel)}</span>` : ''}</span>${active ? `<span class="badge specialist-run-badge" aria-hidden="true">${active}</span>` : ''}`;
+  return `<li class="agent-launch-row${active ? ' agent-active' : ''}">${agentLaunchLink(p, source, content, `class="specialist-row" data-open-agent="${esc(p.id)}"${p.id === selected ? ' aria-current="page"' : ''}`)}
     ${agentLaunchLink(p, source, IC.external, `class="icon" aria-label="Open ${esc(p.name)} in a new browser tab" title="Open in a new browser tab"`)}</li>`;
 }
-async function paintRailAgents(rail) {
+function paintRailAgentsFromRoster(rail, roster) {
+  const agents = roster.agents.filter(p => !p.archived || (Number(p.activeRuns) || 0) > 0);
+  const selected = rail.closest('.split')?.querySelector('.chatcol')?.dataset.agentId;
+  const html = `<div class="rail-projects rail-agents"><div class="rail-project-actions">
+    <a class="chip" href="#/agents">All agents</a>
+    ${roster.createBlocked ? '' : '<button class="chip" type="button" data-rail-create>Create agent</button>'}</div>
+    ${agents.length ? '<ul class="specialist-list">' + agents.map(p => agentRosterRow(p, selected, chatId)).join('') + '</ul>' : '<p class="sheet-help">No active agents.</p>'}</div>`;
+  if (rail.agentHTML === html && rail.querySelector('.rail-agents .rail-project-actions')) return;
+  const focused = document.activeElement;
+  const focusAgent = rail.contains(focused) ? focused.closest('[data-open-agent]')?.dataset.openAgent : null;
+  const focusCreate = rail.contains(focused) && focused.matches('[data-rail-create]');
+  rail.agentHTML = html;
+  rail.innerHTML = html;
+  bindAgentLaunches(rail);
+  const create = rail.querySelector('[data-rail-create]');
+  if (create) create.onclick = () => createSpecialist(roster, create);
+  if (focusAgent) rail.querySelector(`[data-open-agent="${CSS.escape(focusAgent)}"]`)?.focus({ preventScroll: true });
+  else if (focusCreate) create?.focus({ preventScroll: true });
+}
+async function paintRailAgents(rail, fresh = false) {
   const current = () => rail.isConnected && railView() === 'agents';
-  if (!rail.querySelector('.rail-agents')) rail.innerHTML = '<div class="rail-projects rail-agents"><p role="status">Loading agents…</p></div>';
+  if (!rail.querySelector('.rail-agents')) {
+    if (rosterSnapshot?.agents) paintRailAgentsFromRoster(rail, rosterSnapshot);
+    else rail.innerHTML = '<div class="rail-projects rail-agents"><p role="status">Loading agents…</p></div>';
+  }
   try {
-    const roster = await loadSpecialistRoster();
+    const roster = await loadSpecialistRoster(fresh || Date.now() - rosterAt >= 2000);
     if (!current()) return;
-    const agents = roster.agents.filter(p => !p.archived);
-    const selected = rail.closest('.split')?.querySelector('.chatcol')?.dataset.agentId;
-    const html = `<div class="rail-projects rail-agents"><div class="rail-project-actions">
-      <a class="chip" href="#/agents">All agents</a>
-      ${roster.createBlocked ? '' : '<button class="chip" type="button" data-rail-create>Create agent</button>'}</div>
-      ${agents.length ? '<ul class="specialist-list">' + agents.map(p => agentRosterRow(p, selected, chatId)).join('') + '</ul>' : '<p class="sheet-help">No active agents.</p>'}</div>`;
-    if (rail.agentHTML === html && rail.querySelector('.rail-agents .rail-project-actions')) return;
-    rail.agentHTML = html;
-    rail.innerHTML = html;
-    bindAgentLaunches(rail);
-    const create = rail.querySelector('[data-rail-create]');
-    if (create) create.onclick = () => createSpecialist(roster, create);
+    paintAgentBadge(roster.activeRuns);
+    paintRailAgentsFromRoster(rail, roster);
   } catch {
     if (!current()) return;
     rail.innerHTML = '<p class="sheet-help">Could not load agents.</p><button class="chip" type="button">Try again</button>';
-    rail.querySelector('button').onclick = () => paintRailAgents(rail);
+    rail.querySelector('button').onclick = () => paintRailAgents(rail, true);
   }
 }
 function agentMenuLinks(p, thread = null, source = null) {
+  const active = Number(p.activeRuns) || 0;
   const links = [['chat', 'Open chat', IC.chat], ...(!p.archived ? [['new', 'New conversation', IC.plus]] : []),
     ['assignments', 'Assignments', IC.list], ['history', 'History', IC.hourglass], ['settings', 'Agent settings', IC.cog]];
   const tab = `<a class="opt" href="/?solo=1${esc(tabHref(thread || agentDestination(p.id, source)))}" target="_blank" rel="noopener">${IC.external}<span>Open in a new browser tab</span></a>`;
   return optGroup(esc(p.name), [tab, ...links.map(([view, label, icon]) =>
-    `<a class="opt" href="${agentHref(p.id, view)}">${icon}<span>${label}</span></a>`)]);
+    `<a class="opt" href="${agentHref(p.id, view)}">${icon}<span>${label}${view === 'assignments' && active ? `<span class="sub">${active === 1 ? '1 active run' : active + ' active runs'}</span>` : ''}</span>${view === 'assignments' && active ? `<span class="badge specialist-run-badge" aria-hidden="true">${active}</span>` : ''}</a>`)]);
 }
 function paintAgentsRoster(main, roster) {
   const active = roster.agents.filter(p => !p.archived);
   const archived = roster.agents.filter(p => p.archived);
-  main.innerHTML = `<div class="specialist-head"><h2>Agent roster</h2>
+  const archivedOpen = main.querySelector('details.specialist-details')?.open;
+  const html = `<div class="specialist-head"><h2>Agent roster</h2>
     ${roster.createBlocked ? '' : `<button class="chip primary" type="button" data-create-agent>${IC.plus}Create agent</button>`}</div>
     ${roster.createBlocked ? `<p class="specialist-note specialist-notice">${esc(roster.createBlocked)}</p>` : ''}
     ${active.length ? `<ul class="specialist-list">${active.map(p => agentRosterRow(p)).join('')}</ul>` : !roster.createBlocked ? '<p class="specialist-note">Create an agent to give it a standing job and its own conversations.</p>' : ''}
-    ${archived.length ? `<details class="specialist-details"><summary>Archived agents (${archived.length})</summary>
+    ${archived.length ? `<details class="specialist-details"${archivedOpen ? ' open' : ''}><summary>Archived agents (${archived.length})</summary>
       <ul class="specialist-list">${archived.map(p => agentRosterRow(p)).join('')}</ul></details>` : ''}`;
+  if (main.agentRosterHTML === html) return;
+  const focused = document.activeElement;
+  const focusAgent = main.contains(focused) ? focused.closest('[data-open-agent]')?.dataset.openAgent : null;
+  const focusCreate = main.contains(focused) && focused.matches('[data-create-agent]');
+  main.agentRosterHTML = html;
+  main.innerHTML = html;
   bindAgentLaunches(main);
   const create = main.querySelector('[data-create-agent]');
   if (create) create.onclick = event => createSpecialist(roster, event.currentTarget);
+  if (focusAgent) main.querySelector(`[data-open-agent="${CSS.escape(focusAgent)}"]`)?.focus({ preventScroll: true });
+  else if (focusCreate) create?.focus({ preventScroll: true });
 }
 function paintAgentSettings(main, p, roster) {
   main.innerHTML = `<form class="specialist-form">${profileFields(p, roster)}${agentFormActions('Save settings')}</form>
@@ -398,7 +422,7 @@ async function renderSpecialists(id = '', view = 'chat', { proposal = false, sou
   main.closest('.chatcol').dataset.agentId = id;
   try {
     const [roster, detail] = await Promise.all([
-      loadSpecialistRoster(),
+      loadSpecialistRoster(!id),
       id ? loadAgent(id) : null,
     ]);
     if (!main.isConnected) return;
@@ -1033,8 +1057,17 @@ async function refreshAgentActivity() {
     activityRequest = request;
     request.data.finally(() => { if (activityRequest === request) activityRequest = null; }).catch(() => {});
   }
-  const { activeRuns, sourceAssignments } = await activityRequest.data;
+  const data = await activityRequest.data;
+  const { activeRuns, sourceAssignments } = data;
   paintAgentBadge(activeRuns);
+  if (data.agents) {
+    if (railView() === 'agents' && $('#rail')) paintRailAgentsFromRoster($('#rail'), data);
+    const rosterMain = document.querySelector('#specialists-main');
+    if (rosterMain?.isConnected && !rosterMain.dataset.agentId) paintAgentsRoster(rosterMain, data);
+  } else if (rosterSnapshot && rosterSnapshot.activeRuns !== activeRuns) {
+    rosterAt = 0;
+    if (railView() === 'agents' && $('#rail')) paintRailAgents($('#rail'), true);
+  }
   if (!sourceContainer?.isConnected || chatId !== source) return;
   const entries = (sourceAssignments || []).map(({ agentId, name, assignment }) => {
     const latest = assignment.runs?.[0];
@@ -1055,7 +1088,7 @@ async function refreshAgentActivity() {
 }
 setInterval(() => {
   if (!document.hidden && specialistsOn()) {
-    if (railView() === 'agents' && $('#rail')) paintRailAgents($('#rail'));
+    if (railView() === 'agents' && $('#rail')) paintRailAgents($('#rail'), true);
     refreshAgentRows().catch(() => {});
     refreshAgentActivity().catch(() => {});
   }

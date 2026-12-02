@@ -324,9 +324,9 @@ export async function findTarget(base) {
 }
 export const noControlOf = c => (typeof c?.noControl === 'string' && c.noControl.trim() ? { noControl: c.noControl.trim().slice(0, 200) } : {});
 
-// Pocket Code lists its conversations for the popup since 1.141.0. An older one still takes Attach and Give control for
+// Pocket Code lists its conversations for the popup since 1.142.0. An older one still takes Attach and Give control for
 // the conversation open in a Pocket tab.
-export const LIST_SINCE = '1.141.0';
+export const LIST_SINCE = '1.142.0';
 // Is `version` (Pocket's, from its status) older than `min`? One that cannot be read is not called old.
 export function olderThan(version, min) {
   const parts = v => (/^\d+\.\d+\.\d+(?:$|[^\d.])/.test(String(v ?? '')) ? String(v).split('.').slice(0, 3).map(n => parseInt(n, 10)) : null);

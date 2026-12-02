@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.141.0
+checked: 1.142.0
 sources: bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -222,7 +222,7 @@ The popup names the problem; the toolbar button shows **!** and its hover text s
 | *Sign in to Pocket* | Pocket sits behind a sign-in page such as Cloudflare Access, and this browser is not signed in to it. Open Pocket in this browser and sign in. The token still does the connecting; the sign-in only lets the request reach Pocket. |
 | *Tasks is off on this Pocket* | Turn on Tasks in **Settings → Features**, or make it a new conversation. |
 | *Choose a conversation above to attach this page to it* | No conversation is chosen, and no Pocket tab in this Chrome shows one. Choose one from the list above it. |
-| *This Pocket Code is 1.137.0, and choosing a conversation here needs 1.141 or later* | The extension is newer than that Pocket Code, which has no list to give. Open a conversation in a Pocket tab in this Chrome: Attach and Give control go to it. Updating Pocket Code brings the list. |
+| *This Pocket Code is 1.137.0, and choosing a conversation here needs 1.142 or later* | The extension is newer than that Pocket Code, which has no list to give. Open a conversation in a Pocket tab in this Chrome: Attach and Give control go to it. Updating Pocket Code brings the list. |
 | *The page changed while it was read, so nothing went* | The tab went to another page between opening the popup and pressing the button, so what was read is not the page the popup named. Open the popup again on the page you want. |
 | *OpenRouter conversations can't control Chrome* (or *Antigravity*) | Only Claude and Codex conversations can use `pocket-chrome`. Attach a page to that conversation, or give control to a Claude or Codex one. |
 | *That conversation is not on this Pocket, or it is too old to attach to* | The conversation is no longer among this Pocket's 200 most recent. Send a message in it, or choose another. |

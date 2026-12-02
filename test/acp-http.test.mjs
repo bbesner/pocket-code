@@ -218,7 +218,7 @@ test('an OpenRouter reply that fails at once is not left marked as running', asy
   assert.ok(!meta.acpRunning, 'not marked as running, so a restart keeps the error: ' + JSON.stringify(meta));
 });
 
-// 1.141 (Pocket for Chrome 0.5.0): an OpenRouter conversation has no pocket-chrome. A connected browser is told so with
+// 1.142 (Pocket for Chrome 0.5.0): an OpenRouter conversation has no pocket-chrome. A connected browser is told so with
 // the conversation, a page can still be attached to it, and nothing that starts control is accepted for it.
 test('an OpenRouter conversation can have a page attached and is never given control of Chrome', async t => {
   const s = await server(t, 18808);

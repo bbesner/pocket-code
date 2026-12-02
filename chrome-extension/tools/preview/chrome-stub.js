@@ -13,7 +13,7 @@
 //                                                                Pocket tab shows it)
 //   ?engine=other                                                the conversation is on an engine that can't control Chrome
 //   ?moved=1                                                     the tab went to another page while the popup was open
-//   ?pick=empty|fail|old                                         Pocket has no conversations, cannot list them, or is older than 1.141
+//   ?pick=empty|fail|old                                         Pocket has no conversations, cannot list them, or is older than 1.142
 //   ?include=off                                                 "Include the page's text and a screenshot" unticked
 //   ?read=none                                                   the page cannot be read (no text, no screenshot)
 //   ?attach=fail                                                 Pocket no longer has the open conversation (404)
@@ -104,7 +104,7 @@
     if (state === 'signin') return { type: 'opaqueredirect', status: 0, json: async () => { throw new Error('redirect'); } };
     if (state === 'unpaired') return json(401, { error: 'This browser is not connected to this Pocket, or it was disconnected in Pocket.', code: 'bad_token' });
     const where = new URL(String(url)).pathname;
-    if (where === '/api/bridge/status') return json(200, { ok: true, version: params.get('pick') === 'old' ? '1.137.0' : '1.141.0', device: { id: 'bd-00000001', name: 'Office desktop' }, checkedAt: Date.now(), ...(statuses[state] || statuses.attention) });
+    if (where === '/api/bridge/status') return json(200, { ok: true, version: params.get('pick') === 'old' ? '1.137.0' : '1.142.0', device: { id: 'bd-00000001', name: 'Office desktop' }, checkedAt: Date.now(), ...(statuses[state] || statuses.attention) });
     if (where.startsWith('/api/bridge/tab/') && (init.method || 'GET') === 'GET') {
       if (!lent) return json(404, { error: 'Pocket no longer controls that tab.', code: 'no_tab' });
       const wide = lent !== 'tab';

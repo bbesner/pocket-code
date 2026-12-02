@@ -371,6 +371,108 @@ try {
   assert.ok(await page.$('a[href="#/chat/' + run.conversation + '"]'));
   assert.equal((await call('/specialists/sam')).assignments.length, 0);
 
+  // Wait for any earlier test runs (e.g. the webhook run above) to finish so our active count is exact.
+  await until(async () => (await call('/specialists')).activeRuns === 0, 'prior test runs settled');
+  // Active-run per-agent indicators in the Agents rail & roster, and agent-managed tab & chat-row styling.
+  const hang = await call(agentApi + '/assignments', { type: 'task', repeat: 'now', task: 'Monitor live inventory queue __HANG__' });
+  const hangRun = await until(async () => {
+    const cur = (await call(agentApi)).assignments.find(a => a.id === hang.id);
+    const live = cur?.runs?.find(r => r.status === 'working' && r.conversation);
+    return live || false;
+  }, 'running agent assignment');
+  const rosterWhileActive = await call('/specialists');
+  assert.equal(rosterWhileActive.activeRuns, 1, 'total activeRuns reflects the running assignment');
+  assert.equal(rosterWhileActive.agents.find(a => a.id === agent)?.activeRuns, 1, 'running agent reports activeRuns=1');
+  assert.equal(rosterWhileActive.agents.find(a => a.id === 'sam-seo')?.activeRuns, 0, 'idle agent reports activeRuns=0');
+  const sessionsWhileActive = await call('/sessions');
+  const agentRowData = sessionsWhileActive.sessions.find(s => s.id === hangRun.conversation);
+  assert.equal(agentRowData?.agent?.id, agent, '/api/sessions attaches agent identity on agent conversations');
+  assert.equal(agentRowData?.agent?.name, 'Mira Inventory');
+  assert.equal(sessionsWhileActive.sessions.find(s => s.id === source)?.agent, undefined, 'user conversations have no agent identity');
+
+  // Open both the user chat and the running agent assignment chat so both appear in the top tab strip.
+  await page.evaluate(() => PocketTheme.setPreference('dark'));
+  await go('#/chat/' + source);
+  await page.waitForSelector('#box');
+  await go('#/chat/' + hangRun.conversation);
+  await page.waitForSelector('.agent-chat-identity');
+  // Switch rail to Agents and verify the top-left badge and per-agent badge match.
+  await page.click('[data-rail-view="agents"]');
+  await page.waitForSelector('#rail .rail-agents .agent-active .specialist-run-badge');
+  const railActive = await page.evaluate((agentId) => ({
+    navBadge: document.querySelector('[data-specialist-badge]')?.textContent,
+    navHidden: document.querySelector('[data-specialist-badge]')?.hidden,
+    runningBadge: document.querySelector(`#rail [data-open-agent="${agentId}"] .specialist-run-badge`)?.textContent,
+    runningText: document.querySelector(`#rail [data-open-agent="${agentId}"] .specialist-active`)?.textContent,
+    idleBadge: document.querySelector('#rail [data-open-agent="sam-seo"] .specialist-run-badge'),
+  }), agent);
+  assert.equal(railActive.navHidden, false);
+  assert.equal(railActive.navBadge, '1');
+  assert.equal(railActive.runningBadge, '1');
+  assert.equal(railActive.runningText, '1 active run');
+  assert.equal(railActive.idleBadge, null);
+  await scan('#rail .rail-agents');
+  await shot('rail-agents-active-dark');
+
+  // Switch rail back to Chats and verify both the top tab strip and the Chats list distinguish agent vs user sessions.
+  await page.click('[data-rail-view="sessions"]');
+  await page.waitForSelector('#rail .session-item.agent-session .session-agent');
+  await page.waitForSelector('#open-sessions .open-session.agent-tab .tab-agent');
+  const tabsAndChats = await page.evaluate((userId, agentConvId, agentId) => {
+    const userTab = document.querySelector(`#open-sessions .open-session[data-tab="${userId}"]`);
+    const agentTab = document.querySelector(`#open-sessions .open-session[data-tab="${agentConvId}"]`);
+    const userRow = document.querySelector(`#rail .session-item[data-item="${userId}"]`);
+    const agentRow = document.querySelector(`#rail .session-item[data-item="${agentConvId}"]`);
+    return {
+      userTabIsAgent: userTab?.classList.contains('agent-tab'),
+      userTabHasIcon: Boolean(userTab?.querySelector('.tab-agent')),
+      agentTabIsAgent: agentTab?.classList.contains('agent-tab'),
+      agentTabHasIcon: Boolean(agentTab?.querySelector('.tab-agent')),
+      agentTabTitle: agentTab?.querySelector('a')?.getAttribute('title') || '',
+      userRowIsAgent: userRow?.classList.contains('agent-session'),
+      agentRowIsAgent: agentRow?.classList.contains('agent-session'),
+      agentRowBadge: agentRow?.querySelector('.session-agent')?.textContent || '',
+      agentRowMetaHasUuid: (agentRow?.querySelector('.meta')?.textContent || '').includes(agentId),
+      headerCprojHasUuid: (document.querySelector('#cproj')?.textContent || '').includes(agentId),
+    };
+  }, source, hangRun.conversation, agent);
+  assert.equal(tabsAndChats.userTabIsAgent, false, 'user tab is not marked as an agent tab');
+  assert.equal(tabsAndChats.userTabHasIcon, false);
+  assert.equal(tabsAndChats.agentTabIsAgent, true, 'agent tab is marked with .agent-tab');
+  assert.equal(tabsAndChats.agentTabHasIcon, true, 'agent tab shows the agent icon');
+  assert.match(tabsAndChats.agentTabTitle, /Agent: Mira Inventory/);
+  assert.equal(tabsAndChats.userRowIsAgent, false, 'user row is not marked as an agent session');
+  assert.equal(tabsAndChats.agentRowIsAgent, true, 'agent row is marked with .agent-session');
+  assert.equal(tabsAndChats.agentRowBadge, 'Agent · Mira Inventory');
+  assert.equal(tabsAndChats.agentRowMetaHasUuid, false, 'agent row meta omits raw agent UUID folder');
+  assert.equal(tabsAndChats.headerCprojHasUuid, false, 'chat header omits raw agent UUID folder');
+  await scan('#open-sessions');
+  await scan('#rail');
+  await shot('chats-and-tabs-dark');
+
+  // Check light theme contrast and accessibility for both surfaces.
+  await page.evaluate(() => PocketTheme.setPreference('light'));
+  await scan('#open-sessions');
+  await scan('#rail');
+  await shot('chats-and-tabs-light');
+  await page.click('[data-rail-view="agents"]');
+  await page.waitForSelector('#rail .rail-agents .agent-active .specialist-run-badge');
+  await scan('#rail .rail-agents');
+  await shot('rail-agents-active-light');
+
+  // Verify All agents roster also shows the per-agent active run badge.
+  await go('#/agents');
+  await page.waitForSelector('#specialists-main .agent-active .specialist-run-badge');
+  await scan('#specialists-main');
+  await shot('roster-active-light');
+  await page.evaluate(() => PocketTheme.setPreference('dark'));
+  await shot('roster-active-dark');
+
+  // Cancel the hanging run and verify badges clear back to 0.
+  await call(agentApi + '/assignments/' + hang.id, { action: 'cancel' });
+  await until(async () => (await call('/specialists')).activeRuns === 0, 'activeRuns returns to 0 after cancel');
+  assert.equal((await call('/specialists')).agents.find(a => a.id === agent)?.activeRuns, 0);
+
   await page.setViewport({ width: 344, height: 760, isMobile: true, hasTouch: true });
   for (const theme of ['light', 'dark']) {
     await go('#/agents');

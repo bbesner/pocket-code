@@ -357,7 +357,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   stored hash in constant time, with no early exit. The token is never logged or audited. Each connected browser has its
   own token, up to 10, each disconnected on its own; disconnecting one stops its token on the next call.
 - **Who may call.** The token opens `GET /api/bridge/status`, `POST /api/bridge/send`, `GET /api/bridge/conversation/<id>`,
-  `GET /api/bridge/conversations` (1.141.0) and `POST /api/bridge/attach`, and nothing else. On those
+  `GET /api/bridge/conversations` (1.142.0) and `POST /api/bridge/attach`, and nothing else. On those
   routes the app's sign-in cookie is ignored, never accepted: a call with the cookie and no token gets 401 `no_token`. A
   bearer value of exactly 64 hex characters, the shape of the CLI token, gets 403 `device_token_only`. A request whose
   `Origin` is a web page (`http:` or `https:`) gets 403 `not_extension`, even with a right token; an extension names itself
@@ -374,7 +374,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   when Tasks is on; new Inbox Watch items when that is on; whether Pocket is paused; and Pocket's version. It is worked out at
   most every five seconds. Since 1.137.0 it can also read one conversation's title (up to 120 characters) by naming its id,
   among the 200 most recent; the extension takes the id from the address of the owner's own Pocket tab, or from the
-  conversation chosen in its popup. An id that is not one of those gets 404 `no_conversation`. Since 1.141.0
+  conversation chosen in its popup. An id that is not one of those gets 404 `no_conversation`. Since 1.142.0
   `GET /api/bridge/conversations` returns the six newest conversations as `{ session, title, running }` (titles up to
   120 characters), for the popup to choose from when no Pocket tab shows one: nothing else about them, no folder and no
   messages. A conversation whose engine has no `pocket-chrome` (OpenRouter, Antigravity) also carries `noControl`, one

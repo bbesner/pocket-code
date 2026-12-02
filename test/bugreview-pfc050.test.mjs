@@ -80,7 +80,7 @@ function makeEnv({ local = new Map(), session = new Map() } = {}) {
     return { status: r.status ?? 200, ok: (r.status ?? 200) >= 200 && (r.status ?? 200) < 300, type: r.type || 'basic', redirected: false, url, headers: new Headers({ 'content-type': r.body === undefined ? 'text/html' : 'application/json' }), json: async () => { if (r.body === undefined) throw new SyntaxError('no json'); return structuredClone(r.body); }, text: async () => (r.body === undefined ? (r.text || '') : JSON.stringify(r.body)) };
   };
   function defaultRoute(e) {
-    if (e.path === '/api/bridge/status') return { status: 200, body: { ok: true, device: { id: 'bd-1', name: 'Test Chrome' }, version: '1.141.0', paused: false, counts: { waiting: 0, running: 0 }, waiting: [] } };
+    if (e.path === '/api/bridge/status') return { status: 200, body: { ok: true, device: { id: 'bd-1', name: 'Test Chrome' }, version: '1.142.0', paused: false, counts: { waiting: 0, running: 0 }, waiting: [] } };
     if (e.path.startsWith('/api/bridge/conversation/')) return { status: 404, body: { error: 'That conversation is not on this Pocket, or it is too old to attach to. Open it in Pocket and try again.', code: 'no_conversation' } };
     if (e.path === '/api/bridge/conversations') return { status: 200, body: { ok: true, conversations: [] } };
     if (e.path === '/api/bridge/attach') return { status: 201, body: { ok: true, session: e.body?.session, title: 'Server title', path: '/#/chat/' + e.body?.session, files: [{ name: 'page.md' }] } };
@@ -129,16 +129,16 @@ describe('extension lib/pocket.js public helpers (Harness B)', () => {
   test('LIST_SINCE and olderThan examples (spec §3 LIST_SINCE)', async () => {
     useEnv(makeEnv());
     const L = await pocketLib();
-    assert.equal(L.LIST_SINCE, '1.141.0');
-    assert.equal(L.olderThan('1.140.9', '1.141.0'), true);
-    assert.equal(L.olderThan('1.141.0', '1.141.0'), false);
-    assert.equal(L.olderThan('1.141.0-beta', '1.141.0'), false);
-    assert.equal(L.olderThan('1.140.0-beta', '1.141.0'), true);
-    assert.equal(L.olderThan('garbage', '1.141.0'), false);
-    assert.equal(L.olderThan('1.141', '1.141.0'), false);
+    assert.equal(L.LIST_SINCE, '1.142.0');
+    assert.equal(L.olderThan('1.140.9', '1.142.0'), true);
+    assert.equal(L.olderThan('1.142.0', '1.142.0'), false);
+    assert.equal(L.olderThan('1.142.0-beta', '1.142.0'), false);
+    assert.equal(L.olderThan('1.140.0-beta', '1.142.0'), true);
+    assert.equal(L.olderThan('garbage', '1.142.0'), false);
+    assert.equal(L.olderThan('1.142', '1.142.0'), false);
     assert.equal(L.olderThan('1.9.0', '1.10.0'), true, 'numeric, not string, comparison');
-    assert.equal(L.olderThan('2.0.0', '1.141.0'), false);
-    assert.equal(L.olderThan('1.140.0.5', '1.141.0'), false, 'a suffix starting with a dot is unreadable');
+    assert.equal(L.olderThan('2.0.0', '1.142.0'), false);
+    assert.equal(L.olderThan('1.140.0.5', '1.142.0'), false, 'a suffix starting with a dot is unreadable');
   });
 
   test('short badge headings for unpaired/off (spec §3 readAnswer)', async () => {

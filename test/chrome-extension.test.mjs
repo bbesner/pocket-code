@@ -655,9 +655,9 @@ test('a conversation that can\'t control Chrome says why, in Pocket\'s words, an
 });
 
 test('olderThan: a Pocket older than the one that lists conversations, and never a version it cannot read', () => {
-  assert.equal(LIST_SINCE, '1.141.0');
-  for (const v of ['1.137.0', '1.140.1', '1.140.99', '0.999.999', '1.9.0', '1.140.1-beta']) assert.equal(olderThan(v, LIST_SINCE), true, v);
-  for (const v of ['1.141.0', '1.141.1', '1.142.0', '2.0.0', '10.0.0', '1.141.0-beta']) assert.equal(olderThan(v, LIST_SINCE), false, v);
+  assert.equal(LIST_SINCE, '1.142.0');
+  for (const v of ['1.137.0', '1.140.1', '1.140.99', '1.141.0', '0.999.999', '1.9.0', '1.140.1-beta']) assert.equal(olderThan(v, LIST_SINCE), true, v);
+  for (const v of ['1.142.0', '1.142.1', '1.143.0', '2.0.0', '10.0.0', '1.142.0-beta']) assert.equal(olderThan(v, LIST_SINCE), false, v);
   for (const v of [undefined, null, '', 'junk', '1.140', 'v1.140.1', '1.140.x', {}, 1.14, '1.2.3.4']) assert.equal(olderThan(v, LIST_SINCE), false, String(v));
   assert.equal(olderThan('1.0.0', 'junk'), false);
 });

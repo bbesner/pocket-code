@@ -421,7 +421,7 @@ test('attach and send share one allowance', async t => {
   assert.equal(s.audit().filter(l => l.event === 'attach_refused').length, 1);
 });
 
-// ---------- 1.141 (Pocket for Chrome 0.5.0): the conversations the popup lists to choose from ----------
+// ---------- 1.142 (Pocket for Chrome 0.5.0): the conversations the popup lists to choose from ----------
 
 test('conversations: the newest six by title for a connected browser, and nothing else about them', { timeout: 120_000 }, async t => {
   const s = await boot(t);

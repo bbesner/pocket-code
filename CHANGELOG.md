@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.141.0] — 2026-12-02 · build 259
+## [1.142.0] — 2026-12-02 · build 260
 
 - **One set of words for Pocket for Chrome, in Chrome and in Pocket.** **Attach** is a one-time copy of a page, put into a conversation's message box, unsent. **Give control** lets a conversation work in a tab, in all of Chrome or in an agent browser, and **Take back control** ends it. **Blocked sites** and **View-only sites** are the block list and the look-only list. **Connected browsers** is the page in Settings that was Browser bridge, and a browser is connected, where it used to be paired. **Add a task** is the popup's quick note. How each of them works is unchanged; the buttons, the messages, `pocket-chrome`, its skill and the manual all use these words now, and a test fails if an old one comes back.
 - **Choose the conversation in the popup.** The popup names the conversation at the top (**For …**). **Change** lists your newest six conversations by title; choosing one sends nothing, and Attach and Give control then go to it. They used to need that conversation open in a Pocket tab. The conversation used is the one you looked at or chose last, and the choice is kept until Chrome closes.
@@ -14,7 +14,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - **A page that changed is not sent under the first page's name.** If the tab goes to another page while the popup is open, Attach, Screenshot only, New conversation and Task say the page changed and send nothing.
 - The **Open it** link and the conversation link in the popup now open a Codex conversation (they pointed at an address Pocket could not read).
 - In **Settings → Features → Connected browsers**, each browser now reads **Online now** or **Not online right now**, so *connected* means one thing: the browser holds a token for this Pocket.
-- On a Pocket Code older than 1.141 the popup says it can't list conversations there and to open one in Pocket; Attach and Give control still go to the conversation open in a Pocket tab.
+- On a Pocket Code older than 1.142 the popup says it can't list conversations there and to open one in Pocket; Attach and Give control still go to the conversation open in a Pocket tab.
 - **Checked before release** with a code review and a blind bug review of the conversation list, Attach screenshot and the right-click items (spec, 94 tests written from it alone, a verifier and a mutation pass; `test/bugreview-pfc050.test.mjs`). It found three faults, all low and all fixed in this build:
   - **Blocked sites that could not be read now block everything.** If Chrome could not give Pocket for Chrome your blocked sites or view-only sites, the list was read as empty, so a blocked page could be attached or controlled. It now counts as every site until the list can be read, and the Pocket button says "Pocket for Chrome could not read your blocked sites, so nothing was sent. Try again."
   - **A screenshot is dropped if the window showed another tab at any point while Chrome took it**, including one it left and came back to, and Chrome is not asked for a picture when the tab is not the one showing. The check used to look only afterwards.
@@ -22,6 +22,11 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - A link you right-click on a blocked page is named by its address. Text selected on that page was used as the link's title.
 - Fixed: a test's cleanup (`test/job-routes.test.mjs`) removed its folder before stopping its server, which could leave the test run waiting until it timed out.
 - **Pocket for Chrome 0.5.0** carries this; reload it from `chrome-extension/`. Chrome sets Alt+Shift+S if nothing else uses it; the **Shortcut to attach a screenshot** row in Options shows the keys in force.
+
+## [1.141.0] — 2026-12-02 · build 259
+
+- **See which agent is running.** The count badge on **Agents** now carries through to each running agent's row in both the Agents rail and the **All agents** roster, alongside a live clay active-run count, and appears on **Assignments** in the agent's **⋯** menu. `GET /api/specialists` and `GET /api/specialists/:agent` include `activeRuns` per agent.
+- **Tell agent-managed tabs and conversations apart.** Tabs for Pocket Agent conversations (and agent views) carry the agent icon and a subtle dashed frame so background agent tabs stand apart from conversations you drive yourself. In **Chats** (and Assistant mode home), agent-managed conversations carry the same subtle surface tint and an **Agent · Name** pill under the title, and drop the raw agent UUID folder name from row metadata and the chat header. `GET /api/sessions` includes lightweight `agent` identity on agent conversations.
 
 ## [1.140.1] — 2026-12-02 · build 258
 

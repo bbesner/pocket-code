@@ -193,10 +193,10 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     assert.deepEqual(await failed.$$eval('#for .acts-row button', l => l.map(x => x.textContent)), ['Try again']);
     await failed.click('#for .acts-row button');
     await until(async () => (await sent(failed, '/api/bridge/conversations')).length > before, 'Try again asks Pocket again');
-    // A Pocket Code from before 1.141 has no list to give: the popup says what to do, and trying again is not offered.
+    // A Pocket Code from before 1.142 has no list to give: the popup says what to do, and trying again is not offered.
     const old = await open('popup.html', '?pocket=quiet&pick=old');
     await until(() => shown(old, '#for .line-state.err'), 'the older Pocket is named');
-    assert.equal(await text(old, '#for .line-state.err'), 'This Pocket Code is 1.137.0, and choosing a conversation here needs 1.141 or later. Open a conversation in Pocket, and Attach and Give control go to that one.');
+    assert.equal(await text(old, '#for .line-state.err'), 'This Pocket Code is 1.137.0, and choosing a conversation here needs 1.142 or later. Open a conversation in Pocket, and Attach and Give control go to that one.');
     assert.deepEqual(await old.$$eval('#for .acts-row :is(a, button)', l => l.map(x => [x.tagName, x.textContent])), [['A', 'Open Pocket']]);
     assert.equal(await old.$eval('#for .acts-row a', a => a.getAttribute('href')), 'https://pocket.example/');
     assert.equal(await old.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, 'and it fits the popup');

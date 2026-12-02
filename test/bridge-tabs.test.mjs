@@ -555,7 +555,7 @@ test('routes: pocket-chrome works only in a reply the owner started, in the lent
   assert.equal((await again.owner('/chrome/state?session=' + encodeURIComponent(id))).body.attach, null);
 });
 
-// 1.141 (found in a live test): a new agent browser says how to open a tab; long addresses in `tabs` lose their query
+// 1.142 (found in a live test): a new agent browser says how to open a tab; long addresses in `tabs` lose their query
 // and fragment, and are cut to 100 characters (--json keeps them whole); an empty list has no "* is the tab in use" footer.
 test('routes: pocket-chrome with an agent browser: no tab yet says to open one; tabs shortens long addresses; an empty list has no footer', { timeout: 120_000 }, async t => {
   const { s, token, b } = await ready(t);
@@ -655,7 +655,7 @@ test('routes: replies the owner didn\'t start can\'t use a lent tab: a job\'s an
   assert.equal(s.audit().filter(a => a.event === 'tab_refused' && a.reason === 'not_owner_reply').length, 2);
 });
 
-// 1.141: which conversations can be given control of Chrome.
+// 1.142: which conversations can be given control of Chrome.
 test('noControl: Claude and Codex conversations can control Chrome; every other engine says why it can\'t', () => {
   const why = id => noControl(id, engineForSessionId, e => ENGINES[e]?.label);
   assert.deepEqual(CHROME_ENGINES, ['claude', 'codex']);
