@@ -320,7 +320,8 @@ test('attach: a page waits for the open conversation\'s message box; the token s
   const s = await boot(t);
   await s.turnOn();
   const { token, device } = await s.pair('Laptop');
-  const started = await s.owner('/new', { provider: 'claude', cwd: path.join(s.home, 'work'), text: 'hello there', approvalMode: 'full' });
+  // In the checkout, not the temp folder: the conversation list leaves out conversations whose folder is under /tmp.
+  const started = await s.owner('/new', { provider: 'claude', cwd: repo, text: 'hello there', approvalMode: 'full' });
   assert.equal(started.status, 202, started.text);
   const id = started.body.id;
   await until(async () => { const b = (await s.owner('/session/' + encodeURIComponent(id))).body; return b && !b.active && b.state?.kind !== 'running'; }, 30000, 'the first reply to end');
