@@ -1,9 +1,12 @@
 /* Pocket Code — the browser bridge, the app half (docs/plans/browser-bridge.md). Settings → Features → Browser bridge:
-   the switch in Features' list, and its page: pair a browser (the token shown once, with Copy), and the paired browsers,
-   each with Remove (asked first). Developer mode only.
+   the switch in Features' list, and its page: what is lent to a conversation right now (each with Take it back), pair a
+   browser (the token shown once, with Copy), and the paired browsers, each with whether it is connected, what its Pocket
+   for Chrome can lend, and Remove (asked first). Developer mode only.
    Server contract: the top-level setting `bridge` (GET/POST /api/settings, /api/me features.bridge), GET
    /api/bridge/devices → { devices, limit }, POST /api/bridge/devices { name } → 201 { ok, device, token, note }, POST
    /api/bridge/devices/:id/delete → { ok, device }. While the switch is off the device routes answer 404 bridge_off.
+   GET /api/chrome/lent → { ok, paused, devices: [{ id, name, reachable, version, wide, incognito, lent: [{ session,
+   conversation, mode, site, since, actions }] }] }; POST /api/chrome/release { session } takes one back.
    Loaded before app.js: everything here runs only when called, so app.js's helpers (api, esc, toast, mountSheet, IC,
    assistantMode, vaultCopy, onSheetGone) are there by then.
    The token lives only in the read-only field that shows it: never in a variable that outlives the answer, localStorage,
@@ -11,8 +14,9 @@
    turning the switch off each empty the field. */
 const Bridge = (() => {
   const on = () => Boolean(window.pocketFeatures?.bridge);
-  const LEAD = 'Pairing lets the Pocket for Chrome browser extension show what is waiting in Pocket on its toolbar button, and send a page or a note here as a start card or a task. A paired browser cannot start or read a conversation. Nothing runs until you tap Start.';
-  let host = null, devices = null, limit = 10, loading = null, after = null; // after: what to say (and focus) once Settings reopens after a remove
+  const LEAD = 'Pairing lets the Pocket for Chrome browser extension show what is waiting in Pocket on its toolbar button, send a page or a note here as a start card or a task, and lend Chrome to a conversation: one tab, all of Chrome, or a private agent browser. A paired browser cannot start or read a conversation. Nothing runs until you tap Start.';
+  const LENDING = 'Lending takes your click in Chrome each time, and lasts until you take it back or complete the conversation. The block list and the Look, don’t touch list are in Pocket for Chrome’s Options on each computer.';
+  let host = null, devices = null, live = null, limit = 10, loading = null, after = null; // live: /api/chrome/lent's devices by id, or null when it could not be read; after: what to say (and focus) once Settings reopens after a remove
 
   /* ---------- words ---------- */
   const valid = at => at && !Number.isNaN(new Date(at).getTime());
@@ -24,8 +28,18 @@ const Bridge = (() => {
     else { out.push('Last used ' + when(d.lastSeenAt)); out.push(valid(d.lastSendAt) ? 'Last sent ' + when(d.lastSendAt) : 'Nothing sent yet'); }
     return out.join(' · ');
   }
-  const switchWords = v => v ? 'On: a browser you pair can show what is waiting in Pocket and send a page or a note here'
-    : 'Off. Turn on to pair the Pocket for Chrome extension, so a browser can see what is waiting and send pages here';
+  const switchWords = v => v ? 'On: a browser you pair can show what is waiting in Pocket, send a page or a note here, and lend Chrome to a conversation'
+    : 'Off. Turn on to pair the Pocket for Chrome extension, so a browser can see what is waiting, send pages here and lend Chrome to a conversation';
+  // Whether the browser is connected now, and what its Pocket for Chrome can lend. '' while that is not known.
+  function nowOf(d) {
+    const x = live?.get(d.id); if (!x) return '';
+    if (!x.reachable) return 'Not connected right now. Open Chrome on that computer.';
+    if (!x.wide) return 'Connected. Its Pocket for Chrome is an older one and lends one tab at a time: update it to 0.4.0 or later for all of Chrome and the agent browser.';
+    return `Connected · Pocket for Chrome ${x.version || '0.4.0 or later'} · ${x.incognito ? 'agent browser ready' : 'agent browser needs Allow in Incognito'}`;
+  }
+  const LENT = { chrome: 'All of Chrome', agent: 'An agent browser' };
+  const clock = at => valid(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const lentRows = () => live ? [...live.values()].flatMap(x => (Array.isArray(x.lent) ? x.lent : []).map(l => ({ ...l, deviceName: x.name }))) : [];
 
   /* ---------- markup ---------- */
   // The switch row (Features' list) and the page; organizeSettings moves each to its place. Nothing in Assistant mode.
@@ -36,7 +50,13 @@ const Bridge = (() => {
     <div class="bridge-settings" id="s-bridge-page">
      <div class="title-settings model-offer" id="s-bridge-intro">
       <p class="title-note" id="s-bridge-lead">${esc(LEAD)}</p>
+      <p class="title-note" id="s-bridge-lending">${esc(LENDING)}</p>
       <p class="title-note automation-inactive-note" id="s-bridge-off"${v ? ' hidden' : ''}>These apply when Browser bridge is on.</p>
+     </div>
+     <div class="title-settings model-offer" id="s-bridge-lent-group" role="group" aria-labelledby="s-bridge-lent-h"${v ? '' : ' hidden'}>
+      <h3 class="vault-set-head" id="s-bridge-lent-h">Lent right now</h3>
+      <ul class="trusted-list" id="s-bridge-lent" aria-labelledby="s-bridge-lent-h" hidden></ul>
+      <p class="trusted-empty" id="s-bridge-lent-empty">Loading…</p>
      </div>
      <div class="title-settings model-offer" id="s-bridge-pair-group" role="group" aria-labelledby="s-bridge-pair-h">
       <h3 class="vault-set-head" id="s-bridge-pair-h">Pair a browser</h3>
@@ -65,7 +85,12 @@ const Bridge = (() => {
      </div>
     </div>`;
   }
-  const rowHTML = d => `<li class="trusted-row" data-bridge-device="${esc(d.id)}"><span class="job-key-text"><span class="job-key-name">${esc(d.name)}</span><span class="title-note" data-bridge-facts>${esc(factsOf(d))}</span></span><button type="button" class="chip" data-bridge-remove="${esc(d.id)}" aria-label="Remove ${esc(d.name)}">Remove</button></li>`;
+  const rowHTML = d => { const now = nowOf(d); return `<li class="trusted-row" data-bridge-device="${esc(d.id)}"><span class="job-key-text"><span class="job-key-name">${esc(d.name)}</span>${now ? `<span class="title-note bridge-now${live.get(d.id).reachable ? ' on' : ''}" data-bridge-now>${esc(now)}</span>` : ''}<span class="title-note" data-bridge-facts>${esc(factsOf(d))}</span></span><button type="button" class="chip" data-bridge-remove="${esc(d.id)}" aria-label="Remove ${esc(d.name)}">Remove</button></li>`; };
+  const lentHTML = l => {
+    const what = LENT[l.mode] || `A tab${l.site ? ' on ' + l.site : ''}`, since = clock(l.since), n = Number(l.actions) || 0;
+    const facts = [since && 'Since ' + since, l.mode !== 'tab' && l.site && 'now on ' + l.site, n ? `${n} action${n === 1 ? '' : 's'}` : 'nothing done yet'].filter(Boolean).join(' · ');
+    return `<li class="trusted-row" data-bridge-lent="${esc(l.session)}"><span class="job-key-text"><span class="job-key-name">${esc(what)} on ${esc(l.deviceName)}</span><span class="title-note bridge-conv">${esc(l.conversation || 'A conversation')}</span><span class="title-note" data-bridge-lent-facts>${esc(facts)}</span></span><button type="button" class="chip" data-bridge-back="${esc(l.session)}" aria-label="${esc(`${l.mode === 'agent' ? 'Close' : 'Take back'} ${what} from ${l.conversation || 'the conversation'}`)}">${l.mode === 'agent' ? 'Close it' : 'Take it back'}</button></li>`;
+  };
 
   /* ---------- painting ---------- */
   const $h = sel => host?.querySelector(sel) || null;
@@ -83,7 +108,15 @@ const Bridge = (() => {
     $h('#s-bridge-off').hidden = v;
     const name = $h('#s-bridge-name'), pair = $h('#s-bridge-pair');
     name.disabled = !v; pair.disabled = !v;
-    if (!v) { hideToken(); devices = null; }
+    if (!v) { hideToken(); devices = null; live = null; }
+    const lentGroup = $h('#s-bridge-lent-group'), lentList = $h('#s-bridge-lent'), lentEmpty = $h('#s-bridge-lent-empty');
+    if (lentGroup) {
+      const lent = v ? lentRows() : [];
+      lentGroup.hidden = !v;
+      lentList.innerHTML = lent.map(lentHTML).join('');
+      lentList.hidden = !lent.length; lentEmpty.hidden = lent.length > 0;
+      lentEmpty.textContent = !devices ? 'Loading…' : !live ? 'Could not check what is lent. Reopen this page to try again.' : 'Nothing is lent to a conversation right now.';
+    }
     const list = $h('#s-bridge-list'), empty = $h('#s-bridge-empty');
     const rows = v && devices ? devices : [];
     list.innerHTML = rows.map(rowHTML).join('');
@@ -104,8 +137,10 @@ const Bridge = (() => {
     if (!on() || !host?.isConnected) return Promise.resolve();
     if (loading) return loading;
     $h('#s-bridge-list')?.setAttribute('aria-busy', 'true');
-    loading = api('/bridge/devices', { cache: 'no-store' }).then(d => {
-      devices = Array.isArray(d.devices) ? d.devices : []; limit = d.limit > 0 ? d.limit : limit;
+    // What is lent and which browsers are connected is a second answer: the list still shows without it.
+    const lent = api('/chrome/lent', { cache: 'no-store' }).then(r => new Map((Array.isArray(r.devices) ? r.devices : []).map(x => [x.id, x])), () => null);
+    loading = Promise.all([api('/bridge/devices', { cache: 'no-store' }), lent]).then(([d, l]) => {
+      devices = Array.isArray(d.devices) ? d.devices : []; limit = d.limit > 0 ? d.limit : limit; live = l;
       alertLine(''); paintPage();
     }, e => {
       if (e.message === 'login') return;
@@ -121,7 +156,7 @@ const Bridge = (() => {
     try {
       const srv = await api('/settings', { method: 'POST', body: JSON.stringify({ bridge: want }), signal: AbortSignal.timeout(8000) });
       window.pocketFeatures = { ...(window.pocketFeatures || {}), bridge: Boolean(srv.bridge) };
-      devices = null; alertLine(''); say('');
+      devices = null; live = null; alertLine(''); say('');
       paintSwitch(); paintPage(); load();
       toast(srv.bridge ? 'Browser bridge is on' : 'Browser bridge is off');
     } catch (err) { if (err.message !== 'login') toast('Could not save: ' + (err.message || 'error')); }
@@ -156,13 +191,27 @@ const Bridge = (() => {
     once.hidden = false;
     requestAnimationFrame(() => { if (!once.hidden) { once.scrollIntoView({ block: 'nearest' }); $h('#s-bridge-copy')?.focus({ preventScroll: true }); } });
   }
+  // Take it back, from the page: the same route as the strip over the message box. The list is read again either way.
+  async function takeBack(btn) {
+    const session = btn.dataset.bridgeBack, row = lentRows().find(l => l.session === session);
+    btn.disabled = true; alertLine(''); say('');
+    try {
+      await api('/chrome/release', { method: 'POST', body: JSON.stringify({ session }) });
+      await load();
+      if (host?.isConnected) { say(row ? `Took back ${(LENT[row.mode] || 'the tab').replace(/^A/, 'a')} from ${row.conversation || 'the conversation'}.` : 'Taken back.'); ($h('[data-bridge-back]') || $h('#s-bridge-name'))?.focus({ preventScroll: true }); }
+    } catch (e) {
+      if (e.message === 'login') return;
+      if (btn.isConnected) btn.disabled = false;
+      alertLine(e.message || 'Could not take it back.');
+    }
+  }
   const copy = (text, btn, what) => typeof vaultCopy === 'function' ? vaultCopy(text, btn, what) : navigator.clipboard?.writeText(text).then(() => toast(what + ' copied'), () => toast('Copy failed'));
   // Remove asks first, in a sheet of its own (the job keys' confirm); either answer returns to this page.
   function confirmRemove(id) {
     const d = devices?.find(x => x.id === id); if (!d) return;
     const scrim = document.createElement('div'); scrim.className = 'scrim';
     const sh = document.createElement('div'); sh.className = 'sheet bridge-confirm';
-    sh.innerHTML = `<h2>${esc(`Remove ${d.name}?`)}</h2><p class="sheet-help">Its token stops working at once, so the extension on that browser can no longer show Pocket's status or send to it. Pair it again to reconnect.</p>`
+    sh.innerHTML = `<h2>${esc(`Remove ${d.name}?`)}</h2><p class="sheet-help">Its token stops working at once, so the extension on that browser can no longer show Pocket's status, send to it or lend Chrome, and anything it has lent is taken back. Pair it again to reconnect.</p>`
       + `<button type="button" class="opt doc-danger" data-yes>${IC.tick}<span>Remove</span></button><button type="button" class="opt" data-no>${IC.x}<span>Keep it as it is</span></button>`;
     mountSheet(scrim, sh);
     const back = () => { const b = sh._settingsParent; if (b) b(); else closeCurrentSheet?.(); };
@@ -186,7 +235,7 @@ const Bridge = (() => {
   function bindSettings(sh) {
     const page = sh.querySelector('#s-bridge-page'), sw = sh.querySelector('#s-bridge');
     if (!page || !sw) { host = null; return; }
-    host = sh; devices = null; loading = null;
+    host = sh; devices = null; live = null; loading = null;
     sw.onclick = () => toggle(sw);
     page.querySelector('#s-bridge-form').onsubmit = pair;
     page.querySelector('#s-bridge-name').addEventListener('input', e => { e.target.removeAttribute('aria-invalid'); });
@@ -196,6 +245,7 @@ const Bridge = (() => {
     page.querySelector('#s-bridge-token').addEventListener('focus', e => e.target.select());
     page.querySelector('#s-bridge-origin').addEventListener('focus', e => e.target.select());
     page.querySelector('#s-bridge-list').addEventListener('click', e => { const b = e.target.closest('[data-bridge-remove]'); if (b) confirmRemove(b.dataset.bridgeRemove); });
+    page.querySelector('#s-bridge-lent').addEventListener('click', e => { const b = e.target.closest('[data-bridge-back]'); if (b && !b.disabled) takeBack(b); });
     // Leaving the page (its panel hidden) or Settings (the sheet gone) empties the token's field; coming back reloads the list.
     const panel = page.closest('[data-settings-panel]');
     if (panel) new MutationObserver(() => { if (panel.hidden) hideToken(); else load(); }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
@@ -216,7 +266,7 @@ const Bridge = (() => {
     if (!srv || typeof srv.bridge !== 'boolean' || !host?.isConnected) return;
     if (Boolean(window.pocketFeatures?.bridge) === srv.bridge) return;
     window.pocketFeatures = { ...(window.pocketFeatures || {}), bridge: srv.bridge };
-    devices = null; paintSwitch(); paintPage(); load();
+    devices = null; live = null; paintSwitch(); paintPage(); load();
   }
 
   return { on, settingsHTML, bindSettings, fromSettings };

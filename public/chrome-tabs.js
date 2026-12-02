@@ -109,7 +109,7 @@ const ChromeTabs = (() => {
     else {
       if (!b) {
         b = document.createElement('button'); b.id = 'c-tab'; b.type = 'button'; b.innerHTML = IC.globe;
-        b.setAttribute('aria-label', 'Use a Chrome tab'); b.title = 'Use a Chrome tab'; b.setAttribute('aria-haspopup', 'dialog');
+        b.setAttribute('aria-label', 'Use Chrome'); b.title = 'Use Chrome'; b.setAttribute('aria-haspopup', 'dialog');
       }
       if (work) {
         b.className = 'icon wbell' + (known.attach ? ' on' : '');
@@ -162,7 +162,7 @@ const ChromeTabs = (() => {
     if (sheetEl && sheetEl.isConnected) return sheetEl;
     const scrim = document.createElement('div'); scrim.className = 'scrim';
     const sh = document.createElement('div'); sh.className = 'sheet tab-sheet';
-    sh.innerHTML = '<h2>Chrome tabs</h2>';
+    sh.innerHTML = '<h2>Chrome</h2>';
     mountSheet(scrim, sh, document.getElementById('c-tab'));
     sheetEl = sh;
     return sh;
@@ -189,15 +189,21 @@ const ChromeTabs = (() => {
     showPicker();
   }
 
-  /* all of Chrome and the agent browser: offered wherever the sheet lists a browser's tabs, or can't */
+  /* all of Chrome and the agent browser: two rows at the top of the sheet, wherever it lists a browser's tabs or can't.
+     What each is, and one button; the same words as the popup in Chrome. */
   function wideHTML(dev) {
-    if (!dev.wide) return `<p class="sheet-help">To lend all of Chrome or start an agent browser, update Pocket for Chrome on ${esc(dev.name)} to 0.4.0 or later.</p>`;
-    return `<div class="tab-acts" id="tab-wide"><button class="chip" type="button" data-act="log">Activity</button><button class="chip" type="button" data-wide="agent">${WIDE.agent.go}</button><button class="chip" type="button" data-wide="chrome">${WIDE.chrome.go}</button></div>
-      <p class="sheet-help">All of Chrome lets this conversation use every tab in your ordinary windows on ${esc(dev.name)}, except your block list. An agent browser is a private window there with none of your logins${dev.incognito ? '' : ' (it needs Allow in Incognito switched on for Pocket for Chrome once)'}. Either runs until you take it back or complete this conversation. You confirm in Chrome on that computer.</p>`;
+    if (!dev.wide) return `<p class="sheet-help" id="tab-wide-old">To lend all of Chrome or start an agent browser, update Pocket for Chrome on ${esc(dev.name)} to 0.4.0 or later.</p>`;
+    const row = (kind, name, note, go) => `<li class="trusted-row"><span class="job-key-text"><span class="job-key-name">${name}</span><span class="title-note">${note}</span></span><button class="chip" type="button" data-wide="${kind}" aria-label="${WIDE[kind].go}">${go}</button></li>`;
+    return `<ul class="trusted-list" id="tab-wide" aria-label="All of Chrome, or an agent browser">
+        ${row('chrome', 'All of Chrome', 'Every tab in your ordinary windows, signed in as you. Never your block list.', 'Lend')}
+        ${row('agent', 'An agent browser', `A private window with none of your logins.${dev.incognito ? '' : ' Needs Allow in Incognito switched on first.'}`, 'Start')}
+      </ul>
+      <p class="sheet-help" id="tab-wide-help">Either lasts until you take it back or complete this conversation. You confirm in Chrome on ${esc(dev.name)}.</p>`;
   }
+  const logHTML = '<button class="chip" type="button" data-act="log">Activity</button>';
   function bindWide(dev) {
     sheetEl.querySelectorAll('[data-wide]').forEach(b => { b.onclick = () => { if (!(st && st.paused)) ask(b.dataset.wide, dev, null); }; });
-    const log = sheetEl.querySelector('#tab-wide [data-act=log]'); if (log) log.onclick = () => showActivity();
+    const log = sheetEl.querySelector('.tab-acts [data-act=log]'); if (log) log.onclick = () => showActivity();
   }
 
   /* what the conversation did in Chrome: time, what, which site. Read when opened and on Refresh; never the pages' text. */
@@ -215,12 +221,15 @@ const ChromeTabs = (() => {
     const a = r.attach || r.last, log = (r.attach ? r.log : r.last && r.last.log) || [];
     if (!a) { fill('<h2>Chrome activity</h2><p class="sheet-help">This conversation has not used Chrome in the last day.</p>'); return; }
     const what = a.mode === 'chrome' ? 'All of Chrome' : a.mode === 'agent' ? 'An agent browser' : `A tab${a.site ? ' on ' + a.site : ''}`;
-    const when = r.attach ? `in use since ${clock(a.since)}` : `from ${clock(a.since)} to ${clock(a.endedAt)}, ended because ${ENDED[a.reason] || 'it ended'}`;
-    const rows = log.slice().reverse().map(l => `<div class="opt off"><span><span class="t">${esc(l.did)}</span><span class="sub">${esc([clock(l.at), l.site].filter(Boolean).join(' · '))}</span></span></div>`).join('');
+    const when = r.attach ? `In use since ${clock(a.since)}.` : `From ${clock(a.since)} to ${clock(a.endedAt)}. It ended because ${ENDED[a.reason] || 'it ended'}.`;
+    const n = Number(a.actions) || 0;
+    const count = !n ? (r.attach ? 'Nothing done yet.' : 'Nothing was done.') : `${n} action${n === 1 ? '' : 's'}${log.length < n ? `, the last ${log.length} shown` : ''}, newest first.`;
+    // Newest first: when, what it did, and the site it was on (never an address, a title or page text).
+    const rows = log.slice().reverse().map(l => `<li><span class="at">${esc(clock(l.at))}</span><span class="did">${esc(l.did)}</span><span class="on">${esc(l.site || '')}</span></li>`).join('');
     fill(`<h2>Chrome activity</h2>
       <p class="sheet-name">${esc(what)} on ${esc(a.deviceName || 'your browser')}</p>
-      <p class="sheet-help">${esc(when)}. ${a.actions} action${a.actions === 1 ? '' : 's'}${log.length < a.actions ? `, the last ${log.length} shown` : ''}.</p>
-      <div class="tab-list">${rows || '<p class="sheet-help">Nothing yet.</p>'}</div>
+      <p class="sheet-help" id="tab-log-when">${esc(when)} ${count}</p>
+      ${rows ? `<ol class="tab-log" aria-label="What it did, newest first">${rows}</ol>` : ''}
       <div class="tab-acts"><button class="chip" type="button" id="tab-log-again">Refresh</button>${r.attach ? `<button class="chip" type="button" id="tab-log-back">${(WIDE[a.mode] || { stop: 'Take it back' }).stop}</button>` : ''}</div>`);
     $s('#tab-log-again').onclick = () => showActivity();
     const back = $s('#tab-log-back'); if (back) back.onclick = ev => release(ev.currentTarget);
@@ -239,7 +248,7 @@ const ChromeTabs = (() => {
     lastDevice = dev.id;
     const seq = ++loadSeq, id = sid();
     view = { kind: 'loading', device: dev };
-    fill(`<h2>Chrome tabs</h2>${chipsHTML(dev)}<p class="sheet-help" role="status">Loading the tabs from ${esc(dev.name)}…</p>`);
+    fill(`<h2>Chrome</h2>${chipsHTML(dev)}<p class="sheet-help" role="status">Loading the tabs from ${esc(dev.name)}…</p>`);
     bindChips();
     const live = () => seq === loadSeq && sid() === id && sheetEl && sheetEl.isConnected;
     try {
@@ -254,7 +263,7 @@ const ChromeTabs = (() => {
       if (e.code === 'need_tabs_permission') { showFirst(dev); return; }
       if (e.code === 'unreachable' || e.status === 503) { closeSheet(); toast(`Pocket for Chrome on ${dev.name} isn’t answering. Check that the browser is open.`); return; }
       view = { kind: 'loading', device: dev };
-      fill(`<h2>Chrome tabs</h2>${chipsHTML(dev)}<p class="sheet-help" role="alert">${esc(e.message || 'Could not load the tabs')}</p>${wideHTML(dev)}`);
+      fill(`<h2>Chrome</h2>${chipsHTML(dev)}${wideHTML(dev)}<p class="sheet-help" role="alert">${esc(e.message || 'Could not load the tabs')}</p><div class="tab-acts">${logHTML}</div>`);
       bindChips(); bindWide(dev);
     }
   }
@@ -274,12 +283,12 @@ const ChromeTabs = (() => {
     const list = groups.length ? groups.map((g, gi) => `<div class="tab-win" role="group" aria-labelledby="tab-g${gi}"><div class="tab-group" id="tab-g${gi}">${esc(device.name)}${g.n ? ` · window ${esc(g.n)}` : ''}</div>${g.rows.map(([t, i]) => rowHTML(t, i, t === sel)).join('')}</div>`).join('')
       : '<p class="sheet-help">This browser has no open tabs to show.</p>';
     const a = st && st.attach;
-    fill(`<h2>Chrome tabs</h2>${chipsHTML(device)}
+    fill(`<h2>Chrome</h2>${chipsHTML(device)}${wideHTML(device)}
+      <h3 class="tab-group tab-one">One tab</h3>
       <div class="sheet-find"><div class="session-search">${IC.search}<input type="search" aria-label="Search tabs" placeholder="Search tabs" autocomplete="off" spellcheck="false" enterkeyhint="go" data-no-autofocus></div><p class="sheet-search-status" role="status"></p></div>
       <div class="tab-list">${list}</div>
-      <div class="tab-acts"><button class="chip" type="button" data-act="copy">Attach a copy</button><button class="primary" type="button" data-act="use">Let it use this tab</button></div>
-      <p class="sheet-help" id="tab-help">Attach a copy adds the page’s text and a screenshot to your message, once. Let it use this tab lets this conversation read and click in it until you take it back; Chrome asks you to allow the site first.${a ? (a.mode === 'chrome' || a.mode === 'agent' ? ' Lending a tab ends what this conversation is using now.' : ' Choosing another tab takes back the one in use.') : ''}</p>
-      ${wideHTML(device)}`);
+      <div class="tab-acts">${logHTML}<button class="chip" type="button" data-act="copy">Attach a copy</button><button class="primary" type="button" data-act="use">Let it use this tab</button></div>
+      <p class="sheet-help" id="tab-help">Attach a copy adds the page’s text and a screenshot to your message, once. Let it use this tab lets this conversation read and click in that tab, on that site, until you take it back.${a ? ' Lending something else takes back what this conversation has now.' : ''}</p>`);
     bindChips(); bindWide(device);
     const sh = sheetEl, rows = [...sh.querySelectorAll('.tab-list .opt')], input = sh.querySelector('.sheet-find input'), status = sh.querySelector('.sheet-search-status');
     const choose = t => {
@@ -320,12 +329,13 @@ const ChromeTabs = (() => {
   /* the first time: the tab list needs Chrome's own permission, asked for on that computer */
   function showFirst(dev) {
     view = { kind: 'first', device: dev };
-    fill(`<h2>Chrome tabs</h2>
+    fill(`<h2>Chrome</h2>
       <p class="sheet-name">Let Pocket list your open tabs?</p>
       <p class="sheet-help">Pocket for Chrome on <b>${esc(dev.name)}</b> needs Chrome’s “Read your browsing history” permission to show your tabs’ titles and addresses here. Pocket reads the list only while this window is open and keeps none of it.</p>
       <p class="sheet-help">Chrome asks on that computer, not here. You can turn it off again in Pocket for Chrome’s Options.</p>
       <button class="primary" type="button" id="tab-ask-list">Ask on ${esc(dev.name)}</button>
-      ${wideHTML(dev)}`);
+      ${wideHTML(dev)}
+      <div class="tab-acts">${logHTML}</div>`);
     const go = $s('#tab-ask-list'); go.onclick = () => ask('list', dev, null);
     bindWide(dev);
   }

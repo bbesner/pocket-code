@@ -371,7 +371,7 @@ function renderAsk() {
       const site = hostOf(S.tab?.url || ''), blocked = blockOf();
       if (r.kind === 'list') {
         kids.push(say(r.conversation, 'asks to list your open tabs'),
-          help('Chrome calls this “Read your browsing history.” Pocket sees your tabs’ titles and sites only while its Chrome tabs list is open, and keeps none of them.'),
+          help('Chrome calls this “Read your browsing history.” Pocket sees your tabs’ titles and sites only while its list of your tabs is open, and keeps none of them.'),
           acts(r, () => allow('list', from(r)), 'Allow'));
       } else if (blocked) {
         kids.push(say(r.conversation, 'asks for this tab'), pageLine(), help(BLOCK_WORDS[blocked]), acts(r));

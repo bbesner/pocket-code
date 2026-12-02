@@ -26,6 +26,8 @@ const TOKEN = 'pbt_' + 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE'.slice(0, 43
 const BASE = 'https://pocket.test';
 const P5 = 'https://example.com/*';
 const P6 = 'https://other.org/*';
+// The worker reads its own version from the manifest and sends it on every poll (v=…), so the stub reports the real one.
+const MANIFEST_VERSION = JSON.parse(fs.readFileSync(new URL('../chrome-extension/manifest.json', import.meta.url), 'utf8')).version;
 
 const H = {
   gen: null, importing: null, faults: [], counts: {}, fetches: [], pendingPolls: [], pollWaiters: [],
@@ -117,10 +119,19 @@ const chrome = {
     get: async id => { fault('tabs.get', [id]); const t = tabsMap.get(id); if (!t) throw new Error(`No tab with id: ${id}.`); return structuredClone(t); },
     query: async (q = {}) => { fault('tabs.query', [q]); return [...tabsMap.values()].filter(t => (q.active == null || t.active === q.active) && (q.windowId == null || t.windowId === q.windowId)).map(t => structuredClone(t)); },
     update: async (id, p) => { const t = tabsMap.get(id); if (!t) throw new Error('No tab'); Object.assign(t, p); return structuredClone(t); },
-    create: async p => { const id = 900 + tabsMap.size; const t = { id, windowId: 1, url: p.url || 'about:blank', title: '', active: true }; tabsMap.set(id, t); return structuredClone(t); },
+    // 0.4.0: a new tab lands in the window asked for (private if that window is), loaded at once.
+    create: async p => {
+      fault('tabs.create', [p]);
+      let id = 900 + tabsMap.size; while (tabsMap.has(id)) id += 1;
+      const windowId = p.windowId ?? 1;
+      const t = { id, windowId, url: p.url || 'about:blank', title: '', active: p.active ?? true, status: 'complete', incognito: Boolean(winMap.get(windowId)?.incognito) };
+      tabsMap.set(id, t); H.created.push(structuredClone(p)); return structuredClone(t);
+    },
+    remove: async id => { fault('tabs.remove', [id]); if (!tabsMap.delete(id)) throw new Error(`No tab with id: ${id}.`); H.closedTabs.push(id); later(() => chrome.tabs.onRemoved.emit(id, {})); },
+    goBack: async id => { fault('tabs.goBack', [id]); H.goBacks.push(id); if (!tabsMap.has(id)) throw new Error('No tab'); },
     captureVisibleTab: async (wid, opts) => { fault('tabs.captureVisibleTab', [wid, opts]); return H.shot ?? 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='; },
     sendMessage: async () => undefined,
-    onRemoved: ev('tabs.onRemoved'), onUpdated: ev('tabs.onUpdated'), onActivated: ev('tabs.onActivated'),
+    onRemoved: ev('tabs.onRemoved'), onUpdated: ev('tabs.onUpdated'), onActivated: ev('tabs.onActivated'), onCreated: ev('tabs.onCreated'),
   },
   scripting: {
     executeScript: async inj => {
@@ -133,7 +144,7 @@ const chrome = {
   action: {
     setBadgeBackgroundColor: async o => { fault('action.setBadgeBackgroundColor', [o]); },
     setBadgeText: async o => { fault('action.setBadgeText', [o]); H.badges.push(o); },
-    setBadgeTextColor: async o => { fault('action.setBadgeTextColor', [o]); },
+    setBadgeTextColor: async o => { fault('action.setBadgeTextColor', [o]); H.textColors.push(o); },
     setTitle: async o => { fault('action.setTitle', [o]); },
     setIcon: async () => {},
     openPopup: async () => { fault('action.openPopup', []); throw new Error('openPopup needs a user gesture'); },
@@ -146,19 +157,45 @@ const chrome = {
   runtime: {
     id: EXT_ID, lastError: undefined,
     onMessage: ev('runtime.onMessage'), onStartup: ev('runtime.onStartup'), onInstalled: ev('runtime.onInstalled'),
-    sendMessage: async () => undefined, getURL: p => `chrome-extension://${EXT_ID}/${p}`, getManifest: () => ({ version: '0.3.0', name: 'Pocket' }),
+    sendMessage: async () => undefined, getURL: p => `chrome-extension://${EXT_ID}/${p}`, getManifest: () => ({ version: MANIFEST_VERSION, name: 'Pocket' }),
     openOptionsPage: async () => {},
   },
   contextMenus: {
     removeAll: cb => { cb?.(); return Promise.resolve(); }, create: (p, cb) => { cb?.(); return p?.id; },
     update: async () => {}, remove: async () => {}, onClicked: ev('contextMenus.onClicked'),
   },
+  // 0.4.0: windows are kept (window 1, normal, is always there): a private window opens, closes and is listed. A window
+  // never made here reads as an ordinary one, as before; a closed one is gone.
   windows: {
     WINDOW_ID_CURRENT: -2,
-    get: async id => ({ id, focused: true, type: 'normal' }), getAll: async () => [{ id: 1, focused: true, type: 'normal' }],
+    get: async id => { fault('windows.get', [id]); if (H.closedWins.includes(id)) throw new Error(`No window with id: ${id}.`); return structuredClone(winMap.get(id) || { id, focused: true, type: 'normal', incognito: false }); },
+    getAll: async () => { fault('windows.getAll', []); return [...winMap.values()].map(w => structuredClone(w)); },
     getLastFocused: async () => ({ id: 1, focused: true }), getCurrent: async () => ({ id: 1, focused: true }), update: async (id, p) => ({ id, ...p }),
+    create: async p => {
+      fault('windows.create', [p]);
+      H.winCreates.push(structuredClone(p));
+      const id = 2000 + (++H.winSeq);
+      const w = { id, focused: Boolean(p.focused), type: 'normal', incognito: Boolean(p.incognito), ...(H.winOverride || {}) };
+      winMap.set(id, w);
+      let tid = 3000 + H.winSeq; while (tabsMap.has(tid)) tid += 1;
+      const t = { id: tid, windowId: id, url: p.url || 'about:blank', title: '', active: true, status: 'complete', incognito: w.incognito };
+      tabsMap.set(tid, t);
+      return { ...structuredClone(w), tabs: H.winNoTab ? [] : [structuredClone(t)] };
+    },
+    remove: async id => {
+      fault('windows.remove', [id]);
+      H.winRemoves.push(id);
+      if (!winMap.has(id)) throw new Error(`No window with id: ${id}.`);
+      winMap.delete(id); H.closedWins.push(id);
+      for (const [tid, t] of [...tabsMap]) if (t.windowId === id) tabsMap.delete(tid);
+      later(() => chrome.windows.onRemoved.emit(id));
+    },
+    onRemoved: ev('windows.onRemoved'),
   },
+  extension: { isAllowedIncognitoAccess: async () => H.incognito },
+  commands: { onCommand: ev('commands.onCommand') },
 };
+const winMap = new Map();
 globalThis.chrome = chrome;
 if (!globalThis.self) globalThis.self = globalThis;
 
@@ -251,7 +288,13 @@ function resetChrome() {
   perms.origins.clear(); perms.apis.clear(); perms.answer = true;
   tabsMap.clear(); alarms.clear();
   Object.assign(H, { faults: [], counts: {}, fetches: [], badges: [], scripts: [], route: null, script: null, shot: null, errors: [], removed: [] });
+  resetWindows();
 }
+function resetWindows() {
+  winMap.clear(); winMap.set(1, { id: 1, focused: true, type: 'normal', incognito: false });
+  Object.assign(H, { created: [], closedTabs: [], goBacks: [], closedWins: [], winCreates: [], winRemoves: [], winSeq: 0, winOverride: null, winNoTab: false, incognito: false, textColors: [] });
+}
+resetWindows();
 const pairing = () => ({ base: BASE, token: TOKEN, name: 'Test Chrome' });
 // 1.138.0 fix: an attach carries the browser session it was lent in (pocketBoot); a seeded one is from this session.
 const BOOT_ID = 'boot-test-1';
@@ -302,9 +345,12 @@ const UNREACH = 'That browser is not connected to Pocket right now. Open Chrome 
 describe('bridge-tabs exports', () => {
   it('constants', () => {
     assert.deepEqual(BT.TABS, { pollWaitMs: 20000, reachableMs: 45000, commandMs: 30000, askMs: 300000, doneKeepMs: 60000, queueMax: 50, cmdMax: 240, cmdWindowMs: 600000, askMax: 60, askWindowMs: 600000 });
-    assert.deepEqual(BT.KINDS, ['use', 'copy', 'list']);
-    assert.deepEqual(BT.ACTIONS, ['status', 'read', 'click', 'type', 'screenshot']);
-    assert.deepEqual(BT.RELEASE_REASONS, ['owner', 'agent', 'closed', 'moved', 'restart', 'blocked', 'replaced', 'removed', 'bridge_off', 'paused']);
+    assert.deepEqual(BT.KINDS, ['use', 'copy', 'list', 'chrome', 'agent']);
+    assert.deepEqual(BT.MODES, ['tab', 'chrome', 'agent']);
+    assert.deepEqual(BT.WIDE_ACTIONS, ['tabs', 'open', 'go', 'switch', 'back', 'close']);
+    assert.deepEqual(BT.ACTIONS, ['status', 'read', 'click', 'type', 'screenshot', 'tabs', 'open', 'go', 'switch', 'back', 'close']);
+    assert.deepEqual(BT.RELEASE_REASONS, ['owner', 'agent', 'closed', 'moved', 'restart', 'blocked', 'replaced', 'removed', 'bridge_off', 'paused', 'completed']);
+    assert.equal(BT.LOG_MAX, 100); assert.equal(BT.PAST_MAX, 30); assert.equal(BT.PAST_MS, 24 * 3600_000);
     assert.equal(BT.TAB_ID_MAX, 2147483647);
     assert.equal(BT.ATTACH_ID_RE.source, '^ta_[0-9a-f]{12}$');
     assert.equal(BT.REQUEST_ID_RE.source, '^tr_[0-9a-f]{12}$');
@@ -344,7 +390,7 @@ describe('bridge-tabs exports', () => {
   });
   it('readCommand contract and exact errors', () => {
     for (const a of ['status', 'read', 'screenshot']) assert.deepEqual(BT.readCommand({ action: a, ref: 3, text: 'x', value: 'v' }), { action: a, args: {} });
-    errLike(() => BT.readCommand({ action: 'zap' }), 400, 'bad_action', 'Unknown action. Use one of: status, read, click, type, screenshot.');
+    errLike(() => BT.readCommand({ action: 'zap' }), 400, 'bad_action', 'Unknown action. Use one of: status, read, click, type, screenshot, tabs, open, go, switch, back, close.');
     errLike(() => BT.readCommand({}), 400, 'bad_action');
     assert.equal(BT.readCommand({ action: 'click', ref: '7' }).args.ref, 7);
     assert.equal(BT.readCommand({ action: 'click', ref: 5000, text: 'ignored' }).args.ref, 5000);
@@ -376,7 +422,10 @@ describe('bridge-tabs exports', () => {
     assert.equal(BT.attachView(null), null); assert.equal(BT.requestView(null), null);
     const { hub } = mkHub();
     const { attach } = hub.addAttach({ session: 'S', device: 'd1', deviceName: 'N', tabId: 4, site: 'example.com', title: 'T' });
-    assert.deepEqual(Object.keys(BT.attachView(attach)).sort(), ['actions', 'device', 'deviceName', 'id', 'last', 'since', 'site', 'tabId', 'title'].sort());
+    assert.deepEqual(Object.keys(BT.attachView(attach)).sort(), ['actions', 'device', 'deviceName', 'id', 'last', 'mode', 'since', 'site', 'tabId', 'title'].sort());
+    assert.equal(BT.attachView(attach).mode, 'tab');
+    assert.equal(BT.attachView({ ...attach, mode: undefined }).mode, 'tab', 'a record without a mode reads as one tab');
+    assert.ok(!('log' in BT.attachView(attach)), 'the activity log is not part of the view');
     const r = hub.addRequest({ session: 'S', device: 'd1', kind: 'use', tabId: 4, site: 'example.com' });
     assert.deepEqual(Object.keys(BT.requestView(r)).sort(), ['device', 'deviceName', 'id', 'kind', 'site', 'state', 'tabId', 'title'].sort());
     hub.endRequest(r.id, 'failed', 'boom');
@@ -729,15 +778,27 @@ describe('extension lib/tabs.js', () => {
     assert.equal(TL.sitePattern('http://example.com/'), '');
     assert.equal(TL.sitePattern('file:///etc/passwd'), '');
   });
-  it('parseNever / onNeverList', () => {
-    const r = TL.parseNever('# comment\nExample.com\n\n  https://Bank.com:443/login  \n*.Corp.com # note\nbad host!\nexample.com\nshop.com/\nport.com:8080\n');
-    assert.deepEqual(r.hosts, ['example.com', 'bank.com', '*.corp.com', 'shop.com', 'port.com']);
+  // 0.4.0: parseNever/onNeverList became parseSites/onSiteList; a line may name a page (host/path) as well as a site.
+  it('parseSites / onSiteList', () => {
+    assert.equal(TL.parseNever, undefined); assert.equal(TL.onNeverList, undefined);
+    const r = TL.parseSites('# comment\nExample.com\n\n  https://Bank.com:443/login  \n*.Corp.com # note\nbad host!\nexample.com\nshop.com/\nport.com:8080\n');
+    // A whole address keeps its path now: https://Bank.com:443/login is the login page, not the whole site.
+    assert.deepEqual(r.rules, ['example.com', 'bank.com/login', '*.corp.com', 'shop.com', 'port.com']);
     assert.deepEqual(r.bad, ['bad host!']);
-    assert.equal(TL.onNeverList('a.b.example.com', ['*.example.com']), true);
-    assert.equal(TL.onNeverList('example.com', ['*.example.com']), true);
-    assert.equal(TL.onNeverList('badexample.com', ['*.example.com']), false);
-    assert.equal(TL.onNeverList('EXAMPLE.com', ['example.com']), true);
-    assert.equal(TL.onNeverList('sub.example.com', ['example.com']), false);
+    const at = (host, rules) => TL.onSiteList(`https://${host}/`, rules);
+    assert.equal(at('a.b.example.com', ['*.example.com']), true);
+    assert.equal(at('example.com', ['*.example.com']), true);
+    assert.equal(at('badexample.com', ['*.example.com']), false);
+    assert.equal(at('EXAMPLE.com', ['example.com']), true);
+    assert.equal(at('sub.example.com', ['example.com']), false);
+    // page rules
+    const page = ['bank.com/transfers'];
+    assert.equal(TL.onSiteList('https://bank.com/transfers', page), true);
+    assert.equal(TL.onSiteList('https://bank.com/transfers/new?x=1#top', page), true);
+    assert.equal(TL.onSiteList('https://bank.com/transfersx', page), false, 'a path is a prefix on a / boundary');
+    assert.equal(TL.onSiteList('https://bank.com/', page), false);
+    assert.equal(TL.onSiteList('https://bank.com/TRANSFERS', page), true, 'compared in lower case');
+    assert.equal(TL.onSiteList('https://login.bank.com/transfers', page), false);
   });
   it('blockedFor', () => {
     assert.equal(TL.blockedFor('chrome://settings'), 'page');
@@ -895,7 +956,9 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
     const p = await nextPoll();
     for (const n of ['contextMenus.onClicked', 'runtime.onMessage', 'runtime.onInstalled', 'runtime.onStartup', 'permissions.onAdded', 'permissions.onRemoved', 'tabs.onRemoved', 'tabs.onUpdated', 'alarms.onAlarm', 'storage.onChanged'])
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
-    assert.equal(p.call.url, BASE + '/api/bridge/poll?wait=20');
+    // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
+    assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
+    assert.equal(MANIFEST_VERSION, '0.4.0');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');
@@ -1386,5 +1449,460 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
     await sleep(500);
     assert.equal(H.scripts.length, 0, 'a polled command ran against a tab ID from before the browser restart');
     assert.notEqual(replyFor('tm_0000000000e1')?.body?.ok, true);
+  });
+});
+
+// =========================================================================================== 0.4.0 worker
+// All of Chrome ('chrome') and the agent browser ('agent'): the allow, the commands, and every way one ends.
+describe('worker 0.4.0: all of Chrome and the agent browser', () => {
+  // The stub delivers Chrome's events a tick later (a window closed by the last case): let them land before the next
+  // case starts its worker, or that worker would hear about a window of the case before.
+  afterEach(async () => { await sleep(30); resetChrome(); });
+  const ALLW = TL.ALL;
+  const W1 = 'ta_wwwwwwwwwww1', W2 = 'ta_wwwwwwwwwww2';
+  const SHOP = 'https://shop.com/*';
+  const INK = '#1A0F09';
+  const wrec = (id, mode, extra = {}) => ({ id, mode, tabId: null, windowId: null, site: '', pattern: ALLW, session: 'S1', conversation: 'Conv', since: Date.now() - 60_000, boot: BOOT_ID, opened: [], ...extra });
+  // The tabs every case starts with: two ordinary pages, a private window's page, a block-listed page, a page of Chrome
+  // itself, Pocket's own page, a page lent on its own to another conversation, and a page on another of Pocket's names.
+  const TABS = () => [
+    TAB5(), TAB6(),
+    { id: 7, windowId: 50, url: 'https://private.example.net/', title: 'Private', active: true, status: 'complete', incognito: true },
+    { id: 8, windowId: 1, url: 'https://bank.com/acct', title: 'Bank', active: false, status: 'complete' },
+    { id: 9, windowId: 1, url: 'chrome://settings/', title: 'Settings', active: false, status: 'complete' },
+    { id: 10, windowId: 1, url: BASE + '/#/x', title: 'Pocket', active: false, status: 'complete' },
+    { id: 11, windowId: 1, url: 'https://shop.com/cart', title: 'Shop', active: false, status: 'complete' },
+    { id: 12, windowId: 1, url: 'https://pocket.lan/a', title: 'Pocket LAN', active: false, status: 'complete' },
+  ];
+  const LISTS = { pocketNever: 'bank.com', pocketLook: 'other.org', pocketListsV: 2 };
+  async function bootW({ attaches = {}, all = true, tabs = TABS(), wins = [], extraOrigins = [] } = {}) {
+    await boot({ attaches, origins: [...(all ? [ALLW] : []), ...extraOrigins], tabs, local: LISTS });
+    winMap.set(1, { id: 1, focused: false, type: 'normal', incognito: false });
+    winMap.set(50, { id: 50, focused: true, type: 'normal', incognito: true });
+    for (const w of wins) winMap.set(w.id, { focused: false, type: 'normal', incognito: false, ...w });
+  }
+  let tmN = 0;
+  async function wideDo(id, action, args = {}, { live = Object.keys(localAttaches()), own = ['pocket.lan'] } = {}) {
+    const cid = 'tm_w' + String(++tmN).padStart(9, '0');
+    const a = localAttaches()[id];
+    await cycle({ live, msgs: [{ type: 'do', id: cid, attach: { id, mode: a?.mode, tabId: a?.tabId ?? null, site: '' }, action, args, own }] }, 20);
+    const r = await until(() => replyFor(cid), 6000);
+    assert.ok(r, `no answer to ${action}`);
+    return r.body;
+  }
+  const releases = () => posts('/api/bridge/tab/release').map(c => c.body);
+  const note = () => chrome.storage.session._data().pocketTabNote;
+  const globalTextColors = () => H.textColors.filter(o => o.tabId === undefined);
+
+  // ---- b524efa 1: the badge while all of Chrome is lent
+  it('all of Chrome lent: the toolbar reads ON with a dark label (textColor), not Chrome\'s default', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome') } });
+    await nextPoll();
+    await sendMsg({ type: 'refresh' });
+    await until(() => H.badges.some(b => b.tabId === undefined && b.text === 'ON'), 2000);
+    const on = H.badges.filter(b => b.tabId === undefined).at(-1);
+    assert.equal(on?.text, 'ON');
+    assert.equal(globalTextColors().at(-1)?.color, INK, 'the ON badge was painted without its text colour');
+  });
+
+  // ---- runWide: tabs (b524efa 2, 7)
+  it('tabs, all of Chrome: ordinary windows only; hidden counts only the block list; a single-lent tab is not listed', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }), [A1]: rec(A1, 11, 'shop.com', SHOP, { session: 'S2' }) }, extraOrigins: [SHOP] });
+    const r = await wideDo(W1, 'tabs');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.data.tabs.map(t => t.tabId), [5, 6], 'private, block-listed, not-web, own and single-lent tabs are left out');
+    assert.equal(r.data.hidden, 1, 'only the block-listed tab is counted as hidden');
+    assert.deepEqual(r.data.tabs[0], { tabId: 5, window: 1, title: 'Example Page', site: 'example.com', url: 'https://example.com/page?secret=1', active: true, current: true, opened: false, lookOnly: false });
+    assert.equal(r.data.tabs[1].lookOnly, true, 'other.org is on the look-only list');
+    assert.deepEqual(r.data.tab, { tabId: 5, site: 'example.com', title: 'Example Page' });
+    assert.equal(r.data.note, undefined);
+    assert.ok(localAttaches()[A1], 'the single lend of another conversation stays');
+  });
+  it('a tab lent on its own is not the wide attach\'s: switch says no_such_tab, and a tab in use that became one is let go', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 11 }), [A1]: rec(A1, 11, 'shop.com', SHOP, { session: 'S2' }) }, extraOrigins: [SHOP] });
+    const sw = await wideDo(W1, 'switch', { tab: 11 });
+    assert.equal(sw.code, 'no_such_tab');
+    const r = await wideDo(W1, 'tabs');
+    assert.equal(r.ok, true);
+    assert.equal(r.data.tab.tabId, null, 'the single-lent tab stayed the tab in use');
+    assert.equal(localAttaches()[W1].tabId, null);
+    const rd = await wideDo(W1, 'read');
+    assert.equal(rd.code, 'no_current_tab');
+    assert.equal(H.scripts.length, 0, 'nothing ran in the single-lent tab');
+  });
+  it('tabs, agent browser: its own window and the tabs it opened, nothing else', async () => {
+    await bootW({ attaches: { [W2]: wrec(W2, 'agent', { tabId: 71, windowId: 70, opened: [71, 75] }) }, wins: [{ id: 70, incognito: true }],
+      tabs: [...TABS(), { id: 71, windowId: 70, url: 'https://a.example.org/', title: 'A', active: true, status: 'complete', incognito: true },
+        { id: 72, windowId: 70, url: 'https://b.example.org/', title: 'B', active: false, status: 'complete', incognito: true },
+        { id: 75, windowId: 76, url: 'https://c.example.org/', title: 'C', active: true, status: 'complete', incognito: true }] });
+    const r = await wideDo(W2, 'tabs');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.data.tabs.map(t => t.tabId).sort((x, y) => x - y), [71, 72, 75]);
+    assert.deepEqual(r.data.tabs.find(t => t.tabId === 75).opened, true);
+    assert.equal(r.data.hidden, 0);
+  });
+
+  // ---- open, go, switch
+  it('open, all of Chrome: a background tab in an ordinary window (never a private one) becomes the tab in use', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome') } });
+    const r = await wideDo(W1, 'open', { url: 'https://new.example.org/a' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(H.created, [{ url: 'https://new.example.org/a', windowId: 1, active: false }]);
+    const id = r.data.tab.tabId;
+    assert.ok(Number.isInteger(id) && tabsMap.get(id).windowId === 1);
+    assert.deepEqual(r.data.tab, { tabId: id, site: 'new.example.org', title: '' });
+    assert.equal(localAttaches()[W1].tabId, id);
+    assert.deepEqual(localAttaches()[W1].opened, [id]);
+    // in the tab in use's window next time, and go stays in that tab
+    const g = await wideDo(W1, 'go', { url: 'https://new.example.org/b' });
+    assert.equal(g.ok, true);
+    assert.equal(tabsMap.get(id).url, 'https://new.example.org/b');
+    assert.equal(H.created.length, 1, 'go with a tab in use opened another tab');
+  });
+  it('open and go refuse a block-listed, own or not-web address (blocked_page) and the attach goes on', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }) } });
+    for (const [url, words] of [['https://bank.com/x', TL.BLOCK_WORDS.never], ['https://pocket.lan/', TL.BLOCK_WORDS.own], [BASE + '/', TL.BLOCK_WORDS.own], ['chrome://settings', /not on a web page/]]) {
+      for (const action of ['open', 'go']) {
+        const r = await wideDo(W1, action, { url });
+        assert.equal(r.code, 'blocked_page', `${action} ${url}`);
+        if (typeof words === 'string') assert.equal(r.error, words); else assert.match(r.error, words);
+      }
+    }
+    assert.equal(H.created.length, 0);
+    assert.equal(tabsMap.get(5).url, 'https://example.com/page?secret=1');
+    assert.ok(localAttaches()[W1], 'a refused page ended the attach');
+    assert.equal(releases().length, 0);
+  });
+  it('open, agent browser: in its own window, brought forward, and marked ON', async () => {
+    await bootW({ attaches: { [W2]: wrec(W2, 'agent', { tabId: 71, windowId: 70, opened: [71] }) }, wins: [{ id: 70, incognito: true }],
+      tabs: [...TABS(), { id: 71, windowId: 70, url: 'about:blank', title: '', active: true, status: 'complete', incognito: true }] });
+    const r = await wideDo(W2, 'open', { url: 'https://a.example.org/' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(H.created, [{ url: 'https://a.example.org/', windowId: 70, active: true }]);
+    const id = r.data.tab.tabId;
+    assert.deepEqual(localAttaches()[W2].opened, [71, id]);
+    assert.ok(H.badges.some(b => b.tabId === id && b.text === 'ON'), 'the new tab of the agent browser is not marked');
+  });
+  it('switch: to an ordinary tab; not to a private one, a block-listed one or one that does not exist', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }) } });
+    const ok = await wideDo(W1, 'switch', { tab: 6 });
+    assert.equal(ok.ok, true);
+    assert.deepEqual(ok.data.tab, { tabId: 6, site: 'other.org', title: 'Other' });
+    assert.equal(localAttaches()[W1].tabId, 6);
+    assert.equal(tabsMap.get(6).active, false, 'all of Chrome switched the owner\'s window to the tab');
+    assert.equal((await wideDo(W1, 'switch', { tab: 7 })).code, 'no_such_tab', 'a private window\'s tab');
+    assert.equal((await wideDo(W1, 'switch', { tab: 999 })).code, 'no_such_tab');
+    const b = await wideDo(W1, 'switch', { tab: 8 });
+    assert.equal(b.code, 'blocked_page');
+    assert.equal(localAttaches()[W1].tabId, 6, 'a refused switch moved the tab in use');
+  });
+
+  // ---- close
+  it('close, all of Chrome: only a tab Pocket opened (not_yours otherwise); closing the tab in use says none is in use', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }) } });
+    const mine = await wideDo(W1, 'close', { tab: 6 });
+    assert.equal(mine.code, 'not_yours');
+    assert.equal((await wideDo(W1, 'close')).code, 'not_yours', 'the tab in use, which the owner opened');
+    assert.equal((await wideDo(W1, 'close', { tab: 7 })).code, 'no_such_tab');
+    assert.deepEqual(H.closedTabs, []);
+    const o = await wideDo(W1, 'open', { url: 'https://new.example.org/' });
+    const id = o.data.tab.tabId;
+    const c = await wideDo(W1, 'close');
+    assert.equal(c.ok, true, JSON.stringify(c));
+    assert.deepEqual(H.closedTabs, [id]);
+    assert.equal(c.data.tab.tabId, null);
+    assert.equal(c.data.note, 'No tab is in use now. Switch to one, or open a page.');
+    assert.deepEqual(localAttaches()[W1].opened, []);
+    assert.equal(localAttaches()[W1].tabId, null);
+  });
+  it('close, agent browser: never its last tab (last_tab); another of its tabs closes', async () => {
+    await bootW({ attaches: { [W2]: wrec(W2, 'agent', { tabId: 71, windowId: 70, opened: [71] }) }, wins: [{ id: 70, incognito: true }],
+      tabs: [...TABS(), { id: 71, windowId: 70, url: 'https://a.example.org/', title: 'A', active: true, status: 'complete', incognito: true }] });
+    const last = await wideDo(W2, 'close');
+    assert.equal(last.code, 'last_tab');
+    assert.deepEqual(H.closedTabs, []);
+    tabsMap.set(72, { id: 72, windowId: 70, url: 'https://b.example.org/', title: 'B', active: false, status: 'complete', incognito: true });
+    const c = await wideDo(W2, 'close', { tab: 72 });
+    assert.equal(c.ok, true, JSON.stringify(c));
+    assert.deepEqual(H.closedTabs, [72]);
+    assert.equal(localAttaches()[W2].tabId, 71, 'closing another tab moved the tab in use');
+    assert.equal((await wideDo(W2, 'close', { tab: 6 })).code, 'no_such_tab', 'a tab outside the agent browser');
+  });
+
+  // ---- read, click, the look-only list, a page Pocket can't use
+  it('read on the look-only list says lookOnly; click and type there are refused read_only without touching the page', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 6 }) } });
+    const r = await wideDo(W1, 'read');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.data.lookOnly, true);
+    assert.equal(r.data.text, READ_RESULT.text);
+    assert.equal(r.data.title, 'Other');
+    const n = H.scripts.length;
+    for (const action of ['click', 'type']) {
+      const c = await wideDo(W1, action, { ref: 1, value: 'x' });
+      assert.equal(c.code, 'read_only');
+      assert.equal(c.error, TL.LOOK_WORDS);
+    }
+    assert.equal(H.scripts.length, n, 'a script ran in a look-only page');
+    const rd = await wideDo(W1, 'switch', { tab: 5 });
+    assert.equal(rd.ok, true);
+    const plain = await wideDo(W1, 'read');
+    assert.equal(plain.data.lookOnly, undefined);
+  });
+  it('a tab in use on a block-listed page: commands answer blocked_page, the attach goes on, and the answer says why', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 8 }) } });
+    for (const action of ['read', 'click', 'screenshot']) assert.equal((await wideDo(W1, action, { ref: 1 })).code, 'blocked_page', action);
+    assert.equal(H.scripts.length, 0);
+    const t = await wideDo(W1, 'tabs');
+    assert.deepEqual(t.data.tab, { tabId: 8, site: '', title: '' });
+    assert.equal(t.data.note, 'The tab in use is now on a page Pocket can’t use (not a web page, or on your block list).');
+    assert.ok(localAttaches()[W1]);
+    assert.equal(releases().length, 0, 'a blocked page ended the attach');
+  });
+  it('all sites taken back: the next command answers no_permission and ends the attach in Pocket too', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }) } });
+    perms.origins.delete(ALLW); // as Chrome would, before its onRemoved event arrives
+    const r = await wideDo(W1, 'read');
+    assert.equal(r.code, 'no_permission');
+    assert.equal(H.scripts.length, 0);
+    assert.equal(localAttaches()[W1], undefined);
+    assert.deepEqual(releases(), [{ attachId: W1, reason: 'blocked' }]);
+  });
+  it('agent browser window gone: the next command answers closed and ends it', async () => {
+    await bootW({ attaches: { [W2]: wrec(W2, 'agent', { tabId: 71, windowId: 70, opened: [71] }) }, wins: [{ id: 70, incognito: true }] });
+    H.closedWins.push(70);
+    const r = await wideDo(W2, 'read');
+    assert.equal(r.code, 'closed');
+    assert.equal(localAttaches()[W2], undefined);
+    assert.deepEqual(releases(), [{ attachId: W2, reason: 'closed' }]);
+  });
+
+  // ---- b524efa 3: back
+  it('back: the page\'s own history.back() on a usable page, Chrome\'s Back on a blocked one; an unchanged address is noted', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }) } });
+    const r = await wideDo(W1, 'back');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(H.scripts.length, 1);
+    assert.equal(String(H.scripts[0].func).replace(/\s+/g, ' '), '() => { history.back(); }');
+    assert.deepEqual(H.scripts[0].target, { tabId: 5 });
+    assert.deepEqual(H.goBacks, []);
+    assert.equal(r.data.note, 'The address did not change: there may be no earlier page in this tab.');
+    // the page went back: no note
+    H.script = async inj => { if (/history\.back/.test(String(inj.func))) later(() => { tabsMap.get(5).url = 'https://example.com/before'; }); return defaultScript(inj); };
+    const moved = await wideDo(W1, 'back');
+    assert.equal(moved.ok, true);
+    assert.equal(moved.data.note, undefined);
+    assert.equal(moved.data.tab.site, 'example.com');
+    // a block-listed page: no script runs there
+    await wideDo(W1, 'switch', { tab: 6 });
+    tabsMap.get(6).url = 'https://bank.com/acct2';
+    const n = H.scripts.length;
+    const b = await wideDo(W1, 'back');
+    assert.equal(b.ok, true, JSON.stringify(b));
+    assert.deepEqual(H.goBacks, [6]);
+    assert.equal(H.scripts.length, n, 'a script ran in a block-listed page');
+  });
+
+  // ---- b524efa 8: one command at a time per attach
+  it('commands for one wide attach run one at a time; taken back meanwhile, the running one and the queued one say so', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { tabId: 5 }) } });
+    let unblock; const gate = new Promise(r => { unblock = r; });
+    H.script = async inj => { if (inj.func?.name === 'pageRead') await gate; return defaultScript(inj); };
+    const mk = (id, action) => ({ type: 'do', id, attach: { id: W1, mode: 'chrome', tabId: 5, site: '' }, action, args: {}, own: [] });
+    await cycle({ live: [W1], msgs: [mk('tm_lane0000001', 'read'), mk('tm_lane0000002', 'read')] }, 150);
+    assert.equal(H.scripts.length, 1, 'the second command ran before the first finished');
+    await cycle({ live: [W1], msgs: [{ type: 'release', attachId: W1 }] }, 150);
+    assert.equal(localAttaches()[W1], undefined);
+    unblock();
+    const r1 = await until(() => replyFor('tm_lane0000001'), 3000);
+    const r2 = await until(() => replyFor('tm_lane0000002'), 3000);
+    assert.deepEqual([r1?.body.code, r1?.body.error], ['not_attached', 'It was taken back while that ran.']);
+    assert.deepEqual([r2?.body.code, r2?.body.error], ['not_attached', 'It is not lent any more.']);
+    assert.equal(H.scripts.length, 1, 'the queued command ran after the attach ended');
+    assert.equal(localAttaches()[W1], undefined, 'the running command wrote the attach back');
+  });
+  it('two opens sent together both land in the attach\'s opened list (no lost write)', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome') } });
+    const mk = (id, url) => ({ type: 'do', id, attach: { id: W1, mode: 'chrome', tabId: null, site: '' }, action: 'open', args: { url }, own: [] });
+    await cycle({ live: [W1], msgs: [mk('tm_open0000001', 'https://one.example.org/'), mk('tm_open0000002', 'https://two.example.org/')] }, 20);
+    const r1 = await until(() => replyFor('tm_open0000001'), 5000), r2 = await until(() => replyFor('tm_open0000002'), 5000);
+    assert.equal(r1?.body.ok, true); assert.equal(r2?.body.ok, true);
+    assert.deepEqual(localAttaches()[W1].opened.sort(), [r1.body.data.tab.tabId, r2.body.data.tab.tabId].sort());
+    assert.equal(localAttaches()[W1].tabId, r2.body.data.tab.tabId);
+  });
+
+  // ---- finishWide: all of Chrome
+  const lendWide = async (o = {}) => {
+    const al = allowingMsg({ kind: 'chrome', pattern: ALLW, site: '', ...o });
+    await sendMsg({ type: 'allowing', allowing: al });
+    await sendMsg({ type: 'allowed', token: al.token });
+    await sleep(100);
+    return al;
+  };
+  it('lending all of Chrome needs all sites held; without it nothing is asked of Pocket and the ask is declined', async () => {
+    await bootW({ all: false }); await nextPoll();
+    await lendWide({ requestId: 'tr_wide0000001' });
+    assert.equal(posts(/\/allow$/).length + posts('/api/bridge/tab/attach').length, 0);
+    assert.deepEqual(posts('/api/bridge/request/tr_wide0000001').map(c => c.body), [{ state: 'declined' }]);
+    assert.equal(note()?.text, 'Chrome did not allow all sites, so nothing was lent.');
+    assert.equal(note()?.wide, true);
+    assert.equal(note()?.tabId, null);
+    assert.deepEqual(localAttaches(), {});
+  });
+  it('lending all of Chrome: Pocket is told the tab in use; the record is a wide one; the conversation\'s other lend and the other all-of-Chrome end', async () => {
+    await bootW({ attaches: { [A1]: rec(A1, 6, 'other.org', P6), [W1]: wrec(W1, 'chrome', { session: 'S2' }), [W2]: wrec(W2, 'agent', { session: 'S3', windowId: 70 }) },
+      wins: [{ id: 70, incognito: true }], extraOrigins: [P6] });
+    await nextPoll();
+    await lendWide({ requestId: 'tr_wide0000002', tabId: 5 });
+    const allow = posts('/api/bridge/request/tr_wide0000002/allow');
+    assert.equal(allow.length, 1);
+    assert.deepEqual(allow[0].body, { mode: 'chrome', tabId: 5, site: 'example.com', title: 'Example Page' });
+    const id = lastServerAttach.id;
+    const r = localAttaches()[id];
+    assert.ok(r, 'no local record');
+    assert.deepEqual({ ...r, since: 0 }, { id, mode: 'chrome', tabId: 5, windowId: 1, site: '', pattern: ALLW, session: 'S1', conversation: 'Conv', since: 0, boot: BOOT_ID, opened: [] });
+    assert.deepEqual(Object.keys(localAttaches()).sort(), [W2, id].sort(), 'this conversation\'s single lend and the other all-of-Chrome end; the agent browser of another stays');
+    assert.equal(releases().length, 0, 'Pocket ended those itself: they are not reported again');
+    assert.deepEqual(H.winRemoves, []);
+    assert.ok(!perms.origins.has(P6), 'the ended single lend\'s site stayed granted');
+    assert.equal(note()?.text, 'Conv can use Chrome now.');
+    assert.equal(globalTextColors().at(-1)?.color, INK);
+  });
+  it('lending all of Chrome from the popup (no ask): the attach route with the session; a block-listed or private tab is not sent as the tab in use', async () => {
+    await bootW(); await nextPoll();
+    await lendWide({ tabId: 8 });
+    const at = posts('/api/bridge/tab/attach');
+    assert.equal(at.length, 1);
+    assert.deepEqual(at[0].body, { session: 'S1', mode: 'chrome', tabId: null, site: '', title: '' });
+    await lendWide({ tabId: 7 });
+    assert.deepEqual(posts('/api/bridge/tab/attach')[1].body.tabId, null, 'a private tab was sent as the tab in use');
+    assert.equal(Object.values(localAttaches()).length, 1, 'one all-of-Chrome per browser');
+  });
+
+  // ---- finishWide: the agent browser (b524efa 9)
+  const lendAgent = o => lendWide({ kind: 'agent', ...o });
+  it('agent browser: needs Allow in Incognito; nothing opens without it', async () => {
+    await bootW(); await nextPoll();
+    H.incognito = false;
+    await lendAgent({ requestId: 'tr_agent000001' });
+    assert.equal(note()?.text, TL.INCOGNITO_WORDS);
+    assert.deepEqual(H.winCreates, []);
+    assert.deepEqual(posts('/api/bridge/request/tr_agent000001').map(c => c.body), [{ state: 'declined' }]);
+  });
+  it('agent browser: the owner\'s own private window open -> declined with PRIVATE_OPEN_WORDS, nothing opens', async () => {
+    await bootW(); await nextPoll();
+    H.incognito = true; // window 50 is the owner's private window
+    await lendAgent({ requestId: 'tr_agent000002' });
+    assert.equal(note()?.text, TL.PRIVATE_OPEN_WORDS);
+    assert.deepEqual(H.winCreates, []);
+    assert.equal(posts(/\/allow$/).length, 0);
+    assert.deepEqual(posts('/api/bridge/request/tr_agent000002').map(c => c.body), [{ state: 'declined' }]);
+  });
+  it('agent browser: opens a private window, then tells Pocket; an earlier agent browser is replaced (told) and its window closes', async () => {
+    await bootW({ attaches: { [W2]: wrec(W2, 'agent', { session: 'S2', windowId: 70, tabId: 71, opened: [71] }) }, wins: [{ id: 70, incognito: true }],
+      tabs: [TAB5(), TAB6(), { id: 71, windowId: 70, url: 'https://a.example.org/', title: 'A', active: true, status: 'complete', incognito: true }] });
+    winMap.delete(50); // no private window of the owner's: only the earlier agent browser's
+    await nextPoll();
+    H.incognito = true;
+    await lendAgent({ requestId: 'tr_agent000003' });
+    assert.deepEqual(H.winCreates, [{ incognito: true, url: 'about:blank', focused: true }]);
+    assert.deepEqual(H.winRemoves, [70], 'the earlier agent browser\'s window stayed open');
+    assert.deepEqual(releases(), [{ attachId: W2, reason: 'replaced' }]);
+    const allow = posts('/api/bridge/request/tr_agent000003/allow');
+    assert.equal(allow.length, 1);
+    assert.deepEqual(allow[0].body, { mode: 'agent', tabId: 3001, site: '', title: '' });
+    const id = lastServerAttach.id;
+    assert.deepEqual(Object.keys(localAttaches()), [id]);
+    const r = localAttaches()[id];
+    assert.deepEqual([r.mode, r.windowId, r.tabId, r.opened, r.pattern, r.boot], ['agent', 2001, 3001, [3001], ALLW, BOOT_ID]);
+    assert.ok(H.badges.some(b => b.tabId === 3001 && b.text === 'ON'));
+    assert.equal(note()?.text, 'Conv can use the agent browser now.');
+  });
+  it('agent browser: Pocket refuses -> the private window it opened closes and nothing is recorded', async () => {
+    await bootW(); winMap.delete(50); await nextPoll();
+    H.incognito = true;
+    H.route = c => (c.path === '/api/bridge/tab/attach' ? jsonRes({ ok: false, error: 'Pocket is paused.', code: 'paused' }, 409) : undefined);
+    await lendAgent();
+    assert.equal(H.winCreates.length, 1);
+    assert.deepEqual(H.winRemoves, [2001]);
+    assert.deepEqual(localAttaches(), {});
+    assert.equal(note()?.text, 'Pocket is paused.');
+  });
+  it('agent browser: a window that is not private, or none, is closed and the lend declined before Pocket hears of it', async () => {
+    await bootW(); winMap.delete(50); await nextPoll();
+    H.incognito = true; H.winOverride = { incognito: false };
+    await lendAgent({ requestId: 'tr_agent000004' });
+    assert.deepEqual(H.winRemoves, [2001]);
+    assert.equal(posts(/\/allow$/).length, 0);
+    assert.equal(note()?.text, 'Chrome did not open a private window, so the agent browser did not start.');
+    H.winOverride = null; addFault('windows.create');
+    await lendAgent({ requestId: 'tr_agent000005' });
+    assert.match(note()?.text || '', /^Chrome could not open a private window: injected windows\.create failure/);
+    assert.equal(posts(/\/allow$/).length, 0);
+    assert.deepEqual(localAttaches(), {});
+  });
+
+  // ---- b524efa 6: a single-tab lend ends this conversation's wide attach, not another's
+  it('a single tab lent to a conversation ends that conversation\'s wide attach (not told again); another conversation\'s stays', async () => {
+    await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { session: 'S1', tabId: 6 }), [W2]: wrec(W2, 'agent', { session: 'S2', windowId: 70 }) },
+      wins: [{ id: 70, incognito: true }], extraOrigins: [P5] });
+    await nextPoll();
+    const al = allowingMsg();
+    await sendMsg({ type: 'allowing', allowing: al });
+    await sendMsg({ type: 'allowed', token: al.token });
+    await sleep(100);
+    const id = lastServerAttach.id;
+    assert.deepEqual(Object.keys(localAttaches()).sort(), [W2, id].sort());
+    assert.equal(releases().length, 0);
+    assert.deepEqual(H.winRemoves, [], 'the other conversation\'s agent browser was closed');
+  });
+
+  // ---- dropAttach and the owner's stop
+  it('an agent browser\'s window closes with it only when it is a private window of this browser session', async () => {
+    const take = async (attach, wins) => {
+      await bootW({ attaches: { [W2]: attach }, wins }); await nextPoll();
+      await sendMsg({ type: 'takeBack', attachId: W2 });
+      assert.equal(localAttaches()[W2], undefined);
+      assert.deepEqual(releases(), [{ attachId: W2, reason: 'owner' }]);
+      await sleep(30); // the closed window's event lands before the next worker starts
+      return H.winRemoves;
+    };
+    assert.deepEqual(await take(wrec(W2, 'agent', { windowId: 70 }), [{ id: 70, incognito: true }]), [70]);
+    assert.deepEqual(await take(wrec(W2, 'agent', { windowId: 70, boot: 'boot-earlier' }), [{ id: 70, incognito: true }]), [], 'a window number from an earlier browser session');
+    assert.deepEqual(await take(wrec(W2, 'agent', { windowId: 70 }), [{ id: 70, incognito: false }]), [], 'an ordinary window');
+    assert.deepEqual(await take(wrec(W2, 'chrome', { windowId: 1 }), []), [], 'all of Chrome closes no window');
+  });
+  for (const how of ['popup', 'shortcut']) {
+    it(`take everything back (${how}): every attach ends, told to Pocket as the owner's, and the agent browser closes`, async () => {
+      await bootW({ attaches: { [W1]: wrec(W1, 'chrome', { session: 'S1' }), [A1]: rec(A1, 6, 'other.org', P6, { session: 'S2' }), [W2]: wrec(W2, 'agent', { session: 'S3', windowId: 70 }) },
+        wins: [{ id: 70, incognito: true }], extraOrigins: [P6] });
+      await nextPoll();
+      if (how === 'popup') await sendMsg({ type: 'takeAll' });
+      else { chrome.commands.onCommand.emit('another-command'); await sleep(50); assert.deepEqual(Object.keys(localAttaches()).sort(), [A1, W1, W2].sort(), JSON.stringify(releases()) + (H.ops || []).slice(-30).join(' ; ')); chrome.commands.onCommand.emit('take-back'); await until(() => !Object.keys(localAttaches()).length && releases().length === 3, 2000); }
+      assert.deepEqual(localAttaches(), {});
+      assert.deepEqual(releases().map(r => r.attachId).sort(), [A1, W1, W2].sort());
+      assert.ok(releases().every(r => r.reason === 'owner'));
+      assert.deepEqual(H.winRemoves, [70]);
+      assert.ok(!perms.origins.has(P6), 'the single lend\'s site stayed granted');
+      assert.ok(perms.origins.has(ALLW), 'all sites is Options\' to turn off, never given back here');
+      assert.notEqual(H.badges.filter(b => b.tabId === undefined).at(-1)?.text, 'ON');
+    });
+  }
+  it('the agent browser\'s window closed by hand ends it (closed); its new tabs carry the mark', async () => {
+    await bootW({ attaches: { [W2]: wrec(W2, 'agent', { windowId: 70 }) }, wins: [{ id: 70, incognito: true }] });
+    await nextPoll();
+    tabsMap.set(72, { id: 72, windowId: 70, url: 'about:blank', title: '', active: true, status: 'complete', incognito: true });
+    chrome.tabs.onCreated.emit(structuredClone(tabsMap.get(72)));
+    tabsMap.set(73, { id: 73, windowId: 1, url: 'about:blank', title: '', active: true, status: 'complete' });
+    chrome.tabs.onCreated.emit(structuredClone(tabsMap.get(73)));
+    await until(() => H.badges.some(b => b.tabId === 72), 2000);
+    assert.ok(H.badges.some(b => b.tabId === 72 && b.text === 'ON'));
+    assert.ok(!H.badges.some(b => b.tabId === 73), 'a tab outside the agent browser was marked');
+    chrome.windows.onRemoved.emit(1);
+    await sleep(50);
+    assert.ok(localAttaches()[W2], 'another window closing ended it');
+    chrome.windows.onRemoved.emit(70);
+    await until(() => !localAttaches()[W2], 2000);
+    assert.deepEqual(releases(), [{ attachId: W2, reason: 'closed' }]);
   });
 });

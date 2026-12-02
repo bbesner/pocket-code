@@ -363,7 +363,7 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 .sheet.tab-sheet .tab-browsers { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
 .sheet.tab-sheet .tab-browsers .chip { min-height: 36px; }
 .sheet.tab-sheet .tab-group { font-size: 12.5px; font-weight: 600; color: var(--dim); padding: 12px 14px 2px; }
-.sheet.tab-sheet .tab-list { max-height: min(56vh, 504px); overflow-y: auto; }
+.sheet.tab-sheet .tab-list { max-height: min(36vh, 420px); overflow-y: auto; }
 .sheet.tab-sheet .tab-win[hidden] { display: none; }
 .sheet.tab-sheet .opt { padding: 11px 14px; }
 .sheet.tab-sheet .opt > span:last-child { min-width: 0; flex: 1; }
@@ -376,6 +376,24 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 .sheet.tab-sheet .tab-acts .primary { width: auto; padding: 12px 20px; font-size: 16px; }
 .sheet.tab-sheet .sheet-help { max-width: 62ch; }
 .sheet.tab-sheet .tab-acts + .sheet-help { margin: 12px 14px 0; font-size: 13.5px; }
+.sheet.tab-sheet .tab-acts [data-act=log] { margin-right: auto; }
+/* Activity: one line per action, newest first */
+.sheet.tab-sheet #tab-log-when { margin: 0 14px 12px; }
+.sheet.tab-sheet .tab-log { list-style: none; margin: 0; padding: 0 14px; max-height: min(48vh, 440px); overflow-y: auto; }
+.sheet.tab-sheet .tab-log li { display: grid; grid-template-columns: 5.2em minmax(0, 1fr) minmax(0, auto); column-gap: 12px; align-items: baseline; padding: 8px 0; font-size: 14.5px; }
+.sheet.tab-sheet .tab-log li + li { border-top: 1px solid var(--line); }
+.sheet.tab-sheet .tab-log .at { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sheet.tab-sheet .tab-log .did { color: var(--text); overflow-wrap: anywhere; }
+.sheet.tab-sheet .tab-log .on { max-width: 220px; color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* all of Chrome and the agent browser: two rows above the tabs (Settings' list rows) */
+.sheet.tab-sheet #tab-wide { margin: 0 0 4px; }
+.sheet.tab-sheet #tab-wide .trusted-row { padding-block: 8px; }
+.sheet.tab-sheet #tab-wide .job-key-name { color: var(--text); }
+.sheet.tab-sheet #tab-wide .title-note { display: block; text-wrap: pretty; }
+.sheet.tab-sheet #tab-wide .chip { min-width: 76px; justify-content: center; color: var(--text); }
+.sheet.tab-sheet #tab-wide-help { margin: 4px 14px 0; font-size: 13.5px; }
+.sheet.tab-sheet .tab-one { margin: 14px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--text); }
+.sheet.tab-sheet #tab-ask-list { margin: 0 14px 16px; }
 .afile.tab-live { gap: 8px; padding: 4px 4px 4px 10px; }
 .afile.tab-live svg.i { width: 15px; height: 15px; color: var(--clay); flex: none; }
 .afile.tab-live .h { color: var(--dim); }
@@ -383,7 +401,10 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 @media (max-width: 899px) {
   .sheet.tab-sheet .tab-acts { justify-content: stretch; }
   .sheet.tab-sheet .tab-acts > * { flex: 1 1 auto; }
-  .sheet.tab-sheet .tab-list { max-height: 34vh; }
+  .sheet.tab-sheet .tab-list { max-height: 28vh; }
+  .sheet.tab-sheet .tab-log li { grid-template-columns: 4.8em minmax(0, 1fr); }
+  .sheet.tab-sheet .tab-log .on { grid-column: 2; max-width: none; }
+  .sheet.tab-sheet .tab-acts [data-act=log] { margin-right: 0; }
   .afile.tab-live { max-width: 100%; }
   .afile.tab-live .n { min-width: 0; }
 }
@@ -2527,6 +2548,11 @@ a.job-run:hover { background: var(--raised); }
 /* The browser bridge's page (public/bridge.js) is built from the settings blocks above; while its switch is off the name
    field and Pair read as inactive, the way a disabled settings row does. */
 .bridge-settings :is(input, .chip):disabled { opacity: .55; cursor: default; }
+.bridge-settings .trusted-row { padding-block: 8px; }
+.bridge-settings .trusted-row .title-note { display: block; text-wrap: pretty; }
+.bridge-settings .bridge-now.on { color: var(--text); }
+.bridge-settings .trusted-row .bridge-conv { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bridge-settings #s-bridge-lending { margin-top: 8px; }
 /* Job keys: a conversation asked for a key. Under the Job keys switch, "Waiting for you" holds one card per request in
    the Vault request's vocabulary (who asked as the 650 lead, the name in mono, the dim where/when line, Deny outlined and
    Allow filled at 44px, Edit first a chip between them), bordered like the home view's Waiting for you cards (amber means

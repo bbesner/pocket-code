@@ -49,7 +49,7 @@ const MSG = {
   noTabDevice: 'Pocket is not using that tab any more.',
   badSiteAsk: 'Choose a tab from the list first.',
   badTabHub: 'That is not a Chrome tab.',
-  noTab: 'No Chrome tab is lent to this conversation. Ask the user to lend you a tab: the globe button in Pocket\'s message box, or Let it use this tab in the Pocket button\'s popup in Chrome.',
+  noTab: 'No Chrome tab is lent to this conversation. Ask the user to lend you a tab, all of Chrome or an agent browser: the globe button in Pocket\'s message box, or the Pocket button\'s popup in Chrome.',
   takenBack: 'The tab was taken back while the command ran.',
   noShot: 'Chrome sent no screenshot. Is the tab showing in its window?',
   unreach: 'That browser is not connected to Pocket right now. Open Chrome on that computer.',
@@ -300,7 +300,8 @@ describe('slice C routes', { concurrency: true }, () => {
       assert.match(r.headers.get('cache-control') || '', /private/); assert.match(r.headers.get('cache-control') || '', /no-store/);
       assert.equal(r.body.on, true); assert.equal(r.body.paused, false); assert.equal(r.body.attach, null); assert.equal(r.body.request, null);
       const a = r.body.devices.find(d => d.id === A.id);
-      assert.deepEqual(Object.keys(a).sort(), ['id', 'name', 'reachable']); assert.equal(a.reachable, true, 'device loop statuses ' + JSON.stringify(LA.statuses.slice(-8)) + ' errors ' + JSON.stringify((LA.errors || []).slice(-3)) + ' ' + JSON.stringify(r.body.devices)); assert.equal(a.name, 'Test Chrome');
+      // 1.139: what the browser's extension said of itself on its last poll (this loop sends no version: an older one).
+      assert.deepEqual(Object.keys(a).sort(), ['id', 'incognito', 'name', 'reachable', 'wide']); assert.equal(a.wide, false); assert.equal(a.incognito, false); assert.equal(a.reachable, true, 'device loop statuses ' + JSON.stringify(LA.statuses.slice(-8)) + ' errors ' + JSON.stringify((LA.errors || []).slice(-3)) + ' ' + JSON.stringify(r.body.devices)); assert.equal(a.name, 'Test Chrome');
       const bad = await S.own('GET', '/api/chrome/state?session=../../etc');
       assert.equal(bad.body.attach, null); assert.equal(bad.body.request, null);
     });
@@ -395,7 +396,8 @@ describe('slice C routes', { concurrency: true }, () => {
       errIs(await S.dev(B.token, 'POST', `/api/bridge/request/${id}/allow`, { tabId: 5, site: 'example.com' }), 404, 'no_request', MSG.noRequest);
       const ok = await S.dev(A.token, 'POST', `/api/bridge/request/${id}/allow`, { tabId: 5, site: 'Example.com', title: SECRET_TITLE });
       assert.equal(ok.status, 200, ok.text); assert.equal(ok.body.ok, true); assert.equal(ok.body.request.state, 'done');
-      assert.deepEqual(Object.keys(ok.body.attach).sort(), ['actions', 'device', 'deviceName', 'id', 'last', 'since', 'site', 'tabId', 'title'].sort());
+      assert.deepEqual(Object.keys(ok.body.attach).sort(), ['actions', 'device', 'deviceName', 'id', 'last', 'mode', 'since', 'site', 'tabId', 'title'].sort());
+      assert.equal(ok.body.attach.mode, 'tab');
       attachA = ok.body.attach;
       errIs(await S.dev(A.token, 'POST', `/api/bridge/request/${id}/allow`, { tabId: 5, site: 'example.com' }), 409, 'request_ended', MSG.askEnded);
       const st = await S.own('GET', '/api/chrome/state?session=' + C1.id);
@@ -422,7 +424,8 @@ describe('slice C routes', { concurrency: true }, () => {
       const st = await S.agent({ action: 'status' }, C1.runner);
       assert.equal(st.status, 200, st.text);
       assert.equal(st.body.ok, true); assert.equal(st.body.action, 'status');
-      assert.deepEqual(Object.keys(st.body.tab).sort(), ['actions', 'browser', 'since', 'site', 'title']);
+      assert.deepEqual(Object.keys(st.body.tab).sort(), ['actions', 'browser', 'inUse', 'since', 'site', 'title']);
+      assert.equal(st.body.mode, 'tab'); assert.equal(st.body.tab.inUse, true);
       assert.equal(st.body.tab.site, 'example.com'); assert.match(st.body.tab.since, /^\d{4}-\d\d-\d\dT/);
       assert.equal(st.body.reachable, true); assert.equal(st.body.paused, false);
       await sleep(300); assert.ok(!LA.log.slice(before).some(m => m.type === 'do'), 'status sent a poll message');
@@ -430,7 +433,8 @@ describe('slice C routes', { concurrency: true }, () => {
       const rd = await S.agent({ action: 'read' }, C1.runner);
       assert.equal(rd.status, 200, rd.text);
       const doMsg = LA.log.slice(before).find(m => m.type === 'do' && m.action === 'read');
-      assert.deepEqual(doMsg.attach, { id: attachA.id, tabId: 5, site: 'example.com' }); assert.match(doMsg.id, /^tm_[0-9a-f]{12}$/);
+      assert.deepEqual(doMsg.attach, { id: attachA.id, mode: 'tab', tabId: 5, site: 'example.com' }); assert.match(doMsg.id, /^tm_[0-9a-f]{12}$/);
+      assert.deepEqual(doMsg.own, ['127.0.0.1'], 'Pocket\'s own host, without its port');
       assert.equal(rd.body.ok, true); assert.equal(rd.body.action, 'read'); assert.equal(rd.body.site, 'example.com'); assert.equal(rd.body.did, 'read the page');
       assert.equal(rd.body.text, fence(READ_TEXT));
       assert.equal(rd.body.cut, false); assert.deepEqual(rd.body.controls, [{ ref: 1, kind: 'link', name: 'Home' }]);

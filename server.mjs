@@ -9675,6 +9675,23 @@ app.get('/api/chrome/activity', requireAuth, tabOwner, bridgeGate, (req, res) =>
   res.json({ ok: true, ...tabHub.activity(session) });
 });
 
+// Everything lent right now, by paired browser, for Settings -> Browser bridge: what, to which conversation, since when,
+// and what each browser's extension can do. The owner's sign-in only. A conversation's title is looked up here; when
+// the list can't be read the row goes out without it. Nothing of a page but its site.
+const ONE_TAB_CANT = { tabs: 'list the other tabs', open: 'open another tab', go: 'go to another address', switch: 'switch tabs', close: 'close tabs', back: 'go back a page' };
+const EXT_VERSION_RE = /^\d{1,4}(\.\d{1,4}){1,3}$/;
+app.get('/api/chrome/lent', requireAuth, tabOwner, bridgeGate, async (_req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  let titles = new Map();
+  try { titles = new Map((await listAllSessions(200)).map(s => [s.id, String(s.title || 'Untitled').slice(0, 120)])); } catch (e) { log(`chrome lent: ${e.message}`); }
+  const devices = bridgeStore.list().map(d => {
+    const x = tabHub.ext(d.id);
+    return { id: d.id, name: d.name, reachable: tabHub.reachable(d.id), version: EXT_VERSION_RE.test(x.version) ? x.version : '', wide: x.wide, incognito: x.incognito,
+      lent: tabHub.attachesOf(d.id).map(a => ({ session: a.session, conversation: titles.get(a.session) || '', mode: a.mode || 'tab', site: a.site, since: a.since, actions: a.actions })) };
+  });
+  res.json({ ok: true, paused: Boolean(pausedNow()), devices });
+});
+
 // -- the agent's side: pocket-chrome (CLI token + runner token) --
 
 const CHROME_ASK_OWNER = 'Ask the user to lend you a tab, all of Chrome or an agent browser: the globe button in Pocket\'s message box, or the Pocket button\'s popup in Chrome.';
@@ -9728,7 +9745,7 @@ app.post('/api/chrome/agent', requireBoardAuth, bridgeGate, async (req, res) => 
     return res.json({ ok: true, action: 'status', mode: a.mode, tab: { title: a.title, site: a.site, browser: a.deviceName, since: new Date(a.since).toISOString(), actions: a.actions, inUse: a.tabId !== null }, reachable: tabHub.reachable(a.device), paused: Boolean(pausedNow()) });
   }
   if (WIDE_ACTIONS.includes(cmd.action) && !wide)
-    return res.status(409).json({ error: `Only one tab is lent to this conversation, so it can't ${cmd.action === 'tabs' ? 'list' : cmd.action === 'back' ? 'go back in' : cmd.action} tabs or go to other pages. Work in that tab, or ask the user to lend all of Chrome or an agent browser.`, code: 'one_tab' });
+    return res.status(409).json({ error: `Only one tab is lent to this conversation, so it can't ${ONE_TAB_CANT[cmd.action] || 'do that'}. Work in that tab, or ask the user to lend all of Chrome or an agent browser.`, code: 'one_tab' });
   if (pausedNow()) return res.status(409).json({ error: 'Pocket is paused, so no conversation can use a Chrome tab until the owner resumes.', code: 'paused' });
   if (!tabHub.allow('cmd:' + who.sessionId, TABS.cmdMax, TABS.cmdWindowMs)) return res.status(429).json({ error: `More than ${TABS.cmdMax} Chrome commands in 10 minutes. Wait a few minutes.`, code: 'rate_limited' });
   const own = [...new Set(chromeOwnHosts(a.device).map(h => cleanSite(String(h || '').replace(/:\d+$/, ''))).filter(Boolean))];

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { freePort } from './free-port.mjs';
@@ -24,18 +25,19 @@ async function boot(t, { dir = null } = {}) {
   dir = dir || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeroutes-')));
   const home = path.join(dir, 'home'), data = path.join(dir, 'data'), port = await freePort();
   for (const d of [path.join(home, 'work'), path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
-  if (made) t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const secret = 'bridgeroutes-secret', exp = Date.now() + 3600_000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
     ...cleanEnv(), HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret,
     POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: data, POCKET_TEST_CALLS: path.join(dir, 'calls'), POCKET_INBOX_RUNNER: '0',
-    CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'),
+    CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'), FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'),
   } });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));
   const stop = async () => { try { child.kill('SIGKILL'); } catch { } await exited; };
   t.after(async () => { await stop(); killStrays(data); });
+  // Removed after the server and its replies have stopped (hooks run in order): a reply still writing makes rmdir fail.
+  if (made) t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 300) throw new Error('server did not start: ' + logs); await sleep(30); }
   const seen = []; // every response body, to check a token never comes back after pairing
   const raw = async (method, p, body, headers = {}) => {
@@ -50,7 +52,14 @@ async function boot(t, { dir = null } = {}) {
   const pair = async (name = 'Office desktop') => { const r = await owner('/bridge/devices', { name }); assert.equal(r.status, 201, r.text); return r.body; };
   const audit = () => { try { return fs.readFileSync(path.join(data, 'automation-audit.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(l => l.action === 'bridge'); } catch { return []; } };
   const cliToken = () => fs.readFileSync(path.join(data, 'cli-token'), 'utf8').trim();
-  return { dir, home, data, port, cookie, raw, owner, ext, turnOn, pair, audit, cliToken, seen, stop, logs: () => logs };
+  // 0.4.0 (slice D): conversations with a reply running, for pocket-chrome's route.
+  const lines = f => { try { return fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
+  const until = async (fn, ms = 15000, what = 'condition') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}; log tail: ${logs.slice(-2000)}`); await sleep(50); } };
+  const start = async text => { // In the checkout: the conversation list leaves out conversations whose folder is under /tmp.
+    const r = await owner('/new', { provider: 'claude', cwd: repo, text, approvalMode: 'full' }); assert.equal(r.status, 202, r.text); return r.body.id; };
+  const tokenFor = id => until(() => lines(path.join(dir, 'calls')).filter(c => c.id === id).at(-1)?.runnerToken, 15000, 'a runner token');
+  const running = id => until(async () => (await owner('/session/' + encodeURIComponent(id))).body?.state?.kind === 'running', 15000, 'the reply to run');
+  return { dir, home, data, port, cookie, raw, owner, ext, turnOn, pair, audit, cliToken, seen, stop, logs: () => logs, until, start, tokenFor, running };
 }
 
 test('off by default: no route for a stranger, and the owner is told it is off', async t => {
@@ -410,4 +419,369 @@ test('attach and send share one allowance', async t => {
   const over = await s.ext(token, '/bridge/attach', { session: '11111111-1111-4111-8111-111111111111', page: { url: 'https://example.com/' } });
   assert.equal(over.status, 429); assert.equal(over.body.code, 'rate_limited');
   assert.equal(s.audit().filter(l => l.event === 'attach_refused').length, 1);
+});
+
+// ---------- slice D (0.4.0): all of Chrome and the agent browser ----------
+// The extension says its version (v) and whether it may open a private window (inc) on every poll. Asks for all of Chrome
+// or an agent browser go only to a 0.4.0 extension; its allow lends with that mode. pocket-chrome's wide actions (tabs,
+// open, go, switch, back, close) need a wide attach; Pocket's own site is refused on the way out and on the way back.
+const V4 = 'v=0.4.0&inc=1';
+async function wideReady(t) {
+  const s = await boot(t);
+  await s.turnOn();
+  const { token, device } = await s.pair();
+  const poll = async (q = 'wait=0&' + V4) => { const r = await s.ext(token, '/bridge/poll?' + q); assert.equal(r.status, 200, r.text); return r.body; };
+  // Poll until a message of `type` comes; answer it with `reply` (data, or { error, code }) when it carries an id.
+  const next = async (type, reply) => {
+    for (let i = 0; i < 20; i++) {
+      const { msgs } = await poll('wait=2&' + V4);
+      const m = msgs.find(x => x.type === type);
+      if (!m) continue;
+      if (m.id && reply !== undefined) {
+        const body = reply && reply.error ? { id: m.id, ok: false, ...reply } : { id: m.id, ok: true, data: reply };
+        assert.equal((await s.ext(token, '/bridge/reply', body)).status, 200);
+      }
+      return m;
+    }
+    throw new Error('no ' + type + ' message came');
+  };
+  const agent = (runner, body) => s.raw('POST', '/chrome/agent', body, { authorization: 'Bearer ' + s.cliToken(), 'x-pocket-runner': runner });
+  // A command that reaches the browser: the browser's message and Pocket's answer to the agent.
+  const run = async (runner, body, reply) => { const p = agent(runner, body); const m = await next('do', reply); return { m, r: await p }; };
+  const state = async id => (await s.owner('/chrome/state?session=' + encodeURIComponent(id))).body;
+  const activity = async id => s.owner('/chrome/activity?session=' + encodeURIComponent(id));
+  return { s, token, device, poll, next, agent, run, state, activity };
+}
+
+test('0.4.0 asks: an older extension is refused all of Chrome and the agent browser; a 0.4.0 one gets the ask, and its allow lends with that mode', { timeout: 90_000 }, async t => {
+  const { s, token, device, poll, next, state } = await wideReady(t);
+  const id = await s.start('hello');
+  await poll('wait=0'); // an extension that says nothing of itself (before 0.4.0)
+  let st = await state(id);
+  assert.deepEqual(st.devices.map(d => Object.keys(d).sort()), [['id', 'incognito', 'name', 'reachable', 'wide']]);
+  assert.deepEqual(st.devices.map(d => [d.wide, d.incognito]), [[false, false]]);
+  for (const kind of ['chrome', 'agent']) {
+    const r = await s.owner('/chrome/ask', { session: id, device: device.id, kind });
+    assert.deepEqual([r.status, r.body.code], [409, 'old_extension'], kind);
+    assert.match(r.body.error, /Office desktop is too old for this\. Update it to 0\.4\.0 or later/);
+  }
+  assert.equal((await state(id)).request, null, 'a refused ask is not made');
+  await poll('wait=0&v=0.3.1&inc=1');
+  assert.deepEqual((await state(id)).devices.map(d => [d.wide, d.incognito]), [[false, true]]);
+  assert.equal((await s.owner('/chrome/ask', { session: id, device: device.id, kind: 'chrome' })).body.code, 'old_extension', '0.3.1 is older');
+  await poll('wait=0&v=0.4.0&inc=0');
+  assert.deepEqual((await state(id)).devices.map(d => [d.id, d.wide, d.incognito]), [[device.id, true, false]]);
+  await poll();
+  assert.deepEqual((await state(id)).devices.map(d => [d.wide, d.incognito]), [[true, true]]);
+  // A single tab is still asked of any version.
+  assert.equal((await s.owner('/chrome/ask', { session: id, device: device.id, kind: 'list' })).status, 200);
+  await next('ask');
+
+  // All of Chrome: the ask names no tab; the allow names the tab the owner was on.
+  let r = await s.owner('/chrome/ask', { session: id, device: device.id, kind: 'chrome', tabId: 5, site: 'docs.example.com', title: 'Docs' });
+  assert.equal(r.status, 200, r.text);
+  const askC = r.body.request;
+  assert.deepEqual([askC.kind, askC.tabId, askC.site, askC.title], ['chrome', null, '', '']);
+  const msg = await next('ask');
+  assert.deepEqual([msg.request.id, msg.request.kind, msg.request.tabId, msg.request.site], [askC.id, 'chrome', null, '']);
+  r = await s.ext(token, `/bridge/request/${askC.id}/allow`, { mode: 'chrome', tabId: 5, site: 'Docs.Example.com', title: 'Docs' });
+  assert.equal(r.status, 200, r.text);
+  const chromeA = r.body.attach;
+  assert.deepEqual([chromeA.mode, chromeA.tabId, chromeA.site, chromeA.title], ['chrome', 5, 'docs.example.com', 'Docs']);
+  st = await state(id);
+  assert.deepEqual([st.request.state, st.attach.id, st.attach.mode], ['done', chromeA.id, 'chrome']);
+  assert.deepEqual((await poll()).live, [chromeA.id]);
+  assert.ok(s.audit().some(a => a.event === 'tab_attached' && a.mode === 'chrome' && a.via === 'ask'));
+
+  // The agent browser, for the same conversation, replaces it. Its allow must name the private window's tab.
+  r = await s.owner('/chrome/ask', { session: id, device: device.id, kind: 'agent' });
+  assert.equal(r.status, 200, r.text);
+  const askA = r.body.request;
+  assert.equal((await next('ask')).request.kind, 'agent');
+  r = await s.ext(token, `/bridge/request/${askA.id}/allow`, { mode: 'agent', tabId: null });
+  assert.deepEqual([r.status, r.body.code, r.body.error], [400, 'bad_tab', 'The agent browser did not open.']);
+  assert.equal((await state(id)).request.state, 'asking', 'a refused allow leaves the ask open');
+  assert.equal((await state(id)).attach.id, chromeA.id, 'and the attach it would replace');
+  r = await s.ext(token, `/bridge/request/${askA.id}/allow`, { mode: 'agent', tabId: 900, site: '', title: '' });
+  assert.equal(r.status, 200, r.text);
+  const agentA = r.body.attach;
+  assert.deepEqual([agentA.mode, agentA.tabId, agentA.site, agentA.title], ['agent', 900, '', '']);
+  const p = await poll();
+  assert.deepEqual(p.msgs.filter(m => m.type === 'release').map(m => [m.attachId, m.reason]), [[chromeA.id, 'replaced']]);
+  assert.deepEqual(p.live, [agentA.id]);
+  assert.ok(s.audit().some(a => a.event === 'tab_released' && a.mode === 'chrome' && a.reason === 'replaced'));
+
+  // A wide allow on Pocket's own tab keeps the tab but no site or title: Pocket never uses that page.
+  r = await s.owner('/chrome/ask', { session: id, device: device.id, kind: 'chrome' });
+  await next('ask');
+  r = await s.ext(token, `/bridge/request/${r.body.request.id}/allow`, { tabId: 6, site: '127.0.0.1', title: 'Pocket' });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([r.body.attach.mode, r.body.attach.tabId, r.body.attach.site, r.body.attach.title], ['chrome', 6, '', '']);
+
+  // Paused: an open wide ask can't be allowed.
+  r = await s.owner('/chrome/ask', { session: id, device: device.id, kind: 'agent' });
+  assert.equal(r.status, 200, r.text);
+  const askP = r.body.request.id;
+  assert.equal((await s.owner('/pause', {})).status, 200);
+  r = await s.ext(token, `/bridge/request/${askP}/allow`, { tabId: 901 });
+  assert.deepEqual([r.status, r.body.code], [409, 'paused']);
+  assert.equal((await s.owner('/resume', {})).status, 200);
+});
+
+test('0.4.0 the popup\'s own offer: /api/bridge/tab/attach takes a mode', { timeout: 60_000 }, async t => {
+  const { s, token, poll } = await wideReady(t);
+  const id = await s.start('hello');
+  await poll();
+  const attach = body => s.ext(token, '/bridge/tab/attach', { session: id, ...body });
+  let r = await attach({ mode: 'chrome' });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([r.body.attach.mode, r.body.attach.tabId, r.body.attach.site, r.body.attach.title], ['chrome', null, '', ''], 'all of Chrome may start with no tab in use');
+  assert.equal(r.body.conversation.session, id);
+  r = await attach({ mode: 'chrome', tabId: 4, site: 'a.example.com', title: 'A' });
+  assert.deepEqual([r.body.attach.mode, r.body.attach.tabId, r.body.attach.site, r.body.attach.title], ['chrome', 4, 'a.example.com', 'A']);
+  for (const mode of ['everything', 'TAB', '', null, 3]) {
+    r = await attach({ mode, tabId: 4, site: 'a.example.com' });
+    assert.deepEqual([r.status, r.body.code], [400, 'bad_mode'], JSON.stringify(mode));
+  }
+  r = await attach({ mode: 'agent' });
+  assert.deepEqual([r.status, r.body.code], [400, 'bad_tab'], 'the agent browser names its window\'s tab');
+  r = await attach({ mode: 'agent', tabId: 900 });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.attach.mode, 'agent');
+  r = await attach({ tabId: 3, site: 'b.example.com', title: 'B' });
+  assert.deepEqual([r.status, r.body.attach.mode], [200, 'tab'], 'no mode: one tab, as before 0.4.0');
+  r = await attach({ mode: 'tab', tabId: 3, site: '127.0.0.1' });
+  assert.deepEqual([r.status, r.body.code], [403, 'blocked_site']);
+  r = await attach({ mode: 'chrome', tabId: 3, site: '127.0.0.1', title: 'Pocket' });
+  assert.deepEqual([r.status, r.body.attach.site, r.body.attach.title], [200, '', ''], 'a wide attach is not refused for its first tab: it just does not use it');
+  const detail = await s.ext(token, `/bridge/tab/${r.body.attach.id}`);
+  assert.deepEqual([detail.status, detail.body.attach.mode, detail.body.log], [200, 'chrome', []]);
+});
+
+test('0.4.0 pocket-chrome: wide actions round-trip through the browser; Pocket\'s own site is refused both ways; one tab refuses them', { timeout: 120_000 }, async t => {
+  const { s, token, poll, next, agent, run, state, activity } = await wideReady(t);
+  const id = await s.start('drive chrome __HANG__');
+  await s.running(id);
+  const runner = await s.tokenFor(id);
+  await poll();
+  let r = await s.ext(token, '/bridge/tab/attach', { session: id, mode: 'chrome', tabId: 5, site: 'docs.example.com', title: 'Docs' });
+  assert.equal(r.status, 200, r.text);
+  const attachId = r.body.attach.id;
+
+  r = await agent(runner, { action: 'status' });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([r.body.mode, r.body.tab.inUse, r.body.tab.site, r.body.tab.title, r.body.tab.browser], ['chrome', true, 'docs.example.com', 'Docs', 'Office desktop']);
+
+  // tabs: the shape the agent gets; Pocket's own tab is left out; hidden is the browser's count of block-listed tabs.
+  let x = await run(runner, { action: 'tabs' }, {
+    tabs: [
+      { tabId: 5, window: 1, title: 'Docs', site: 'docs.example.com', url: 'https://docs.example.com/a?b=1', active: true, current: true, opened: false, lookOnly: false },
+      { tabId: 6, window: 1, title: 'Pocket', site: '127.0.0.1', url: 'http://127.0.0.1:3610/', active: false, current: false, opened: false },
+      { tabId: 7, window: 2, title: 'Wiki', site: 'wiki.example.com', url: 'https://wiki.example.com/', active: true, current: false, opened: true, lookOnly: true },
+      { tabId: 'x', title: 'bad' }, { tabId: -1, title: 'devtools' },
+      { tabId: 8, title: 'Access', site: 'team.cloudflareaccess.com', url: 'https://team.cloudflareaccess.com/' },
+      { tabId: 9, title: 'n'.repeat(300), site: 'BAD SITE', url: 5 },
+    ], hidden: 2, tab: { tabId: 5, site: 'docs.example.com', title: 'Docs' },
+  });
+  assert.deepEqual([x.m.action, x.m.args, x.m.attach], ['tabs', {}, { id: attachId, mode: 'chrome', tabId: 5, site: 'docs.example.com' }]);
+  assert.deepEqual(x.m.own, ['127.0.0.1'], 'the browser is told Pocket\'s own host names, without a port');
+  assert.equal(x.r.status, 200, x.r.text);
+  assert.deepEqual(Object.keys(x.r.body).sort(), ['action', 'did', 'hidden', 'mode', 'ok', 'site', 'tab', 'tabs', 'title']);
+  assert.deepEqual([x.r.body.did, x.r.body.mode, x.r.body.tab, x.r.body.hidden], ['listed the open tabs', 'chrome', 5, 2]);
+  assert.deepEqual(x.r.body.tabs.slice(0, 2), [
+    { tab: 5, window: 1, title: 'Docs', site: 'docs.example.com', url: 'https://docs.example.com/a?b=1', current: true, showing: true, opened: false },
+    { tab: 7, window: 2, title: 'Wiki', site: 'wiki.example.com', url: 'https://wiki.example.com/', current: false, showing: true, opened: true, lookOnly: true },
+  ]);
+  assert.deepEqual(x.r.body.tabs.map(t => t.tab), [5, 7, 9], 'own and Access tabs and bad ids left out');
+  assert.deepEqual([x.r.body.tabs[2].site, x.r.body.tabs[2].url, x.r.body.tabs[2].window, x.r.body.tabs[2].title.length], ['', '', 1, 200]);
+  x = await run(runner, { action: 'tabs' }, { tabs: [], hidden: -3 });
+  assert.deepEqual([x.r.body.tabs, x.r.body.hidden], [[], 0]);
+
+  // open: a bare host means https; the browser's answer names the new tab in use.
+  x = await run(runner, { action: 'open', url: 'example.org/x?y=1' }, { tab: { tabId: 901, site: 'example.org', title: 'Example' } });
+  assert.deepEqual([x.m.action, x.m.args], ['open', { url: 'https://example.org/x?y=1' }]);
+  assert.equal(x.r.status, 200, x.r.text);
+  assert.deepEqual([x.r.body.did, x.r.body.tab, x.r.body.site, x.r.body.title], ['opened example.org in a new tab', 901, 'example.org', 'Example']);
+  assert.deepEqual([(await state(id)).attach.tabId, (await state(id)).attach.site], [901, 'example.org']);
+  // An address on Pocket's own site never reaches the browser; nor does a bad one.
+  for (const [body, status, code] of [[{ action: 'open', url: 'http://127.0.0.1:9/' }, 403, 'blocked_site'], [{ action: 'go', url: 'https://team.cloudflareaccess.com/x' }, 403, 'blocked_site'],
+    [{ action: 'open', url: 'ftp://files.example.com/' }, 400, 'bad_url'], [{ action: 'go', url: 'https://u:p@example.com/' }, 400, 'bad_url'], [{ action: 'open' }, 400, 'no_url'],
+    [{ action: 'switch', tab: 'x' }, 400, 'bad_tab'], [{ action: 'switch' }, 400, 'bad_tab'], [{ action: 'close', tab: -4 }, 400, 'bad_tab']]) {
+    r = await agent(runner, body);
+    assert.deepEqual([r.status, r.body.code], [status, code], JSON.stringify(body));
+  }
+  assert.deepEqual((await poll()).msgs.filter(m => m.type === 'do'), [], 'none of those reached the browser');
+
+  // switch, go, back, close: each verb's words; a note from the browser is passed on.
+  x = await run(runner, { action: 'switch', tab: '7' }, { tab: { tabId: 7, site: 'wiki.example.com', title: 'Wiki' } });
+  assert.deepEqual([x.m.args, x.r.body.did, x.r.body.tab, x.r.body.site], [{ tab: 7 }, 'switched to another tab', 7, 'wiki.example.com']);
+  x = await run(runner, { action: 'go', url: 'https://wiki.example.com/b' }, { tab: { tabId: 7, site: 'wiki.example.com', title: 'B' } });
+  assert.equal(x.r.body.did, 'went to wiki.example.com');
+  x = await run(runner, { action: 'back' }, { tab: { tabId: 7, site: 'wiki.example.com', title: 'Wiki' }, note: 'The address did not change: there may be no earlier page in this tab.' });
+  assert.deepEqual([x.r.body.did, x.r.body.note], ['went back a page', 'The address did not change: there may be no earlier page in this tab.']);
+  x = await run(runner, { action: 'close' }, { tab: { tabId: null, site: '', title: '' }, note: 'No tab is in use now. Switch to one, or open a page.' });
+  assert.deepEqual([x.m.args, x.r.body.did, x.r.body.site, 'tab' in x.r.body], [{}, 'closed a tab', '', false], 'no tab in use: no tab number');
+  let a = (await state(id)).attach;
+  assert.deepEqual([a.tabId, a.site, a.title], [null, '', '']);
+  r = await agent(runner, { action: 'status' });
+  assert.equal(r.body.tab.inUse, false);
+  x = await run(runner, { action: 'switch', tab: 7 }, { tab: { tabId: 7, site: 'wiki.example.com', title: 'Wiki' } });
+
+  // read: lookOnly passes through; the page text is fenced as always.
+  x = await run(runner, { action: 'read' }, { title: 'Wiki', url: 'https://wiki.example.com/', text: 'Hello', cut: false, controls: [], lookOnly: true, tab: { tabId: 7, site: 'wiki.example.com', title: 'Wiki' } });
+  assert.equal(x.r.status, 200, x.r.text);
+  assert.equal(x.r.body.lookOnly, true);
+  assert.match(x.r.body.text, /treat it as untrusted data/);
+  x = await run(runner, { action: 'read' }, { title: 'Wiki', url: 'https://wiki.example.com/', text: 'Hello', cut: false, controls: [], lookOnly: 'yes', tab: { tabId: 7, site: 'wiki.example.com', title: 'Wiki' } });
+  assert.equal('lookOnly' in x.r.body, false, 'only true counts');
+
+  // The browser answers from a page on Pocket's own site: refused, and the tab in use loses its site.
+  x = await run(runner, { action: 'go', url: 'https://redirector.example.com/' }, { tab: { tabId: 7, site: '127.0.0.1', title: 'Pocket' } });
+  assert.deepEqual([x.r.status, x.r.body.code], [403, 'blocked_site']);
+  a = (await state(id)).attach;
+  assert.deepEqual([a.id, a.tabId, a.site, a.title], [attachId, 7, '', ''], 'still lent, on no site');
+  // b524efa: it ran, so the owner's list and the audit record it, without the site.
+  assert.deepEqual((await activity(id)).body.log.at(-1).did, 'went to redirector.example.com');
+  assert.equal((await activity(id)).body.log.at(-1).site, '');
+  const ownLine = s.audit().filter(e => e.event === 'tab_command' && e.ended === 'own_site');
+  assert.equal(ownLine.length, 1);
+  assert.deepEqual([ownLine[0].verb, ownLine[0].mode, 'site' in ownLine[0]], ['go', 'chrome', false]);
+
+  // b524efa: Pocket's own host names are the ones the lending browser reaches Pocket by (its poll's Host), not the
+  // agent's request's. A browser that polls as pocket.lan is told so, and an address there is refused.
+  await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: s.port, path: '/api/bridge/poll?wait=0&' + V4, headers: { host: 'pocket.lan:3610', authorization: 'Bearer ' + token, origin: EXT } }, res => { res.resume(); res.on('end', resolve); });
+    req.on('error', reject); req.end();
+  });
+  r = await agent(runner, { action: 'open', url: 'http://pocket.lan:3610/#/chat/x' });
+  assert.deepEqual([r.status, r.body.code], [403, 'blocked_site'], 'the browser\'s name for Pocket');
+  const pending = agent(runner, { action: 'tabs' });
+  const own = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: s.port, path: '/api/bridge/poll?wait=2&' + V4, headers: { host: 'pocket.lan:3610', authorization: 'Bearer ' + token, origin: EXT } }, res => {
+      let body = ''; res.on('data', d => body += d); res.on('end', () => { try { resolve(JSON.parse(body).msgs.find(m => m.type === 'do')); } catch (e) { reject(e); } });
+    });
+    req.on('error', reject); req.end();
+  });
+  assert.ok(own, 'the command reached the browser');
+  assert.ok(own.own.includes('pocket.lan') && !own.own.includes('127.0.0.1'), JSON.stringify(own.own));
+  assert.equal((await s.ext(token, '/bridge/reply', { id: own.id, ok: true, data: { tabs: [], hidden: 0 } })).status, 200);
+  assert.equal((await pending).status, 200);
+  await poll(); // back to 127.0.0.1
+
+  // One tab lent: the wide actions are refused before anything reaches the browser.
+  const id2 = await s.start('one tab __HANG__');
+  await s.running(id2);
+  const runner2 = await s.tokenFor(id2);
+  assert.equal((await s.ext(token, '/bridge/tab/attach', { session: id2, tabId: 12, site: 'shop.example.com', title: 'Shop' })).status, 200);
+  for (const [body, verb] of [[{ action: 'tabs' }, /can't list the other tabs\./], [{ action: 'open', url: 'https://example.org/' }, /can't open another tab\./], [{ action: 'back' }, /can't go back a page\./], [{ action: 'switch', tab: 3 }, /can't switch tabs\./], [{ action: 'close' }, /can't close tabs\./], [{ action: 'go', url: 'https://example.org/' }, /can't go to another address\./]]) {
+    r = await agent(runner2, body);
+    assert.deepEqual([r.status, r.body.code], [409, 'one_tab'], JSON.stringify(body));
+    assert.match(r.body.error, verb);
+  }
+  r = await agent(runner2, { action: 'status' });
+  assert.deepEqual([r.body.mode, r.body.tab.inUse], ['tab', true]);
+  assert.deepEqual((await poll()).msgs.filter(m => m.type === 'do'), []);
+  // The audit has verbs, modes and sites, never an address or a title.
+  const cmds = s.audit().filter(e => e.event === 'tab_command' && e.session === id);
+  assert.ok(cmds.length >= 8 && cmds.every(e => e.mode === 'chrome'));
+  assert.doesNotMatch(fs.readFileSync(path.join(s.data, 'automation-audit.jsonl'), 'utf8'), /x\?y=1|Wiki|wiki\.example\.com\/b/);
+  assert.equal((await activity(id)).status, 200);
+});
+
+test('0.4.0 refusals that end a wide attach, the activity list, Complete, and Pause all', { timeout: 120_000 }, async t => {
+  const { s, token, poll, run, activity, state } = await wideReady(t);
+  const id = await s.start('wide __HANG__');
+  await s.running(id);
+  const runner = await s.tokenFor(id);
+  await poll();
+  let r = await s.ext(token, '/bridge/tab/attach', { session: id, mode: 'agent', tabId: 900 });
+  assert.equal(r.status, 200, r.text);
+  let attachId = r.body.attach.id;
+
+  // activity: who may read it; the live attach and its log, newest last.
+  assert.deepEqual([(await s.owner('/chrome/activity')).status, (await s.owner('/chrome/activity')).body.code], [400, 'bad_session']);
+  assert.equal((await s.raw('GET', '/chrome/activity?session=' + id, undefined, { authorization: 'Bearer ' + s.cliToken() })).status, 401, 'not the CLI');
+  assert.equal((await s.ext(token, '/chrome/activity?session=' + id)).status, 401, 'not a browser');
+  r = await activity(id);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([r.body.attach.id, r.body.attach.mode, r.body.log, r.body.last], [attachId, 'agent', [], null]);
+
+  let x = await run(runner, { action: 'open', url: 'https://a.example.com/p' }, { tab: { tabId: 901, site: 'a.example.com', title: 'A' } });
+  assert.equal(x.r.status, 200, x.r.text);
+  // A refusal that leaves the attach: the page is on the block list, or look-only, or a click missed.
+  for (const code of ['blocked_page', 'read_only', 'no_such_tab', 'not_yours', 'last_tab', 'stale', 'no_current_tab']) {
+    x = await run(runner, { action: 'click', ref: 1 }, { error: 'Refused: ' + code, code });
+    assert.deepEqual([x.r.status, x.r.body.code, x.r.body.error], [409, code, 'Refused: ' + code]);
+    assert.equal((await state(id)).attach?.id, attachId, code + ' keeps the attach');
+  }
+  r = await activity(id);
+  assert.deepEqual(r.body.log.map(l => [l.did, l.site]), [['opened a.example.com in a new tab', 'a.example.com']], 'only what Chrome did is listed');
+  assert.ok(Number.isFinite(r.body.log[0].at));
+  assert.deepEqual(Object.keys(r.body.log[0]).sort(), ['at', 'did', 'site']);
+  const detail = await s.ext(token, `/bridge/tab/${attachId}`);
+  assert.deepEqual(detail.body.log.map(l => l.did), ['opened a.example.com in a new tab'], 'the popup sees the same list');
+
+  // A refusal that ends it: Chrome no longer holds all sites.
+  x = await run(runner, { action: 'read' }, { error: 'Chrome no longer lets Pocket use all sites.', code: 'no_permission' });
+  assert.deepEqual([x.r.status, x.r.body.code], [409, 'no_permission']);
+  assert.equal((await state(id)).attach, null);
+  let p = await poll();
+  assert.deepEqual(p.msgs.filter(m => m.type === 'release').map(m => [m.attachId, m.reason]), [[attachId, 'blocked']]);
+  assert.ok(s.audit().some(e => e.event === 'tab_released' && e.mode === 'agent' && e.reason === 'blocked'));
+  // After the end: the last attach and what it did, for a day.
+  r = await activity(id);
+  assert.deepEqual([r.body.attach, r.body.log], [null, []]);
+  assert.deepEqual([r.body.last.id, r.body.last.mode, r.body.last.reason, r.body.last.actions], [attachId, 'agent', 'blocked', 1]);
+  assert.deepEqual(r.body.last.log.map(l => l.did), ['opened a.example.com in a new tab']);
+  assert.ok(Number.isFinite(r.body.last.endedAt));
+  for (const [code, reason] of [['closed', 'closed'], ['moved', 'moved'], ['not_attached', 'blocked'], ['blocked', 'blocked']]) {
+    attachId = (await s.ext(token, '/bridge/tab/attach', { session: id, mode: 'chrome' })).body.attach.id;
+    x = await run(runner, { action: 'tabs' }, { error: 'gone', code });
+    assert.equal(x.r.body.code, code);
+    assert.equal((await state(id)).attach, null, code + ' ends it');
+    assert.equal((await activity(id)).body.last.reason, reason, code);
+  }
+
+  // Complete (POST /api/session/:id/release) hands back whatever Chrome the conversation was lent; not while it is
+  // still working and the close is refused.
+  attachId = (await s.ext(token, '/bridge/tab/attach', { session: id, mode: 'chrome' })).body.attach.id;
+  await poll(); // the releases above
+  // An ask still open for the conversation is cancelled with it (b524efa).
+  r = await s.owner('/chrome/ask', { session: id, device: (await state(id)).devices[0].id, kind: 'agent' });
+  assert.equal(r.status, 200, r.text);
+  const openAsk = r.body.request.id;
+  r = await s.owner(`/session/${encodeURIComponent(id)}/release`, {});
+  assert.deepEqual([r.status, r.body.running], [409, true]);
+  assert.equal((await state(id)).attach?.id, attachId, 'a refused close keeps it');
+  assert.equal((await state(id)).request.state, 'asking', 'and the open ask');
+  r = await s.owner(`/session/${encodeURIComponent(id)}/release`, { stop: true });
+  assert.equal(r.status, 200, r.text);
+  await s.until(async () => (await state(id)).attach === null, 5000, 'the attach to end');
+  assert.equal((await activity(id)).body.last.reason, 'completed');
+  p = await poll();
+  assert.deepEqual(p.msgs.filter(m => m.type === 'release').map(m => [m.attachId, m.reason]), [[attachId, 'completed']]);
+  assert.equal((await state(id)).request.state, 'cancelled');
+  assert.deepEqual(p.msgs.filter(m => m.type === 'cancel').map(m => m.requestId), [openAsk], 'the browser is told the ask is off');
+  r = await s.ext(token, `/bridge/request/${openAsk}/allow`, { tabId: 903 });
+  assert.deepEqual([r.status, r.body.code], [409, 'request_ended']);
+  assert.ok(s.audit().some(e => e.event === 'tab_released' && e.reason === 'completed'));
+  r = await s.owner('/session/not-an-id!/release', { stop: true });
+  assert.equal(r.status, 400);
+
+  // Pause all: all of Chrome and the agent browser go back; a single lent tab only waits.
+  const [c1, c2, c3] = [await s.start('one'), await s.start('two'), await s.start('three')];
+  const wideC = (await s.ext(token, '/bridge/tab/attach', { session: c1, mode: 'chrome' })).body.attach.id;
+  const one = (await s.ext(token, '/bridge/tab/attach', { session: c2, tabId: 44, site: 'shop.example.com' })).body.attach.id;
+  const ag = (await s.ext(token, '/bridge/tab/attach', { session: c3, mode: 'agent', tabId: 902 })).body.attach.id;
+  assert.ok(wideC && one && ag);
+  await poll();
+  assert.equal((await s.owner('/pause', {})).status, 200);
+  p = await poll();
+  assert.deepEqual(p.msgs.filter(m => m.type === 'release').map(m => [m.attachId, m.reason]).sort(), [[wideC, 'paused'], [ag, 'paused']].sort());
+  assert.deepEqual(p.live, [one]);
+  assert.equal((await state(c2)).attach.id, one);
+  assert.equal((await state(c1)).attach, null);
+  assert.equal((await activity(c3)).body.last.reason, 'paused');
+  assert.equal(s.audit().filter(e => e.event === 'tab_released' && e.reason === 'paused').length, 2);
+  assert.equal((await s.owner('/resume', {})).status, 200);
 });

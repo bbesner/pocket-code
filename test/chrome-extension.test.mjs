@@ -8,14 +8,15 @@ import path from 'node:path';
 import { cleanBase, readAnswer, statusModel, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
 import { visibleText, shotSize, fitShot, pageWith, missedAfter, missedNote, capturePage, SHOT_LADDER, SHOT_MAX, TEXT_MAX } from '../chrome-extension/lib/capture.js';
 import { badgeFor, sendFlash, countWords, COLORS, FLASH_MS } from '../chrome-extension/lib/badge.js';
-import { hostOf, sitePattern, parseNever, onNeverList, blockedFor, tabRows, patternInUse, getNever, attachOfTab, sessionGet, ATTACH_KEY, NEVER_KEY } from '../chrome-extension/lib/tabs.js';
+import { hostOf, sitePattern, parseSites, onSiteList, sitesOnly, isWide, blockedFor, tabRows, patternInUse, getNever, getLook, attachOfTab, wideAttaches, sessionGet, ATTACH_KEY, NEVER_KEY, LOOK_KEY, LISTS_KEY, ALL } from '../chrome-extension/lib/tabs.js';
 
 const TOKEN = 'pbt_' + 'a'.repeat(43);
 const area = () => {
   const data = {};
   return {
     data,
-    get: async k => (k in data ? { [k]: data[k] } : {}),
+    // chrome.storage takes one key or a list of keys (lib/tabs.js carryLists reads two at once).
+    get: async k => Object.fromEntries([].concat(k).filter(x => x in data).map(x => [x, structuredClone(data[x])])),
     set: async o => { Object.assign(data, structuredClone(o)); },
     remove: async k => { delete data[k]; },
   };
@@ -240,14 +241,17 @@ test('countWords lists what there is, in the badge title\'s order', () => {
 
 // ---- the package ----
 
-test('the manifest asks for storage, alarms, the menu, activeTab and scripting, for a Pocket site only when you connect, and (0.3.0) for tabs only when you allow it', () => {
+test('the manifest asks for storage, alarms, the menu, activeTab and scripting, for a Pocket site only when you connect, (0.3.0) for tabs only when you allow it, and (0.4.0) for all sites only when you lend all of Chrome', () => {
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.3.1');
+  assert.equal(m.version, '0.4.0');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
-  assert.deepEqual(m.optional_host_permissions, ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*']);
+  // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
+  assert.deepEqual(m.optional_host_permissions, ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*', '<all_urls>']);
+  // The owner's stop from the keyboard.
+  assert.deepEqual(m.commands, { 'take-back': { suggested_key: { default: 'Alt+Shift+P' }, description: 'Take Chrome back from Pocket' } });
   assert.equal(m.host_permissions, undefined, 'no site is granted up front');
   assert.equal(m.chrome_url_overrides, undefined, 'no New Tab override');
   for (const size of ['16', '32', '48', '128']) assert.ok(fs.existsSync(path.join(dir, m.icons[size])), m.icons[size]);
@@ -261,10 +265,13 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
     const text = fs.readFileSync(path.join(dir, f), 'utf8');
     assert.doesNotMatch(text, /(?:src|href)=["']https?:|@import|url\(\s*["']?https?:|importScripts|eval\(|new Function/, f);
     assert.doesNotMatch(text, /storage\.sync/, f + ' never uses synced storage');
-    assert.doesNotMatch(text, /\bdebugger\b|<all_urls>/, f + ' never asks for the debugger or every site');
+    assert.doesNotMatch(text, /\bdebugger\b/, f + ' never asks for the debugger');
+    // Every site is named in one place only (lib/tabs.js ALL); everything else uses that name.
+    assert.equal((text.match(/<all_urls>/g) || []).length, f === 'lib/tabs.js' ? 1 : 0, f + ' names every site only through ALL');
   }
+  assert.equal(ALL, '<all_urls>');
   assert.deepEqual(m.optional_permissions, ['tabs'], 'listing tabs is asked for when you allow it, never at install');
-  assert.doesNotMatch(JSON.stringify({ ...m, optional_permissions: undefined }), /debugger|<all_urls>|"tabs"/);
+  assert.doesNotMatch(JSON.stringify({ ...m, optional_permissions: undefined, optional_host_permissions: undefined }), /debugger|<all_urls>|"tabs"/);
 });
 
 test('the function that runs in the page reads what the page shows, never a form field', () => {
@@ -273,13 +280,18 @@ test('the function that runs in the page reads what the page shows, never a form
   assert.doesNotMatch(src, /\.value\b|querySelector|getElementsBy|elements|FormData|\binput\b|textarea|getSelection/i);
   // chrome.scripting sends only its source: it uses nothing from the module around it.
   assert.doesNotMatch(src, /TEXT_MAX|SHOT|pageOf|chrome\./);
-  // popup.js and the rest run nothing in a page; background.js only in a lent tab (0.3.0), through one call that runs
-  // the read, click and type functions of lib/tabs.js and nothing else.
+  // popup.js and the rest run nothing in a page; background.js only in a lent tab (0.3.0) or a tab of a wide attach
+  // (0.4.0), through one call each that runs the read, click and type functions of lib/tabs.js, and (0.4.0, `back`)
+  // the page's own history.back(), and nothing else.
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
   const bg = fs.readFileSync(path.join(dir, 'background.js'), 'utf8');
-  assert.equal(bg.match(/executeScript\(/g).length, 1);
-  assert.deepEqual([...bg.matchAll(/await run\((\w+),/g)].map(x => x[1]).sort(), ['pageClick', 'pageRead', 'pageType']);
+  assert.equal(bg.match(/executeScript\(/g).length, 2, 'one run() for a lent tab, one for a wide attach');
+  assert.equal(bg.match(/const run = async/g).length, 2);
+  const ran = [...bg.matchAll(/\brun\((?:tab\.id, )?([^,]+),/g)].map(x => x[1]);
+  // Every call of run() is one of these (none slips past the pattern with another first argument).
+  assert.equal(ran.length, bg.match(/\brun\(/g).length);
+  assert.deepEqual([...new Set(ran)].sort(), ['() => { history.back(); }', 'pageClick', 'pageRead', 'pageType']);
   assert.doesNotMatch(bg, /world:\s*['"]MAIN/, 'never in the page\'s own world');
   assert.equal(fs.readFileSync(path.join(dir, 'lib/capture.js'), 'utf8').match(/executeScript\(/g).length, 1);
 });
@@ -541,16 +553,59 @@ test('tabs: a site and its Chrome permission pattern; only web pages, http only 
   assert.equal(sitePattern('http://example.com/'), '', 'plain http off this computer is not lent');
 });
 
-test('tabs: the never-touch list as typed; subdomains only with *.', () => {
-  const { hosts, bad } = parseNever('secure.chase.com\n\n*.BankOfAmerica.com  # every branch\nhttps://www.paypal.com/signin\nexample.com:8443/x\nnot a site\n*.\nsecure.chase.com');
-  assert.deepEqual(hosts, ['secure.chase.com', '*.bankofamerica.com', 'www.paypal.com', 'example.com']);
+// 0.4.0: parseNever/onNeverList became parseSites/onSiteList. A line is a site, *.site, or (new) a page and what is under it.
+test('tabs: the block list as typed; subdomains only with *.; a path is that page and below', () => {
+  const text = 'secure.chase.com\n\n*.BankOfAmerica.com  # every branch\nhttps://www.paypal.com/signin\nexample.com:8443/x\nnot a site\n*.\nsecure.chase.com';
+  const { rules, bad } = parseSites(text);
+  // An address pasted whole keeps its path now (scheme, port, query and #… dropped): it names that page.
+  assert.deepEqual(rules, ['secure.chase.com', '*.bankofamerica.com', 'www.paypal.com/signin', 'example.com/x']);
   assert.deepEqual(bad, ['not a site', '*.']);
-  assert.equal(onNeverList('bankofamerica.com', hosts), true);
-  assert.equal(onNeverList('login.bankofamerica.com', hosts), true);
-  assert.equal(onNeverList('evilbankofamerica.com', hosts), false);
-  assert.equal(onNeverList('chase.com', hosts), false, 'a listed host does not cover its parent');
-  assert.equal(onNeverList('x.secure.chase.com', hosts), false, 'nor its subdomains without *.');
-  assert.equal(onNeverList('', hosts), false);
+  const on = (host, r = rules) => onSiteList(`https://${host}/`, r);
+  assert.equal(on('bankofamerica.com'), true);
+  assert.equal(on('login.bankofamerica.com'), true);
+  assert.equal(on('evilbankofamerica.com'), false);
+  assert.equal(on('chase.com'), false, 'a listed host does not cover its parent');
+  assert.equal(on('x.secure.chase.com'), false, 'nor its subdomains without *.');
+  assert.equal(on('SECURE.Chase.com'), true, 'host in any case');
+  assert.equal(onSiteList('', rules), false);
+  for (const notWeb of ['chrome://settings', 'file:///secure.chase.com', 'ftp://secure.chase.com/', 'javascript:alert(1)']) assert.equal(onSiteList(notWeb, ['secure.chase.com']), false, notWeb);
+  assert.equal(onSiteList('http://secure.chase.com/', rules), true, 'http and https alike');
+  assert.equal(onSiteList('https://secure.chase.com:8443/x', rules), true, 'any port');
+  // page rules
+  assert.equal(onSiteList('https://www.paypal.com/signin', rules), true);
+  assert.equal(onSiteList('https://www.paypal.com/signin/', rules), true);
+  assert.equal(onSiteList('https://www.paypal.com/signin/step2?x=1#y', rules), true, 'below the page');
+  assert.equal(onSiteList('https://www.paypal.com/SignIn', rules), true, 'path in any case');
+  assert.equal(onSiteList('https://www.paypal.com/signinx', rules), false, 'a prefix only at a / boundary');
+  assert.equal(onSiteList('https://www.paypal.com/', rules), false, 'the rest of the site is not on the list');
+  assert.equal(onSiteList('https://paypal.com/signin', rules), false, 'nor another host');
+  assert.equal(onSiteList('https://example.com:8443/x/y', rules), true);
+  assert.equal(onSiteList('https://example.com/', rules), false);
+  // a wildcard with a page
+  const wp = parseSites('*.corp.com/admin/').rules;
+  assert.deepEqual(wp, ['*.corp.com/admin']);
+  assert.equal(onSiteList('https://a.corp.com/admin/users', wp), true);
+  assert.equal(onSiteList('https://corp.com/admin', wp), true);
+  assert.equal(onSiteList('https://a.corp.com/home', wp), false);
+  // A trailing slash alone is the whole site; parseSites of nothing is nothing.
+  assert.deepEqual(parseSites('shop.com/\nhttps://shop.com\n\n# only a note').rules, ['shop.com']);
+  assert.deepEqual(parseSites(null), { rules: [], bad: [] });
+  assert.equal(onSiteList('https://x.com/', null), false);
+  // Not a web address: refused, as typed.
+  assert.deepEqual(parseSites('ftp://files.example.com\n  bad_host.com  ').bad, ['ftp://files.example.com', 'bad_host.com']);
+});
+
+test('tabs: a list saved before 0.4.0 reads as whole sites (sitesOnly)', () => {
+  const text = 'secure.chase.com\n\n*.BankOfAmerica.com  # every branch\nhttps://www.paypal.com/signin\nexample.com:8443/x\nnot a site\n*.\nsecure.chase.com';
+  assert.equal(sitesOnly(text), 'secure.chase.com\n*.bankofamerica.com\nwww.paypal.com\nexample.com');
+  // What it was for: read by parseSites, the old list still covers every page of those sites.
+  const rules = parseSites(sitesOnly(text)).rules;
+  assert.deepEqual(rules, ['secure.chase.com', '*.bankofamerica.com', 'www.paypal.com', 'example.com']);
+  assert.equal(onSiteList('https://www.paypal.com/anything', rules), true);
+  assert.equal(onSiteList('https://example.com/other', rules), true);
+  assert.equal(sitesOnly(''), '');
+  assert.equal(sitesOnly(null), '');
+  assert.equal(sitesOnly(sitesOnly(text)), sitesOnly(text), 'running it twice changes nothing');
 });
 
 test('tabs: why a page can\'t be lent: not a page, Pocket itself or its sign-in, the owner\'s list', () => {
@@ -561,6 +616,35 @@ test('tabs: why a page can\'t be lent: not a page, Pocket itself or its sign-in,
   assert.equal(blockedFor('https://cloudflareaccess.com.evil.net/', opts), null);
   assert.equal(blockedFor('https://online.bank.com/', opts), 'never');
   assert.equal(blockedFor('https://docs.example.com/', opts), null);
+});
+
+test('tabs (0.4.0): blockedFor with wide and own, and a page rule on the block list', () => {
+  // A single lent tab needs a site Chrome can be asked for (https, or http on this computer); a wide attach takes any web page.
+  assert.equal(blockedFor('http://intranet.example.com/', {}), 'page');
+  assert.equal(blockedFor('http://intranet.example.com/', { wide: true }), null);
+  assert.equal(blockedFor('http://localhost:3000/', {}), null);
+  for (const notWeb of ['chrome://settings', 'about:blank', 'file:///etc/passwd', 'chrome-extension://abc/popup.html', '']) assert.equal(blockedFor(notWeb, { wide: true }), 'page', notWeb);
+  // own: more host names of the paired Pocket (Pocket sends them with each wide command)
+  const own = ['pocket.internal', '127.0.0.1'];
+  assert.equal(blockedFor('https://pocket.internal/#/chat/x', { own, wide: true }), 'own');
+  assert.equal(blockedFor('http://127.0.0.1:3610/', { own, wide: true }), 'own');
+  assert.equal(blockedFor('https://sub.pocket.internal/', { own, wide: true }), null, 'own names hosts exactly');
+  assert.equal(blockedFor('https://pocket.internal/', { wide: true }), null, 'without own, another host');
+  assert.equal(blockedFor('https://pocket.internal/', { own: null, wide: true }), null, 'own may be missing');
+  assert.equal(blockedFor('http://pocket.example.com:8080/x', { pocketBase: 'https://pocket.example.com', wide: true }), 'own', 'the paired host at any port or scheme');
+  // own wins over the block list; a page rule blocks only that page
+  assert.equal(blockedFor('https://pocket.internal/', { own, never: ['pocket.internal'], wide: true }), 'own');
+  const never = parseSites('bank.com/transfers').rules;
+  assert.equal(blockedFor('https://bank.com/transfers/new', { never, wide: true }), 'never');
+  assert.equal(blockedFor('https://bank.com/statements', { never, wide: true }), null);
+  assert.equal(blockedFor('https://team.cloudflareaccess.com/', { wide: true }), 'own');
+  assert.equal(blockedFor('https://docs.example.com/'), null, 'no options at all');
+});
+
+test('tabs (0.4.0): isWide is all of Chrome or the agent browser, nothing else', () => {
+  assert.equal(isWide({ mode: 'chrome' }), true);
+  assert.equal(isWide({ mode: 'agent' }), true);
+  for (const a of [{ mode: 'tab' }, {}, { mode: 'CHROME' }, { mode: '' }, null, undefined, 0, 'chrome']) assert.equal(isWide(a), false, JSON.stringify(a));
 });
 
 test('tabs: the picker\'s rows carry a title and a host, never a full address', () => {
@@ -588,12 +672,83 @@ test('tabs: a site\'s permission is given back only when no other lent tab needs
   assert.deepEqual(await getNever(), ['secure.chase.com']);
   local.data[ATTACH_KEY] = 'garbage';
   assert.equal(await attachOfTab(5), null);
+  // 0.4.0: the look-only list reads the same way; a wide attach is never "of" a tab.
+  assert.deepEqual(await getLook(), []);
+  local.data[LOOK_KEY] = 'docs.example.com/admin\n*.wiki.example.com\n!!';
+  assert.deepEqual(await getLook(), ['docs.example.com/admin', '*.wiki.example.com']);
+  local.data[ATTACH_KEY] = { ta_1: { id: 'ta_1', mode: 'chrome', tabId: 5 }, ta_2: { id: 'ta_2', mode: 'tab', tabId: 5 }, ta_3: { id: 'ta_3', mode: 'agent', tabId: 7 }, ta_4: { id: 'ta_4', tabId: 7 } };
+  assert.equal((await attachOfTab(5)).id, 'ta_2');
+  assert.equal((await attachOfTab(7)).id, 'ta_4', 'an attach from before 0.4.0 has no mode: a single tab');
+  assert.deepEqual((await wideAttaches()).map(a => a.id).sort(), ['ta_1', 'ta_3']);
+  local.data[ATTACH_KEY] = { ta_3: { id: 'ta_3', mode: 'agent', tabId: 7 } };
+  assert.equal(await attachOfTab(7), null);
 });
 
-test('tabs: the extension asks only for what 0.3.0 needs: tabs is optional, no debugger, no all-sites grant', () => {
+test('tabs (0.4.0): a block list saved before 0.4.0 is carried over once as whole sites; a new install is left alone', async () => {
+  // carryLists runs once per module instance (a page or the worker), so each case loads its own copy of lib/tabs.js.
+  const fresh = async n => import(`../chrome-extension/lib/tabs.js?carry=${n}`);
+  // an old list
+  let { local } = fakeChrome();
+  local.data[NEVER_KEY] = 'https://www.paypal.com/signin\nexample.com:8443/x\n*.Bank.com # note\nnot a site';
+  let T = await fresh(1);
+  assert.deepEqual(await T.getNever(), ['www.paypal.com', 'example.com', '*.bank.com'], 'whole sites, as the old version read them');
+  assert.equal(local.data[LISTS_KEY], 2);
+  assert.equal(local.data[NEVER_KEY], 'www.paypal.com\nexample.com\n*.bank.com');
+  // Once: a page rule the owner adds after the carry stays a page rule, in this instance and the next.
+  local.data[NEVER_KEY] += '\nbank.com/transfers';
+  assert.deepEqual(await T.getNever(), ['www.paypal.com', 'example.com', '*.bank.com', 'bank.com/transfers']);
+  T = await fresh(2);
+  assert.deepEqual(await T.getNever(), ['www.paypal.com', 'example.com', '*.bank.com', 'bank.com/transfers']);
+  // a new install: no list, nothing written but the marker
+  ({ local } = fakeChrome());
+  T = await fresh(3);
+  assert.deepEqual(await T.getNever(), []);
+  assert.deepEqual(local.data, { [LISTS_KEY]: 2 });
+  // already carried (marker set): a page rule is never widened
+  ({ local } = fakeChrome());
+  local.data[LISTS_KEY] = 2; local.data[NEVER_KEY] = 'bank.com/transfers';
+  T = await fresh(4);
+  assert.deepEqual(await T.getNever(), ['bank.com/transfers']);
+  assert.equal(local.data[NEVER_KEY], 'bank.com/transfers');
+  // The look-only list is new in 0.4.0: never rewritten.
+  ({ local } = fakeChrome());
+  local.data[LOOK_KEY] = 'docs.example.com/admin';
+  T = await fresh(5);
+  assert.deepEqual(await T.getLook(), ['docs.example.com/admin']);
+  assert.equal(local.data[LOOK_KEY], 'docs.example.com/admin');
+});
+
+test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the browser has Web Locks', async () => {
+  const desc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const held = [];
+  let inLock = false;
+  const locks = { request: async (name, fn) => { held.push(name); inLock = true; try { return await fn(); } finally { inLock = false; } } };
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true, writable: true });
+  try {
+    const { local } = fakeChrome();
+    local.data[NEVER_KEY] = 'https://www.paypal.com/signin';
+    const realSet = local.set;
+    let setInLock = null;
+    local.set = async (...a) => { setInLock = inLock; return realSet.apply(local, a); };
+    const T = await import('../chrome-extension/lib/tabs.js?carry=locks');
+    assert.deepEqual(await T.getNever(), ['www.paypal.com']);
+    assert.deepEqual(held, ['pocket-lists'], 'one request, on the shared lock name');
+    assert.equal(setInLock, true, 'the rewrite happened while the lock was held');
+    await T.getNever(); await T.carryLists();
+    assert.equal(held.length, 1, 'once per instance');
+  } finally {
+    if (desc) Object.defineProperty(globalThis, 'navigator', desc); else delete globalThis.navigator;
+  }
+});
+
+test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.3.1');
+  assert.equal(m.version, '0.4.0');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));
+  // All sites is never granted at install: only optional, and never with the other permissions.
+  assert.ok(m.optional_host_permissions.includes('<all_urls>'));
+  assert.ok(!m.permissions.includes('<all_urls>') && !m.optional_permissions.includes('<all_urls>'));
+  assert.equal(m.incognito, undefined, 'Chrome\'s default (spanning): the worker sees the agent browser\'s private window');
 });

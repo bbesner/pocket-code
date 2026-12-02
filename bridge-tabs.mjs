@@ -88,7 +88,8 @@ export function readCommand(body) {
   }
   if (action === 'open' || action === 'go') args.url = readAddress(b.url);
   if (action === 'switch' || (action === 'close' && b.tab !== undefined && b.tab !== null)) {
-    const n = Number(b.tab);
+    // A number, or its digits: Number() alone reads null, '', true and [] as tab 0 or 1.
+    const n = typeof b.tab === 'number' ? b.tab : typeof b.tab === 'string' && /^\d{1,10}$/.test(b.tab.trim()) ? Number(b.tab.trim()) : NaN;
     if (!isTabId(n)) throw fail('Say which tab: its number from pocket-chrome tabs.', 400, 'bad_tab');
     args.tab = n;
   }

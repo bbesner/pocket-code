@@ -91,7 +91,13 @@ try {
   await p.setCookie({ name: 'pc_auth', value: cookie, url: base });
   await p.setViewport({ width: 1440, height: 900 });
   await p.goto(base + '/#/chat/' + id); await p.waitForSelector('#box');
-  const shot = name => p.screenshot({ path: path.join(shots, name + '.png') });
+  // A picture of what the owner sees once things settle: the sheet has faded in, and the toast is out of the way.
+  const shot = async name => {
+    await p.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => { }))));
+    await p.evaluate(() => document.querySelector('#toast')?.classList.remove('show'));
+    await sleep(120);
+    await p.screenshot({ path: path.join(shots, name + '.png') });
+  };
   const attach = async () => (await call('/chrome/state?session=' + id)).body.attach;
   const scan = async name => {
     if (!await p.evaluate(() => typeof axe !== 'undefined')) await p.addScriptTag({ path: path.join(repo, 'node_modules/axe-core/axe.min.js') });
@@ -178,7 +184,9 @@ try {
   for (let i = 0; ; i++) { if ((await state()).devices[0].wide) break; if (i > 200) throw new Error('the newer extension never showed'); await sleep(50); }
   assert.equal((await state()).devices[0].incognito, true);
   await p.click('#c-tab'); await p.waitForSelector('#tab-wide [data-wide="chrome"]');
-  assert.deepEqual(await p.$$eval('#tab-wide button', bs => bs.map(b => b.innerText.trim())), ['Activity', 'Start an agent browser', 'Use all of Chrome']);
+  assert.deepEqual(await p.$$eval('#tab-wide .trusted-row', rs => rs.map(r => [r.querySelector('.job-key-name').textContent, r.querySelector('button').textContent, r.querySelector('button').getAttribute('aria-label')])),
+    [['All of Chrome', 'Lend', 'Use all of Chrome'], ['An agent browser', 'Start', 'Start an agent browser']]);
+  assert.equal(await p.$eval('.tab-acts [data-act=log]', b => b.textContent), 'Activity');
   await shot('wide-picker-1440');
 
   console.log('All of Chrome: the ask waits on Chrome, the strip, Activity and Take it back');
@@ -207,9 +215,25 @@ try {
   await p.waitForSelector('#attrow .tab-live');
   await p.evaluate(() => document.querySelector('#attrow .tab-live [data-act=log]').click());
   await p.waitForFunction(() => /All of Chrome on Office desktop/.test(document.querySelector('.tab-sheet .sheet-name')?.innerText || ''));
-  assert.match(await p.$eval('.tab-sheet', e => e.innerText), /in use since .*0 actions/s);
-  assert.match(await p.$eval('.tab-sheet', e => e.innerText), /Nothing yet\./);
+  assert.match(await p.$eval('#tab-log-when', e => e.textContent), /^In use since \d+:\d\d\s?[AP]M\. Nothing done yet\.$/);
+  assert.equal(await p.$('.tab-sheet .tab-log'), null, 'no list until it has done something');
   await shot('wide-activity-1440');
+  // The list's layout, with a sample of actions over the server's answer (its own list is checked in bridge-routes).
+  await p.evaluate(() => {
+    const real = window.api, t = Date.now(); window.__api = real;
+    const did = [['listed the open tabs', ''], ['switched to another tab', 'cams.example.com'], ['read the page', 'cams.example.com'], ['clicked “Specifications”', 'cams.example.com'], ['opened books.example.com in a new tab', 'books.example.com'], ['read the page', 'books.example.com']];
+    window.api = (u, o) => /^\/chrome\/activity/.test(u) ? real(u, o).then(r => ({ ...r, attach: { ...r.attach, actions: 14, site: 'books.example.com' }, log: did.map(([d, site], i) => ({ at: t - (did.length - i) * 41000, did: d, site })) })) : real(u, o);
+  });
+  await p.click('#tab-log-again');
+  await p.waitForFunction(() => document.querySelectorAll('.tab-sheet .tab-log li').length === 6);
+  assert.match(await p.$eval('#tab-log-when', e => e.textContent), /14 actions, the last 6 shown, newest first\.$/);
+  assert.deepEqual(await p.$eval('.tab-sheet .tab-log li', li => [...li.children].map(c => c.className)), ['at', 'did', 'on']);
+  assert.equal(await p.$eval('.tab-sheet .tab-log li .did', e => e.textContent), 'read the page', 'newest first');
+  await shot('wide-activity-sample-1440');
+  await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 }); await shot('wide-activity-sample-390'); await p.setViewport({ width: 1440, height: 900 });
+  await p.evaluate(() => { window.api = window.__api; delete window.__api; });
+  await p.click('#tab-log-again');
+  await p.waitForFunction(() => !document.querySelector('.tab-sheet .tab-log') && document.querySelector('#tab-log-back'));
   await p.evaluate(() => document.querySelector('#tab-log-back').click());
   await p.waitForFunction(() => !document.querySelector('.tab-live'));
   assert.equal(await attach(), null, 'Take it back in the Activity sheet ended it on the server');

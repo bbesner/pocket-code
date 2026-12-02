@@ -109,7 +109,7 @@ try {
   assert.equal(await p.$eval('#s-features-list [data-feature="f-bridge"] .feature-open', x => x.getAttribute('aria-label')), 'Browser bridge settings');
   await closeSheet();
   await openPage();
-  assert.match(await text('#s-bridge-lead'), /^Pairing lets the Pocket for Chrome browser extension .* A paired browser cannot start or read a conversation\. Nothing runs until you tap Start\.$/);
+  assert.match(await text('#s-bridge-lead'), /^Pairing lets the Pocket for Chrome browser extension .* lend Chrome to a conversation: one tab, all of Chrome, or a private agent browser\. A paired browser cannot start or read a conversation\. Nothing runs until you tap Start\.$/);
   assert.equal(await text('#s-bridge-off'), 'These apply when Browser bridge is on.');
   assert.equal(await p.$eval('#s-bridge-off', x => x.hidden), false);
   assert.deepEqual(await p.$eval(PAGE, x => [x.querySelector('#s-bridge-name').disabled, x.querySelector('#s-bridge-pair').disabled]), [true, true]);
@@ -297,6 +297,30 @@ try {
   assert.match(agentCalls()[1].text, /^Where do the screws go\?\n\n\[Attached file — read as needed:\n\S+page-cams\.example\.com\.md\n\]\s*$/);
   for (let i = 0; ; i++) { const b = (await call('/session/' + encodeURIComponent(chat))).body; if (b && !b.active && b.state?.kind !== 'running') break; if (i > 600) throw new Error('the reply did not end'); await sleep(50); }
   await p.goto(base + '/#/all'); await p.waitForSelector('.session-home');
+
+  console.log('Browser bridge: what is lent right now shows on the page with what the browser can do, and Take it back ends it');
+  await openPage();
+  await p.waitForFunction(() => /right now/.test(document.querySelector('#s-bridge-lent-empty')?.textContent || ''));
+  assert.equal(await text('#s-bridge-lent-empty'), 'Nothing is lent to a conversation right now.');
+  assert.match(await text('#s-bridge-lending'), /^Lending takes your click in Chrome each time, and lasts until you take it back or complete the conversation\./);
+  await closeSheet();
+  assert.equal((await call('/bridge/poll?wait=0&v=0.4.0&inc=0', undefined, { authorization: 'Bearer ' + token2, origin: EXT })).status, 200);
+  assert.equal((await extPost(token2, '/bridge/tab/attach', { session: chat, mode: 'chrome' })).status, 200);
+  await openPage();
+  await p.waitForSelector('#s-bridge-lent [data-bridge-lent]');
+  assert.equal(await text('#s-bridge-lent .job-key-name'), 'All of Chrome on Laptop');
+  assert.equal(await text('#s-bridge-lent .bridge-conv'), (await call('/bridge/conversation/' + chat, undefined, { authorization: 'Bearer ' + token2, origin: EXT })).body.title);
+  assert.match(await text('#s-bridge-lent [data-bridge-lent-facts]'), /^Since \d+:\d\d\s?[AP]M · nothing done yet$/);
+  assert.equal(await text('#s-bridge-list [data-bridge-now]'), 'Connected · Pocket for Chrome 0.4.0 · agent browser needs Allow in Incognito');
+  assert.match(await p.$eval('#s-bridge-lent [data-bridge-back]', x => x.getAttribute('aria-label')), /^Take back All of Chrome from ./);
+  await fourWays('lent', () => p.$eval('#s-bridge-lent-group', x => x.scrollIntoView({ block: 'start' })));
+  await scan('lent', PAGE);
+  await p.click('#s-bridge-lent [data-bridge-back]');
+  await p.waitForFunction(() => /^Took back all of Chrome from /.test(document.querySelector('#s-bridge-status')?.textContent || ''));
+  assert.equal(await text('#s-bridge-lent-empty'), 'Nothing is lent to a conversation right now.');
+  assert.equal(await p.$('#s-bridge-lent [data-bridge-lent]'), null);
+  assert.equal((await call('/chrome/state?session=' + encodeURIComponent(chat))).body.attach, null, 'ended on the server');
+  await closeSheet();
 
   console.log('Browser bridge: switched off, the page is inactive and the pairing is kept');
   await features();
