@@ -300,7 +300,7 @@ describe('slice C routes', { concurrency: true }, () => {
       assert.match(r.headers.get('cache-control') || '', /private/); assert.match(r.headers.get('cache-control') || '', /no-store/);
       assert.equal(r.body.on, true); assert.equal(r.body.paused, false); assert.equal(r.body.attach, null); assert.equal(r.body.request, null);
       const a = r.body.devices.find(d => d.id === A.id);
-      // 1.139: what the browser's extension said of itself on its last poll (this loop sends no version: an older one).
+      // 1.140: what the browser's extension said of itself on its last poll (this loop sends no version: an older one).
       assert.deepEqual(Object.keys(a).sort(), ['id', 'incognito', 'name', 'reachable', 'wide']); assert.equal(a.wide, false); assert.equal(a.incognito, false); assert.equal(a.reachable, true, 'device loop statuses ' + JSON.stringify(LA.statuses.slice(-8)) + ' errors ' + JSON.stringify((LA.errors || []).slice(-3)) + ' ' + JSON.stringify(r.body.devices)); assert.equal(a.name, 'Test Chrome');
       const bad = await S.own('GET', '/api/chrome/state?session=../../etc');
       assert.equal(bad.body.attach, null); assert.equal(bad.body.request, null);

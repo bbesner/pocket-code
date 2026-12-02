@@ -1997,7 +1997,7 @@ function sessionRowHTML(s) {
       <span class="meta">${s.cwd && s.cwd !== sessionsHome ? esc(projName(s.cwd)) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : ''}
       <span class="session-status state-${sessionsStale ? 'unknown' : state.kind}">${running && !sessionsStale ? '<span class="ember" aria-hidden="true"></span>' : background && !sessionsStale ? '<span class="ember dim" aria-hidden="true"></span>' : ''}${sessionsStale ? 'Status unavailable' : esc(state.label)}${isUnread(s) ? '<span class="unread">New</span>' : ''}${running && state.queued ? ` · ${state.queued} queued` : ''}${typeof CheckBacks !== 'undefined' ? CheckBacks.rowClock(s) : ''}</span>
       <span class="activity-detail">${esc(detail)}${running?' · <span data-run-age></span>':''}</span></span>
-    </button>${complete ? `<button class="done-close" type="button" data-done-close="${esc(s.id)}" data-reply-at="${Number(state.at)}" aria-label="Close ${esc(s.title)}: it is complete" title="Complete. Close conversation">${IC.tick}</button>` : ''}<button class="pin-toggle" type="button" data-pin-toggle="${esc(s.id)}" aria-pressed="${s.pinned ? 'true' : 'false'}" aria-label="${s.pinned ? 'Unpin' : 'Pin'} ${esc(s.title)}" title="${s.pinned ? 'Unpin' : 'Pin to the top'}">${IC.pin}</button>${s.pinned ? `<button class="pin-grip" type="button" data-grip="${esc(s.id)}" aria-label="Reorder pinned conversation ${esc(s.title)}: drag it, or press the up and down arrow keys">${IC.grip}</button>` : ''}<button class="session-more icon" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.title)}">${IC.more}</button>
+    </button>${rowCloseHTML(s)}<button class="pin-toggle" type="button" data-pin-toggle="${esc(s.id)}" aria-pressed="${s.pinned ? 'true' : 'false'}" aria-label="${s.pinned ? 'Unpin' : 'Pin'} ${esc(s.title)}" title="${s.pinned ? 'Unpin' : 'Pin to the top'}">${IC.pin}</button>${s.pinned ? `<button class="pin-grip" type="button" data-grip="${esc(s.id)}" aria-label="Reorder pinned conversation ${esc(s.title)}: drag it, or press the up and down arrow keys">${IC.grip}</button>` : ''}<button class="session-more icon" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.title)}">${IC.more}</button>
   </div>`;
 }
 /* ---------- pinned order: drag a pin's grip, press its arrow keys, or use Move up/down in Session options.
@@ -2076,7 +2076,7 @@ function bindSessionRows(container) {
     const session = allSessions.find(s => s.id === b.dataset.pinToggle);
     if (session) togglePin(session, refreshSessions);
   });
-  container.querySelectorAll('[data-done-close]').forEach(b => b.onclick = () => { b.disabled = true; closeCompleted(b.dataset.doneClose, { fromList: true, completeAt: Number(b.dataset.replyAt) }).finally(() => { b.disabled = false; }); });
+  bindRowClose(container);
   container.querySelectorAll('[data-more]').forEach(b => b.onclick = () => {
     const session = allSessions.find(s => s.id === b.dataset.more);
     if (session) { closeCurrentSheet?.(); sessionSheet(session, refreshSessions); }
@@ -2168,13 +2168,14 @@ function paintSessionResults() {
   document.querySelectorAll('[data-session-results]').forEach(el => {
     if (pinDragging) return;                                   // a background refresh must not pull the row out from under the pointer
     const focus = el.contains(document.activeElement) ? document.activeElement?.dataset : null;
-    const id = focus?.id, more = focus?.more, grip = focus?.grip, pin = focus?.pinToggle;
+    const id = focus?.id, more = focus?.more, grip = focus?.grip, pin = focus?.pinToggle, shut = focus?.rowClose;
     const list = filteredSessions(), html = reviewBarHTML(list) + groupedSessionsHTML(list);
     // 1.119: a refresh that changes nothing leaves the rows alone (a row's clock, its pin, the node under the pointer);
     // a control a tap disabled is still reset by the repaint, as before.
     if (sessionListPainted.get(el) === html && el.firstElementChild && !el.querySelector('button:disabled')) return;
     el.innerHTML = html; sessionListPainted.set(el, html); bindSessionRows(el);
-    if (id || more || grip || pin) el.querySelector(`[${grip ? 'data-grip' : pin ? 'data-pin-toggle' : more ? 'data-more' : 'data-id'}="${CSS.escape(grip || pin || more || id)}"]`)?.focus({preventScroll:true});
+    if (shut) (el.querySelector(`[data-row-close="${CSS.escape(shut)}"]`) || el.querySelector(`[data-id="${CSS.escape(shut)}"]`) || el.querySelector('[data-id]'))?.focus({preventScroll:true}); // 1.139: a closed row's focus moves on, never to the page
+    else if (id || more || grip || pin) el.querySelector(`[${grip ? 'data-grip' : pin ? 'data-pin-toggle' : more ? 'data-more' : 'data-id'}="${CSS.escape(grip || pin || more || id)}"]`)?.focus({preventScroll:true});
   });
 }
 function paintSessionPanels() {
@@ -2879,7 +2880,7 @@ function paintDone(msgs = $('#msgs')) {
 // Closing a completed conversation, from its card or from its row in the list. Three existing actions in one tap:
 // reviewed on every device (so it leaves Attention), its server process released now instead of at the idle close,
 // and its tab or pane closed. Nothing is deleted or hidden: it stays in Recent and a message reopens it.
-async function closeCompleted(id, { fromList = false, completeAt } = {}) {
+async function closeCompleted(id, { completeAt } = {}) {
   const row = allSessions.find(s => s.id === id);
   try { await api(`/session/${id}/release`, { method: 'POST', body: JSON.stringify({ stop: false, completeAt: completeAt || row?.state?.at }) }); }
   catch (e) {
@@ -2887,22 +2888,75 @@ async function closeCompleted(id, { fromList = false, completeAt } = {}) {
     if (e.status === 409) { refreshSessions(); return toast('This conversation is working again, so it stays open.'); }
     return toast('Could not confirm the conversation closed. Try again.');
   }
-  const prior = row ? markReviewed([row]) : [];
+  if (row) markReviewed([row]);
   if (PANE) return paneSay('done', { id });
-  if (fromList && id !== chatId) {
-    forgetOpenSession(id); paintSessionPanels();
-    return toast('Conversation closed', { action: 'Undo', onAction: () => { restoreReviewed(prior); paintSessionPanels(); } });
-  }
   leaveClosed(id);
 }
-function leaveClosed(id) {
+function leaveClosed(id, undo = () => { location.hash = '#/chat/' + id; }) {
   forgetOpenSession(id);
   if (chatId === id) {
     if (typeof promoteFirstPane === 'function' && promoteFirstPane()) { /* a conversation beside it becomes the main one */ }
     else if (isWide()) openFreshNew(assistantMode() ? '#/' : '#/new');
     else location.hash = '#/';                                      // a phone has no tabs: back to the list
   }
-  toast('Conversation closed', { action: 'Undo', onAction: () => { location.hash = '#/chat/' + id; } });
+  toast('Conversation closed', { action: 'Undo', onAction: undo });
+}
+// 1.139 (the owner: "a simple X there to close it … two steps, one to get rid of it and the other to confirm"). A row in
+// Attention that is at rest (Response ready, Complete, Needs your answer on a finished reply, Didn't finish) carries an X.
+// The first tap turns it into Close? in place; a second tap within four seconds closes the conversation: its choice or
+// question card is dismissed, it is reviewed on every device, its process is released and its tab closes. Waiting,
+// Esc or moving away puts the X back. A conversation that is working, mid-reply on a question or approval, or has
+// messages queued has no X, because closing it would stop work. Nothing is deleted: it stays in Recent, and Undo puts
+// the card and the Attention marker back.
+const ROW_CLOSE_MS = 4000;
+let rowCloseArmed = null, rowCloseArmedT = null;
+const canCloseRow = s => !sessionsStale && inAttention(s) && ['finished', 'input', 'failed'].includes(s.state?.kind) && listState(s).kind !== 'news' // New mail is the Inbox's to settle
+  && !s.state.startedAt && !s.state.approvals && !s.state.questions && !s.state.background && !s.state.queued;
+function rowCloseHTML(s) {
+  if (!canCloseRow(s)) return '';
+  const at = Number(s.state.at), title = esc(s.title || 'Untitled conversation');
+  return rowCloseArmed === s.id
+    ? `<button class="row-close armed" type="button" data-row-close="${esc(s.id)}" data-reply-at="${at}" aria-label="Confirm: close ${title}" title="Tap again to close">Close?</button>`
+    : `<button class="row-close" type="button" data-row-close="${esc(s.id)}" data-reply-at="${at}" aria-label="Close ${title}" title="Close: clears it from Attention and closes its tab">${IC.x}</button>`;
+}
+function armRowClose(id) {
+  rowCloseArmed = id; clearTimeout(rowCloseArmedT);
+  rowCloseArmedT = setTimeout(() => disarmRowClose(), ROW_CLOSE_MS);
+  paintSessionResults();
+}
+function disarmRowClose(repaint = true) {
+  if (!rowCloseArmed) return;
+  rowCloseArmed = null; clearTimeout(rowCloseArmedT);
+  if (repaint) paintSessionResults();
+}
+function bindRowClose(container) {
+  container.querySelectorAll('[data-row-close]').forEach(b => {
+    const id = b.dataset.rowClose;
+    b.onclick = () => {
+      if (rowCloseArmed !== id) return armRowClose(id);
+      disarmRowClose(false); b.disabled = true;
+      closeFromAttention(id, Number(b.dataset.replyAt)).finally(() => { b.disabled = false; paintSessionPanels(); });
+    };
+    b.onkeydown = e => { if (e.key === 'Escape' && rowCloseArmed === id) { e.preventDefault(); e.stopPropagation(); disarmRowClose(); } };
+    // Moving away disarms it. A repaint replaces the button and puts focus back on the new one, so look after it settles.
+    b.onblur = () => setTimeout(() => { if (rowCloseArmed === id && document.activeElement?.dataset?.rowClose !== id) disarmRowClose(); }, 0);
+  });
+}
+async function closeFromAttention(id, at) {
+  const row = allSessions.find(s => s.id === id);
+  let r;
+  try { r = await api(`/session/${id}/close`, { method: 'POST', body: JSON.stringify({ at }) }); }
+  catch (e) { refreshSessions(); return toast(e.status === 409 ? e.message : 'Could not close the conversation. Try again.'); }
+  const prior = row ? markReviewed([row]) : [];
+  const undo = async () => {
+    restoreReviewed(prior);
+    if (r.dismissed) await api(`/session/${id}/close-undo`, { method: 'POST', body: JSON.stringify({ at }) })
+      .catch(() => toast('Could not put the decision back. Open the conversation to answer it.'));
+    refreshSessions();
+  };
+  if (id === chatId) leaveClosed(id, undo);
+  else { forgetOpenSession(id); paintSessionPanels(); toast('Conversation closed', { action: 'Undo', onAction: undo }); }
+  refreshSessions();
 }
 // 1.62: Assistant mode's only model control, phrased as an outcome. Under the latest finished Claude reply, it asks
 // for another, more careful pass on the strongest model this Pocket offers at high effort (capped by the policy);

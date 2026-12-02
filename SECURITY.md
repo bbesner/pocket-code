@@ -443,7 +443,7 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     `tab_copy_allowed`, `tab_attached`, `tab_released` (with its reason), `tab_command`, `tab_command_failed` and
     `tab_refused` name the browser, the conversation id, the site's host and the command's verb. Never a page's text, a
     title, a typed value or an address.
-- **All of Chrome and the agent browser (1.139.0, Pocket for Chrome 0.4.0).** The owner can lend a conversation every
+- **All of Chrome and the agent browser (1.140.0, Pocket for Chrome 0.4.0).** The owner can lend a conversation every
   tab in their ordinary Chrome windows, or have the extension open a private (Incognito) window for it with none of
   their logins. Plan: "Slice D" in [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). What holds from the
   single lent tab holds here: only a reply the owner started, Pocket's own site and the Access sign-in page never,

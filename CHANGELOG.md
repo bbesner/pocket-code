@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.139.0] — 2026-12-02 · build 257
+## [1.140.0] — 2026-12-02 · build 258
 
 - **Lend all of Chrome to a conversation.** In the Pocket popup in Chrome, **Lend** beside **All of Chrome** gives the conversation open in Pocket every tab in your ordinary windows, with your logins. `pocket-chrome` gains `tabs`, `switch`, `open`, `go`, `back` and `close`, and the session keeps going when a page leads to another site. It closes only tabs it opened, and never uses your own private windows.
 - **Agent browser.** **Start** beside **An agent browser** opens a private (Incognito) window for one conversation: none of your logins, its own empty cookies, on your computer and network. It closes when the session ends. It needs Allow in Incognito switched on for the extension, once. Chrome shares one private session among private windows, so it won't start while you have a private window of your own open.
@@ -16,7 +16,13 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - **Pocket for Chrome 0.4.0** carries all of this; reload it from `chrome-extension/`. Pocket refuses to start either mode on a browser with an older extension. `pocket-chrome status` says which of the three is lent and which tab is in use.
 - Fixed: the real-browser test for the extension (`chrome-extension/tools/e2e.mjs`) had been failing since 0.3.0, because it lent a page on the test Pocket's own host. It uses a second host now, and `e2e-wide.mjs` covers the two new modes.
 - Fixed: `pocket-chrome switch` and `close` given something that is not a tab number are refused, instead of being read as tab 0 or 1.
+- Closing a conversation with the X on its row in Attention (new in 1.139.0) hands Chrome back too, as **Complete** does.
 - **Checked before release** with a code review of each stage and a blind bug review of the two new modes (spec, 120 tests written from it alone, a verifier and a mutation pass; `test/bugreview-wide.test.mjs`). The review's faults were all on failure paths and are fixed in this build: **Take it back** now ends the session in Pocket and closes the agent browser even when Chrome can't save the change on its side; a command is always answered, so a click that went through is not followed by a 30-second wait and a retry, and that holds when the extension's storage can't be read at all; an agent browser's window is tracked from the moment it opens, so one whose close Chrome refused, or one opened just before the extension was stopped, is closed on the next check instead of staying open; a new tab from a failed `open` is closed; a screenshot that was not sent or could not be saved is a failed command in the activity list and the audit. In Options, **Take everything back** works more than once, and Settings no longer shows a row it has just taken back. The rulings are in `docs/bug-review-decisions.md`.
+
+## [1.139.0] — 2026-12-02 · build 257
+
+- **Close a conversation from Attention in two taps.** A row in Attention that is at rest (Response ready, Complete, Needs your answer on a finished reply, Didn't finish) carries an X beside the pin. The first tap turns it into **Close?** in place, the only red on the row; a second tap within four seconds closes the conversation. Waiting, Esc or moving focus away puts the X back. Closing dismisses the reply's choice or question card, marks the reply reviewed on every device (so it leaves Attention), releases the conversation's process and closes its tab; it stays in Recent and **Undo** puts the card and the Attention marker back. A conversation that is running, waiting on an approval or question mid-reply, working in the background or holding queued messages has no X, because closing it would stop work, and a row showing New mail is left to the Inbox. The X replaces the one-tap ✓ that Complete rows carried since 1.111; the Complete card inside the conversation is unchanged.
+- New routes `POST /api/session/<id>/close` (refused with 409 while anything runs or when the reply is not the one the page saw) and `POST /api/session/<id>/close-undo`.
 
 ## [1.138.1] — 2026-12-02 · build 256
 

@@ -36,7 +36,7 @@ that will later drive tabs carries nothing else:
 | B | Device token, Pocket's status in the browser, and Send to Pocket (a page or a note as a start card or a task). | Server built (`feat/chrome-bridge`); browser side in Pocket for Chrome 0.1.0 (toolbar badge and popup, not a New Tab strip) |
 | B+ | What the owner asked for after a day of use: a send carries the page's visible text and a screenshot (saved as attachments); **Add to open conversation** leaves the page in the open conversation's message box, unsent; a send opens in the Pocket window already open. One read of one page at the owner's click (`activeTab` + `scripting`); no control of the page. | Built (1.137.0, Pocket for Chrome 0.2.0) |
 | C | Per-tab attach: the owner attaches one tab, and a `pocket-chrome` command lets a conversation work in that tab over long-poll. | Built, not released (`feat/tab-attach`: 1.138.0, Pocket for Chrome 0.3.0) |
-| D | All of Chrome lent to a conversation, and an agent browser (a private window with none of the owner's logins). No timer: it ends on Take it back, when the conversation is completed, on Pause all, or on a restart. | Built (`feat/whole-chrome`: 1.139.0, Pocket for Chrome 0.4.0) |
+| D | All of Chrome lent to a conversation, and an agent browser (a private window with none of the owner's logins). No timer: it ends on Take it back, when the conversation is completed, on Pause all, or on a restart. | Built (`feat/whole-chrome`: 1.140.0, Pocket for Chrome 0.4.0) |
 
 ## Slice B: security design as built
 
@@ -121,7 +121,7 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
   stopped (the tab went to another site), on the block list, Pocket's own site, paused, and no conversation open.
 - **In use.** The tab's toolbar badge reads ON in clay (that tab only), Pocket's composer shows "Using Chrome tab: <title> ·
   <site>" with Take it back, and each command shows in the reply as a plain step ("Chrome: read the page").
-- **Since 1.139.0** the globe button is labelled **Use Chrome** and opens a sheet titled **Chrome**, with the tab list
+- **Since 1.140.0** the globe button is labelled **Use Chrome** and opens a sheet titled **Chrome**, with the tab list
   under **One tab**; the popup's "this tab" block became the popup's three lending blocks. See Slice D, "What the owner
   sees".
 
@@ -208,7 +208,7 @@ real Chromium through `chrome.scripting`, password fields refused, and the scree
 
 ## Slice D: all of Chrome and the agent browser, design as built
 
-Built on `feat/whole-chrome`: Pocket Code 1.139.0, Pocket for Chrome 0.4.0. The owner approved the design on
+Built on `feat/whole-chrome`: Pocket Code 1.140.0, Pocket for Chrome 0.4.0. The owner approved the design on
 2026-12-02 and changed one earlier rule at the same time: **there is no timer.**
 
 ### What the owner can lend now

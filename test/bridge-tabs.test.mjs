@@ -502,7 +502,7 @@ test('routes: pocket-chrome works only in a reply the owner started, in the lent
   cli = chrome(s, ['click', 'Next'], runner);
   msg = await b.next('do', { title: 'Step 2' });
   assert.deepEqual([msg.action, msg.args], ['click', { text: 'Next' }]);
-  // 1.139: the CLI names the tab in use after a command (its title from the browser's answer, and its site).
+  // 1.140: the CLI names the tab in use after a command (its title from the browser's answer, and its site).
   assert.match((await cli).out, /^Done: clicked “Next”\. The tab in use is now Step 2 · docs\.example\.com\.$/m);
   cli = chrome(s, ['type', '--ref', '2', 'Hunter2-value', '--enter'], runner);
   msg = await b.next('do', { title: 'Step 2' });

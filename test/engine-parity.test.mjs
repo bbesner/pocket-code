@@ -152,6 +152,33 @@ test('engine parity: the same checklist on Claude Code, Codex, OpenRouter and An
       assert.equal(late.status, 409, 'a stale button cannot send after dismissal');
     });
 
+    // 1.139: the X on a row in Attention: the decision dismissed, reviewed everywhere and the process released in one
+    // request, refused for a reply the owner did not see; Undo puts the buttons back and they send again.
+    await t.test(`${engine}: the Attention X closes a decision, and Undo restores it`, async () => {
+      const id = await s.start(engine, `parity close ${engine} __CHOICES__`);
+      const { state } = await s.idle(id);
+      assert.equal(state.kind, 'input');
+      const close = '/session/' + s.e(id) + '/close', undo = '/session/' + s.e(id) + '/close-undo';
+      assert.equal((await s.call(close, { at: state.at - 1 })).status, 409, 'a reply the owner did not see stays');
+      const r = await s.call(close, { at: state.at });
+      assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.dismissed, true);
+      const after = await s.session(id);
+      assert.equal(after.state.kind, 'finished'); assert.equal(after.state.card.t, 'dismissed');
+      const seen = JSON.parse(fs.readFileSync(path.join(s.dir, 'data', 'session-meta.json'), 'utf8'))[id]?.seen;
+      assert.ok(seen >= state.at, 'reviewed on every device');
+      assert.equal((await s.call('/session/' + s.e(id) + '/message', { text: 'Merge and deploy', decisionAt: state.at })).status, 409, 'its buttons are dead while closed');
+      assert.equal((await s.call(undo, { at: state.at - 1 })).status, 409);
+      assert.equal((await s.call(undo, { at: state.at })).body.restored, true);
+      const back = await s.session(id);
+      assert.equal(back.state.kind, 'input'); assert.equal(back.state.card.t, 'choices');
+      const send = await s.call('/session/' + s.e(id) + '/message', { text: 'Merge and deploy', decisionAt: state.at, approvalMode: 'full' });
+      assert.equal(send.status, 202, 'after Undo a button sends again: ' + JSON.stringify(send.body));
+      await s.idle(id);
+      const done = await s.idle(id);
+      assert.equal((await s.call(close, { at: done.state.at })).status, 200, 'an ordinary reply closes too');
+      assert.equal((await s.call(close, { at: done.state.at })).status, 200, 'closing twice is harmless');
+    });
+
     if (engine === 'codex') await t.test('Codex records the final answer across late command reports and terminal snapshots', async () => {
       for (const marker of ['__LATE_REPORT__', '__FINAL_SNAPSHOT__']) {
         const id = await s.start(engine, marker);

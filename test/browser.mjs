@@ -253,6 +253,15 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/voice/status')return json(uiModes.voice?{available:true,voices:[{id:'af_heart',label:'American female'},{id:'bm_george',label:'British male (George)'}],defaultVoice:'af_heart'}:{available:false,reason:'Voice is not installed on this server. Run scripts/voice-setup.sh, then restart Pocket Code.'});
  if(url.pathname==='/api/voice/transcribe'){const chunks=[];for await(const c of req)chunks.push(c);voiceLog.transcribe.push({bytes:Buffer.concat(chunks).length,vocabulary:req.headers['x-vocabulary']||''});return json({text:uiModes.voiceText});}
  if(url.pathname==='/api/voice/speak'){let raw='';for await(const c of req)raw+=c;voiceLog.speak.push(JSON.parse(raw));res.writeHead(200,{'content-type':'audio/wav'});res.end(silentWav);return;}
+ // 1.139: the X on a row in Attention. Like the server: refused when the reply is not the one the page saw; otherwise the
+ // decision card is dismissed (kept for Undo), the row reviewed and its process released (counted with releases).
+ if(/^\/api\/session\/[^/]+\/close$/.test(url.pathname)){let raw='';for await(const c of req)raw+=c;const at=JSON.parse(raw||'{}').at,r=rows.find(x=>url.pathname.includes(encodeURIComponent(x.id))||url.pathname.includes(x.id));
+  if(!r||r.state?.at!==at)return json({error:'The reply changed. Open the latest reply.'},409);
+  const decision=['choices','question'].includes(r.state.card?.t);if(decision)r.state={...r.state,kind:'finished',label:'Response ready',card:{t:'dismissed',was:{card:r.state.card}}};
+  r.seenAt=Math.max(at,r.seenAt||0);releases.push(decodeURIComponent(url.pathname));return json({ok:true,dismissed:decision,released:true});}
+ if(/^\/api\/session\/[^/]+\/close-undo$/.test(url.pathname)){let raw='';for await(const c of req)raw+=c;const at=JSON.parse(raw||'{}').at,r=rows.find(x=>url.pathname.includes(encodeURIComponent(x.id))||url.pathname.includes(x.id));
+  if(!r||r.state?.at!==at)return json({error:'The reply changed. Open the latest reply.'},409);
+  const was=r.state.card?.t==='dismissed'?r.state.card.was:null;if(was)r.state={...r.state,kind:'input',label:'Needs your answer',card:was.card};return json({ok:true,restored:Boolean(was)});}
  if(url.pathname.endsWith('/release')){let raw='';for await(const c of req)raw+=c;const stop=JSON.parse(raw||'{}').stop;releases.push(decodeURIComponent(url.pathname));return url.pathname.includes(rows[0].id)&&!stop?json({error:'Still running'},409):json({ok:true});}
  if(await automationRoute(req,url,json))return; // 1.117: /api/pause, /api/resume, /api/automation
  if(await jobsRoute(req,url,json))return; // job keys: /api/jobs/*

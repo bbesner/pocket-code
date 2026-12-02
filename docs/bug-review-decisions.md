@@ -18,7 +18,7 @@ The files bug reviews target here: they hold secrets, write state, start or stop
 - `specialist.mjs`, the Inbox agent delivery queue, and the specialist launch paths in `server.mjs` (reviewed 2026-11-29)
 - `automation.mjs` (reviewed 2026-11-23, 1.124.3)
 - `self-update.mjs` and `scripts/pocket-self-update.sh` (reviewed 2026-11-23, 1.124.3)
-- `bridge-tabs.mjs`, the slice C routes in `server.mjs` (`/api/bridge/poll|reply|request|tab`, `/api/chrome/*`), `scripts/pocket-chrome.mjs`, and the Pocket for Chrome worker (`chrome-extension/background.js`, `lib/tabs.js`) (reviewed 2026-12-02, 1.138.0 before release; all of Chrome and the agent browser reviewed 2026-12-02, 1.139.0 before release)
+- `bridge-tabs.mjs`, the slice C routes in `server.mjs` (`/api/bridge/poll|reply|request|tab`, `/api/chrome/*`), `scripts/pocket-chrome.mjs`, and the Pocket for Chrome worker (`chrome-extension/background.js`, `lib/tabs.js`) (reviewed 2026-12-02, 1.138.0 before release; all of Chrome and the agent browser reviewed 2026-12-02, 1.140.0 before release)
 - Not yet reviewed this way: `acp.mjs`, the Claude runner and keeper in `server.mjs`, `store-file.mjs`, `inbox-watch`.
 
 ## Settled findings
@@ -238,7 +238,7 @@ stopped mid-allow), the failed `dropAll` at browser start, and DIV-7/DIV-8 harde
 | Pocket keeps an attach the extension never recorded until the next command | Fixed | The worker now releases, on each poll, any attach Pocket lists that it did not record (after an allow in progress has finished). |
 | Text typed into a rich-text editor (`contenteditable`) is part of `read` | Deliberate (Brad, 2026-12-02) | The owner chose to keep it: hiding it would blank pages such as an email draft or a notes page. Input, text-box and password values are still never read; the docs say what happens. |
 
-## All of Chrome and the agent browser (2026-12-02, 1.139.0 before release)
+## All of Chrome and the agent browser (2026-12-02, 1.140.0 before release)
 
 Blind bug review of slice D: the wide attaches in `bridge-tabs.mjs`, their routes in `server.mjs`, `scripts/pocket-chrome.mjs`,
 and the worker (`chrome-extension/background.js`: `finishWide`, `runWide`, `dropAttach`, `takeAllBack`; `lib/tabs.js`: the
@@ -266,6 +266,6 @@ messages, so a command in it was never answered and Pocket waited out its 30 sec
 | DIV-8: a tab lent on its own to another conversation while a wide command is already running on it | Not a fault | Same gap as DIV-6: the set of single lent tabs is read once per command. The tab was the wide session's to use until the single lend finished. |
 | An owner route called with the CLI token answers 401, not 403 `owner_only` | Not a fault | Stricter than the spec: `requireAuth` takes only the sign-in cookie, so the CLI token is refused before `tabOwner` runs. |
 | A plain site name on the block list or the look-only list covers its subdomains (`bank.com` matches `online.bank.com`) | Deliberate | Brad, 2026-12-02, after the review: a name he blocks should not leave a subdomain open. Both lists only restrict, so matching more is the safe side. `*.site` still reads and means the same. Earlier reviews pinned exact matching (`test/bugreview-tabs-hub.test.mjs`, `test/chrome-extension.test.mjs`); those assertions were changed on purpose. |
-| The `one_tab` refusal names what was asked ("so it can't list the other tabs") | Deliberate | Reworded in 1.139.0 after the spec was written. |
+| The `one_tab` refusal names what was asked ("so it can't list the other tabs") | Deliberate | Reworded in 1.140.0 after the spec was written. |
 | A worker stopped between Chrome opening the agent's private window and the worker noting it leaves the window open | Accepted | The note is the first thing written after `windows.create` answers, so the gap is one storage write; before it the worker has no id to go on, and closing private windows by guesswork could close the owner's own. The owner sees an empty private window and closes it; the next start says to. A stop any later (while Pocket is asked, while the attach is saved) is swept on the next poll. |
 | A screenshot Pocket would not keep (not an image, or the file could not be saved) no longer counts as an action | Deliberate | Changed with DIV-7: a command that answers an error is not on the owner's list as done; the audit has `tab_command_failed` with `no_shot` or `not_saved`. `test/bridge-tabs.test.mjs` pinned the old count and was updated. |

@@ -26,7 +26,7 @@ export async function runInboxNewsRegressions({browser,base,rows,out,settings,re
    buttons:[...o.querySelectorAll('button')].map(b=>b.textContent.trim()),
    afterReply:Boolean(o.previousElementSibling?.matches('.m-asst, .m-user, .try-harder'))&&![...m.querySelectorAll('.m-asst:not(.live), .m-user')].some(x=>o.compareDocumentPosition(x)&Node.DOCUMENT_POSITION_FOLLOWING)};});
  const doneShown=()=>page.$eval('#msgs',m=>Boolean(m.querySelector('.done-card:not([hidden])')));
- const listRow=()=>page.evaluate(id=>{const r=document.querySelector(`.session-item[data-item="${id}"]`);return r?{label:r.querySelector('.session-status').firstChild?.textContent||'',detail:r.querySelector('.activity-detail').textContent,tick:Boolean(r.querySelector('.done-close'))}:null;},sid);
+ const listRow=()=>page.evaluate(id=>{const r=document.querySelector(`.session-item[data-item="${id}"]`);return r?{label:r.querySelector('.session-status').firstChild?.textContent||'',detail:r.querySelector('.activity-detail').textContent,tick:Boolean(r.querySelector('[data-row-close]'))}:null;},sid);
  const tabLabel=()=>page.evaluate(id=>document.querySelector(`.open-session[data-tab="${id}"] .tab-state`)?.getAttribute('aria-label')||'',sid);
  // The glyph's ink against a token, the badge's drawn size, and whether its link is still a 44px target.
  const tone=(sel,token)=>page.evaluate((sel,token)=>{const i=document.querySelector(sel),p=document.createElement('i');p.style.color=`var(${token})`;document.body.append(p);const want=getComputedStyle(p).color;p.remove();

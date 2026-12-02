@@ -767,6 +767,23 @@ test('0.4.0 refusals that end a wide attach, the activity list, Complete, and Pa
   assert.ok(s.audit().some(e => e.event === 'tab_released' && e.reason === 'completed'));
   r = await s.owner('/session/not-an-id!/release', { stop: true });
   assert.equal(r.status, 400);
+  // 1.140: the X on a row in Attention (POST /api/session/:id/close, new in 1.139) is a close too, so it hands Chrome
+  // back as Complete does; a refused X (not the reply the owner saw) keeps it.
+  const shut = await s.start('a reply that ends by itself');
+  const settled = await s.until(async () => { const b = (await s.owner('/session/' + encodeURIComponent(shut))).body; return b && !b.active && ['finished', 'input', 'failed'].includes(b.state?.kind) && !b.state.startedAt ? b.state : null; }, 15000, 'the reply to end');
+  r = await s.ext(token, '/bridge/tab/attach', { session: shut, mode: 'agent', tabId: 905 });
+  assert.equal(r.status, 200, r.text);
+  attachId = r.body.attach.id;
+  await poll();
+  r = await s.owner(`/session/${encodeURIComponent(shut)}/close`, { at: settled.at - 1 });
+  assert.equal(r.status, 409, r.text);
+  assert.equal((await state(shut)).attach?.id, attachId, 'a refused X keeps it');
+  r = await s.owner(`/session/${encodeURIComponent(shut)}/close`, { at: settled.at });
+  assert.equal(r.status, 200, r.text);
+  assert.equal((await state(shut)).attach, null, 'the X ends the lend');
+  assert.deepEqual([(await activity(shut)).body.last.id, (await activity(shut)).body.last.reason], [attachId, 'completed']);
+  p = await poll();
+  assert.deepEqual(p.msgs.filter(m => m.type === 'release').map(m => [m.attachId, m.reason]), [[attachId, 'completed']]);
 
   // Pause all: all of Chrome and the agent browser go back; a single lent tab only waits.
   const [c1, c2, c3] = [await s.start('one'), await s.start('two'), await s.start('three')];

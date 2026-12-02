@@ -1313,6 +1313,21 @@ closing toast carries **Undo** as a clay text button with a 44px target; a toast
 box (190px) because it stays ten seconds. Rendered 1440px and 390px screenshots in light and dark, axe scans and the
 impeccable detector reviewed: no finding on the new elements.
 
+## Close from Attention in two taps (1.139)
+
+The owner: "a simple X there to close it … two steps, one to get rid of it and the other to confirm." Pinned Operate
+refinement (design-studio → impeccable): variance 2, motion 2, density 8; existing tokens and the existing `IC.x`, no new
+colour. Read: someone scanning a long list of finished work should be able to clear what they can already judge from
+the row, without opening it, and without a stray tap closing the wrong thing. `.row-close` takes the place of the 1.111
+`--ok` tick and has the pin's footprint (44px, 36px wide with a fine pointer, 10px radius, `--surface` on hover, clay
+focus ring). It is `--dim` at rest, a step above the pin's faint glyph because it is an action, not a state. The first
+tap swaps the glyph for **Close?** in place: 14px 650 `--err` on a 10% `--err` wash with a hairline of `--err` mixed 55%
+into `--line`. That makes it the only red on the row, and the confirm sits under the same finger. No sheet, no motion,
+no timer bar. It disarms after four seconds, on Esc and on blur. The armed state is rendered from module state, so the
+five-second list refresh keeps it and focus stays on it. A row shows the X only when it is in Attention and at rest.
+Closing reuses the Complete toast (**Conversation closed** · **Undo**). Rendered 1440px and 390px views in light and
+dark, axe on the row at rest and armed, and the impeccable URL scan: no findings.
+
 ## Antigravity as a fourth agent (1.120)
 
 Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 6; existing rows, chips, sheets

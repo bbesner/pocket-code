@@ -4,7 +4,7 @@
    may read and click in that tab until it is taken back). Chrome's own prompt on that computer is the gate, so Pocket only
    asks and then shows Finish on <browser> while it waits. While a tab is in use the message box shows a strip with Take it
    back.
-   1.139.0 (Slice D): the same sheet offers Use all of Chrome and Start an agent browser (a private window on that
+   1.140.0 (Slice D): the same sheet offers Use all of Chrome and Start an agent browser (a private window on that
    computer with none of the owner's logins) when that browser's extension is 0.4.0 or later. Neither has a timer: it ends
    on Take it back, when the conversation is completed, on Pause all, or when Chrome restarts. Activity lists what the
    conversation did in Chrome and on which site (never the pages' text).
