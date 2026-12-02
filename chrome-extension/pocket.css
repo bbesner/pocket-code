@@ -113,6 +113,7 @@ a.row:hover, button.row:hover { background: var(--surface); }
 /* Lending Chrome (0.3.0 a tab, 0.4.0 all of Chrome and the agent browser): in use, asking, what can be lent */
 :is(#live, #ask, #lend) .page-line { margin-top: 4px; }
 :is(#live, #ask, #lend) .help { margin-top: 6px; }
+:is(#live, #ask, #lend) :is(h2, .help, .line-state) { overflow-wrap: anywhere; }
 :is(#live, #ask, #lend) b { color: var(--text); font-weight: 600; }
 :is(#live, #ask, #lend) .acts-row { margin-top: 12px; flex-wrap: wrap; }
 :is(#live, #ask, #lend) > .line-state { margin-top: 8px; }

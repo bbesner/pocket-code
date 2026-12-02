@@ -5,8 +5,9 @@
 //                                                                without it the pages are not connected
 //   ?page=none                                                   the active tab is not a web page (chrome://newtab)
 //   ?tasks=off                                                   Pocket refuses tasks (Tasks is off there)
-//   ?chat=open|long                                              a conversation is open in a Pocket tab ("Lox Club camera
-//                                                                outage", or a title too long for the popup)
+//   ?chat=open|long|url                                          a conversation is open in a Pocket tab ("Lox Club camera
+//                                                                outage", a title too long for the popup, or one with
+//                                                                no spaces in it)
 //   ?include=off                                                 "Include the page's text and a screenshot" unticked
 //   ?read=none                                                   the page cannot be read (no text, no screenshot)
 //   ?attach=fail                                                 Pocket no longer has the open conversation (404)
@@ -14,6 +15,8 @@
 //                                                                read (the "…" lines)
 //   ?lent=tab|chrome|agent                                       this tab, all of Chrome or an agent browser is lent to
 //                                                                "Lox Club camera outage" (with a short activity list)
+//   ?holder=other                                                what is lent belongs to another conversation
+//                                                                ("Woodfield NVR swap"), not the one open in Pocket
 //   ?ask=use|list|chrome|agent                                   Pocket is asking for this tab, the tab list, all of
 //                                                                Chrome or an agent browser
 //   ?all=on                                                      Chrome holds the all-sites permission
@@ -33,18 +36,22 @@
   const lent = params.get('lent'), asking = params.get('ask'), now = Date.now();
   const lists = params.get('lists') || params.get('site');
   const attachId = 'ta_previewpreview';
+  // ?chat=url: the conversation's name is one unbroken run, wherever it is shown.
+  const plainName = params.get('chat') === 'url' ? 'https://pocket.example.com/share/3f9c2b7e41d7a9630c1f44e8b7d0c1f445f0c2a9e41d74c1b9a632e8b7d0c1f4477aa01bc' : 'Lox Club camera outage';
+  const heldBy = params.get('holder') === 'other' ? { session: '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71', conversation: 'Woodfield NVR swap' }
+    : { session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: plainName };
   const seed = {
     ...(state ? { pocket: { base, token: 'pbt_' + 'a'.repeat(43), name: 'Office desktop' } } : {}),
     ...(params.get('include') === 'off' ? { pocketInclude: false } : {}),
     pocketListsV: 2,
     ...(lists ? { pocketNever: '*.bankofamerica.com\n*.chase.com\nbooks.zoho.com/app/billing', pocketLook: 'mail.google.com\nbooks.zoho.com' } : {}),
     ...(lent ? { pocketAttaches: { [attachId]: lent === 'tab'
-      ? { id: attachId, tabId: 2, windowId: 1, site: 'www.example.com', pattern: 'https://www.example.com/*', session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: 'Lox Club camera outage', since: now - 14 * 60_000, boot: 'preview' }
-      : { id: attachId, mode: lent, tabId: lent === 'agent' ? 41 : 2, windowId: lent === 'agent' ? 9 : 1, site: '', pattern: '<all_urls>', session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: 'Lox Club camera outage', since: now - 14 * 60_000, boot: 'preview', opened: lent === 'agent' ? [41] : [] } } } : {}),
+      ? { id: attachId, tabId: 2, windowId: 1, site: 'www.example.com', pattern: 'https://www.example.com/*', ...heldBy, since: now - 14 * 60_000, boot: 'preview' }
+      : { id: attachId, mode: lent, tabId: lent === 'agent' ? 41 : 2, windowId: lent === 'agent' ? 9 : 1, site: '', pattern: '<all_urls>', ...heldBy, since: now - 14 * 60_000, boot: 'preview', opened: lent === 'agent' ? [41] : [] } } } : {}),
   };
   const sessionSeed = {
     pocketBoot: 'preview',
-    ...(asking ? { pocketAsks: { tr_preview: { id: 'tr_preview', kind: asking, session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: 'Lox Club camera outage',
+    ...(asking ? { pocketAsks: { tr_preview: { id: 'tr_preview', kind: asking, session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: plainName,
       ...(asking === 'use' ? { tabId: 2, site: 'www.example.com', title: 'How to size a PoE switch for a 16-camera system' } : { tabId: null, site: '', title: '' }), at: now - 20_000 } } } : {}),
     ...(params.get('note') ? { pocketTabNote: { tabId: null, tone: 'err', at: now - 2000, text: params.get('note') === 'private'
       ? 'Close your other private (Incognito) windows first. Chrome keeps one private session for all of them, so an agent browser opened now would be signed in wherever they are.'
@@ -59,7 +66,8 @@
     { at: now - 60_000, did: 'read the page', site: 'books.zoho.com' },
   ];
   const chatId = '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44';
-  const chatTitle = params.get('chat') === 'long' ? 'Lox Club camera outage: P22 keeps dropping after the IDF-D switch swap on Tuesday night' : 'Lox Club camera outage';
+  const chatTitle = params.get('chat') === 'long' ? 'Lox Club camera outage: P22 keeps dropping after the IDF-D switch swap on Tuesday night'
+    : plainName;
   const pocketTab = { id: 7, windowId: 3, index: 0, lastAccessed: Date.now() - 60_000, title: 'Pocket', url: base + (params.get('chat') ? '/#/chat/' + chatId : '/#/') };
   const statuses = {
     attention: { counts: { running: 2, waiting: 2, approvals: 1, questions: 0 }, waiting: [{ title: 'Yamato quote QT-011204: confirm the camera count', path: '/#/chat/abc' }, { title: 'Oaks NVR firmware check', path: '/#/chat/def' }], tasks: { open: 12, due: 3 }, inbox: { new: 4 }, paused: false },
@@ -83,8 +91,8 @@
     if (where.startsWith('/api/bridge/tab/') && (init.method || 'GET') === 'GET') {
       if (!lent) return json(404, { error: 'Pocket is not using that tab any more.', code: 'no_tab' });
       const wide = lent !== 'tab';
-      return json(200, { ok: true, paused: state === 'paused', conversation: { session: chatId, title: 'Lox Club camera outage', path: '/#/chat/' + chatId },
-        attach: { id: attachId, mode: lent, session: chatId, deviceName: 'Office desktop', tabId: 2, site: wide ? 'books.zoho.com' : 'www.example.com', title: wide ? 'Invoices · Zoho Books' : 'How to size a PoE switch for a 16-camera system', since: now - 14 * 60_000, actions: wide ? 6 : 2, last: 'read the page' },
+      return json(200, { ok: true, paused: state === 'paused', conversation: { session: heldBy.session, title: heldBy.conversation, path: '/#/chat/' + heldBy.session },
+        attach: { id: attachId, mode: lent, session: heldBy.session, deviceName: 'Office desktop', tabId: 2, site: wide ? 'books.zoho.com' : 'www.example.com', title: wide ? 'Invoices · Zoho Books' : 'How to size a PoE switch for a 16-camera system', since: now - 14 * 60_000, actions: wide ? 6 : 2, last: 'read the page' },
         log: wide ? activity : activity.slice(2, 4).map(l => ({ ...l, site: 'www.example.com' })) });
     }
     if (where.startsWith('/api/bridge/conversation/')) {
@@ -140,7 +148,8 @@
       id: 'previewpreviewpreviewpreviewprev',
       getURL: p => p,
       getManifest: () => ({ version: '0.2.0' }),
-      sendMessage: async msg => { log('sendMessage', msg); return { ok: true }; },
+      // Answered in a later task, as Chrome does: by then the click that sent it is over (its currentTarget is null).
+      sendMessage: async msg => { log('sendMessage', msg); await new Promise(r => setTimeout(r, 0)); return { ok: true }; },
       openOptionsPage: () => log('openOptionsPage'),
       onMessage: listeners(),
     },

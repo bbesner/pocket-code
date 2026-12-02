@@ -164,9 +164,10 @@ async function showLent() {
   }));
 }
 $('#lent-all').addEventListener('click', async e => {
-  e.currentTarget.disabled = true;
+  const btn = e.currentTarget;   // null once the handler has awaited
+  btn.disabled = true;
   await chrome.runtime.sendMessage({ type: 'takeAll' }).catch(() => {});
-  e.currentTarget.disabled = false;
+  btn.disabled = false;
   showLent();
 });
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && ATTACH_KEY in changes) showLent(); });

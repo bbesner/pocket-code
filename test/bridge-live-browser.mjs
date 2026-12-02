@@ -322,6 +322,26 @@ try {
   assert.equal((await call('/chrome/state?session=' + encodeURIComponent(chat))).body.attach, null, 'ended on the server');
   await closeSheet();
 
+  console.log('Browser bridge: Take it back while the page is already reading the list again still clears the row');
+  assert.equal((await extPost(token2, '/bridge/tab/attach', { session: chat, mode: 'chrome' })).status, 200);
+  await openPage();
+  await p.waitForSelector('#s-bridge-lent [data-bridge-back]');
+  // The list's answer is held back half a second after the server gave it, so a read that began before the release is
+  // still on its way when the release is done.
+  await p.evaluate(() => {
+    const real = window.api; window.__realApi = real;
+    window.api = async (path, ...rest) => { const r = await real(path, ...rest); if (String(path).startsWith('/chrome/lent')) await new Promise(ok => setTimeout(ok, 500)); return r; };
+    const panel = document.querySelector('#s-bridge-lent').closest('[data-settings-panel]');
+    panel.hidden = true; panel.hidden = false;   // coming back to the page reads the list again
+  });
+  await sleep(120);
+  await p.click('#s-bridge-lent [data-bridge-back]');
+  await p.waitForFunction(() => /^Took back all of Chrome from /.test(document.querySelector('#s-bridge-status')?.textContent || ''));
+  assert.equal(await p.$('#s-bridge-lent [data-bridge-lent]'), null, 'the row is gone when the page says it was taken back');
+  assert.equal(await text('#s-bridge-lent-empty'), 'Nothing is lent to a conversation right now.');
+  await p.evaluate(() => { window.api = window.__realApi; delete window.__realApi; });
+  await closeSheet();
+
   console.log('Browser bridge: switched off, the page is inactive and the pairing is kept');
   await features();
   await p.click(SWITCH);

@@ -408,20 +408,20 @@ function renderLend() {
     const has = mode => W.list.some(a => a.mode === mode);
     const holds = W.list.some(a => a.session === chat.session) || T.attach?.session === chat.session;
     const rows = [];
-    // This tab: not while it is lent or stopped (that is in #live), and not under all of Chrome, which covers it.
-    if (S.tab && !T.attach && !T.moved && !has('chrome')) {
+    // This tab: not while it is lent or stopped (that is in #live), and not while this conversation has all of Chrome, which covers it.
+    if (S.tab && !T.attach && !T.moved && !W.list.some(a => a.mode === 'chrome' && a.session === chat.session)) {
       const site = hostOf(S.tab.url || ''), blocked = blockOf();
-      const go = () => chip('Lend', () => allow('use', to), { 'aria-label': `Let ${chat.title} use this tab` });
+      const go = () => chip('Lend', () => allow('use', to), { 'aria-label': `Lend this tab to ${chat.title}` });
       if (blocked === 'page') rows.push(row('lend-tab', THING.use.name, 'Not a web page, so it can’t be lent.'));
       else if (blocked === 'own') rows.push(row('lend-tab', THING.use.name, 'Pocket can’t use its own site or its sign-in page.'));
       else if (blocked === 'never') rows.push(row('lend-tab', THING.use.name, ['On your block list, which you can change in ', optionsLink('Options'), '.']));
       else if (onSiteList(S.tab.url, W.look)) rows.push(row('lend-tab', THING.use.name, `${site} only, and only to read: it is on your look-only list.`, go()));
       else rows.push(row('lend-tab', THING.use.name, `${site} only. It stops if the tab goes to another site.`, go()));
     }
-    if (!has('chrome')) rows.push(row('lend-chrome', THING.chrome.name, THING.chrome.what, chip('Lend', () => allow('chrome', to), { 'aria-label': `Let ${chat.title} use all of Chrome` })));
+    if (!has('chrome')) rows.push(row('lend-chrome', THING.chrome.name, THING.chrome.what, chip('Lend', () => allow('chrome', to), { 'aria-label': `Lend all of Chrome to ${chat.title}` })));
     if (!has('agent')) {
       rows.push(W.incognito ? row('lend-agent', THING.agent.name, THING.agent.what, chip('Start', () => allow('agent', to), { 'aria-label': `Start an agent browser for ${chat.title}` }))
-        : row('lend-agent', THING.agent.name, THING.agent.what + ' Switch on Allow in Incognito first.', chip('Set up', openChromeSettings, { 'aria-label': 'Open Chrome’s settings for Pocket for Chrome' })));
+        : row('lend-agent', THING.agent.name, THING.agent.what + ' Switch on Allow in Incognito first.', chip('Set up', openChromeSettings, { 'aria-label': 'Set up: open Chrome’s settings for Pocket for Chrome' })));
     }
     if (rows.length) {
       kids.push(el('h2', { class: 'lend-h', title: chat.title }, 'Lend to ', b(chat.title)), ...rows,

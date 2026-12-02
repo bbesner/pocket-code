@@ -29,7 +29,7 @@ const ChromeTabs = (() => {
   const WHY = { own: 'Pocket can’t use its own site', never: 'On your block list', page: 'Not a web page' };
   // All of Chrome and the agent browser: what the sheet, the strip and the toasts call them.
   const WIDE = {
-    chrome: { go: 'Use all of Chrome', then: 'Let it use all of Chrome', strip: 'Using Chrome', done: 'This conversation can use Chrome now', back: 'Took Chrome back', stop: 'Take it back' },
+    chrome: { go: 'Lend all of Chrome', then: 'Let it use all of Chrome', strip: 'Using Chrome', done: 'This conversation can use Chrome now', back: 'Took Chrome back', stop: 'Take it back' },
     agent: { go: 'Start an agent browser', then: 'Start an agent browser', strip: 'Agent browser', done: 'The agent browser is open', back: 'Closed the agent browser', stop: 'Close it' },
   };
   const ENDED = { owner: 'you took it back', completed: 'the conversation was completed', paused: 'Pocket was paused', closed: 'it was closed', moved: 'the tab went to another site',

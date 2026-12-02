@@ -9682,9 +9682,12 @@ const ONE_TAB_CANT = { tabs: 'list the other tabs', open: 'open another tab', go
 const EXT_VERSION_RE = /^\d{1,4}(\.\d{1,4}){1,3}$/;
 app.get('/api/chrome/lent', requireAuth, tabOwner, bridgeGate, async (_req, res) => {
   res.set('Cache-Control', 'private, no-store');
+  const paired = bridgeStore.list();
   let titles = new Map();
-  try { titles = new Map((await listAllSessions(200)).map(s => [s.id, String(s.title || 'Untitled').slice(0, 120)])); } catch (e) { log(`chrome lent: ${e.message}`); }
-  const devices = bridgeStore.list().map(d => {
+  if (paired.some(d => tabHub.attachesOf(d.id).length)) {
+    try { titles = new Map((await listAllSessions(200)).map(s => [s.id, String(s.title || 'Untitled').slice(0, 120)])); } catch (e) { log(`chrome lent: ${e.message}`); }
+  }
+  const devices = paired.map(d => {
     const x = tabHub.ext(d.id);
     return { id: d.id, name: d.name, reachable: tabHub.reachable(d.id), version: EXT_VERSION_RE.test(x.version) ? x.version : '', wide: x.wide, incognito: x.incognito,
       lent: tabHub.attachesOf(d.id).map(a => ({ session: a.session, conversation: titles.get(a.session) || '', mode: a.mode || 'tab', site: a.site, since: a.since, actions: a.actions })) };

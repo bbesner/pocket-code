@@ -185,7 +185,7 @@ try {
   assert.equal((await state()).devices[0].incognito, true);
   await p.click('#c-tab'); await p.waitForSelector('#tab-wide [data-wide="chrome"]');
   assert.deepEqual(await p.$$eval('#tab-wide .trusted-row', rs => rs.map(r => [r.querySelector('.job-key-name').textContent, r.querySelector('button').textContent, r.querySelector('button').getAttribute('aria-label')])),
-    [['All of Chrome', 'Lend', 'Use all of Chrome'], ['An agent browser', 'Start', 'Start an agent browser']]);
+    [['All of Chrome', 'Lend', 'Lend all of Chrome'], ['An agent browser', 'Start', 'Start an agent browser']]);
   assert.equal(await p.$eval('.tab-acts [data-act=log]', b => b.textContent), 'Activity');
   await shot('wide-picker-1440');
 

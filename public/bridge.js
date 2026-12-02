@@ -197,6 +197,7 @@ const Bridge = (() => {
     btn.disabled = true; alertLine(''); say('');
     try {
       await api('/chrome/release', { method: 'POST', body: JSON.stringify({ session }) });
+      if (loading) await loading;   // a read that began before this release would still show the row
       await load();
       if (host?.isConnected) { say(row ? `Took back ${(LENT[row.mode] || 'the tab').replace(/^A/, 'a')} from ${row.conversation || 'the conversation'}.` : 'Taken back.'); ($h('[data-bridge-back]') || $h('#s-bridge-name'))?.focus({ preventScroll: true }); }
     } catch (e) {
