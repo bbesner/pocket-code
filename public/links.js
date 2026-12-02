@@ -50,6 +50,7 @@ function openLinkPreferred(a,e){
  if(!plainClick(e))return false;
  let u;try{u=new URL(a.href,location.href);}catch{return false;}
  if(!['http:','https:'].includes(u.protocol)||u.origin!==location.origin)return false; // an outside website is the browser's
+ if(u.pathname.startsWith('/intake/'))return false; // a Vault intake page refuses to be framed (X-Frame-Options: DENY), so the link view would show it blank: it is the browser's too
  if(['/','/index.html'].includes(u.pathname) && /^#\/agents(?:\/[a-z0-9-]{1,80})?\?/.test(u.hash) && specialistsOn()){
   const args=new URLSearchParams(u.hash.slice(u.hash.indexOf('?')+1));
   if(args.get('assign')==='1'){

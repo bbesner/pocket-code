@@ -2947,6 +2947,9 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
      await page.evaluate(p=>writeLocal('pc-documents-open',p),pref);
      const left=await page.evaluate(sel=>{const a=document.querySelector(sel);const e=new MouseEvent('click',{bubbles:true,cancelable:true,button:0});return [openLinkPreferred(a,e),e.defaultPrevented,document.querySelectorAll('#panes .split-pane').length,location.hash];},outside);
      assert.deepEqual(left,[false,false,1,'#/chat/'+chat],pref+': the outside link is left to the browser');
+     // A Vault intake link is this Pocket's own address, but its page refuses to be framed, so it is the browser's as well.
+     const intake=await page.evaluate(()=>{const a=document.createElement('a');a.href='/intake/'+'a'.repeat(43);a.target='_blank';a.textContent='enter the login';document.querySelector('#msgs .m-asst').append(a);const e=new MouseEvent('click',{bubbles:true,cancelable:true,button:0});const r=[openLinkPreferred(a,e),e.defaultPrevented,document.querySelectorAll('#panes .split-pane').length,location.hash];a.remove();return r;});
+     assert.deepEqual(intake,[false,false,1,'#/chat/'+chat],pref+': the intake link is left to the browser');
     }
     await page.evaluate(()=>writeLocal('pc-documents-open','beside'));
     const ctrl=await page.evaluate(sel=>{const a=document.querySelector(sel);const e=new MouseEvent('click',{bubbles:true,cancelable:true,button:0,ctrlKey:true});return [openLinkPreferred(a,e),e.defaultPrevented,document.querySelectorAll('#panes .split-pane').length];},fileLink);
