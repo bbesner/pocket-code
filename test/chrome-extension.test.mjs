@@ -245,13 +245,17 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.4.0');
+  assert.equal(m.version, '0.4.1');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
   assert.deepEqual(m.optional_host_permissions, ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*', '<all_urls>']);
   // The owner's stop from the keyboard.
-  assert.deepEqual(m.commands, { 'take-back': { suggested_key: { default: 'Alt+Shift+P' }, description: 'Take Chrome back from Pocket' } });
+  assert.deepEqual(m.commands, { 'take-back': { suggested_key: { default: 'Alt+Shift+K' }, description: 'Take Chrome back from Pocket' } });
+  // Chrome never gives an extension a key it uses itself: 0.4.0 asked for Alt+Shift+P (new tab group on Windows and Linux)
+  // and the shortcut was never bound. Chrome's own Alt+Shift letters, from chrome/browser/ui/accelerator_table.cc (2026-12-02).
+  const key = /^Alt\+Shift\+([A-Z])$/.exec(m.commands['take-back'].suggested_key.default);
+  assert.ok(key && !'ABCDINPRTWXZ'.includes(key[1]), 'the suggested key is one Chrome does not keep for itself');
   assert.equal(m.host_permissions, undefined, 'no site is granted up front');
   assert.equal(m.chrome_url_overrides, undefined, 'no New Tab override');
   for (const size of ['16', '32', '48', '128']) assert.ok(fs.existsSync(path.join(dir, m.icons[size])), m.icons[size]);
@@ -748,7 +752,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.4.0');
+  assert.equal(m.version, '0.4.1');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));

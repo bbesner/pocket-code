@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pocket for Chrome",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Your own Pocket Code in the toolbar: what is waiting for you, Send to Pocket for the page you are on or a quick note, and a tab, all of Chrome or an agent browser you lend to a conversation.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -45,7 +45,7 @@
   "commands": {
     "take-back": {
       "suggested_key": {
-        "default": "Alt+Shift+P"
+        "default": "Alt+Shift+K"
       },
       "description": "Take Chrome back from Pocket"
     }

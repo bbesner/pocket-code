@@ -962,7 +962,7 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
     // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
     assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
-    assert.equal(MANIFEST_VERSION, '0.4.0');
+    assert.equal(MANIFEST_VERSION, '0.4.1');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');

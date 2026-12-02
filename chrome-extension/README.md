@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.4.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.4.1.
 
 It does eight things:
 
@@ -26,7 +26,7 @@ It does eight things:
 - **Lend all of Chrome (0.4.0).** Let one conversation use every tab in your ordinary windows, with your logins:
   **Lend** beside **All of Chrome** in the popup, or **Let it use all of Chrome** when Pocket asks. It can list tabs,
   switch, open new ones and go to other sites. There is no timer: it ends when you choose **Take it back** (in the
-  popup on any tab, in Options, in Pocket, or with Alt+Shift+P), when you complete the conversation or pause Pocket,
+  popup on any tab, in Options, in Pocket, or with Alt+Shift+K), when you complete the conversation or pause Pocket,
   and when Chrome restarts. The button reads **ON** on every tab meanwhile, and the popup shows the last things the
   conversation did.
 - **Agent browser (0.4.0).** **Start** beside **An agent browser** in the popup (or **Start an agent browser** when
@@ -140,7 +140,7 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | Optional host: a lent tab's site (0.3.0) | Asked for when you lend a tab (**Lend** beside **This tab**, or **Let it use this tab**) or choose **Attach a copy**, for that site only (`https://<host>/*`). Given back when the tab is taken back, closed, goes to another site, or Chrome restarts. It lets the extension read the page's visible text and click and type in it when the conversation asks. |
 | Optional host: all sites, `<all_urls>` (0.4.0) | Asked for the first time you lend all of Chrome or start an agent browser (or choose **Allow** in the **Reach all sites** row of Options). Chrome words it "Read and change all your data on all websites". **It stays once given**, also between sessions: Chrome removes every site a removed pattern covers, so giving it back would also take away the permission for your Pocket's own site. While nothing is lent the extension uses it for nothing; a command runs only inside something you started with a click, and never on the block list. Remove it in Options with **Turn off** in the **Reach all sites** row; your Pocket stays connected (**Reconnect** shows if Chrome did not give its site back), and Chrome gives all sites back without asking the next time you start either mode. |
 | Allow in Incognito (0.4.0) | A switch in Chrome's settings for the extension, not a manifest permission (Options shows it as **Use private windows**, with a button to Chrome's page). Needed only for the agent browser, which is a private window. Your own private windows are never listed or used. |
-| `commands` (0.4.0) | One keyboard shortcut, Alt+Shift+P by default: take back everything lent. Change it from the **Shortcut to take everything back** row of Options. No permission warning. |
+| `commands` (0.4.0) | One keyboard shortcut, Alt+Shift+K by default: take back everything lent. The **Shortcut to take everything back** row of Options shows the keys Chrome set, or **Not set** when Chrome kept them for something else; **Change** there picks others. No permission warning. (0.4.0 asked for Alt+Shift+P, which Chrome on Windows and Linux uses to start a tab group and never hands to an extension.) |
 | Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. It is also what lets the extension see which of your tabs are Pocket's (and which conversation one shows), so a send can open there; no other tab's address is visible to it. |
 
 It does not ask for `history`, `bookmarks` or `debugger`, nor for `tabs` or any site at install. The popup does not read text you

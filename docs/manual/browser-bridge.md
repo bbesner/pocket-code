@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.140.0
+checked: 1.140.1
 sources: bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html
 -->
 # Browser bridge
@@ -125,7 +125,7 @@ The first time, Chrome asks you to let the extension read and change your data o
 
 While it is lent, the Pocket button reads **ON** on every tab. The popup on any tab shows **Using all of Chrome** with the conversation's name, since when, how many actions, the site it is on now and the last three things it did. The message box in Pocket says **Using Chrome on <computer>** with the site it is on, and has **Activity** and **Take it back**.
 
-There is no timer. It ends when you choose **Take it back** (in the popup on any tab, on the strip in Pocket, or in either **Lent right now** list), when you complete or close the conversation (the X on its row in Attention counts; **Undo** there does not lend Chrome again), when you turn on **Pause all**, or when Chrome or Pocket restarts. **Alt+Shift+P** takes back everything lent, from any window; to change the keys, choose **Change** in the **Shortcut to take everything back** row of the extension's **Options**.
+There is no timer. It ends when you choose **Take it back** (in the popup on any tab, on the strip in Pocket, or in either **Lent right now** list), when you complete or close the conversation (the X on its row in Attention counts; **Undo** there does not lend Chrome again), when you turn on **Pause all**, or when Chrome or Pocket restarts. **Alt+Shift+K** takes back everything lent, from any window. The **Shortcut to take everything back** row of the extension's **Options** shows the keys in force; if it says **Not set** (another extension already had those keys), choose **Change** there and pick your own.
 
 What it still can't do: use your own private windows, close a tab it did not open, use Pocket's own site or anything on your block list, read what is typed in a field, or type into a password field.
 

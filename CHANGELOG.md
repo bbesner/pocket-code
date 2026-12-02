@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.140.1] — 2026-12-02 · build 258
+
+- **The shortcut that takes everything back is now Alt+Shift+K.** 1.140.0 named Alt+Shift+P. Chrome on Windows and Linux keeps that key for itself (it starts a new tab group) and never hands such a key to an extension, so the shortcut was never set and pressing it opened a tab while Chrome stayed lent. Found on the owner's Chrome in the first live test.
+- **Pocket for Chrome 0.4.1** asks for Alt+Shift+K. Reload it from `chrome-extension/` to update. The **Shortcut to take everything back** row in its Options shows the keys in force; if it says **Not set**, choose **Change** there.
+- A test now fails if the suggested key is one of Chrome's own.
+
 ## [1.140.0] — 2026-12-02 · build 258
 
 - **Lend all of Chrome to a conversation.** In the Pocket popup in Chrome, **Lend** beside **All of Chrome** gives the conversation open in Pocket every tab in your ordinary windows, with your logins. `pocket-chrome` gains `tabs`, `switch`, `open`, `go`, `back` and `close`, and the session keeps going when a page leads to another site. It closes only tabs it opened, and never uses your own private windows.

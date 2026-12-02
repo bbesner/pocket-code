@@ -254,7 +254,7 @@ The screens were rebuilt in the same release (a UI pass on 2026-12-02); what can
   minutes with a dual-side deadline). The owner's reasoning: Take it back is always one click away, and Pocket already
   knows when a conversation is finished. A session ends when:
   - the owner chooses **Take it back** (the popup on any tab, the strip in Pocket's message box, the Activity sheet,
-    **Lent right now** in Options or in Pocket's Settings, or the keyboard shortcut, Alt+Shift+P by default, which ends
+    **Lent right now** in Options or in Pocket's Settings, or the keyboard shortcut, Alt+Shift+K by default since 0.4.1 (0.4.0 asked for Alt+Shift+P, which is Chrome's own key for a new tab group and was never bound), which ends
     everything lent);
   - the conversation is closed or completed in Pocket (`POST /api/session/<id>/release` answering 200; reason
     `completed`);

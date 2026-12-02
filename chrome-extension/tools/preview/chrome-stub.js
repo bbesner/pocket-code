@@ -155,7 +155,7 @@
     },
     storage: { local: area('local', seed), session: area('session', sessionSeed), sync: area('sync', {}), onChanged },
     extension: { isAllowedIncognitoAccess: async () => params.get('inc') === 'on' || lent === 'agent' },
-    commands: { getAll: async () => [{ name: 'take-back', shortcut: 'Alt+Shift+P', description: 'Take Chrome back from Pocket' }] },
+    commands: { getAll: async () => [{ name: 'take-back', shortcut: 'Alt+Shift+K', description: 'Take Chrome back from Pocket' }] },
     tabs: {
       query: async q => (q.active ? [{ ...page }] : q.url ? [{ ...pocketTab }] : []),
       update: async (...a) => { log('tabs.update', ...a); return {}; },
