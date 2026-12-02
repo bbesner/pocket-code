@@ -269,3 +269,31 @@ messages, so a command in it was never answered and Pocket waited out its 30 sec
 | The `one_tab` refusal names what was asked ("so it can't list the other tabs") | Deliberate | Reworded in 1.140.0 after the spec was written. |
 | A worker stopped between Chrome opening the agent's private window and the worker noting it leaves the window open | Accepted | The note is the first thing written after `windows.create` answers, so the gap is one storage write; before it the worker has no id to go on, and closing private windows by guesswork could close the owner's own. The owner sees an empty private window and closes it; the next start says to. A stop any later (while Pocket is asked, while the attach is saved) is swept on the next poll. |
 | A screenshot Pocket would not keep (not an image, or the file could not be saved) no longer counts as an action | Deliberate | Changed with DIV-7: a command that answers an error is not on the owner's list as done; the audit has `tab_command_failed` with `no_shot` or `not_saved`. `test/bridge-tabs.test.mjs` pinned the old count and was updated. |
+
+## Pocket for Chrome 0.5.0: the conversation list, Attach screenshot, the right-click items (2026-12-02, 1.142.0 before release)
+
+Blind bug review in diff mode over `2c725c7..ded3cf3`: the routes `GET /api/bridge/conversations`,
+`GET /api/bridge/conversation/:id` and the engine refusal on `/api/bridge/tab/attach` and `/api/chrome/ask` in `server.mjs`,
+`noControl` in `bridge-tabs.mjs`, and in the extension `attachShot`, the right-click handlers, the conversation used last
+(`lib/pocket.js`: `findTarget`, `getTarget`, `setTarget`, `conversationTitle`). Spec by GPT-6 Sol, 94 tests by Opus from the
+spec alone (`test/bugreview-pfc050.test.mjs`), verifier Opus. 13 tests failed at the reviewed commit. Three were real faults,
+all low, fixed in the same build with tests (`test/bugreview-wide.test.mjs` `s5b`, `s4b`; the blind file's DIV-2 and DIV-6):
+a screenshot of another tab attached under this tab's name when the window left the tab and came back during the capture;
+the blocked sites and view-only sites read as empty when Chrome could not give them (now every site, `EVERY_SITE`); and the
+popup's list read from 60 rows, so about 55 pinned or running conversations could push a newer one out (now 200).
+
+Mutation pass (GPT-6 Sol, 10 single-line bugs planted one at a time): 9 caught. The miss, the conversation recorded as
+used last before control is given, is covered by `s6c` in `test/bugreview-wide.test.mjs`.
+
+| Finding | Ruling | Reason |
+|---|---|---|
+| DIV-1: Chrome cannot say whether a Pocket tab is open, and Attach screenshot goes on to make a start card | Not a fault | The query only chooses between a conversation open in a Pocket tab and the one used last. With neither known, a start card is the documented result, unsent and visible to the owner; nothing goes to a conversation the owner did not choose. |
+| DIV-3: a 413 on a screenshot attach or start card becomes an address-only success | Not a fault | Cannot happen: a picture is at most 900,000 characters (`SHOT_MAX`) and the body limit on these routes is 2 MB. The retry without text is for a page's text, as before. |
+| A conversation chosen in the popup while an earlier press is still taking its picture is the one that press attaches to | Not a fault | The conversation is read once, after the picture, so the press goes to the conversation chosen last. Both are the owner's own choices a moment apart, and the badge names where it went. |
+| DIV-4: a Pocket tab in the background that shows another conversation clears the conversation chosen in the popup | Deliberate | The manual: "Opening another conversation in a Pocket tab makes that one the conversation again." Any Pocket tab counts, focused or not. Open to the owner to change. |
+| DIV-5: a link right-clicked on a blocked page is still sent, by its address | Deliberate | Changelog 1.142.0 and the manual: the link's address is not the blocked page. Changed with this review: text selected on the blocked page is no longer used as the link's title. Open to the owner to change. |
+| A page file left in `~/pocket-uploads` when the attach fails after the file was written | Not a fault | Same as every upload: the folder is the owner's, the file is the page the owner chose to attach, and nothing refers to it. No conversation or card is left half made. |
+| `contextMenus.removeAll` rejecting leaves the menu as it was | Not a fault | The items are rebuilt at the next worker start; a stale item still goes through the same handler and its checks. |
+| A screenshot that is a string but no data URL answers "The screenshot must be a JPEG or a PNG." | Test bug | The spec's "not an image" is for a value that is not text. Both are 400 `bad_shot`. |
+| `site` sent as `host:port` is refused as not a web page, not as Pocket's own site | Test bug | A site is a bare host name, as the extension sends it. With `127.0.0.1` the answer is 403 `blocked_site` "Pocket can’t use its own site or its sign-in page." on both routes. |
+| `#49` in `test/bugreview-wide.test.mjs` pinned a list read failure as an empty list | Deliberate | Changed with this review: it now pins every site. |

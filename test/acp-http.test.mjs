@@ -217,3 +217,46 @@ test('an OpenRouter reply that fails at once is not left marked as running', asy
   meta = JSON.parse(fs.readFileSync(path.join(s.dir, 'data', 'session-meta.json'), 'utf8'))[id];
   assert.ok(!meta.acpRunning, 'not marked as running, so a restart keeps the error: ' + JSON.stringify(meta));
 });
+
+// 1.142 (Pocket for Chrome 0.5.0): an OpenRouter conversation has no pocket-chrome. A connected browser is told so with
+// the conversation, a page can still be attached to it, and nothing that starts control is accepted for it.
+test('an OpenRouter conversation can have a page attached and is never given control of Chrome', async t => {
+  const s = await server(t, 18808);
+  const EXT = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+  const id = (await s.call('/new', { provider: 'acp', cwd: repo, text: 'do the thing', approvalMode: 'full' })).body.id;
+  assert.match(id, /^acp:/);
+  for (let i = 0; i < 200; i++) { const b = (await s.call('/session/' + encodeURIComponent(id))).body; if (b && !b.active) break; await sleep(50); }
+  assert.equal((await s.call('/settings', { bridge: true })).status, 200);
+  const paired = (await s.call('/bridge/devices', { name: 'Office desktop' })).body;
+  assert.ok(paired?.token);
+  const ext = async (p, body) => { const r = await fetch(`http://127.0.0.1:${s.port}/api${p}`, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + paired.token, origin: EXT, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch { } return { status: r.status, body: j }; };
+  const WHY = 'OpenRouter conversations can\'t control Chrome.';
+
+  let one; for (let i = 0; i < 100; i++) { one = await ext('/bridge/conversation/' + encodeURIComponent(id)); if (one.status === 200) break; await sleep(100); }
+  assert.equal(one.status, 200, JSON.stringify(one.body));
+  assert.deepEqual(Object.keys(one.body).sort(), ['noControl', 'ok', 'session', 'title']);
+  assert.equal(one.body.noControl, WHY);
+  const row = (await ext('/bridge/conversations')).body.conversations.find(c => c.session === id);
+  assert.deepEqual(Object.keys(row).sort(), ['noControl', 'running', 'session', 'title']);
+  assert.equal(row.noControl, WHY);
+
+  // Nothing that starts control: from the extension's popup (one tab, all of Chrome, an agent browser)...
+  for (const body of [{ session: id, tabId: 5, site: 'example.com', title: 'T' }, { session: id, mode: 'chrome', tabId: 5, site: 'example.com' }, { session: id, mode: 'agent' }]) {
+    const r = await ext('/bridge/tab/attach', body);
+    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'engine_unsupported', WHY + ' You can still attach a page to it.'], JSON.stringify(body));
+  }
+  // ...or from Pocket's own globe button (the browser has to be reachable for the ask to get that far).
+  assert.equal((await ext('/bridge/poll?wait=0&v=0.5.0')).status, 200);
+  for (const kind of ['use', 'chrome', 'agent']) {
+    const r = await s.call('/chrome/ask', { session: id, device: paired.device.id, kind, tabId: 5, site: 'example.com', title: 'T' });
+    assert.deepEqual([r.status, r.body.code], [409, 'engine_unsupported'], kind + ': ' + JSON.stringify(r.body));
+  }
+  assert.deepEqual((await s.call('/chrome/state?session=' + encodeURIComponent(id))).body.attach ?? null, null, 'nothing is under control');
+
+  // A page still goes into its message box.
+  const sent = await ext('/bridge/attach', { session: id, page: { title: 'A page', url: 'https://example.com/a', text: 'words on the page' } });
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  // And Pocket asking for a copy of a tab is still allowed for it.
+  const copy = await s.call('/chrome/ask', { session: id, device: paired.device.id, kind: 'copy', tabId: 5, site: 'example.com', title: 'T' });
+  assert.equal(copy.status, 200, JSON.stringify(copy.body));
+});

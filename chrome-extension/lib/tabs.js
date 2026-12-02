@@ -70,6 +70,9 @@ export function parseSites(text) {
   return { rules: [...new Set(rules)], bad };
 }
 
+// A list Chrome could not give us counts as every site: nothing is read, attached or clicked on the strength of a list
+// that was not read. parseSites never yields this rule.
+export const EVERY_SITE = '*';
 // Is the page at `url` on the list? Host and path compare in lower case, so a rule never matches less than it reads.
 export function onSiteList(url, rules) {
   let u;
@@ -77,6 +80,7 @@ export function onSiteList(url, rules) {
   if (!/^https?:$/.test(u.protocol)) return false;
   const h = u.hostname.toLowerCase(), p = u.pathname.toLowerCase();
   return (rules || []).some(rule => {
+    if (rule === EVERY_SITE) return true;
     const body = rule.startsWith('*.') ? rule.slice(2) : rule, cut = body.indexOf('/');
     const host = cut < 0 ? body : body.slice(0, cut), path = cut < 0 ? '' : body.slice(cut);
     // A name covers its subdomains, at a dot only: "bank.com" is online.bank.com and never notbank.com.
@@ -114,11 +118,11 @@ export function blockedFor(url, { pocketBase = '', never = [], own = [], wide = 
 
 // The words the popup and the picker use for a block.
 export const BLOCK_WORDS = {
-  page: 'Only web pages can be lent to Pocket.',
+  page: 'Pocket can only control web pages.',
   own: 'Pocket can’t use its own site or its sign-in page, so no conversation can click Allow on its own approval card.',
-  never: 'This page is on your block list, which you can change in Options.',
+  never: 'This page is one of your blocked sites, which you can change in Options.',
 };
-export const LOOK_WORDS = 'This page is on your look-only list: Pocket can read it, and can’t click or type in it.';
+export const LOOK_WORDS = 'This page is one of your view-only sites: Pocket can read it, and can’t click or type in it.';
 export const INCOGNITO_WORDS = 'The agent browser is a private window, and Chrome has not let Pocket for Chrome use those yet. Turn on Allow in Incognito for it in Chrome’s extension settings, then try again.';
 export const PRIVATE_OPEN_WORDS = 'Close your other private (Incognito) windows first. Chrome keeps one private session for all of them, so an agent browser opened now would be signed in wherever they are.';
 export const isWide = a => Boolean(a) && (a.mode === 'chrome' || a.mode === 'agent');
@@ -167,7 +171,9 @@ export function carryLists() {
 }
 async function listOf(key) {
   await carryLists();
-  return parseSites((await chrome.storage.local.get(key).catch(() => ({})))[key] || '').rules;
+  let v;
+  try { v = await chrome.storage.local.get(key); } catch { return [EVERY_SITE]; }
+  return parseSites(v[key] || '').rules;
 }
 export const getNever = () => listOf(NEVER_KEY);
 export const getLook = () => listOf(LOOK_KEY);

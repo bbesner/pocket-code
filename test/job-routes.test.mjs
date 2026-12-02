@@ -28,7 +28,10 @@ async function boot(t, port, { dir = null, env = {}, before = null } = {}) {
   dir = dir || tmpDir();
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data');
   for (const d of [home, cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  // The server is stopped before its folder is removed. Removed first, a write from the live server could fail the
+  // removal (ENOTEMPTY), the hook that stops the server then never ran, and the file could not exit.
+  let stop = async () => { };
+  t.after(async () => { try { await stop(); killStrays(data); } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } });
   before?.({ dir, home, data });
   const secret = 'jobroutes-' + port, exp = Date.now() + 3600_000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
@@ -41,8 +44,7 @@ async function boot(t, port, { dir = null, env = {}, before = null } = {}) {
   } });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));
-  const stop = async () => { try { child.kill('SIGKILL'); } catch { } await exited; };
-  t.after(async () => { await stop(); killStrays(data); });
+  stop = async () => { try { child.kill('SIGKILL'); } catch { } await exited; };
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 300) throw new Error('server did not start: ' + logs); await sleep(30); }
   const seen = []; // every response body after a key was created, to check the key never comes back
   const raw = async (method, p, body, headers = {}) => {

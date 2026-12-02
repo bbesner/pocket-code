@@ -12,6 +12,8 @@ import { createHmac } from 'node:crypto';
 import { freePort } from './free-port.mjs';
 import { killStrays } from './stray-runners.mjs';
 import { TabHub, TABS, cleanSite, blockedSite, readCommand, commandWords, readAddress, wideVersion, attachView, LOG_MAX, PAST_MAX, PAST_MS, ATTACH_ID_RE, REQUEST_ID_RE } from '../bridge-tabs.mjs';
+import { noControl, CHROME_ENGINES } from '../bridge-tabs.mjs';
+import { engineForSessionId, ENGINES, ENGINE_IDS } from '../engines.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -475,7 +477,7 @@ test('routes: pocket-chrome works only in a reply the owner started, in the lent
   let r = await chrome(s, ['read'], 'f'.repeat(32));
   assert.equal(r.code, 1); assert.match(r.err, /not running in one/);
   r = await chrome(s, ['status'], runner);
-  assert.equal(r.code, 3, r.err); assert.match(r.err, /No Chrome tab is lent/);
+  assert.equal(r.code, 3, r.err); assert.match(r.err, /This conversation has no control of Chrome/);
 
   // The popup's offer lends tab 11 on docs.example.com.
   r = await s.ext(token, '/bridge/tab/attach', { session: id, tabId: 11, site: 'docs.example.com', title: 'Setup guide' });
@@ -553,6 +555,54 @@ test('routes: pocket-chrome works only in a reply the owner started, in the lent
   assert.equal((await again.owner('/chrome/state?session=' + encodeURIComponent(id))).body.attach, null);
 });
 
+// 1.142 (found in a live test): a new agent browser says how to open a tab; long addresses in `tabs` lose their query
+// and fragment, and are cut to 100 characters (--json keeps them whole); an empty list has no "* is the tab in use" footer.
+test('routes: pocket-chrome with an agent browser: no tab yet says to open one; tabs shortens long addresses; an empty list has no footer', { timeout: 120_000 }, async t => {
+  const { s, token, b } = await ready(t);
+  const id = await s.start('agent browser __HANG__');
+  await s.running(id);
+  const runner = await s.tokenFor(id);
+  assert.equal((await s.ext(token, '/bridge/poll?wait=0&v=0.4.0&inc=1')).status, 200);
+  // The agent browser opens on its new tab page: a tab, but no web site in use yet.
+  assert.equal((await s.ext(token, '/bridge/tab/attach', { session: id, mode: 'agent', tabId: 40 })).status, 200);
+  let r = await chrome(s, ['status'], runner);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^Under your control: an agent browser \(a private window with none of the owner’s logins\), on Office desktop, since /m);
+  assert.match(r.out, /^The agent browser has no tab yet\. Open one with: pocket-chrome open <address>$/m);
+  assert.doesNotMatch(r.out, /No tab is in use/);
+
+  const tracked = 'https://shop.example.com/products/camera-xnv-8082r?utm_source=newsletter&utm_medium=email&utm_campaign=december-sale&fbclid=abc123def456#reviews';
+  const deep = 'https://docs.example.com/' + 'chapter/'.repeat(14) + 'end?x=1';
+  const short = 'https://a.example.com/x?q=1#top';
+  const tabs = [{ tabId: 41, window: 1, title: 'Camera', site: 'shop.example.com', url: tracked, current: true, active: true, opened: true },
+    { tabId: 42, window: 1, title: 'Docs', site: 'docs.example.com', url: deep, opened: true },
+    { tabId: 43, window: 1, title: 'Short', site: 'a.example.com', url: short, opened: true }];
+  let cli = chrome(s, ['tabs'], runner);
+  await b.next('do', { tabs, hidden: 0 });
+  r = await cli;
+  assert.equal(r.code, 0, r.err);
+  const lines = r.out.split('\n');
+  assert.ok(lines.includes(' '.repeat(14) + 'https://shop.example.com/products/camera-xnv-8082r · showing · opened by Pocket · window 1'), r.out);
+  const cut = ('https://docs.example.com/' + 'chapter/'.repeat(14)).slice(0, 99) + '…';
+  assert.equal(cut.length, 100);
+  assert.ok(lines.includes(' '.repeat(14) + cut + ' · opened by Pocket · window 1'), r.out);
+  assert.ok(lines.includes(' '.repeat(14) + short + ' · opened by Pocket · window 1'), 'a short address is kept whole: ' + r.out);
+  assert.doesNotMatch(r.out, /utm_source|fbclid/);
+  assert.match(r.out, /^\* is the tab in use\. Switch with: pocket-chrome switch <number>$/m);
+
+  cli = chrome(s, ['tabs', '--json'], runner);
+  await b.next('do', { tabs, hidden: 0 });
+  r = await cli;
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(JSON.parse(r.out).tabs.map(x => x.url), [tracked, deep, short], '--json keeps every address whole');
+
+  cli = chrome(s, ['tabs'], runner);
+  await b.next('do', { tabs: [], hidden: 0 });
+  r = await cli;
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, 'No tabs are open in what you control.\n');
+});
+
 test('routes: removing the browser or turning the bridge off ends its tabs; a stopped reply can\'t use one', { timeout: 90_000 }, async t => {
   const { s, token, device, b } = await ready(t);
   const id = await s.start('quick');
@@ -591,7 +641,7 @@ test('routes: replies the owner didn\'t start can\'t use a lent tab: a job\'s an
   assert.equal((await s.ext(token, '/bridge/tab/attach', { session: jobConv, tabId: 21, site: 'bank.example.com' })).status, 200);
   let r = await chrome(s, ['read', '--json'], await s.tokenFor(jobConv));
   assert.equal(r.code, 1);
-  assert.match(r.err, /Only a reply the owner started can use a Chrome tab\. This reply was started by job disk-check\./);
+  assert.match(r.err, /Only a reply the owner started can control Chrome\. This reply was started by job disk-check\./);
   // A queued message behind the owner's reply.
   const q = await s.start('queue host __SLOW__');
   await s.running(q);
@@ -603,4 +653,21 @@ test('routes: replies the owner didn\'t start can\'t use a lent tab: a job\'s an
   // Nothing reached the browser; the refusals are in the audit.
   assert.deepEqual((await b.poll(0)).msgs.filter(m => m.type === 'do'), []);
   assert.equal(s.audit().filter(a => a.event === 'tab_refused' && a.reason === 'not_owner_reply').length, 2);
+});
+
+// 1.142: which conversations can be given control of Chrome.
+test('noControl: Claude and Codex conversations can control Chrome; every other engine says why it can\'t', () => {
+  const why = id => noControl(id, engineForSessionId, e => ENGINES[e]?.label);
+  assert.deepEqual(CHROME_ENGINES, ['claude', 'codex']);
+  assert.equal(why('3f9a1d6e-8c24-4b70-95d2-c6e1a7b40f88'), '');
+  assert.equal(why('cx:019a2b3c-0000-7000-8000-000000000001'), '');
+  assert.equal(why('acp:ses_abc123'), 'OpenRouter conversations can\'t control Chrome.');
+  assert.equal(why('agy:abc123'), 'Antigravity conversations can\'t control Chrome.');
+  // Every engine Pocket knows is either one that can, or one that is named: a new engine is refused until it is added here.
+  for (const e of ENGINE_IDS) {
+    const id = (ENGINES[e].idPrefix || '') + 'aaaaaaaa';
+    assert.equal(why(id) === '', CHROME_ENGINES.includes(e), e);
+    if (!CHROME_ENGINES.includes(e)) assert.equal(why(id), ENGINES[e].label + ' conversations can\'t control Chrome.');
+  }
+  assert.equal(noControl('zz:1', () => 'later', () => undefined), 'These conversations can\'t control Chrome.');
 });

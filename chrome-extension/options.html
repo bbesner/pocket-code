@@ -9,7 +9,7 @@
 <body class="options">
 <main class="page">
   <header><img src="icons/48.png" alt=""><h1>Pocket for Chrome</h1></header>
-  <p class="lead">Your own Pocket Code in the toolbar: what is waiting for you, the page you are on sent to it, and Chrome lent to a conversation when you say so. This browser talks to the address you enter, and nowhere else.</p>
+  <p class="lead">Your own Pocket Code in the toolbar: what is waiting for you, the page you are on attached to a conversation, and control of Chrome given to a conversation when you say so. This browser talks to the address you enter, and nowhere else.</p>
 
   <section class="panel" aria-labelledby="pair-h">
     <h2 id="pair-h">Pocket Code</h2>
@@ -24,7 +24,7 @@
         </label>
       </div>
       <div class="acts"><button class="primary" type="submit" id="pocket-connect">Connect</button></div>
-      <p class="help">In Pocket Code, open Settings → Features → Browser bridge, choose Pair a browser, and paste the address and the token it shows here. The token is shown once. Chrome will ask to let this extension reach that one site.</p>
+      <p class="help">In Pocket Code, open Settings → Features → Connected browsers, choose Connect a browser, and paste the address and the token it shows here. The token is shown once. Chrome will ask to let this extension reach that one site.</p>
     </form>
     <div class="acts" id="pocket-on" hidden>
       <button class="chip" type="button" id="pocket-test">Check the connection</button>
@@ -33,22 +33,22 @@
   </section>
 
   <section class="panel" aria-labelledby="lent-h">
-    <h2 id="lent-h">Lent right now</h2>
-    <p id="lent-none">Nothing. A conversation uses Chrome only after you lend it something from the Pocket button, and only until you take it back, complete the conversation, pause Pocket or quit Chrome. There is no timer.</p>
+    <h2 id="lent-h">Under Pocket’s control now</h2>
+    <p id="lent-none">Pocket controls nothing in this browser right now. A conversation controls Chrome only after you give it control from the Pocket button, and only until you take back control, complete the conversation, pause Pocket or quit Chrome. There is no timer.</p>
     <ul class="set" id="lent-list" aria-labelledby="lent-h" hidden></ul>
-    <div class="acts" id="lent-acts" hidden><button class="chip danger" type="button" id="lent-all">Take everything back</button></div>
+    <div class="acts" id="lent-acts" hidden><button class="chip danger" type="button" id="lent-all">Take back everything</button></div>
   </section>
 
   <section class="panel" aria-labelledby="may-h">
     <h2 id="may-h">What Chrome lets Pocket do</h2>
-    <p>None of these lends anything. They are what the extension is able to do once you lend a tab, all of Chrome or an agent browser from the Pocket button.</p>
+    <p>None of these gives Pocket control of anything. They are what the extension is able to do once you give a conversation control of a tab, all of Chrome or an agent browser from the Pocket button.</p>
     <ul class="set" aria-labelledby="may-h">
       <li>
         <span class="what"><span class="t" id="tabs-h">List my open tabs</span><span class="d">Lets you pick a tab from Pocket instead of from the toolbar. Chrome calls this “Read your browsing history.” Pocket sees titles and sites only while its list is open, and keeps none of them.</span></span>
         <span class="ctl"><span class="now" id="tabs-now"></span><button class="chip" type="button" id="tabs-allow" aria-describedby="tabs-h" hidden>Allow</button><button class="chip" type="button" id="tabs-off" aria-describedby="tabs-h" hidden>Turn off</button></span>
       </li>
       <li>
-        <span class="what"><span class="t" id="wide-h">Reach all sites</span><span class="d">For all of Chrome and the agent browser. Used only inside something you lent with a click, and never on your block list. A single lent tab needs only its own site. Turning it off ends anything lent.</span></span>
+        <span class="what"><span class="t" id="wide-h">Reach all sites</span><span class="d">For all of Chrome and the agent browser. Used only inside something you gave control of with a click, and never on your blocked sites. Control of a single tab needs only its own site. Turning it off takes back control of everything.</span></span>
         <span class="ctl"><span class="now" id="wide-now"></span><button class="chip" type="button" id="wide-allow" aria-describedby="wide-h" hidden>Allow</button><button class="chip" type="button" id="wide-off" aria-describedby="wide-h" hidden>Turn off</button><button class="primary" type="button" id="wide-reconnect" hidden>Reconnect</button></span>
       </li>
       <li>
@@ -56,8 +56,12 @@
         <span class="ctl"><span class="now" id="incognito-now"></span><button class="chip" type="button" id="incognito-open" aria-describedby="incognito-h">Chrome’s settings</button></span>
       </li>
       <li>
-        <span class="what"><span class="t" id="shortcut-h">Shortcut to take everything back</span><span class="d">Works from any window, whatever is lent.</span></span>
+        <span class="what"><span class="t" id="shortcut-h">Shortcut to take back control</span><span class="d">Works from any window, and takes back everything Pocket controls.</span></span>
         <span class="ctl"><span class="now" id="shortcut-now"></span><button class="chip" type="button" id="shortcut-open" aria-describedby="shortcut-h">Change</button></span>
+      </li>
+      <li>
+        <span class="what"><span class="t" id="shot-h">Shortcut to attach a screenshot</span><span class="d">A picture of the tab you are on goes into the message box of the conversation you used last, unsent. The same as Attach screenshot on the right-click menu.</span></span>
+        <span class="ctl"><span class="now" id="shot-now"></span><button class="chip" type="button" id="shot-open" aria-describedby="shot-h">Change</button></span>
       </li>
     </ul>
     <p class="line-state" id="may-state" role="status"></p>
@@ -66,11 +70,11 @@
   <section class="panel" aria-labelledby="limits-h">
     <h2 id="limits-h">Sites with limits</h2>
     <p>One per line. <code>bank.com</code> is that site and its subdomains, such as <code>online.bank.com</code>. <code>example.com/billing</code> is that page and everything under it.</p>
-    <h3 id="never-h">Block list</h3>
-    <p class="help">Never read, clicked in or copied, even with all of Chrome and even if you ask it to. Pocket’s own site and its sign-in page are always blocked.</p>
+    <h3 id="never-h">Blocked sites</h3>
+    <p class="help">Never read, clicked in or attached, even with all of Chrome and even if you ask it to. Pocket’s own site and its sign-in page are always blocked.</p>
     <textarea id="never" rows="5" aria-labelledby="never-h" spellcheck="false" placeholder="chase.com&#10;bankofamerica.com&#10;example.com/billing"></textarea>
     <div class="acts"><button class="chip" type="button" id="never-save">Save</button><span class="line-state" id="never-state" role="status"></span></div>
-    <h3 id="look-h">Look, don’t touch</h3>
+    <h3 id="look-h">View-only sites</h3>
     <p class="help">Read, but never clicked or typed in.</p>
     <textarea id="look" rows="4" aria-labelledby="look-h" spellcheck="false" placeholder="mail.google.com&#10;books.zoho.com/app"></textarea>
     <div class="acts"><button class="chip" type="button" id="look-save">Save</button><span class="line-state" id="look-state" role="status"></span></div>
@@ -80,10 +84,11 @@
     <h2 id="privacy-h">What it keeps and sends</h2>
     <ul>
       <li>The address and this browser's token stay in this computer's extension storage. They are never synced to your Google account.</li>
-      <li>It reads Pocket's status about once a minute while paired, to draw the toolbar badge.</li>
-      <li>A page's title and address, and text you selected, go to Pocket only when you choose Send or Send to Pocket.</li>
-      <li>A tab you lend to a conversation: Pocket reads its visible text and clicks or types in it when the conversation asks, until you take it back. It never reads what is typed in a field, and never types into a password field.</li>
-      <li>All of Chrome, or an agent browser, lent to a conversation: the same, in any tab it is allowed to use. Pocket keeps a list of what it did and on which site, never the pages’ text.</li>
+      <li>It reads Pocket's status about once a minute while connected, to draw the toolbar badge.</li>
+      <li>A page's title and address, its text and a screenshot, and text you selected, go to Pocket only when you choose Attach, or Pocket on the right-click menu, or press the screenshot shortcut.</li>
+      <li>The list of conversations to choose from is the titles of your newest few, read from Pocket when the Pocket button's list opens. They are not kept.</li>
+      <li>A tab you give a conversation control of: Pocket reads its visible text and clicks or types in it when the conversation asks, until you take back control. It never reads what is typed in a field, and never types into a password field.</li>
+      <li>All of Chrome, or an agent browser, under a conversation’s control: the same, in any tab it is allowed to use. Pocket keeps a list of what it did and on which site, never the pages’ text.</li>
       <li>No other server, no analytics, no code loaded from the web.</li>
     </ul>
   </section>

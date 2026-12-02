@@ -52,8 +52,8 @@ export function badgeFor(result, { flash = null, now = Date.now() } = {}) {
 // The flash a right-click send leaves (and a popup send whose page did not all go: the popup closes as Pocket comes
 // forward, so the badge is where that is said). res.missed: what of the page did not go (capture.js).
 export function sendFlash(res, kind, now = Date.now()) {
-  if (!res.ok) return { text: '!', title: `Not sent to Pocket: ${res.message}`, tone: 'problem', until: now + FLASH_MS };
-  const done = { task: 'Added to your Pocket tasks', attach: 'Added to your open conversation in Pocket' }[kind] || 'Start card opened in Pocket';
+  if (!res.ok) return { text: '!', title: `${kind === 'attach' ? 'Not attached' : 'Not added to Pocket'}: ${res.message}`, tone: 'problem', until: now + FLASH_MS };
+  const done = { task: 'Added to your Pocket tasks', attach: `Attached to ${res.data?.title || 'your conversation'} in Pocket` }[kind] || 'Start card opened in Pocket';
   const note = missedNote(res.missed);
   return { text: '✓', title: note ? `${done}. ${note}` : done, tone: 'ok', until: now + FLASH_MS };
 }

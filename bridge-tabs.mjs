@@ -119,6 +119,14 @@ export function commandWords(action, args = {}) {
 
 // ---- the hub ----
 
+// Engines whose agents can run pocket-chrome (server.mjs chromeCaller). A conversation on another engine can have a page
+// attached, and is never given control: '' when it can, else the words for why.
+export const CHROME_ENGINES = ['claude', 'codex'];
+export function noControl(session, engineOf, labelOf) {
+  const engine = engineOf(session);
+  return CHROME_ENGINES.includes(engine) ? '' : `${labelOf(engine) || 'These'} conversations can't control Chrome.`;
+}
+
 export class TabHub {
   constructor({ now = () => Date.now(), limits = TABS } = {}) {
     this.now = now;
@@ -208,7 +216,7 @@ export class TabHub {
   // whole-Chrome session and one agent browser per browser). They end with reason 'replaced'; the answer lists them so
   // the caller can tell the browser and the audit. A wide attach may start with no tab in use (tabId null, site '').
   addAttach({ session, device, deviceName = '', mode = 'tab', tabId, site, title }) {
-    if (!MODES.includes(mode)) throw fail('Lend one tab, all of Chrome, or an agent browser.', 400, 'bad_mode');
+    if (!MODES.includes(mode)) throw fail('Give control of one tab, all of Chrome, or an agent browser.', 400, 'bad_mode');
     const wide = mode !== 'tab';
     const s = cleanSite(site);
     if (wide) {
@@ -216,7 +224,7 @@ export class TabHub {
       if (mode === 'agent' && !isTabId(tabId)) throw fail('The agent browser did not open.', 400, 'bad_tab');
     } else {
       if (!isTabId(tabId)) throw fail('That is not a Chrome tab.', 400, 'bad_tab');
-      if (!s) throw fail('Only a web page (http or https) can be lent to Pocket.', 400, 'bad_site');
+      if (!s) throw fail('Only a web page (http or https) can be put under Pocket’s control.', 400, 'bad_site');
     }
     const ended = [];
     for (const a of [...this.attaches.values()]) {
@@ -291,7 +299,7 @@ export class TabHub {
 
   // An ask from the owner in Pocket. An earlier open ask of the same conversation is cancelled. The browser is told at once.
   addRequest({ session, conversation = '', device, deviceName = '', kind, tabId = null, site = '', title = '' }) {
-    if (!KINDS.includes(kind)) throw fail('Ask for a tab to use, a copy of a tab, or the tab list.', 400, 'bad_kind');
+    if (!KINDS.includes(kind)) throw fail('Ask to control a tab, to attach a page, or for the tab list.', 400, 'bad_kind');
     const oneTab = kind === 'use' || kind === 'copy'; // the others name no tab: the tab list, all of Chrome, an agent browser
     if (oneTab && !isTabId(tabId)) throw fail('Choose a tab first.', 400, 'bad_tab');
     for (const r of this.requests.values()) if (r.session === session && isOpen(r)) this.endRequest(r.id, 'cancelled');

@@ -225,7 +225,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (p === '/api/bridge/tab/release') { const r = w.hub.release(body?.attachId, H.RELEASE_REASONS.includes(body?.reason) ? body.reason : 'owner'); return jsonRes(200, { ok: true, released: !!r }); }
     let m;
     if ((m = /^\/api\/bridge\/tab\/(ta_[0-9a-f]{12})$/.exec(p))) {
-      const a = w.hub.attach(m[1]); if (!a || a.device !== DEV) return jsonRes(404, { error: 'Pocket is not using that tab any more.', code: 'no_tab' });
+      const a = w.hub.attach(m[1]); if (!a || a.device !== DEV) return jsonRes(404, { error: 'Pocket no longer controls that tab.', code: 'no_tab' });
       return jsonRes(200, { ok: true, attach: H.attachView(a), conversation: { id: a.session, title: 'Conv ' + a.session }, paused: w.paused, log: a.log.slice(-8) });
     }
     if ((m = /^\/api\/bridge\/request\/(tr_[0-9a-f]{12})\/allow$/.exec(p))) {
@@ -238,6 +238,7 @@ globalThis.fetch = async (url, init = {}) => {
     }
     if ((m = /^\/api\/bridge\/request\/(tr_[0-9a-f]{12})$/.exec(p))) { const r = w.hub.markRequest(m[1], DEV, body?.state); return r ? jsonRes(200, { ok: true, request: H.requestView(r) }) : jsonRes(404, { error: 'That ask is no longer open.', code: 'no_request' }); }
     if (p === '/api/bridge/status' || p === '/api/health' || p === '/api/bridge/hello') return jsonRes(200, { ok: true, on: true, paused: w.paused });
+    if (w.extra) { const r = await w.extra(rec); if (r) return r; } // routes one group of tests stands in for
   } catch (e) { return err(e); }
   w.missing.add('fetch ' + p);
   return jsonRes(404, { error: 'not found' });
@@ -541,10 +542,10 @@ describe('hub contracts (#1-36)', () => {
   });
   test('#17-#21 attaches: add, replace, look up, release', async () => {
     let ms = 5000; const h = new H.TabHub({ now: () => ms });
-    throwsWith(() => h.addAttach({ session: 's', device: 'd', mode: 'x', tabId: 1, site: 'a.com' }), 400, 'bad_mode', 'Lend one tab, all of Chrome, or an agent browser.');
+    throwsWith(() => h.addAttach({ session: 's', device: 'd', mode: 'x', tabId: 1, site: 'a.com' }), 400, 'bad_mode', 'Give control of one tab, all of Chrome, or an agent browser.');
     throwsWith(() => h.addAttach({ session: 's', device: 'd', tabId: -1, site: 'a.com' }), 400, 'bad_tab', 'That is not a Chrome tab.');
     throwsWith(() => h.addAttach({ session: 's', device: 'd', mode: 'agent', tabId: null }), 400, 'bad_tab', 'The agent browser did not open.');
-    throwsWith(() => h.addAttach({ session: 's', device: 'd', tabId: 1, site: 'bad site' }), 400, 'bad_site', 'Only a web page (http or https) can be lent to Pocket.');
+    throwsWith(() => h.addAttach({ session: 's', device: 'd', tabId: 1, site: 'bad site' }), 400, 'bad_site', 'Only a web page (http or https) can be put under Pocket’s control.');
     const { attach: a, ended: e0 } = h.addAttach({ session: 's1', device: 'd', deviceName: 'D', tabId: 1, site: 'A.com', title: 'T\n1' });
     assert.deepEqual(e0, []);
     assert.match(a.id, H.ATTACH_ID_RE);
@@ -608,7 +609,7 @@ describe('hub contracts (#1-36)', () => {
   });
   test('#28-#33 requests: add, sweep, mark, end', async () => {
     let ms = 10_000; const h = new H.TabHub({ now: () => ms });
-    throwsWith(() => h.addRequest({ session: 's', device: 'd', kind: 'steal' }), 400, 'bad_kind', 'Ask for a tab to use, a copy of a tab, or the tab list.');
+    throwsWith(() => h.addRequest({ session: 's', device: 'd', kind: 'steal' }), 400, 'bad_kind', 'Ask to control a tab, to attach a page, or for the tab list.');
     throwsWith(() => h.addRequest({ session: 's', device: 'd', kind: 'use' }), 400, 'bad_tab', 'Choose a tab first.');
     throwsWith(() => h.addRequest({ session: 's', device: 'd', kind: 'copy', tabId: -4 }), 400, 'bad_tab', 'Choose a tab first.');
     const r1 = h.addRequest({ session: 's', conversation: 'C', device: 'd', kind: 'list' });
@@ -679,8 +680,8 @@ describe('extension rule contracts (#37-50)', () => {
     assert.deepEqual([T.ATTACH_KEY, T.NEVER_KEY, T.LOOK_KEY, T.LISTS_KEY, T.ASKS_KEY, T.MOVED_KEY, T.ALLOWING_KEY, T.TAB_NOTE_KEY, T.GRANTS_KEY, T.BOOT_KEY, T.ALL],
       ['pocketAttaches', 'pocketNever', 'pocketLook', 'pocketListsV', 'pocketAsks', 'pocketMoved', 'pocketAllowing', 'pocketTabNote', 'pocketGrants', 'pocketBoot', '<all_urls>']);
     assert.equal(T.READ_MAX, 60000); assert.equal(T.CONTROLS_MAX, 400);
-    assert.equal(T.LOOK_WORDS, 'This page is on your look-only list: Pocket can read it, and can’t click or type in it.');
-    assert.equal(T.BLOCK_WORDS.never, 'This page is on your block list, which you can change in Options.');
+    assert.equal(T.LOOK_WORDS, 'This page is one of your view-only sites: Pocket can read it, and can’t click or type in it.');
+    assert.equal(T.BLOCK_WORDS.never, 'This page is one of your blocked sites, which you can change in Options.');
     assert.equal(T.BLOCK_WORDS.own, 'Pocket can’t use its own site or its sign-in page, so no conversation can click Allow on its own approval card.');
   });
   test('#37 hostOf / #38 sitePattern', async () => {
@@ -793,13 +794,17 @@ describe('extension rule contracts (#37-50)', () => {
     assert.deepEqual(await T.getLook(), ['look.com/a/b']);
     const n = w.calls.length; await T.carryLists(); assert.equal(w.calls.filter((c, i) => i >= n && c[0] === 'local.set').length, 0, 'cached after success');
   });
-  test('#48 new empty install writes version 2; #49 read failure yields empty list', async () => {
+  // #49 changed on purpose (bug review 2026-12-02, R3): a list that cannot be read is every site, never an empty list.
+  test('#48 new empty install writes version 2; #49 read failure yields every site, never an empty list', async () => {
     const w = storeWorld({}); const T = await freshTabs(w);
     await T.carryLists(); assert.equal(w.local.pocketListsV, 2);
     w.local.pocketNever = 'a.com';
     w.faults['local.get'] = () => true;
-    assert.deepEqual(await T.getNever(), []);
-    assert.deepEqual(await T.getLook(), []);
+    assert.deepEqual(await T.getNever(), ['*']);
+    assert.deepEqual(await T.getLook(), ['*']);
+    assert.equal(T.blockedFor('https://not-on-the-list.test/', { never: await T.getNever() }), 'never');
+    delete w.faults['local.get'];
+    assert.deepEqual(await T.getNever(), ['a.com']);
   });
   test('#50 sessionGet / sessionSet swallow failures', async () => {
     const w = storeWorld({}, { pocketMoved: { a: 1 } }); const T = await freshTabs(w);
@@ -847,7 +852,7 @@ describe('worker: lend flows (#67-#71, #78)', () => {
     assert.ok(!('<all_urls>' in (w.local.pocketGrants || {})), '<all_urls> is never a site grant');
     assert.ok(w.badges.some(([k, o]) => k === 'setBadgeText' && o?.text === 'ON'), 'badge ON');
     assert.ok(w.badges.some(([k, o]) => k === 'setBadgeBackgroundColor' && o?.color === '#D97757'), 'badge colour');
-    assert.ok(w.badges.some(([k, o]) => k === 'setTitle' && o?.title === 'Pocket: Conv s1 is using Chrome. Click to take it back.'), 'badge title');
+    assert.ok(w.badges.some(([k, o]) => k === 'setTitle' && o?.title === 'Pocket: Conv s1 is controlling Chrome. Click to take back control.'), 'badge title');
     assert.ok(!JSON.stringify(w.session).includes(w.local.pocket.token), 'session cache never holds the pairing token');
   }));
   test('#70 two completion events (allowed + onAdded) make exactly one attach', () => withWorker('l2', {}, async w => {
@@ -945,7 +950,7 @@ describe('worker: wide commands (#72-#74, refusal matrix)', () => {
   test('read with no current tab -> no_current_tab', () => withWorker('c2', {}, async w => {
     await lend(w, 'chrome', { session: 's1' });
     const o = await outcome(cmd(w, 's1', 'read'));
-    assert.deepEqual([o.status, o.code, o.message], [409, 'no_current_tab', 'No tab is in use. List the tabs with pocket-chrome tabs and switch to one, or open a page.']);
+    assert.deepEqual([o.status, o.code, o.message], [409, 'no_current_tab', 'No tab is in use. List the tabs with pocket-chrome tabs and switch to one, or open one with: pocket-chrome open <address>']);
   }));
   test('switch: to an allowed tab sets current in L and P; to unknown / private / single-lent / blocked tabs refuses and keeps current', () => withWorker('c3', {}, async w => {
     await setup(w);
@@ -974,7 +979,7 @@ describe('worker: wide commands (#72-#74, refusal matrix)', () => {
     const own = await outcome(cmd(w, 's1', 'open', { url: 'https://pocket.test/x' }));
     assert.deepEqual([own.code, own.message], ['blocked_page', 'Pocket can’t use its own site or its sign-in page, so no conversation can click Allow on its own approval card.']);
     const blk = await outcome(cmd(w, 's1', 'open', { url: 'https://bank.com/x' }));
-    assert.deepEqual([blk.code, blk.message], ['blocked_page', 'This page is on your block list, which you can change in Options.']);
+    assert.deepEqual([blk.code, blk.message], ['blocked_page', 'This page is one of your blocked sites, which you can change in Options.']);
     assert.equal(creates(), n, 'nothing opened for refused addresses');
   }));
   test('go: navigates the current tab; a block-list target is refused before navigation', () => withWorker('c5', {}, async w => {
@@ -1025,7 +1030,7 @@ describe('worker: wide commands (#72-#74, refusal matrix)', () => {
     await setup(w, { look: 'example.com' }); await lendChrome(w);
     const r = await outcome(cmd(w, 's1', 'read')); assert.equal(r.ok, true, 'read allowed on look-only');
     const c = await outcome(cmd(w, 's1', 'click', { ref: 1 }));
-    assert.deepEqual([c.code, c.message], ['read_only', 'This page is on your look-only list: Pocket can read it, and can’t click or type in it.']);
+    assert.deepEqual([c.code, c.message], ['read_only', 'This page is one of your view-only sites: Pocket can read it, and can’t click or type in it.']);
     const t = await outcome(cmd(w, 's1', 'type', { ref: 1, value: 'TOPSECRET-VALUE' }));
     assert.equal(t.code, 'read_only');
     assert.equal(execsOn(w, 2).filter(x => x[1][0].name !== 'pageRead').length, 0, 'no page action ran');
@@ -1040,14 +1045,14 @@ describe('worker: wide commands (#72-#74, refusal matrix)', () => {
     const id = Object.keys(L(w))[0];
     w.local.pocketAttaches[id].boot = 'old-boot';
     const o = await outcome(cmd(w, 's1', 'read'));
-    assert.deepEqual([o.status, o.code, o.message], [409, 'not_attached', 'Chrome restarted since this was lent, so it is not lent any more.']);
+    assert.deepEqual([o.status, o.code, o.message], [409, 'not_attached', 'Chrome restarted since control was given, so Pocket no longer controls it.']);
     assert.equal(execsOn(w, 2).length, 0, 'nothing ran under an old boot');
     if (!w.hub.attachFor('s1') || !L(w)[w.hub.attachFor('s1').id]) await lendChrome(w);
     w.perms.delete('<all_urls>');
     const p = await outcome(cmd(w, 's1', 'read'));
     assert.deepEqual([p.code, p.message], ['no_permission', 'Chrome no longer lets Pocket use all sites.']);
     const u = await outcome(w.hub.send(DEV, { type: 'do', attach: { id: 'ta_000000000000', mode: 'tab', tabId: 2, site: 'example.com' }, action: 'read', args: {}, own: [] }, 3000));
-    assert.deepEqual([u.code, u.message], ['not_attached', 'This browser has no such lent tab.']);
+    assert.deepEqual([u.code, u.message], ['not_attached', 'Pocket controls no such tab in this browser.']);
   }));
   test('screenshot (wide): failed activation -> not_showing; failed capture -> no_shot; no picture of a blocked page', () => withWorker('c11b', {}, async w => {
     await setup(w); await lendChrome(w);
@@ -1425,7 +1430,7 @@ describe('server routes (#51-#66) and CLI', () => {
   });
   test('#64 agent with no lent tab -> 409 no_tab; CLI maps it to exit 3', async () => {
     const r = await agentCall(S, { action: 'read' });
-    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'no_tab', 'No Chrome tab is lent to this conversation. Ask the user to lend you a tab, all of Chrome or an agent browser: the globe button in Pocket\'s message box, or the Pocket button\'s popup in Chrome.']);
+    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'no_tab', 'This conversation has no control of Chrome. Ask the user to give control of a tab, all of Chrome or an agent browser: the globe button in Pocket\'s message box, or the Pocket button\'s popup in Chrome.']);
     const c = await runCli(['status'], cliEnv(S)); assert.equal(c.code, 3, c.err);
     const b = await agentCall(S, { action: 'fly' }); assert.deepEqual([b.status, b.body.code], [400, 'bad_action']);
   });
@@ -1449,13 +1454,13 @@ describe('server routes (#51-#66) and CLI', () => {
     const cf = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 7, site: 'team.cloudflareaccess.com' });
     assert.deepEqual([cf.status, cf.body.code, cf.body.error], [403, 'blocked_site', 'Pocket can’t use its own site or its sign-in page.']);
     const own = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 7, site: '127.0.0.1' }); assert.deepEqual([own.status, own.body.code], [403, 'blocked_site']);
-    const bs = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 7, site: 'bad site' }); assert.equal(bs.body.error, 'Only a web page can be lent to Pocket.');
+    const bs = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 7, site: 'bad site' }); assert.equal(bs.body.error, 'Only a web page can be put under Pocket’s control.');
     const bt = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: -3, site: 'example.com' }); assert.deepEqual([bt.status, bt.body.code], [400, 'bad_tab']);
     const st = await own_(S); assert.equal(st.attach, null, 'nothing attached by refused offers');
   });
   async function own_(s, session = s.session) { return (await own(s, 'GET', `/api/chrome/state?session=${session}`)).body; }
   test('#56/#57 tab lookup and release of unknown ids', async () => {
-    const g = await dev(S, 'GET', '/api/bridge/tab/ta_000000000000'); assert.deepEqual([g.status, g.body.code, g.body.error], [404, 'no_tab', 'Pocket is not using that tab any more.']);
+    const g = await dev(S, 'GET', '/api/bridge/tab/ta_000000000000'); assert.deepEqual([g.status, g.body.code, g.body.error], [404, 'no_tab', 'Pocket no longer controls that tab.']);
     const r = await dev(S, 'POST', '/api/bridge/tab/release', { attachId: 'ta_000000000000', reason: 'owner' }); assert.deepEqual(r.body, { ok: true, released: false });
   });
   test('#58 state; #63 activity session check; #59 tabs unknown device', async () => {
@@ -1464,7 +1469,7 @@ describe('server routes (#51-#66) and CLI', () => {
     const d = st.devices.find(x => x.id === S.deviceId); assert.deepEqual(Object.keys(d).sort(), ['id', 'incognito', 'name', 'reachable', 'wide']);
     assert.equal(d.reachable, true); assert.equal(d.wide, true); assert.equal(d.incognito, true);
     const a = await own(S, 'GET', '/api/chrome/activity?session=..%2Fx'); assert.deepEqual([a.status, a.body.code, a.body.error], [400, 'bad_session', 'Which conversation?']);
-    const t = await own(S, 'POST', '/api/chrome/tabs', { device: 'bd-00000000' }); assert.deepEqual([t.status, t.body.code, t.body.error], [404, 'not_found', 'There is no paired browser with that id.']);
+    const t = await own(S, 'POST', '/api/chrome/tabs', { device: 'bd-00000000' }); assert.deepEqual([t.status, t.body.code, t.body.error], [404, 'not_found', 'There is no connected browser with that id.']);
   });
   test('#59 tab list from the browser is sanitized and capped at 500 rows; need_tabs_permission passes through', async () => {
     const rows = Array.from({ length: 600 }, (_, i) => ({ tabId: i + 1, windowId: 1, window: 1, title: 'T' + i, site: 'a.com', active: i === 0, blocked: null, url: 'https://a.com/secret?q=' + i, extra: 'x' }));
@@ -1478,7 +1483,7 @@ describe('server routes (#51-#66) and CLI', () => {
     assert.deepEqual([r2.status, r2.body.code, r2.body.error], [409, 'need_tabs_permission', 'Allow Pocket to see your tabs first.']);
   });
   test('#60/#61 owner ask and cancel; audit row; poll delivers ask then cancel', async () => {
-    const nf = await own(S, 'POST', '/api/chrome/ask', { session: S.session, device: 'bd-00000000', kind: 'list' }); assert.deepEqual([nf.status, nf.body.code, nf.body.error], [404, 'not_found', 'There is no paired browser with that id.']);
+    const nf = await own(S, 'POST', '/api/chrome/ask', { session: S.session, device: 'bd-00000000', kind: 'list' }); assert.deepEqual([nf.status, nf.body.code, nf.body.error], [404, 'not_found', 'There is no connected browser with that id.']);
     const bs = await own(S, 'POST', '/api/chrome/ask', { session: S.session, device: S.deviceId, kind: 'use', tabId: 4 }); assert.deepEqual([bs.status, bs.body.code, bs.body.error], [400, 'bad_site', 'Choose a tab from the list first.']);
     const os = await own(S, 'POST', '/api/chrome/ask', { session: S.session, device: S.deviceId, kind: 'use', tabId: 4, site: '127.0.0.1' }); assert.deepEqual([os.status, os.body.code], [403, 'blocked_site']);
     const bk = await own(S, 'POST', '/api/chrome/ask', { session: S.session, device: S.deviceId, kind: 'steal' }); assert.deepEqual([bk.status, bk.body.code], [400, 'bad_kind']);
@@ -1521,7 +1526,7 @@ describe('server routes (#51-#66) and CLI', () => {
     const g = await dev(S, 'GET', `/api/bridge/tab/${S.attachId}`); assert.equal(g.body.ok, true); assert.ok(Array.isArray(g.body.log));
     const st = await agentCall(S, { action: 'status' }); assert.equal(st.status, 200); assert.equal(st.body.ok, true); assert.equal(st.body.mode, 'tab');
     const one = await agentCall(S, { action: 'tabs' });
-    assert.deepEqual([one.status, one.body.code, one.body.error], [409, 'one_tab', 'Only one tab is lent to this conversation, so it can\'t list the other tabs. Work in that tab, or ask the user to lend all of Chrome or an agent browser.']);
+    assert.deepEqual([one.status, one.body.code, one.body.error], [409, 'one_tab', 'This conversation controls only one tab, so it can\'t list the other tabs. Work in that tab, or ask the user to give control of all of Chrome or an agent browser.']);
     for (const action of ['back', 'switch', 'open', 'go', 'close']) { const r = await agentCall(S, { action, tab: 3, url: 'https://x.com/' }); assert.deepEqual([r.status, r.body.code], [409, 'one_tab'], action); }
     const cli = await runCli(['tabs'], cliEnv(S)); assert.equal(cli.code, 1, 'one_tab maps to exit 1');
     const own1 = await agentCall(S, { action: 'go', url: 'https://127.0.0.1/x' }); assert.equal(own1.status, 409, 'single tab: wide-only check first');
@@ -1577,7 +1582,7 @@ describe('server routes (#51-#66) and CLI', () => {
   test('takeback while a command is in flight -> 409 no_tab with the single-tab text', async () => {
     const at = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 8, site: 'example.com', title: 'T' }); S.attachId = at.body.attach.id;
     const r = await agentWithDevice(S, { action: 'read' }, async () => { await own(S, 'POST', '/api/chrome/release', { session: S.session }); return { ok: true, data: { title: 'T', url: 'https://example.com/', text: 'x', controls: [] } }; });
-    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'no_tab', 'The tab was taken back while the command ran.']);
+    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'no_tab', 'Control of the tab ended while the command ran.']);
     const rel = await own(S, 'POST', '/api/chrome/release', { session: S.session }); assert.deepEqual(rel.body, { ok: true, released: false });
   });
   test('#65 session release: running reply without stop keeps the lend; invalid id 400', async () => {
@@ -1611,7 +1616,7 @@ describe('server routes (#51-#66) and CLI', () => {
     const sa = await agentCall(S, { action: 'status' });
     assert.equal(sa.status, 200, `status answers even paused: ${JSON.stringify(sa.body)}`);
     const c = await agentCall(S, { action: 'read' });
-    assert.deepEqual([c.status, c.body.code, c.body.error], [409, 'paused', 'Pocket is paused, so no conversation can use a Chrome tab until the owner resumes.']);
+    assert.deepEqual([c.status, c.body.code, c.body.error], [409, 'paused', 'Pocket is paused, so no conversation can control Chrome until the owner resumes.']);
     const ask = await own(S, 'POST', '/api/chrome/ask', { session: S.session, device: S.deviceId, kind: 'list' });
     assert.deepEqual([ask.status, ask.body.code, ask.body.error], [409, 'paused', 'Pocket is paused. Resume it before a conversation uses a tab.']);
     const ta = await dev(S, 'POST', '/api/bridge/tab/attach', { session: S.session, tabId: 11, site: 'example.com', title: 'T' });
@@ -1696,3 +1701,294 @@ describe('server failure injection (#66 save failure, audit failure, rate limit)
   });
 });
 
+// ---------------------------------------------------------------- 0.5.0: Attach screenshot, the menu, the chosen conversation
+// Not from the blind review: these follow the 0.5.0 change. The shortcut and the right-click item attach a picture of the
+// tab to the conversation used last, unsent; a blocked site and Pocket's own site are never pictured or read this way;
+// opening another conversation in Pocket ends the choice made in the popup.
+describe('worker: Attach screenshot, the right-click menu and the chosen conversation (0.5.0)', () => {
+  const CHOSEN = 'chosen-001', OTHER = 'other-0001';
+  const had = { bitmap: globalThis.createImageBitmap, canvas: globalThis.OffscreenCanvas };
+  before(() => {
+    // Chrome's two picture tools, which Node has not: a 64x48 bitmap, and a canvas that hands back a small JPEG.
+    globalThis.createImageBitmap = async () => ({ width: 64, height: 48, close() {} });
+    globalThis.OffscreenCanvas = class { getContext() { return { drawImage() {} }; } async convertToBlob({ type }) { return new Blob([new Uint8Array([255, 216, 255, 217])], { type }); } };
+  });
+  after(() => { globalThis.createImageBitmap = had.bitmap; globalThis.OffscreenCanvas = had.canvas; });
+
+  // Pocket's side of it: the conversations it has, and what a page or a start card answers.
+  function pocket(w, { has = [CHOSEN, OTHER], attach = null, lookup = null } = {}) {
+    w.extra = async rec => {
+      let m;
+      if ((m = /^\/api\/bridge\/conversation\/([^/]+)$/.exec(rec.path))) {
+        const id = decodeURIComponent(m[1]);
+        if (lookup) return lookup(id);
+        return has.includes(id) ? jsonRes(200, { ok: true, session: id, title: 'Title of ' + id }) : jsonRes(404, { error: 'That conversation is not on this Pocket.', code: 'no_conversation' });
+      }
+      if (rec.path === '/api/bridge/attach') return attach ? attach(rec) : jsonRes(201, { ok: true, path: '/#/chat/' + rec.body.session, carried: { text: Boolean(rec.body.page.text), shot: Boolean(rec.body.page.shot) } });
+      if (rec.path === '/api/bridge/send') return jsonRes(201, { ok: true, path: '/#/start/st_1', carried: { text: Boolean(rec.body.page?.text), shot: Boolean(rec.body.page?.shot) } });
+      return null;
+    };
+  }
+  const sent = w => w.fetchLog.filter(f => f.path === '/api/bridge/attach' || f.path === '/api/bridge/send');
+  const shots = w => w.calls.filter(c => c[0] === 'tabs.captureVisibleTab').length;
+  const reads = w => w.calls.filter(c => c[0] === 'scripting.executeScript').length;
+  const flashOf = async w => { await until(() => w.session.pocketFlash, 3000); return w.session.pocketFlash; };
+  const tab = (w, id) => { const { history, ...t } = w.tabs.get(id); return clone(t); };
+  const press = (w, id = 2) => w.chrome.commands.onCommand.emit('attach-screenshot', tab(w, id));
+  const menu = (w, item, info = {}, id = 2) => w.chrome.contextMenus.onClicked.emit({ menuItemId: item, pageUrl: w.tabs.get(id).url, ...info }, tab(w, id));
+  const choose = (w, session = CHOSEN) => { w.session.pocketTarget = { session, title: 'old title', at: Date.now() }; };
+
+  test('the shortcut attaches a picture of the tab to the conversation used last: no page text, unsent, Chrome stays put', () => withWorker('s1', {}, async w => {
+    pocket(w); choose(w);
+    const tabsBefore = w.tabs.size;
+    press(w);
+    const flash = await flashOf(w);
+    assert.deepEqual([flash.text, flash.tone, flash.title], ['✓', 'ok', 'Attached to Title of ' + CHOSEN + ' in Pocket']);
+    const posts = sent(w);
+    assert.equal(posts.length, 1); assert.equal(posts[0].path, '/api/bridge/attach'); assert.equal(posts[0].method, 'POST');
+    assert.equal(posts[0].auth, 'Bearer ' + w.local.pocket.token);
+    assert.deepEqual(Object.keys(posts[0].body).sort(), ['page', 'session']); assert.equal(posts[0].body.session, CHOSEN);
+    assert.deepEqual(Object.keys(posts[0].body.page).sort(), ['shot', 'title', 'url'], 'its title, its address and the picture; none of its text');
+    assert.deepEqual([posts[0].body.page.title, posts[0].body.page.url], ['Example A', 'https://example.com/a']);
+    assert.match(posts[0].body.page.shot, /^data:image\/jpeg;base64,/);
+    assert.equal(reads(w), 0, 'the page is not read');
+    assert.equal(w.tabs.size, tabsBefore, 'no tab opens'); assert.equal(w.tabs.get(2).active, true, 'and the tab you were on stays in front');
+    assert.deepEqual([w.session.pocketTarget.session, w.session.pocketTarget.title], [CHOSEN, 'Title of ' + CHOSEN], 'the conversation used last, by Pocket\'s title for it');
+    assert.deepEqual(Object.keys(w.local).filter(k => /target/i.test(k)), [], 'kept for this Chrome session only');
+  }));
+
+  test('the shortcut with a conversation open in Pocket attaches there; with none anywhere it opens a start card', () => withWorker('s2', {}, async w => {
+    pocket(w);
+    w.tabs.set(9, { id: 9, windowId: 1, active: false, index: 3, status: 'complete', title: 'Pocket', url: BASE + '/#/chat/' + OTHER, lastAccessed: Date.now(), incognito: false, history: [BASE + '/#/chat/' + OTHER] });
+    press(w);
+    assert.equal((await flashOf(w)).title, 'Attached to Title of ' + OTHER + ' in Pocket');
+    assert.equal(sent(w)[0].body.session, OTHER);
+    assert.equal(w.tabs.get(9).active, false, 'Pocket is not brought forward');
+
+    // Nothing open, nothing chosen.
+    w.tabs.delete(9); delete w.session.pocketTarget; delete w.session.pocketFlash; w.fetchLog.length = 0;
+    press(w);
+    assert.deepEqual([(await flashOf(w)).text, w.session.pocketFlash.title], ['✓', 'Start card opened in Pocket']);
+    const posts = sent(w);
+    assert.equal(posts.length, 1); assert.equal(posts[0].path, '/api/bridge/send'); assert.equal(posts[0].body.kind, 'start');
+    assert.deepEqual(Object.keys(posts[0].body.page).sort(), ['shot', 'title', 'url']);
+    await until(() => tabsWith(w, /#\/start\/st_1$/).length === 1, 2000);
+    assert.equal(tabsWith(w, /#\/start\/st_1$/).length, 1, 'the card opens in Pocket for you to tap Start');
+    assert.equal(w.session.pocketTarget, undefined, 'a start card is not a conversation yet');
+  }));
+
+  test('the conversation chosen is gone from Pocket: the picture becomes a start card, never an attach to somewhere else', () => withWorker('s3', {}, async w => {
+    pocket(w, { has: [OTHER] }); choose(w, CHOSEN);
+    press(w);
+    await flashOf(w);
+    assert.deepEqual(sent(w).map(f => f.path), ['/api/bridge/send']);
+  }));
+
+  test('a blocked site, Pocket\'s own site and a page that is not a web page are never pictured or sent', () => withWorker('s4', { local: { pocketNever: 'example.com' } }, async w => {
+    pocket(w); choose(w);
+    const cases = [
+      [2, 'https://example.com/a', 'Not attached: This page is one of your blocked sites, which you can change in Options.'],
+      [2, 'https://shop.example.com/cart', 'Not attached: This page is one of your blocked sites, which you can change in Options.'],
+      [2, BASE + '/#/tasks', 'Not attached: This is Pocket’s own site, which is never read from Chrome.'],
+      [4, 'chrome://settings/', 'Not attached: Only web pages can be attached.'],
+    ];
+    for (const [id, url, words] of cases) {
+      w.tabs.get(id).url = url; delete w.session.pocketFlash;
+      for (const act of [() => press(w, id), () => menu(w, 'pocket-shot', {}, id)]) {
+        delete w.session.pocketFlash; act();
+        const flash = await flashOf(w);
+        assert.deepEqual([flash.text, flash.tone, flash.title], ['!', 'problem', words], url);
+      }
+    }
+    assert.equal(shots(w), 0, 'Chrome was never asked for a picture'); assert.equal(reads(w), 0); assert.deepEqual(sent(w), []);
+    assert.equal(w.session.pocketTarget.title, 'old title', 'and the conversation used last is as it was');
+  }));
+
+  test('the tab changed while Chrome took the picture, or Chrome gave none: nothing is attached', () => withWorker('s5', {}, async w => {
+    pocket(w); choose(w);
+    const words = 'Not attached: Chrome could not take a screenshot of this page.';
+    // The window moved to another tab meanwhile: the picture is of that one.
+    const g = gate(w, 'tabs.captureVisibleTab');
+    press(w); await g.reached;
+    w.tabs.get(2).active = false; w.tabs.get(3).active = true; g.release();
+    assert.equal((await flashOf(w)).title, words);
+    // The tab went to another page meanwhile.
+    w.tabs.get(3).active = false; w.tabs.get(2).active = true; delete w.session.pocketFlash;
+    const g2 = gate(w, 'tabs.captureVisibleTab');
+    press(w); await g2.reached;
+    const before = tab(w, 2); w.tabs.get(2).url = 'https://example.com/other'; g2.release();
+    assert.equal((await flashOf(w)).title, words);
+    w.tabs.get(2).url = before.url; delete w.session.pocketFlash;
+    // The tab was closed meanwhile.
+    const g3 = gate(w, 'tabs.captureVisibleTab');
+    w.tabs.get(2).active = false;
+    w.tabs.set(8, { id: 8, windowId: 1, active: true, index: 4, status: 'complete', title: 'Gone soon', url: 'https://gone.test/', incognito: false, history: ['https://gone.test/'] });
+    press(w, 8); await g3.reached; w.tabs.delete(8); w.tabs.get(2).active = true; g3.release();
+    assert.equal((await flashOf(w)).title, words);
+    delete w.session.pocketFlash;
+    // Chrome refused the picture.
+    w.faults['tabs.captureVisibleTab'] = () => true;
+    press(w);
+    assert.equal((await flashOf(w)).title, words);
+    assert.deepEqual(sent(w), [], 'nothing went to Pocket in any of them');
+  }));
+
+  // Bug review 2026-12-02 (R1): Chrome pictures whichever tab is showing, and a check only afterwards could not tell a
+  // window that showed another tab meanwhile and came back.
+  test('the window showed another tab while Chrome took the picture and came back, or this tab was not the one showing: nothing is attached', () => withWorker('s5b', {}, async w => {
+    pocket(w); choose(w);
+    const words = 'Not attached: Chrome could not take a screenshot of this page.';
+    // Away and back during the picture: Chrome notes each time a tab is shown again (lastAccessed).
+    w.tabs.get(2).lastAccessed = 1000;
+    const g = gate(w, 'tabs.captureVisibleTab');
+    press(w); await g.reached;
+    w.tabs.get(2).lastAccessed = 2000; g.release();
+    assert.equal((await flashOf(w)).title, words);
+    assert.deepEqual(sent(w), []);
+    // Not the tab showing when the key is handled: Chrome is never asked for a picture of whatever is.
+    delete w.session.pocketFlash;
+    const n = shots(w), stale = tab(w, 2);
+    w.tabs.get(2).active = false; w.tabs.get(3).active = true;
+    w.chrome.commands.onCommand.emit('attach-screenshot', stale);
+    assert.equal((await flashOf(w)).title, words);
+    assert.equal(shots(w), n, 'no picture was taken'); assert.deepEqual(sent(w), []);
+    // Left alone in between, it attaches as before.
+    w.tabs.get(3).active = false; w.tabs.get(2).active = true; delete w.session.pocketFlash;
+    press(w);
+    assert.equal((await flashOf(w)).text, '✓'); assert.equal(sent(w).length, 1);
+  }));
+
+  // Bug review 2026-12-02 (R3): a list Chrome could not give us was read as an empty one, so a blocked page went.
+  test('the blocked sites could not be read: nothing is pictured, read or sent, by the shortcut or the right-click items', () => withWorker('s4b', { local: { pocketNever: 'example.com', pocketInclude: true } }, async w => {
+    pocket(w); choose(w);
+    w.tabs.get(2).url = 'https://ordinary.test/page';
+    w.faults['local.get'] = a => /pocketNever/.test(JSON.stringify(a[0]));
+    const words = 'Pocket for Chrome could not read your blocked sites, so nothing was sent. Try again.';
+    for (const [act, lead] of [[() => press(w), 'Not attached: '], [() => menu(w, 'pocket-shot'), 'Not attached: '], [() => menu(w, 'pocket-start'), 'Not added to Pocket: '], [() => menu(w, 'pocket-task'), 'Not added to Pocket: ']]) {
+      delete w.session.pocketFlash; act();
+      const flash = await flashOf(w);
+      assert.deepEqual([flash.text, flash.title], ['!', lead + words]);
+    }
+    assert.equal(shots(w), 0); assert.equal(reads(w), 0); assert.deepEqual(sent(w), []);
+    // Readable again, a page that is not on the list attaches.
+    delete w.faults['local.get']; delete w.session.pocketFlash;
+    press(w);
+    assert.equal((await flashOf(w)).text, '✓'); assert.equal(sent(w).length, 1);
+  }));
+
+  test('Pocket refuses the attach: the badge says so in Pocket\'s words and the conversation used last does not change', () => withWorker('s6', {}, async w => {
+    pocket(w, { attach: () => jsonRes(409, { error: 'Pages already attached are still waiting. Open that conversation in Pocket, then attach this one.', code: 'full' }) });
+    choose(w);
+    press(w);
+    const flash = await flashOf(w);
+    assert.deepEqual([flash.text, flash.tone], ['!', 'problem']);
+    assert.equal(flash.title, 'Not attached: Pages already attached are still waiting. Open that conversation in Pocket, then attach this one.');
+    assert.equal(w.session.pocketTarget.title, 'old title');
+    assert.equal(tabsWith(w, /pocket\.test/).length, 0, 'and no start card opens instead');
+  }));
+
+  test('Pocket could not say which conversation: its words on the badge, and never a start card in that conversation\'s place', () => withWorker('s6b', {}, async w => {
+    pocket(w, { lookup: () => jsonRes(503, { error: 'Pocket\'s conversations are unavailable. Please retry.', code: 'unavailable' }) });
+    choose(w);
+    const tabsBefore = w.tabs.size;
+    press(w);
+    const flash = await flashOf(w);
+    assert.deepEqual([flash.text, flash.tone, flash.title], ['!', 'problem', 'Not attached: Pocket\'s conversations are unavailable. Please retry.']);
+    assert.deepEqual(sent(w), [], 'nothing went to Pocket'); assert.equal(w.tabs.size, tabsBefore, 'and Pocket was not opened');
+    assert.equal(w.session.pocketTarget.title, 'old title');
+  }));
+
+  test('giving control makes that conversation the one used last; asking and being refused does not', () => withWorker('s6c', {}, async w => {
+    pocket(w); choose(w, CHOSEN);
+    const at = w.session.pocketTarget.at;
+    // Chrome's prompt declined: the popup tells the worker, and nothing changes.
+    await send(w, { type: 'allowing', allowing: { kind: 'chrome', token: 'tok-declined', pattern: '<all_urls>', session: 's1', conversation: 'Conv s1', tabId: 2 } });
+    await send(w, { type: 'declined', requestId: null }); await settle(80);
+    assert.deepEqual([w.session.pocketTarget.session, w.session.pocketTarget.at], [CHOSEN, at]);
+    // Pocket refuses the attach: the same.
+    w.attachHandler = async () => jsonRes(409, { error: 'OpenRouter conversations can\'t control Chrome. You can still attach a page to it.', code: 'engine_unsupported' });
+    await lendChrome(w, 's1');
+    assert.equal(w.session.pocketTarget.session, CHOSEN); assert.equal(lWide(w).length, 0);
+    // Given: all of Chrome, then one tab for another conversation.
+    w.attachHandler = null;
+    await lendChrome(w, 's1');
+    assert.equal(lWide(w).length, 1);
+    assert.deepEqual([w.session.pocketTarget.session, w.session.pocketTarget.title], ['s1', 'Conv s1']);
+    await lendTab(w, 's2', 3, 'news.test');
+    assert.deepEqual([w.session.pocketTarget.session, w.session.pocketTarget.title], ['s2', 'Conv s2']);
+    assert.deepEqual(Object.keys(w.local).filter(k => /target/i.test(k)), []);
+  }));
+
+  test('not connected: the shortcut and the menu item do nothing at all', () => withWorker('s7', {}, async w => {
+    pocket(w); choose(w);
+    delete w.local.pocket;
+    const n = w.fetchLog.length;
+    press(w); menu(w, 'pocket-shot'); await settle(150);
+    assert.equal(shots(w), 0); assert.equal(w.session.pocketFlash, undefined);
+    assert.deepEqual(w.fetchLog.slice(n).filter(f => f.path !== '/api/bridge/poll'), []);
+  }));
+
+  test('right-click on a blocked page: the page is not read or sent as a start card or a task, and a link on it goes by its address alone', () => withWorker('s8', { local: { pocketNever: 'example.com', pocketInclude: true } }, async w => {
+    pocket(w);
+    for (const item of ['pocket-start', 'pocket-task']) {
+      delete w.session.pocketFlash;
+      menu(w, item, { selectionText: 'a secret on the page' });
+      const flash = await flashOf(w);
+      assert.deepEqual([flash.text, flash.title], ['!', 'Not added to Pocket: This page is one of your blocked sites, which you can change in Options.'], item);
+    }
+    assert.equal(shots(w), 0); assert.equal(reads(w), 0); assert.deepEqual(sent(w), []);
+    // Pocket's own site the same way.
+    w.tabs.get(3).url = BASE + '/#/chat/' + OTHER; delete w.session.pocketFlash;
+    menu(w, 'pocket-task', {}, 3);
+    assert.equal((await flashOf(w)).title, 'Not added to Pocket: This is Pocket’s own site, which is never read from Chrome.');
+    assert.deepEqual(sent(w), []);
+    // A link you right-clicked on that page is not that page: its address goes, and nothing of the page it is on.
+    delete w.session.pocketFlash;
+    menu(w, 'pocket-task', { linkUrl: 'https://elsewhere.test/doc', selectionText: 'words selected on the blocked page' });
+    assert.equal((await flashOf(w)).text, '✓');
+    const posts = sent(w);
+    assert.equal(posts.length, 1); assert.equal(posts[0].body.kind, 'task');
+    // Bug review 2026-12-02: what you selected is that page's text, so the link is named by its address there.
+    assert.deepEqual(posts[0].body.page, { title: 'https://elsewhere.test/doc', url: 'https://elsewhere.test/doc' });
+    assert.equal(shots(w), 0); assert.equal(reads(w), 0);
+  }));
+
+  test('right-click on an ordinary page still sends it, as before: read and pictured only with “Include what’s on the page” on', () => withWorker('s9', {}, async w => {
+    pocket(w);
+    w.exec = (t, name) => (name === 'visibleText' ? { text: 'TEXT OF ' + t.url, cut: false } : null);
+    menu(w, 'pocket-task', { selectionText: 'chosen words' });
+    assert.equal((await flashOf(w)).title, 'Added to your Pocket tasks');
+    let posts = sent(w);
+    assert.equal(posts.length, 1); assert.equal(posts[0].body.kind, 'task');
+    assert.deepEqual([posts[0].body.page.url, posts[0].body.page.selection, posts[0].body.page.text], ['https://example.com/a', 'chosen words', 'TEXT OF https://example.com/a']);
+    assert.match(posts[0].body.page.shot, /^data:image\/jpeg;base64,/);
+    // Switched off in the popup: the title, the address and what you selected.
+    w.local.pocketInclude = false; delete w.session.pocketFlash; w.fetchLog.length = 0;
+    const [nShots, nReads] = [shots(w), reads(w)];
+    menu(w, 'pocket-task', { selectionText: 'chosen words' });
+    assert.equal((await flashOf(w)).title, 'Added to your Pocket tasks');
+    posts = sent(w);
+    assert.deepEqual(posts[0].body.page, { title: 'Example A', url: 'https://example.com/a', selection: 'chosen words' });
+    assert.deepEqual([shots(w), reads(w)], [nShots, nReads], 'nothing read, nothing pictured');
+    // A link on a page that may be read is named by the words you selected.
+    delete w.session.pocketFlash; w.fetchLog.length = 0;
+    menu(w, 'pocket-task', { linkUrl: 'https://elsewhere.test/doc', selectionText: 'The doc' });
+    assert.equal((await flashOf(w)).text, '✓');
+    assert.deepEqual(sent(w)[0].body.page, { title: 'The doc', url: 'https://elsewhere.test/doc' });
+  }));
+
+  test('opening another conversation in Pocket ends the choice made in the popup; anything else leaves it', () => withWorker('s10', {}, async w => {
+    pocket(w);
+    const moved = async url => { w.chrome.tabs.onUpdated.emit(9, { url }, { id: 9, windowId: 1, url }); await settle(80); return w.session.pocketTarget?.session; };
+    choose(w);
+    assert.equal(await moved('https://example.com/#/chat/' + OTHER), CHOSEN, 'another site that happens to look like it');
+    assert.equal(await moved(BASE + '/#/tasks'), CHOSEN, 'Pocket, but no conversation');
+    assert.equal(await moved(BASE + '/#/chat/' + CHOSEN), CHOSEN, 'the same conversation');
+    w.chrome.tabs.onUpdated.emit(9, { status: 'complete' }, { id: 9, windowId: 1, url: BASE + '/#/chat/' + OTHER }); await settle(80);
+    assert.equal(w.session.pocketTarget?.session, CHOSEN, 'a tab that only finished loading');
+    assert.equal(await moved(BASE + '/#/chat/' + OTHER), undefined, 'another conversation: Attach and Give control follow the one on screen');
+    // Not connected: nothing is read or thrown.
+    choose(w); delete w.local.pocket;
+    assert.equal(await moved(BASE + '/#/chat/' + OTHER), CHOSEN);
+  }));
+});

@@ -1,12 +1,13 @@
-// The service worker: the toolbar badge, the status refresh, "Send to Pocket" on the right-click menu, and (0.3.0)
-// a tab lent to a conversation in Pocket: the long poll, Pocket's asks, and the commands pocket-chrome sends. 0.4.0:
-// all of Chrome lent to a conversation, and the agent browser (a private window opened for it).
+// The service worker: the toolbar badge, the status refresh, "Pocket" on the right-click menu and the screenshot
+// shortcut (0.5.0), and (0.3.0) a tab under a conversation's control: the long poll, Pocket's asks, and the commands
+// pocket-chrome sends. 0.4.0: all of Chrome under a conversation's control, and the agent browser (a private window
+// opened for it).
 // Chrome stops this worker when it is idle, so nothing here lives in memory between events: the pairing is in
 // chrome.storage.local, the last status and a send's flash in chrome.storage.session, and the refresh is an alarm.
-import { KEY, CACHE_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation } from './lib/pocket.js';
+import { KEY, CACHE_KEY, TARGET_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation, findTarget, getTarget, setTarget, chatIdOf, pageOf } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
+import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
 const FLASH_END = 'pocket-flash-end';
@@ -17,7 +18,7 @@ async function globalBadge() {
   const pocket = await getPocket();
   // All of Chrome is lent: every tab says so, whatever else is waiting.
   const whole = pocket ? (await wideAttaches().catch(() => [])).find(a => a.mode === 'chrome') : null;
-  if (whole) return { text: 'ON', color: CLAY, textColor: COLORS.ink, title: `Pocket: ${whole.conversation || 'a conversation'} is using Chrome. Click to take it back.` };
+  if (whole) return { text: 'ON', color: CLAY, textColor: COLORS.ink, title: `Pocket: ${whole.conversation || 'a conversation'} is controlling Chrome. Click to take back control.` };
   const result = pocket ? (await peekStatus())?.result : null;
   const flash = (await chrome.storage.session.get(FLASH_KEY).catch(() => ({})))[FLASH_KEY] || null;
   return badgeFor(result, { flash });
@@ -41,12 +42,13 @@ let queue = Promise.resolve();
 const setup = () => (queue = queue.then(doSetup, doSetup));
 
 async function doSetup() {
-  const paired = Boolean(await getPocket());
+  const connected = Boolean(await getPocket());
   await chrome.contextMenus.removeAll();
-  if (paired) {
+  if (connected) {
     const contexts = ['page', 'selection', 'link'];
-    chrome.contextMenus.create({ id: 'pocket', title: 'Send to Pocket', contexts });
-    chrome.contextMenus.create({ id: 'pocket-start', parentId: 'pocket', title: 'Start a conversation about it', contexts });
+    chrome.contextMenus.create({ id: 'pocket', title: 'Pocket', contexts });
+    chrome.contextMenus.create({ id: 'pocket-shot', parentId: 'pocket', title: 'Attach screenshot', contexts });
+    chrome.contextMenus.create({ id: 'pocket-start', parentId: 'pocket', title: 'New conversation with this', contexts });
     chrome.contextMenus.create({ id: 'pocket-task', parentId: 'pocket', title: 'Add as a task', contexts });
     if (!(await chrome.alarms.get(REFRESH))) await chrome.alarms.create(REFRESH, { periodInMinutes: 1 });
   } else {
@@ -57,11 +59,16 @@ async function doSetup() {
   await refresh();
 }
 
-// ---- "Send to Pocket" on the right-click menu ----
-// A click sends the page (and the text you selected, or the link you clicked) straight to your Pocket: as a start
-// card, which opens in the Pocket window you have open (or beside the page) for you to tap Start, or as a task.
-// Selected text comes from Chrome's menu event. With "Include what's on the page" on (the popup's checkbox), the
-// page's text and a screenshot go too: the menu click gives this tab to the extension (activeTab) to read them.
+// ---- "Pocket" on the right-click menu, and the screenshot shortcut ----
+// New conversation with this, Add as a task: the page (and the text you selected, or the link you clicked) goes straight
+// to your Pocket, as a start card, which opens in the Pocket window you have open (or beside the page) for you to tap
+// Start, or as a task. Selected text comes from Chrome's menu event. With "Include what's on the page" on (the popup's
+// checkbox), the page's text and a screenshot go too: the menu click gives this tab to the extension (activeTab) to read
+// them.
+// Attach screenshot (and its shortcut, 0.5.0): a picture of what you can see of the tab goes into the message box of the
+// conversation you used last, unsent, and Chrome stays where it is; the badge says where it went. With no conversation
+// to attach to, it opens as a start card instead.
+// 0.5.0: a page on your blocked sites, and Pocket's own site, is never read or pictured this way either.
 
 async function flash(value) {
   await chrome.storage.session.set({ [FLASH_KEY]: value });
@@ -69,17 +76,62 @@ async function flash(value) {
   await paint();
 }
 
+// Why this tab's page may not be attached, or '' when it may. Only web pages; never the blocked sites or Pocket's own.
+const NO_ATTACH = { page: 'Only web pages can be attached.', own: 'This is Pocket’s own site, which is never read from Chrome.', never: BLOCK_WORDS.never };
+const NO_LIST = 'Pocket for Chrome could not read your blocked sites, so nothing was sent. Try again.';
+async function noAttach(pocket, url) {
+  const never = await getNever(), why = blockedFor(url, { pocketBase: pocket.base, never });
+  return why === 'never' && never.includes(EVERY_SITE) ? NO_LIST : NO_ATTACH[why] || '';
+}
+
+async function attachShot(tab) {
+  const pocket = await getPocket();
+  if (!pocket || !tab) return;
+  const refuse = message => flash(sendFlash({ ok: false, message }, 'attach'));
+  const page = pageOf(tab);
+  const no = await noAttach(pocket, tab.url || '');
+  if (no || !page) return refuse(no || NO_ATTACH.page);
+  // Chrome takes a picture of whichever tab is showing in the window, so this tab has to be the one showing before and
+  // after, on the same page, and never switched away from in between (lastAccessed moves each time a tab is shown
+  // again): a picture of another page is never attached under this one's name.
+  const NO_SHOT = 'Chrome could not take a screenshot of this page.';
+  const before = await chrome.tabs.get(tab.id).catch(() => null);
+  if (!before?.active || before.url !== tab.url) return refuse(NO_SHOT);
+  const shot = await shootTab(tab.windowId);
+  const after = await chrome.tabs.get(tab.id).catch(() => null);
+  if (!shot || !after?.active || after.url !== tab.url || after.lastAccessed !== before.lastAccessed) return refuse(NO_SHOT);
+  const found = await findTarget(pocket.base);
+  // Pocket could not say which conversation: its words, and never a start card in that conversation's place.
+  if (found.problem) return refuse(found.problem.message);
+  const target = found.target;
+  if (!target) {
+    // No conversation to attach to: a start card.
+    const res = await sendToPocket({ kind: 'start', page: { ...page, shot } });
+    if (res.ok) await openInPocket(pocket.base, res.url, { beside: tab });
+    return flash(sendFlash(res, 'start'));
+  }
+  const res = await attachToConversation(target.session, { ...page, shot });
+  if (res.ok) await setTarget(target);
+  await flash(sendFlash(res.ok ? { ...res, missed: missedAfter([], { shot }, res), data: { ...res.data, title: target.title } } : res, 'attach'));
+}
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'pocket-shot') return attachShot(tab);
   if (info.menuItemId !== 'pocket-start' && info.menuItemId !== 'pocket-task') return;
   const kind = info.menuItemId === 'pocket-task' ? 'task' : 'start';
+  // The page you are on is read only when it may be: a link goes by its address alone, whatever page it is on.
+  const pocket = await getPocket();
+  const here = pocket ? await noAttach(pocket, info.pageUrl || tab?.url || '') : '';
+  const no = info.linkUrl ? '' : here;
+  if (no && no !== NO_ATTACH.page) return flash(sendFlash({ ok: false, message: no }, kind)); // what is not a web page is Pocket's to refuse, as before
   // A link you right-clicked is the page to send, by its address only: the page behind it is not the one you are on.
   const captured = info.linkUrl
-    ? { page: { title: (info.selectionText || info.linkUrl).slice(0, 300), url: info.linkUrl }, missed: [] }
+    // Its title is the text you selected, except on a page that may not be read, where it is the address and nothing else.
+    ? { page: { title: ((here ? '' : info.selectionText) || info.linkUrl).slice(0, 300), url: info.linkUrl }, missed: [] }
     : await capturePage(tab, { include: await getInclude(), page: { title: tab?.title || '', url: info.pageUrl || tab?.url || '', selection: info.selectionText || '' } });
   const res = await sendToPocket({ kind, page: captured.page });
   if (res.ok) {
     res.missed = missedAfter(captured.missed, captured.page, res);
-    const pocket = await getPocket();
     if (kind === 'start' && pocket) await openInPocket(pocket.base, res.url, { beside: tab });
   }
   await flash(sendFlash(res, kind));
@@ -249,7 +301,7 @@ async function finishOne(matches) {
   if (Date.now() - pending.at > ALLOW_MS) {
     await chrome.storage.session.remove(ALLOWING_KEY).catch(() => {});
     await giveBack(pending.pattern);
-    await note('Chrome’s question stayed open too long, so nothing was lent. Ask again from Pocket.');
+    await note('Chrome’s question stayed open too long, so Pocket was given no control. Ask again from Pocket.');
     return null;
   }
   // Claimed, not removed: a sweep keeps this site while the allow runs, and a second arrival finds it taken.
@@ -280,7 +332,7 @@ async function finishClaimed(pending, note) {
   if (!tab || blocked || hostOf(tab.url) !== pending.site || !held) {
     await giveBack(pending.pattern);
     if (pending.requestId) { await reportAsk(pocket, pending.requestId, 'declined'); await dropAsk(pending.requestId); }
-    await note(!tab ? 'The tab was closed.' : blocked ? BLOCK_WORDS[blocked] : hostOf(tab.url) !== pending.site ? 'The tab went to another site, so nothing was lent.' : 'Chrome did not keep this site’s permission, so nothing was lent. Try again.');
+    await note(!tab ? 'The tab was closed.' : blocked ? BLOCK_WORDS[blocked] : hostOf(tab.url) !== pending.site ? 'The tab went to another site, so Pocket was given no control.' : 'Chrome did not keep this site’s permission, so Pocket was given no control. Try again.');
     return null;
   }
   if (pending.kind === 'copy') {
@@ -303,7 +355,7 @@ async function finishClaimed(pending, note) {
   if (pending.requestId) await dropAsk(pending.requestId);
   if (!res.ok || !res.data.attach?.id) {
     await giveBack(pending.pattern);
-    await note(res.message || 'Pocket did not lend the tab.');
+    await note(res.message || 'Pocket did not take control of the tab.');
     return res;
   }
   const a = res.data.attach;
@@ -320,11 +372,12 @@ async function finishClaimed(pending, note) {
     // Pocket lent the tab but this browser could not record it: end it on both sides rather than keep half an attach.
     await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: a.id, reason: 'blocked' } });
     await giveBack(pending.pattern);
-    await note('Chrome could not save the lent tab, so nothing was lent.');
-    return { ok: false, reason: 'refused', message: 'Chrome could not save the lent tab.' };
+    await note('Chrome could not save it, so Pocket was given no control.');
+    return { ok: false, reason: 'refused', message: 'Chrome could not save that Pocket controls the tab.' };
   }
   const moved = await sessionGet(MOVED_KEY); delete moved[tab.id]; await sessionSet(MOVED_KEY, moved);
   await markTab(tab.id);
+  await setTarget({ session: pending.session, title: all[a.id].conversation }); // given control: the conversation used last
   await note(`${all[a.id].conversation || 'The conversation'} can use this tab now.`, 'ok');
   return res;
 }
@@ -338,7 +391,7 @@ async function finishWide(pocket, pending, note) {
     await note(text);
     return null;
   };
-  if (!(await holdsAll())) return decline('Chrome did not allow all sites, so nothing was lent.');
+  if (!(await holdsAll())) return decline('Chrome did not allow all sites, so Pocket was given no control.');
   let tab = null, win = null;
   if (mode === 'agent') {
     if (!(await incognitoAllowed())) return decline(INCOGNITO_WORDS);
@@ -384,10 +437,11 @@ async function finishWide(pocket, pending, note) {
   } catch {
     await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: a.id, reason: 'blocked' } });
     await shut();
-    await note('Chrome could not save it, so nothing was lent.');
+    await note('Chrome could not save it, so Pocket was given no control.');
     return { ok: false, reason: 'refused', message: 'Chrome could not save it.' };
   }
   if (win && tab) await markTab(tab.id);
+  await setTarget({ session: pending.session, title: all[a.id].conversation }); // given control: the conversation used last
   await paint();
   await note(`${all[a.id].conversation || 'The conversation'} can use ${mode === 'agent' ? 'the agent browser' : 'Chrome'} now.`, 'ok');
   return res;
@@ -555,9 +609,9 @@ async function runCommand(msg) {
   const all = await getAttaches();
   const a = all[msg.attach?.id];
   // One command at a time for all of Chrome or an agent browser: each writes back the tab in use and the tabs it opened.
-  if (isWide(a)) return wideLane(a.id, async () => { const now = (await getAttaches())[a.id]; return now ? runWide(now, msg) : no('It is not lent any more.', 'not_attached'); });
-  if (!a || a.tabId !== msg.attach.tabId) return no('This browser has no such lent tab.', 'not_attached');
-  if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since this tab was lent, so it is not lent any more.', 'not_attached'); }
+  if (isWide(a)) return wideLane(a.id, async () => { const now = (await getAttaches())[a.id]; return now ? runWide(now, msg) : no('Pocket no longer controls it.', 'not_attached'); });
+  if (!a || a.tabId !== msg.attach.tabId) return no('Pocket controls no such tab in this browser.', 'not_attached');
+  if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since control of this tab was given, so Pocket no longer controls it.', 'not_attached'); }
   const tab =await chrome.tabs.get(a.tabId).catch(() => null);
   if (!tab) { await dropAttach(a.id, { reason: 'closed' }); return no('The tab was closed.', 'closed'); }
   if (hostOf(tab.url || '') !== a.site) { await dropAttach(a.id, { reason: 'moved', moved: hostOf(tab.url || '') || 'another site' }); return no(`The tab left ${a.site}, so Pocket stopped using it.`, 'moved'); }
@@ -590,7 +644,7 @@ async function runCommand(msg) {
       out = { ok: true, data: { title: now.title || '', shot } };
     } else return no('Unknown command.', 'bad_action');
     // Taken back while the page ran it: say so rather than report success for a tab no longer lent.
-    if (!(await getAttaches())[a.id]) return no('The tab stopped being lent while that ran.', 'not_attached');
+    if (!(await getAttaches())[a.id]) return no('Control of the tab was taken back while that ran.', 'not_attached');
     await bumpTab(a);
     return out;
   } catch (e) {
@@ -621,7 +675,7 @@ const settled = async (tabId, ms = 8000) => {
 async function runWide(a, msg) {
   const no = (error, code) => ({ ok: false, error, code });
   const agent = a.mode === 'agent';
-  if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since this was lent, so it is not lent any more.', 'not_attached'); }
+  if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since control was given, so Pocket no longer controls it.', 'not_attached'); }
   if (!(await holdsAll())) { await dropAttach(a.id, { reason: 'blocked' }); return no('Chrome no longer lets Pocket use all sites.', 'no_permission'); }
   if (agent && !(await chrome.windows.get(a.windowId).catch(() => null))) { await dropAttach(a.id, { reason: 'closed' }); return no('The agent browser’s window was closed.', 'closed'); }
   const pocket = await getPocket();
@@ -638,12 +692,12 @@ async function runWide(a, msg) {
   // Written back only if the attach is still there: taken back while the page ran it means nothing was lent any more.
   const done = async data => {
     const all = await getAttaches();
-    if (!all[a.id]) return no('It was taken back while that ran.', 'not_attached');
+    if (!all[a.id]) return no('Control was taken back while that ran.', 'not_attached');
     all[a.id] = { ...all[a.id], tabId, opened: [...opened] };
     try { await setAttaches(all); }
     catch (e) { return no(`Chrome could not save which tab is in use (${String(e?.message || e).slice(0, 120)}). What was asked may already be done: read the page before repeating it.`, 'failed'); }
     const now = view(await current());
-    if (!note && now.tabId !== null && !now.site) note = 'The tab in use is now on a page Pocket can’t use (not a web page, or on your block list).';
+    if (!note && now.tabId !== null && !now.site) note = 'The tab in use is now on a page Pocket can’t use (not a web page, or one of the blocked sites).';
     return { ok: true, data: { ...data, tab: now, ...(note ? { note } : {}) } };
   };
   const run = async (id, func, args) => { const [first] = await chrome.scripting.executeScript({ target: { tabId: id }, func, args }); return first?.result; };
@@ -702,11 +756,11 @@ async function runWide(a, msg) {
         return no('That is the agent browser’s last tab: closing it would close the agent browser. Go to another address in it instead.', 'last_tab');
       await chrome.tabs.remove(t.id);
       opened.delete(t.id);
-      if (tabId === t.id) { tabId = null; note = 'No tab is in use now. Switch to one, or open a page.'; }
+      if (tabId === t.id) { tabId = null; note = 'No tab is in use now. Switch to one, or open one with: pocket-chrome open <address>'; }
       return done({});
     }
     // The rest work in the tab in use.
-    if (!tab) return no('No tab is in use. List the tabs with pocket-chrome tabs and switch to one, or open a page.', 'no_current_tab');
+    if (!tab) return no(agent ? 'The agent browser has no tab in use yet. Open one with: pocket-chrome open <address>' : 'No tab is in use. List the tabs with pocket-chrome tabs and switch to one, or open one with: pocket-chrome open <address>', 'no_current_tab');
     if (msg.action === 'go') {
       const b = why(msg.args.url);
       if (b) return no(b, 'blocked_page');
@@ -769,7 +823,7 @@ async function runWide(a, msg) {
   }
 }
 
-// The owner's stop from anywhere (the keyboard shortcut, the popup): everything lent ends.
+// The owner's stop from anywhere (the keyboard shortcut, the popup): Pocket's control of everything ends.
 async function takeAllBack() {
   for (const id of Object.keys(await getAttaches())) await dropAttach(id, { reason: 'owner' }).catch(() => {});
   await paint();
@@ -793,7 +847,7 @@ async function paintTab(tabId, global) {
   }
   const ask = Object.values(await sessionGet(ASKS_KEY)).find(r => (Number.isInteger(r.tabId) ? r.tabId : r.markTab) === tabId);
   const b = ask ? { text: 'ASK', color: COLORS.attention, title: `Pocket: ${ask.conversation || 'a conversation'} asks for ${ASK_FOR[ask.kind] || 'this tab'}. Click to answer.` }
-    : a ? { text: 'ON', color: CLAY, title: a.mode === 'agent' ? `Pocket: the agent browser of ${a.conversation || 'a conversation'}` : `Pocket: ${a.conversation || 'a conversation'} is using this tab` }
+    : a ? { text: 'ON', color: CLAY, title: a.mode === 'agent' ? `Pocket: the agent browser of ${a.conversation || 'a conversation'}` : `Pocket: ${a.conversation || 'a conversation'} is controlling this tab` }
     : global;
   try {
     await chrome.action.setBadgeBackgroundColor({ tabId, color: b.color });
@@ -834,7 +888,7 @@ const handlers = {
   takeAll: () => takeAllBack(),
   clearMoved: async msg => { const m = await sessionGet(MOVED_KEY); delete m[msg.tabId]; await sessionSet(MOVED_KEY, m); },
   // A popup send whose page did not all go says so on the badge: the popup closes as Pocket comes forward.
-  flash: msg => flash(sendFlash({ ok: true, missed: [].concat(msg.missed || []).filter(k => k === 'text' || k === 'shot') }, msg.kind)),
+  flash: msg => flash(sendFlash({ ok: true, missed: [].concat(msg.missed || []).filter(k => k === 'text' || k === 'shot'), data: { title: String(msg.title || '').slice(0, 120) } }, msg.kind)),
 };
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !handlers[msg?.type]) return false;
@@ -845,7 +899,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // ---- events ----
 
 chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); });
-chrome.commands?.onCommand?.addListener(cmd => { if (cmd === 'take-back') takeAllBack().catch(() => {}); });
+chrome.commands?.onCommand?.addListener((cmd, tab) => {
+  if (cmd === 'take-back') takeAllBack().catch(() => {});
+  if (cmd === 'attach-screenshot') attachShot(tab).catch(() => {});
+});
 // Tab ids don't survive a browser restart: everything lent before it ends, with its permission.
 chrome.runtime.onStartup.addListener(async () => {
   await newBoot();
@@ -886,6 +943,14 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   await unmarkTab(tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => { if (info.url || info.status === 'loading') checkTab(tabId); });
+// Opening another conversation in Pocket ends the choice made in the popup: Attach and Give control follow the one you
+// are looking at. (Pocket's own tabs are the only ones whose address Chrome reports here without the tab list.)
+chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+  if (!info.url) return;
+  const pocket = await getPocket(), chosen = pocket && await getTarget();
+  const shown = chosen && chatIdOf(info.url, pocket.base);
+  if (shown && shown !== chosen.session) await chrome.storage.session.remove(TARGET_KEY).catch(() => {});
+});
 chrome.alarms.onAlarm.addListener(async alarm => {
   pollLoop();
   if (alarm.name === REFRESH) await refresh();

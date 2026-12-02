@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanBase, readAnswer, statusModel, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
+import { cleanBase, readAnswer, statusModel, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, getTarget, setTarget, targetOrder, targetConversation, findTarget, noControlOf, recentConversations, olderThan, LIST_SINCE, TARGET_KEY, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
 import { visibleText, shotSize, fitShot, pageWith, missedAfter, missedNote, capturePage, SHOT_LADDER, SHOT_MAX, TEXT_MAX } from '../chrome-extension/lib/capture.js';
 import { badgeFor, sendFlash, countWords, COLORS, FLASH_MS } from '../chrome-extension/lib/badge.js';
-import { hostOf, sitePattern, parseSites, onSiteList, sitesOnly, isWide, blockedFor, tabRows, patternInUse, getNever, getLook, attachOfTab, wideAttaches, sessionGet, ATTACH_KEY, NEVER_KEY, LOOK_KEY, LISTS_KEY, ALL } from '../chrome-extension/lib/tabs.js';
+import { hostOf, sitePattern, parseSites, onSiteList, EVERY_SITE, sitesOnly, isWide, blockedFor, tabRows, patternInUse, getNever, getLook, attachOfTab, wideAttaches, sessionGet, ATTACH_KEY, NEVER_KEY, LOOK_KEY, LISTS_KEY, ALL } from '../chrome-extension/lib/tabs.js';
 
 const TOKEN = 'pbt_' + 'a'.repeat(43);
 const area = () => {
@@ -70,7 +70,7 @@ test('statusModel: nothing when not connected, the counts that matter when conne
   const paused = statusModel(status({ paused: true }));
   assert.deepEqual([paused.tone, paused.items[0].text, paused.items[0].paused], ['paused', 'Paused', true]);
   assert.deepEqual(statusModel({ ok: false, reason: 'signin' }), { tone: 'problem', items: [{ text: 'Sign in to Pocket', path: '/' }] });
-  assert.deepEqual(statusModel({ ok: false, reason: 'unpaired' }), { tone: 'problem', items: [{ text: 'This browser is no longer paired', settings: true }] });
+  assert.deepEqual(statusModel({ ok: false, reason: 'unpaired' }), { tone: 'problem', items: [{ text: 'This browser is no longer connected', settings: true }] });
   assert.deepEqual(statusModel({ ok: false, reason: 'access' }).items[0].settings, true);
   assert.equal(statusModel({ ok: false, reason: 'unreachable' }).items[0].text, 'Pocket is not answering');
 });
@@ -215,7 +215,7 @@ test('badge: paused wins over a number and still gives the counts', () => {
 });
 
 test('badge: every problem is "!" in red, and the title names it', () => {
-  for (const [reason, words] of [['signin', 'Sign in to Pocket'], ['unpaired', 'This browser is no longer paired'], ['unreachable', 'Pocket is not answering'], ['off', 'The browser bridge is off in Pocket'], ['rate', 'Pocket is busy'], ['refused', 'Pocket refused the request'], ['access', 'Chrome is not allowed to reach Pocket'], ['whatever', 'Pocket is not answering']]) {
+  for (const [reason, words] of [['signin', 'Sign in to Pocket'], ['unpaired', 'This browser is no longer connected'], ['unreachable', 'Pocket is not answering'], ['off', 'Connected browsers is off in Pocket'], ['rate', 'Pocket is busy'], ['refused', 'Pocket refused the request'], ['access', 'Chrome is not allowed to reach Pocket'], ['whatever', 'Pocket is not answering']]) {
     const b = badgeFor({ ok: false, reason, message: 'Details.' });
     assert.deepEqual([b.text, b.color, b.title], ['!', COLORS.problem, `Pocket: ${words}. Details.`], reason);
   }
@@ -226,7 +226,8 @@ test('badge: a right-click send flashes its result, then the status comes back',
   const okTask = sendFlash({ ok: true }, 'task', now), okStart = sendFlash({ ok: true }, 'start', now), refused = sendFlash({ ok: false, message: 'Tasks is off on this Pocket.' }, 'task', now);
   assert.deepEqual(okTask, { text: '✓', title: 'Added to your Pocket tasks', tone: 'ok', until: now + FLASH_MS });
   assert.equal(okStart.title, 'Start card opened in Pocket');
-  assert.deepEqual([refused.text, refused.title, refused.tone], ['!', 'Not sent to Pocket: Tasks is off on this Pocket.', 'problem']);
+  assert.deepEqual([refused.text, refused.title, refused.tone], ['!', 'Not added to Pocket: Tasks is off on this Pocket.', 'problem']);
+  assert.equal(sendFlash({ ok: false, message: 'Only web pages can be attached.' }, 'attach', now).title, 'Not attached: Only web pages can be attached.');
   const busy = status({ counts: { waiting: 2 } });
   assert.deepEqual(badgeFor(busy, { flash: okTask, now: now + 1000 }), { text: '✓', title: 'Added to your Pocket tasks', color: COLORS.ok, textColor: COLORS.ink });
   assert.equal(badgeFor(busy, { flash: refused, now: now + 1000 }).color, COLORS.problem);
@@ -245,17 +246,22 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.4.1');
+  assert.equal(m.version, '0.5.0');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
   assert.deepEqual(m.optional_host_permissions, ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*', '<all_urls>']);
   // The owner's stop from the keyboard.
-  assert.deepEqual(m.commands, { 'take-back': { suggested_key: { default: 'Alt+Shift+K' }, description: 'Take Chrome back from Pocket' } });
+  assert.deepEqual(m.commands, { 'take-back': { suggested_key: { default: 'Alt+Shift+K' }, description: 'Take back control of Chrome from Pocket' },
+    // 0.5.0: a picture of the tab into the conversation used last.
+    'attach-screenshot': { suggested_key: { default: 'Alt+Shift+S' }, description: 'Attach a screenshot of this tab to Pocket' } });
   // Chrome never gives an extension a key it uses itself: 0.4.0 asked for Alt+Shift+P (new tab group on Windows and Linux)
   // and the shortcut was never bound. Chrome's own Alt+Shift letters, from chrome/browser/ui/accelerator_table.cc (2026-12-02).
-  const key = /^Alt\+Shift\+([A-Z])$/.exec(m.commands['take-back'].suggested_key.default);
-  assert.ok(key && !'ABCDINPRTWXZ'.includes(key[1]), 'the suggested key is one Chrome does not keep for itself');
+  for (const name of Object.keys(m.commands)) {
+    const key = /^Alt\+Shift\+([A-Z])$/.exec(m.commands[name].suggested_key.default);
+    assert.ok(key && !'ABCDINPRTWXZ'.includes(key[1]), name + ': the suggested key is one Chrome does not keep for itself');
+  }
+  assert.equal(new Set(Object.values(m.commands).map(c => c.suggested_key.default)).size, 2, 'each shortcut has its own key');
   assert.equal(m.host_permissions, undefined, 'no site is granted up front');
   assert.equal(m.chrome_url_overrides, undefined, 'no New Tab override');
   for (const size of ['16', '32', '48', '128']) assert.ok(fs.existsSync(path.join(dir, m.icons[size])), m.icons[size]);
@@ -366,7 +372,8 @@ test('what did not go, in words', () => {
   // The badge after a right-click send (or a popup send that closed as Pocket came forward).
   assert.equal(sendFlash({ ok: true, missed: ['shot'] }, 'start', 0).title, 'Start card opened in Pocket. It went without a screenshot.');
   assert.equal(sendFlash({ ok: true, missed: ['text', 'shot'] }, 'task', 0).title, 'Added to your Pocket tasks. This page can\'t be read, so only its address went.');
-  assert.equal(sendFlash({ ok: true }, 'attach', 0).title, 'Added to your open conversation in Pocket');
+  assert.equal(sendFlash({ ok: true }, 'attach', 0).title, 'Attached to your conversation in Pocket');
+  assert.equal(sendFlash({ ok: true, data: { title: 'Lox Club camera outage' }, missed: ['shot'] }, 'attach', 0).title, 'Attached to Lox Club camera outage in Pocket. It went without a screenshot.');
 });
 
 test('capturePage: include off reads nothing; a page Chrome will not open to scripts sends its address only', async t => {
@@ -542,12 +549,140 @@ test('openConversation: the Pocket tab showing a conversation, the one used last
     { id: 3, windowId: 4, url: base + '/#/chat/bbbbbb-2', lastAccessed: 20 },
     { id: 4, windowId: 1, url: 'https://evil.example/#/chat/cccccc-3', lastAccessed: 99 },
   ];
-  assert.deepEqual(await openConversation(base), { tabId: 3, windowId: 4, session: 'bbbbbb-2' });
+  assert.deepEqual(await openConversation(base), { tabId: 3, windowId: 4, session: 'bbbbbb-2', at: 20 });
   globalThis.chrome.tabs.query = async () => { throw new Error('no access'); };
   assert.equal(await openConversation(base), null);
 });
 
-// ---------- 0.3.0: a tab lent to a conversation (lib/tabs.js) ----------
+// ---------- 0.5.0: the conversation Attach and Give control go to ----------
+
+test('the chosen conversation is kept for this Chrome session only, and only when it is a conversation id', async t => {
+  const { local, session, sync } = fakeChrome();
+  t.after(() => { delete globalThis.chrome; });
+  assert.equal(await getTarget(), null);
+  await setTarget({ session: 'aaaaaa-1', title: 'T'.repeat(300) }, 77);
+  assert.deepEqual(session.data[TARGET_KEY], { session: 'aaaaaa-1', title: 'T'.repeat(120), at: 77 });
+  assert.deepEqual(await getTarget(), { session: 'aaaaaa-1', title: 'T'.repeat(120), at: 77 });
+  assert.deepEqual([local.data, sync.data], [{}, {}], 'never on disk, never synced');
+  session.data[TARGET_KEY] = { session: '../../etc', title: 'x', at: 1 };
+  assert.equal(await getTarget(), null, 'something that is not an id is not a conversation');
+  session.data[TARGET_KEY] = 'junk';
+  assert.equal(await getTarget(), null);
+  // A Chrome with no session storage (or one that fails): nothing chosen, nothing thrown.
+  globalThis.chrome = { storage: { session: { get: async () => { throw new Error('quota'); }, set: async () => { throw new Error('quota'); } } } };
+  assert.equal(await getTarget(), null);
+  await setTarget({ session: 'aaaaaa-1', title: 'x' });
+  globalThis.chrome = { storage: {} };
+  assert.equal(await getTarget(), null);
+  await setTarget({ session: 'aaaaaa-1', title: 'x' });
+});
+
+test('targetOrder: the conversation used last, between the one open in Pocket and the one chosen', () => {
+  const open = { session: 'open-00001', tabId: 3, windowId: 4, at: 50 }, chosen = { session: 'chosen-001', title: 'C', at: 60 };
+  assert.deepEqual(targetOrder(null, null), []);
+  assert.deepEqual(targetOrder(open, null), [open]);
+  assert.deepEqual(targetOrder(null, chosen), [chosen]);
+  assert.deepEqual(targetOrder(open, chosen), [chosen, open], 'chosen after the Pocket tab was last looked at');
+  assert.deepEqual(targetOrder({ ...open, at: 60 }, chosen), [{ ...open, at: 60 }, chosen], 'a tie goes to what is on screen');
+  assert.deepEqual(targetOrder({ ...open, at: 90 }, chosen), [{ ...open, at: 90 }, chosen]);
+  assert.deepEqual(targetOrder({ ...open, at: undefined }, chosen), [chosen, { ...open, at: undefined }], 'a tab Chrome gives no time for');
+});
+
+test('targetConversation: the one used last that Pocket still has; none is null, and trouble is not “none”', async t => {
+  const { session } = fakeChrome();
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; delete globalThis.chrome; });
+  await setPocket({ base: 'https://p.example', token: TOKEN });
+  const base = 'https://p.example', OPEN = 'open-00001', CHOSEN = 'chosen-001';
+  let tabs = [], gone = new Set(), down = false;
+  const asked = [];
+  globalThis.chrome.tabs = { query: async () => tabs };
+  globalThis.fetch = async url => {
+    const id = decodeURIComponent(String(url).split('/').pop());
+    asked.push(id);
+    if (down) return answer(503, null);
+    return gone.has(id) ? answer(404, { error: 'That conversation is not on this Pocket.', code: 'no_conversation' }) : answer(200, { ok: true, session: id, title: 'Title of ' + id });
+  };
+  const pocketTab = at => [{ id: 3, windowId: 4, url: base + '/#/chat/' + OPEN, lastAccessed: at }];
+
+  assert.equal(await targetConversation(base), null, 'nothing open, nothing chosen');
+  assert.deepEqual(asked, [], 'and Pocket is not asked');
+
+  tabs = pocketTab(50);
+  assert.deepEqual(await targetConversation(base), { session: OPEN, title: 'Title of ' + OPEN, tabId: 3, windowId: 4 });
+
+  await setTarget({ session: CHOSEN, title: 'old title' }, 60);
+  assert.deepEqual(await targetConversation(base), { session: CHOSEN, title: 'Title of ' + CHOSEN }, 'chosen later: it wins, with Pocket\'s title for it and no tab');
+  tabs = pocketTab(90);
+  assert.equal((await targetConversation(base)).session, OPEN, 'the Pocket tab was looked at since');
+
+  // The newer one is gone from Pocket: the other one, not nothing.
+  tabs = pocketTab(50); gone = new Set([CHOSEN]); asked.length = 0;
+  assert.deepEqual(await targetConversation(base), { session: OPEN, title: 'Title of ' + OPEN, tabId: 3, windowId: 4 });
+  assert.deepEqual(asked, [CHOSEN, OPEN]);
+  gone = new Set([CHOSEN, OPEN]);
+  assert.equal(await targetConversation(base), null);
+
+  // The chosen one is the one open in Pocket: its tab comes with it.
+  gone = new Set(); session.data[TARGET_KEY] = { session: OPEN, title: 'x', at: 99 };
+  assert.deepEqual(await targetConversation(base), { session: OPEN, title: 'Title of ' + OPEN, tabId: 3, windowId: 4 });
+
+  // Pocket not answering is not "no conversation": undefined, so the popup shows neither a list nor a name.
+  down = true; asked.length = 0;
+  assert.equal(await targetConversation(base), undefined);
+  assert.equal(asked.length, 1, 'and the second one is not tried');
+  // findTarget is the same answer with the trouble kept, for the shortcut to say.
+  const found = await findTarget(base);
+  assert.deepEqual(Object.keys(found), ['problem']); assert.equal(found.problem.ok, false); assert.equal(typeof found.problem.message, 'string');
+  down = false;
+  assert.deepEqual(await findTarget(base), { target: { session: OPEN, title: 'Title of ' + OPEN, tabId: 3, windowId: 4 } });
+  gone = new Set([CHOSEN, OPEN]);
+  assert.deepEqual(await findTarget(base), { target: null });
+});
+
+test('a conversation that can\'t control Chrome says why, in Pocket\'s words, and anything else says nothing', async t => {
+  assert.deepEqual(noControlOf({ noControl: ' OpenRouter conversations can\'t control Chrome. ' }), { noControl: 'OpenRouter conversations can\'t control Chrome.' });
+  assert.deepEqual(noControlOf({ noControl: 'x'.repeat(500) }), { noControl: 'x'.repeat(200) });
+  for (const v of [undefined, null, {}, { noControl: '' }, { noControl: '   ' }, { noControl: true }, { noControl: { a: 1 } }, { noControl: 7 }]) assert.deepEqual(noControlOf(v), {});
+  const { session } = fakeChrome();
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; delete globalThis.chrome; });
+  await setPocket({ base: 'https://p.example', token: TOKEN });
+  globalThis.chrome.tabs = { query: async () => [] };
+  session.data[TARGET_KEY] = { session: 'acp:ses_0001', title: 'x', at: 5 };
+  globalThis.fetch = async () => answer(200, { ok: true, session: 'acp:ses_0001', title: 'On OpenRouter', noControl: 'OpenRouter conversations can\'t control Chrome.' });
+  assert.deepEqual(await targetConversation('https://p.example'), { session: 'acp:ses_0001', title: 'On OpenRouter', noControl: 'OpenRouter conversations can\'t control Chrome.' });
+});
+
+test('olderThan: a Pocket older than the one that lists conversations, and never a version it cannot read', () => {
+  assert.equal(LIST_SINCE, '1.142.0');
+  for (const v of ['1.137.0', '1.140.1', '1.140.99', '1.141.0', '0.999.999', '1.9.0', '1.140.1-beta']) assert.equal(olderThan(v, LIST_SINCE), true, v);
+  for (const v of ['1.142.0', '1.142.1', '1.143.0', '2.0.0', '10.0.0', '1.142.0-beta']) assert.equal(olderThan(v, LIST_SINCE), false, v);
+  for (const v of [undefined, null, '', 'junk', '1.140', 'v1.140.1', '1.140.x', {}, 1.14, '1.2.3.4']) assert.equal(olderThan(v, LIST_SINCE), false, String(v));
+  assert.equal(olderThan('1.0.0', 'junk'), false);
+});
+
+test('recentConversations: asks this Pocket with the device token, and only when connected and allowed', async t => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; delete globalThis.chrome; });
+  const seen = [];
+  globalThis.fetch = async (url, init) => { seen.push([url, init.method || 'GET', init.headers?.authorization || init.headers?.Authorization || '']); return answer(200, { ok: true, conversations: [{ session: 'aaaaaa-1', title: 'One', running: true }] }); };
+  fakeChrome();
+  assert.equal((await recentConversations()).reason, 'unpaired');
+  assert.equal(seen.length, 0);
+  await setPocket({ base: 'https://p.example', token: TOKEN });
+  const res = await recentConversations();
+  assert.deepEqual(res.data.conversations, [{ session: 'aaaaaa-1', title: 'One', running: true }]);
+  assert.deepEqual(seen, [['https://p.example/api/bridge/conversations', 'GET', 'Bearer ' + TOKEN]]);
+  // The site permission for Pocket was taken away in Chrome: not asked at all.
+  fakeChrome({ access: () => false });
+  await setPocket({ base: 'https://p.example', token: TOKEN });
+  const no = await recentConversations();
+  assert.equal(no.ok, false);
+  assert.equal(seen.length, 1);
+});
+
+// ---------- 0.3.0: control of a tab (lib/tabs.js) ----------
 
 test('tabs: a site and its Chrome permission pattern; only web pages, http only on this computer', () => {
   assert.equal(hostOf('https://Cams.Example.com:8443/p?q=1'), 'cams.example.com');
@@ -575,6 +710,12 @@ test('tabs: the block list as typed; a site covers its subdomains; a path is tha
   assert.equal(on('secure.chase.com.evil.test'), false, 'and only from the end');
   assert.equal(on('SECURE.Chase.com'), true, 'host in any case');
   assert.equal(onSiteList('', rules), false);
+  // A list Chrome could not give us (getNever and getLook answer [EVERY_SITE]) is every web page, and nothing else.
+  assert.equal(EVERY_SITE, '*');
+  assert.equal(onSiteList('https://anything.test/a?b', [EVERY_SITE]), true);
+  assert.equal(onSiteList('chrome://settings', [EVERY_SITE]), false);
+  assert.equal(blockedFor('https://anything.test/', { never: [EVERY_SITE] }), 'never');
+  assert.deepEqual(parseSites('*').rules, [], 'and no line a person types becomes that rule');
   for (const notWeb of ['chrome://settings', 'file:///secure.chase.com', 'ftp://secure.chase.com/', 'javascript:alert(1)']) assert.equal(onSiteList(notWeb, ['secure.chase.com']), false, notWeb);
   assert.equal(onSiteList('http://secure.chase.com/', rules), true, 'http and https alike');
   assert.equal(onSiteList('https://secure.chase.com:8443/x', rules), true, 'any port');
@@ -752,7 +893,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.4.1');
+  assert.equal(m.version, '0.5.0');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));

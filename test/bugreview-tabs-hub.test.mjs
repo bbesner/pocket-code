@@ -537,7 +537,7 @@ describe('TabHub', () => {
     hub.addAttach({ session: 'S', device: 'd1', tabId: 1, site: 'a.com' });
     const before = [...hub.attaches.keys()];
     errLike(() => hub.addAttach({ session: 'S', device: 'd1', tabId: -1, site: 'a.com' }), 400, 'bad_tab', 'That is not a Chrome tab.');
-    errLike(() => hub.addAttach({ session: 'S', device: 'd1', tabId: 2, site: 'https://a.com' }), 400, 'bad_site', 'Only a web page (http or https) can be lent to Pocket.');
+    errLike(() => hub.addAttach({ session: 'S', device: 'd1', tabId: 2, site: 'https://a.com' }), 400, 'bad_site', 'Only a web page (http or https) can be put under Pocket’s control.');
     assert.deepEqual([...hub.attaches.keys()], before);
   });
   it('addAttach record and replacement rules', async () => {
@@ -576,7 +576,7 @@ describe('TabHub', () => {
   });
   it('addRequest validation, record, ask message, same-session cancel', async () => {
     const { hub, c } = mkHub();
-    errLike(() => hub.addRequest({ session: 'S', device: 'd1', kind: 'grab' }), 400, 'bad_kind', 'Ask for a tab to use, a copy of a tab, or the tab list.');
+    errLike(() => hub.addRequest({ session: 'S', device: 'd1', kind: 'grab' }), 400, 'bad_kind', 'Ask to control a tab, to attach a page, or for the tab list.');
     errLike(() => hub.addRequest({ session: 'S', device: 'd1', kind: 'use', tabId: 'x' }), 400, 'bad_tab', 'Choose a tab first.');
     assert.equal(hub.requests.size, 0);
     const r1 = hub.addRequest({ session: 'S', conversation: 'c'.repeat(200), device: 'd1', deviceName: 'n'.repeat(100), kind: 'use', tabId: 4, site: 'example.com', title: 'T'.repeat(300) });
@@ -843,7 +843,8 @@ describe('extension lib/tabs.js', () => {
     chrome.storage.local._reset({ pocketNever: 'Bank.com\n*.corp.com\nbad!' });
     assert.deepEqual(await TL.getNever(), ['bank.com', '*.corp.com']);
     addFault('local.get');
-    assert.deepEqual(await TL.getNever(), []);
+    // Bug review 2026-12-02 (1.142.0): a list Chrome could not give us is every site, never an empty list.
+    assert.deepEqual(await TL.getNever(), ['*']);
     assert.deepEqual(await TL.sessionGet('pocketAsks'), {});
     await TL.sessionSet('pocketAsks', { a: 1 });
     assert.deepEqual(await TL.sessionGet('pocketAsks'), { a: 1 });
@@ -962,7 +963,7 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
     // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
     assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
-    assert.equal(MANIFEST_VERSION, '0.4.1');
+    assert.equal(MANIFEST_VERSION, '0.5.0');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');
@@ -1615,7 +1616,7 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
     assert.equal(c.ok, true, JSON.stringify(c));
     assert.deepEqual(H.closedTabs, [id]);
     assert.equal(c.data.tab.tabId, null);
-    assert.equal(c.data.note, 'No tab is in use now. Switch to one, or open a page.');
+    assert.equal(c.data.note, 'No tab is in use now. Switch to one, or open one with: pocket-chrome open <address>');
     assert.deepEqual(localAttaches()[W1].opened, []);
     assert.equal(localAttaches()[W1].tabId, null);
   });
@@ -1659,7 +1660,7 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
     assert.equal(H.scripts.length, 0);
     const t = await wideDo(W1, 'tabs');
     assert.deepEqual(t.data.tab, { tabId: 8, site: '', title: '' });
-    assert.equal(t.data.note, 'The tab in use is now on a page Pocket can’t use (not a web page, or on your block list).');
+    assert.equal(t.data.note, 'The tab in use is now on a page Pocket can’t use (not a web page, or one of the blocked sites).');
     assert.ok(localAttaches()[W1]);
     assert.equal(releases().length, 0, 'a blocked page ended the attach');
   });
@@ -1720,8 +1721,8 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
     unblock();
     const r1 = await until(() => replyFor('tm_lane0000001'), 3000);
     const r2 = await until(() => replyFor('tm_lane0000002'), 3000);
-    assert.deepEqual([r1?.body.code, r1?.body.error], ['not_attached', 'It was taken back while that ran.']);
-    assert.deepEqual([r2?.body.code, r2?.body.error], ['not_attached', 'It is not lent any more.']);
+    assert.deepEqual([r1?.body.code, r1?.body.error], ['not_attached', 'Control was taken back while that ran.']);
+    assert.deepEqual([r2?.body.code, r2?.body.error], ['not_attached', 'Pocket no longer controls it.']);
     assert.equal(H.scripts.length, 1, 'the queued command ran after the attach ended');
     assert.equal(localAttaches()[W1], undefined, 'the running command wrote the attach back');
   });
@@ -1748,7 +1749,7 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
     await lendWide({ requestId: 'tr_wide0000001' });
     assert.equal(posts(/\/allow$/).length + posts('/api/bridge/tab/attach').length, 0);
     assert.deepEqual(posts('/api/bridge/request/tr_wide0000001').map(c => c.body), [{ state: 'declined' }]);
-    assert.equal(note()?.text, 'Chrome did not allow all sites, so nothing was lent.');
+    assert.equal(note()?.text, 'Chrome did not allow all sites, so Pocket was given no control.');
     assert.equal(note()?.wide, true);
     assert.equal(note()?.tabId, null);
     assert.deepEqual(localAttaches(), {});
@@ -1950,7 +1951,7 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
       assert.deepEqual(releases(), [{ attachId: id, reason: 'blocked' }]);
       assert.deepEqual(H.winRemoves, [2001], 'the private window stayed open');
       assert.deepEqual(localAttaches(), {});
-      assert.equal(note()?.text, 'Chrome could not save it, so nothing was lent.');
+      assert.equal(note()?.text, 'Chrome could not save it, so Pocket was given no control.');
     });
   }
   it('open: taken back while the new tab loads -> not_attached, and the tab Pocket opened is closed', async () => {

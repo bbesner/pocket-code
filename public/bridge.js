@@ -14,8 +14,8 @@
    turning the switch off each empty the field. */
 const Bridge = (() => {
   const on = () => Boolean(window.pocketFeatures?.bridge);
-  const LEAD = 'Pairing lets the Pocket for Chrome browser extension show what is waiting in Pocket on its toolbar button, send a page or a note here as a start card or a task, and lend Chrome to a conversation: one tab, all of Chrome, or a private agent browser. A paired browser cannot start or read a conversation. Nothing runs until you tap Start.';
-  const LENDING = 'Lending takes your click in Chrome each time, and lasts until you take it back or complete the conversation. The block list and the Look, don’t touch list are in Pocket for Chrome’s Options on each computer.';
+  const LEAD = 'Connecting lets the Pocket for Chrome browser extension show what is waiting in Pocket on its toolbar button, attach a page here or make a start card or a task of it, and give a conversation control of Chrome: one tab, all of Chrome, or a private agent browser. A connected browser cannot start or read a conversation. Nothing runs until you tap Start.';
+  const LENDING = 'Giving control takes your click in Chrome each time, and lasts until you take back control or complete the conversation. Blocked sites and View-only sites are in Pocket for Chrome’s Options on each computer.';
   let host = null, devices = null, live = null, limit = 10, loading = null, after = null; // live: /api/chrome/lent's devices by id, or null when it could not be read; after: what to say (and focus) once Settings reopens after a remove
 
   /* ---------- words ---------- */
@@ -23,19 +23,19 @@ const Bridge = (() => {
   const dateOf = at => { const d = new Date(at); return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }); };
   const when = at => typeof CheckBacks !== 'undefined' ? CheckBacks.when(at) : new Date(at).toLocaleString();
   function factsOf(d) {
-    const out = [valid(d.createdAt) ? 'Paired ' + dateOf(d.createdAt) : 'Paired'];
+    const out = [valid(d.createdAt) ? 'Connected ' + dateOf(d.createdAt) : 'Connected'];
     if (!valid(d.lastSeenAt)) out.push('Never used');
-    else { out.push('Last used ' + when(d.lastSeenAt)); out.push(valid(d.lastSendAt) ? 'Last sent ' + when(d.lastSendAt) : 'Nothing sent yet'); }
+    else { out.push('Last used ' + when(d.lastSeenAt)); out.push(valid(d.lastSendAt) ? 'Last page or note ' + when(d.lastSendAt) : 'No page or note yet'); }
     return out.join(' · ');
   }
-  const switchWords = v => v ? 'On: a browser you pair can show what is waiting in Pocket, send a page or a note here, and lend Chrome to a conversation'
-    : 'Off. Turn on to pair the Pocket for Chrome extension, so a browser can see what is waiting, send pages here and lend Chrome to a conversation';
-  // Whether the browser is connected now, and what its Pocket for Chrome can lend. '' while that is not known.
+  const switchWords = v => v ? 'On: a browser you connect can show what is waiting in Pocket, attach pages here, and give a conversation control of Chrome'
+    : 'Off. Turn on to connect the Pocket for Chrome extension, so a browser can see what is waiting, attach pages here and give a conversation control of Chrome';
+  // Whether the browser is online now, and what its Pocket for Chrome can lend. '' while that is not known.
   function nowOf(d) {
     const x = live?.get(d.id); if (!x) return '';
-    if (!x.reachable) return 'Not connected right now. Open Chrome on that computer.';
-    if (!x.wide) return 'Connected. Its Pocket for Chrome is an older one and lends one tab at a time: update it to 0.4.0 or later for all of Chrome and the agent browser.';
-    return `Connected · Pocket for Chrome ${x.version || '0.4.0 or later'} · ${x.incognito ? 'agent browser ready' : 'agent browser needs Allow in Incognito'}`;
+    if (!x.reachable) return 'Not online right now. Open Chrome on that computer.';
+    if (!x.wide) return 'Online now. Its Pocket for Chrome is an older one and gives control of one tab at a time: update it to 0.4.0 or later for all of Chrome and the agent browser.';
+    return `Online now · Pocket for Chrome ${x.version || '0.4.0 or later'} · ${x.incognito ? 'agent browser ready' : 'agent browser needs Allow in Incognito'}`;
   }
   const LENT = { chrome: 'All of Chrome', agent: 'An agent browser' };
   const clock = at => valid(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
@@ -46,24 +46,24 @@ const Bridge = (() => {
   function settingsHTML() {
     if (typeof assistantMode === 'function' && assistantMode()) return '';
     const v = on();
-    return `<button class="opt" id="s-bridge" aria-pressed="${v}"><span class="dot${v ? ' on' : ''}"></span><span>Browser bridge<span class="sub" id="s-bridge-state">${esc(switchWords(v))}</span></span></button>
+    return `<button class="opt" id="s-bridge" aria-pressed="${v}"><span class="dot${v ? ' on' : ''}"></span><span>Connected browsers<span class="sub" id="s-bridge-state">${esc(switchWords(v))}</span></span></button>
     <div class="bridge-settings" id="s-bridge-page">
      <div class="title-settings model-offer" id="s-bridge-intro">
       <p class="title-note" id="s-bridge-lead">${esc(LEAD)}</p>
       <p class="title-note" id="s-bridge-lending">${esc(LENDING)}</p>
-      <p class="title-note automation-inactive-note" id="s-bridge-off"${v ? ' hidden' : ''}>These apply when Browser bridge is on.</p>
+      <p class="title-note automation-inactive-note" id="s-bridge-off"${v ? ' hidden' : ''}>These apply when Connected browsers is on.</p>
      </div>
      <div class="title-settings model-offer" id="s-bridge-lent-group" role="group" aria-labelledby="s-bridge-lent-h"${v ? '' : ' hidden'}>
-      <h3 class="vault-set-head" id="s-bridge-lent-h">Lent right now</h3>
+      <h3 class="vault-set-head" id="s-bridge-lent-h">Under Pocket’s control now</h3>
       <ul class="trusted-list" id="s-bridge-lent" aria-labelledby="s-bridge-lent-h" hidden></ul>
       <p class="trusted-empty" id="s-bridge-lent-empty">Loading…</p>
      </div>
      <div class="title-settings model-offer" id="s-bridge-pair-group" role="group" aria-labelledby="s-bridge-pair-h">
-      <h3 class="vault-set-head" id="s-bridge-pair-h">Pair a browser</h3>
+      <h3 class="vault-set-head" id="s-bridge-pair-h">Connect a browser</h3>
       <form class="access-form" id="s-bridge-form" novalidate aria-labelledby="s-bridge-pair-h">
         <label class="voice-field">Name this browser<input id="s-bridge-name" type="text" maxlength="40" placeholder="Office desktop" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-describedby="s-bridge-name-err"></label>
         <p class="vault-field-error" id="s-bridge-name-err" role="alert"></p>
-        <span class="vault-set-actions"><button class="chip" type="submit" id="s-bridge-pair">Pair</button></span>
+        <span class="vault-set-actions"><button class="chip" type="submit" id="s-bridge-pair">Connect</button></span>
       </form>
       <div class="bridge-once" id="s-bridge-once" role="group" aria-labelledby="s-bridge-once-h" hidden>
         <p class="vault-key-note" id="s-bridge-once-h"></p>
@@ -77,19 +77,19 @@ const Bridge = (() => {
       </div>
      </div>
      <div class="title-settings model-offer" id="s-bridge-list-group" role="group" aria-labelledby="s-bridge-list-h">
-      <h3 class="vault-set-head" id="s-bridge-list-h">Paired browsers</h3>
+      <h3 class="vault-set-head" id="s-bridge-list-h">Connected browsers</h3>
       <ul class="trusted-list" id="s-bridge-list" aria-labelledby="s-bridge-list-h" hidden></ul>
-      <p class="trusted-empty" id="s-bridge-empty">${v ? 'Loading the paired browsers…' : 'Pairings are kept while the bridge is off. Turn it on to see them.'}</p>
+      <p class="trusted-empty" id="s-bridge-empty">${v ? 'Loading the connected browsers…' : 'Connected browsers are kept while this is off. Turn it on to see them.'}</p>
       <p class="title-note" id="s-bridge-status" role="status"></p>
       <p class="vault-field-error" id="s-bridge-error" role="alert"></p>
      </div>
     </div>`;
   }
-  const rowHTML = d => { const now = nowOf(d); return `<li class="trusted-row" data-bridge-device="${esc(d.id)}"><span class="job-key-text"><span class="job-key-name">${esc(d.name)}</span>${now ? `<span class="title-note bridge-now${live.get(d.id).reachable ? ' on' : ''}" data-bridge-now>${esc(now)}</span>` : ''}<span class="title-note" data-bridge-facts>${esc(factsOf(d))}</span></span><button type="button" class="chip" data-bridge-remove="${esc(d.id)}" aria-label="Remove ${esc(d.name)}">Remove</button></li>`; };
+  const rowHTML = d => { const now = nowOf(d); return `<li class="trusted-row" data-bridge-device="${esc(d.id)}"><span class="job-key-text"><span class="job-key-name">${esc(d.name)}</span>${now ? `<span class="title-note bridge-now${live.get(d.id).reachable ? ' on' : ''}" data-bridge-now>${esc(now)}</span>` : ''}<span class="title-note" data-bridge-facts>${esc(factsOf(d))}</span></span><button type="button" class="chip" data-bridge-remove="${esc(d.id)}" aria-label="Disconnect ${esc(d.name)}">Disconnect</button></li>`; };
   const lentHTML = l => {
     const what = LENT[l.mode] || `A tab${l.site ? ' on ' + l.site : ''}`, since = clock(l.since), n = Number(l.actions) || 0;
     const facts = [since && 'Since ' + since, l.mode !== 'tab' && l.site && 'now on ' + l.site, n ? `${n} action${n === 1 ? '' : 's'}` : 'nothing done yet'].filter(Boolean).join(' · ');
-    return `<li class="trusted-row" data-bridge-lent="${esc(l.session)}"><span class="job-key-text"><span class="job-key-name">${esc(what)} on ${esc(l.deviceName)}</span><span class="title-note bridge-conv">${esc(l.conversation || 'A conversation')}</span><span class="title-note" data-bridge-lent-facts>${esc(facts)}</span></span><button type="button" class="chip" data-bridge-back="${esc(l.session)}" aria-label="${esc(`${l.mode === 'agent' ? 'Close' : 'Take back'} ${what} from ${l.conversation || 'the conversation'}`)}">${l.mode === 'agent' ? 'Close it' : 'Take it back'}</button></li>`;
+    return `<li class="trusted-row" data-bridge-lent="${esc(l.session)}"><span class="job-key-text"><span class="job-key-name">${esc(what)} on ${esc(l.deviceName)}</span><span class="title-note bridge-conv">${esc(l.conversation || 'A conversation')}</span><span class="title-note" data-bridge-lent-facts>${esc(facts)}</span></span><button type="button" class="chip" data-bridge-back="${esc(l.session)}" aria-label="${esc(`Take back control of ${what.replace(/^A/, 'a')} from ${l.conversation || 'the conversation'}`)}">Take back control</button></li>`;
   };
 
   /* ---------- painting ---------- */
@@ -115,15 +115,15 @@ const Bridge = (() => {
       lentGroup.hidden = !v;
       lentList.innerHTML = lent.map(lentHTML).join('');
       lentList.hidden = !lent.length; lentEmpty.hidden = lent.length > 0;
-      lentEmpty.textContent = !devices ? 'Loading…' : !live ? 'Could not check what is lent. Reopen this page to try again.' : 'Nothing is lent to a conversation right now.';
+      lentEmpty.textContent = !devices ? 'Loading…' : !live ? 'Could not check what Pocket controls. Reopen this page to try again.' : 'Pocket controls nothing in your browsers right now.';
     }
     const list = $h('#s-bridge-list'), empty = $h('#s-bridge-empty');
     const rows = v && devices ? devices : [];
     list.innerHTML = rows.map(rowHTML).join('');
     list.hidden = !rows.length;
     empty.hidden = rows.length > 0;
-    empty.textContent = !v ? 'Pairings are kept while the bridge is off. Turn it on to see them.'
-      : !devices ? 'Loading the paired browsers…' : `No browser is paired yet. Up to ${limit} can be.`;
+    empty.textContent = !v ? 'Connected browsers are kept while this is off. Turn it on to see them.'
+      : !devices ? 'Loading the connected browsers…' : `No browser is connected yet. Up to ${limit} can be.`;
   }
   // The token's field, emptied and hidden. Called on Done, on leaving the page or Settings, before another pairing, and off.
   function hideToken() {
@@ -145,7 +145,7 @@ const Bridge = (() => {
     }, e => {
       if (e.message === 'login') return;
       if (e.code === 'bridge_off' && window.pocketFeatures) { window.pocketFeatures.bridge = false; paintSwitch(); paintPage(); return; }
-      devices = devices || []; paintPage(); alertLine(e.message || 'Could not load the paired browsers.');
+      devices = devices || []; paintPage(); alertLine(e.message || 'Could not load the connected browsers.');
     }).finally(() => { loading = null; $h('#s-bridge-list')?.removeAttribute('aria-busy'); });
     return loading;
   }
@@ -158,7 +158,7 @@ const Bridge = (() => {
       window.pocketFeatures = { ...(window.pocketFeatures || {}), bridge: Boolean(srv.bridge) };
       devices = null; live = null; alertLine(''); say('');
       paintSwitch(); paintPage(); load();
-      toast(srv.bridge ? 'Browser bridge is on' : 'Browser bridge is off');
+      toast(srv.bridge ? 'Connected browsers is on' : 'Connected browsers is off');
     } catch (err) { if (err.message !== 'login') toast('Could not save: ' + (err.message || 'error')); }
     finally { if (b.isConnected) b.disabled = false; }
   }
@@ -177,7 +177,7 @@ const Bridge = (() => {
     } catch (e) {
       if (e.message === 'login') return;
       if (e.code === 'bridge_off') { window.pocketFeatures.bridge = false; paintSwitch(); paintPage(); alertLine(e.message); return; }
-      err.textContent = e.message || 'Could not pair this browser.';
+      err.textContent = e.message || 'Could not connect this browser.';
       if (['bad_name', 'name_taken'].includes(e.code)) name.setAttribute('aria-invalid', 'true');
       name.focus({ preventScroll: true });
     } finally { if (btn.isConnected) btn.disabled = !on(); }
@@ -185,7 +185,7 @@ const Bridge = (() => {
   // The answer to Pair is the only place the token exists in the app; it goes into the field and the answer is dropped.
   function showToken(r) {
     const once = $h('#s-bridge-once');
-    $h('#s-bridge-once-h').textContent = `${r.device?.name ? `Paired “${r.device.name}”. ` : ''}${r.note || 'This is the only time the token is shown.'}`;
+    $h('#s-bridge-once-h').textContent = `${r.device?.name ? `Connected “${r.device.name}”. ` : ''}${r.note || 'This is the only time the token is shown.'}`;
     $h('#s-bridge-token').value = r.token || '';
     $h('#s-bridge-origin').value = location.origin;
     once.hidden = false;
@@ -199,11 +199,11 @@ const Bridge = (() => {
       await api('/chrome/release', { method: 'POST', body: JSON.stringify({ session }) });
       if (loading) await loading;   // a read that began before this release would still show the row
       await load();
-      if (host?.isConnected) { say(row ? `Took back ${(LENT[row.mode] || 'the tab').replace(/^A/, 'a')} from ${row.conversation || 'the conversation'}.` : 'Taken back.'); ($h('[data-bridge-back]') || $h('#s-bridge-name'))?.focus({ preventScroll: true }); }
+      if (host?.isConnected) { say(row ? `Took back control of ${(LENT[row.mode] || 'the tab').replace(/^A/, 'a')} from ${row.conversation || 'the conversation'}.` : 'Took back control.'); ($h('[data-bridge-back]') || $h('#s-bridge-name'))?.focus({ preventScroll: true }); }
     } catch (e) {
       if (e.message === 'login') return;
       if (btn.isConnected) btn.disabled = false;
-      alertLine(e.message || 'Could not take it back.');
+      alertLine(e.message || 'Could not take back control.');
     }
   }
   const copy = (text, btn, what) => typeof vaultCopy === 'function' ? vaultCopy(text, btn, what) : navigator.clipboard?.writeText(text).then(() => toast(what + ' copied'), () => toast('Copy failed'));
@@ -212,8 +212,8 @@ const Bridge = (() => {
     const d = devices?.find(x => x.id === id); if (!d) return;
     const scrim = document.createElement('div'); scrim.className = 'scrim';
     const sh = document.createElement('div'); sh.className = 'sheet bridge-confirm';
-    sh.innerHTML = `<h2>${esc(`Remove ${d.name}?`)}</h2><p class="sheet-help">Its token stops working at once, so the extension on that browser can no longer show Pocket's status, send to it or lend Chrome, and anything it has lent is taken back. Pair it again to reconnect.</p>`
-      + `<button type="button" class="opt doc-danger" data-yes>${IC.tick}<span>Remove</span></button><button type="button" class="opt" data-no>${IC.x}<span>Keep it as it is</span></button>`;
+    sh.innerHTML = `<h2>${esc(`Disconnect ${d.name}?`)}</h2><p class="sheet-help">Its token stops working at once, so the extension on that browser can no longer show Pocket's status, attach pages or give control of Chrome, and you take back control of anything Pocket controls in it. Connect it again to use it with Pocket.</p>`
+      + `<button type="button" class="opt doc-danger" data-yes>${IC.tick}<span>Disconnect</span></button><button type="button" class="opt" data-no>${IC.x}<span>Keep it as it is</span></button>`;
     mountSheet(scrim, sh);
     const back = () => { const b = sh._settingsParent; if (b) b(); else closeCurrentSheet?.(); };
     const yes = sh.querySelector('[data-yes]');
@@ -222,10 +222,10 @@ const Bridge = (() => {
       yes.disabled = true;
       try {
         await api(`/bridge/devices/${encodeURIComponent(id)}/delete`, { method: 'POST', body: '{}' });
-        after = { status: `Removed ${d.name}. Its token no longer works.` };
+        after = { status: `Disconnected ${d.name}. Its token no longer works.` };
       } catch (e) {
         if (e.message === 'login') return;
-        after = { error: e.message || 'Could not remove this browser.', focus: id };
+        after = { error: e.message || 'Could not disconnect this browser.', focus: id };
       }
       back();
     };

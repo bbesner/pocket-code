@@ -343,35 +343,51 @@ Pocket Agents assignments can start on a schedule, from an email, from another a
 - **Chains.** An assignment can't follow itself, and a chain of runs started by other runs stops after five steps.
 - **What an agent can do.** A runner can prepare an assignment proposal for its own conversation. The authenticated owner activates it by sending its confirmation in that conversation or by submitting the assignment form. Direct chat requests also use the authenticated message endpoint. Preparing a proposal never releases a webhook address. Managed webhook tokens use the normal Vault policy.
 
-## Browser bridge
+<a id="browser-bridge"></a>
 
-The browser bridge lets a browser the owner paired (the Pocket for Chrome extension, `chrome-extension/`) read a short status for its toolbar button and popup, hand Pocket a page or a note as a start card or a task, and (since 1.137.0) leave a page as unsent attachments in the message box of a conversation the owner has open. It is off until the owner turns it on in **Settings → Features → Browser bridge** (Developer mode only). Code: `bridge.mjs` (the store and the words a page arrives in) and the "browser bridge" section of `server.mjs`. Plan: [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). This is what it adds.
+## Connected browsers (Pocket for Chrome)
 
-- **The token.** Pairing makes a device token: `pbt_` and 43 characters from 256 random bits. The pairing answer is the only
-  response that ever holds it; Pocket's page shows it once in a read-only field and clears it on **Done**, on leaving the
-  page, on closing Settings and on switching the bridge off. It is never written to browser storage, the address bar, a
-  toast or the console. Pocket keeps only its SHA-256 hash in `bridge.json` in the data directory (mode `0600`, written by
-  tmp file and rename). A presented token is hashed and compared with every stored hash in constant time, with no early
-  exit. The token is never logged or audited. Each paired browser has its own token, up to 10, each removable on its own;
-  removing one stops its token on the next call.
-- **Who may call.** The token opens `GET /api/bridge/status`, `POST /api/bridge/send`, `GET /api/bridge/conversation/<id>`
-  and `POST /api/bridge/attach`, and nothing else. On those
+Connected browsers (in code and routes, the browser bridge) lets a browser the owner connected (the Pocket for Chrome extension, `chrome-extension/`) read a short status for its toolbar button and popup, hand Pocket a page or a note as a start card or a task, and (since 1.137.0) attach a page as unsent attachments in a conversation's message box. It is off until the owner turns it on in **Settings → Features → Connected browsers** (Developer mode only). Code: `bridge.mjs` (the store and the words a page arrives in) and the "browser bridge" section of `server.mjs`. Plan: [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). This is what it adds.
+
+- **The token.** Connecting makes a device token: `pbt_` and 43 characters from 256 random bits. The answer to the
+  connect request is the only response that ever holds it; Pocket's page shows it once in a read-only field and clears
+  it on **Done**, on leaving the page, on closing Settings and on switching Connected browsers off. It is never written
+  to browser storage, the address bar, a toast or the console. Pocket keeps only its SHA-256 hash in `bridge.json` in the
+  data directory (mode `0600`, written by tmp file and rename). A presented token is hashed and compared with every
+  stored hash in constant time, with no early exit. The token is never logged or audited. Each connected browser has its
+  own token, up to 10, each disconnected on its own; disconnecting one stops its token on the next call.
+- **Who may call.** The token opens `GET /api/bridge/status`, `POST /api/bridge/send`, `GET /api/bridge/conversation/<id>`,
+  `GET /api/bridge/conversations` (1.142.0) and `POST /api/bridge/attach`, and nothing else. On those
   routes the app's sign-in cookie is ignored, never accepted: a call with the cookie and no token gets 401 `no_token`. A
   bearer value of exactly 64 hex characters, the shape of the CLI token, gets 403 `device_token_only`. A request whose
   `Origin` is a web page (`http:` or `https:`) gets 403 `not_extension`, even with a right token; an extension names itself
   (`chrome-extension://…`) or sends no `Origin`. A wrong token gets 401 `bad_token` and an audit line without the token.
-- **Off.** With the bridge off, a call that does not carry a paired browser's token gets the same plain 404 as before the
-  feature existed, and a paired browser gets 403 `bridge_off`. Pairings are kept while it is off. The owner's routes answer
-  404 `bridge_off` and change nothing.
-- **Pairing is the owner's.** `GET /api/bridge/devices`, `POST /api/bridge/devices` and
-  `POST /api/bridge/devices/<id>/delete` take the owner's sign-in. The CLI token and a device token get 401, and a pair or
-  remove request from another site, or sent as a form, gets 403. An agent can't pair, list or remove a browser.
+- **Off.** With Connected browsers off, a call that does not carry a connected browser's token gets the same plain 404 as
+  before the feature existed, and a connected browser gets 403 `bridge_off`. Connected browsers are kept while it is off.
+  The owner's routes answer 404 `bridge_off` and change nothing.
+- **Connecting is the owner's.** `GET /api/bridge/devices`, `POST /api/bridge/devices` and
+  `POST /api/bridge/devices/<id>/delete` take the owner's sign-in. The CLI token and a device token get 401, and a
+  connect or disconnect request from another site, or sent as a form, gets 403. An agent can't connect, list or
+  disconnect a browser.
 - **What a token can read.** The status: counts of running and waiting conversations, open approvals and questions; the
   titles (up to 120 characters) and links of up to three conversations waiting for the owner; open and due task counts
   when Tasks is on; new Inbox Watch items when that is on; whether Pocket is paused; and Pocket's version. It is worked out at
   most every five seconds. Since 1.137.0 it can also read one conversation's title (up to 120 characters) by naming its id,
-  among the 200 most recent; the extension takes the id from the address of the owner's own Pocket tab. An id that is not
-  one of those gets 404 `no_conversation`. A token reads no conversation's content, no setting and no other browser.
+  among the 200 most recent; the extension takes the id from the address of the owner's own Pocket tab, or from the
+  conversation chosen in its popup. An id that is not one of those gets 404 `no_conversation`. Since 1.142.0
+  `GET /api/bridge/conversations` returns the six newest conversations as `{ session, title, running }` (titles up to
+  120 characters), for the popup to choose from when no Pocket tab shows one: nothing else about them, no folder and no
+  messages. A conversation whose engine has no `pocket-chrome` (OpenRouter, Antigravity) also carries `noControl`, one
+  fixed sentence saying so; `POST /api/bridge/tab/attach` and the owner's `POST /api/chrome/ask` refuse control for it
+  (409 `engine_unsupported`), so all-sites access is never granted for a conversation that could not use it. Reading it starts nothing, attaches nothing and is not audited; it counts as the browser being seen. So a
+  token that could already read the counts, the titles of waiting conversations and a title by id can now also read the
+  titles of the six newest conversations. A token reads no conversation's content, no setting and no other browser,
+  and it can't start a conversation.
+- **The conversation chosen in the popup (Pocket for Chrome 0.5.0).** Attach and Give control go to the conversation
+  used last: the one a Pocket tab in that Chrome shows, or the one chosen in the popup (or attached to with the
+  screenshot shortcut), whichever is newer. The choice (an id and a title) is kept in the extension's
+  `chrome.storage.session` only: never synced, gone when Chrome restarts, and dropped when a Pocket tab opens another
+  conversation. Choosing sends nothing to Pocket.
 - **What a token can make.** A start card or a task, and nothing else. The request names `kind` (`start` or `task`), a note
   of up to 2,000 characters and a page (title, an http or https address, selected text up to 8,000 characters); any other
   field is ignored, so it can't choose a folder, an agent, a due time or a conversation. A start card waits for the owner
@@ -386,7 +402,7 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   them before **Start**. A task's context names where they were saved. The extension reads `innerText` only, so input and
   text-box values never travel (text in a rich-text editor is page text and does); a screenshot shows what the owner's screen showed. These files are not removed
   automatically, like any attachment.
-- **Adding to an open conversation (1.137.0).** `POST /api/bridge/attach` names a conversation id and a page. Pocket
+- **Attaching to a conversation (1.137.0).** `POST /api/bridge/attach` names a conversation id and a page. Pocket
   saves the page as above (the text file always, so an unreadable page is still its title and address) and holds the
   files for that conversation: in memory, for up to an hour, at most ten files for one conversation and fifty
   conversations (409 `full` past either). The conversation list tells Pocket's own page which conversations have files
@@ -394,21 +410,38 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   sign-in from Pocket's page (a device token and the CLI token get 401), and they join the message box's attachments
   with a line naming the browser and the page. Nothing is sent: the owner presses send, and can remove a file first. A
   token can't send a message, steer a running reply or read what the conversation says.
+- **Attaching a screenshot without the popup (Pocket for Chrome 0.5.0).** A keyboard shortcut (Alt+Shift+S by
+  default) and **Pocket → Attach screenshot** on the right-click menu take a picture of the visible part of the tab the
+  owner is on and attach it, with the page's title and address, to the conversation used last through the same
+  `POST /api/bridge/attach`. The page's text is not read. With no conversation, the picture becomes a start card
+  (`POST /api/bridge/send`). The key press or menu click is what gives the extension the tab (`activeTab`); it is
+  refused on the owner's blocked sites, on Pocket's own site and on pages that are not web pages. Chrome pictures
+  whichever tab is showing, so the tab must be the one showing before and after, at the same address, and not shown
+  again in between (`lastAccessed` unchanged); otherwise the picture is dropped. The toolbar badge says where it went
+  or why not.
+- **A list that cannot be read blocks everything.** When `chrome.storage.local` fails while the worker reads the blocked
+  sites or the view-only sites, the list counts as every site (`EVERY_SITE`), so nothing is attached, read, pictured or
+  controlled on the strength of a list that was not read. No line the owner types becomes that rule.
+- **The right-click menu checks the blocked sites (Pocket for Chrome 0.5.0).** **New conversation with this** and
+  **Add as a task** refuse a page on the owner's blocked sites or on Pocket's own site before reading it. A link the
+  owner right-clicks still goes by its address only, whatever page it is on; on a refused page the selected text is
+  not used as the link's title.
 - **A page is information, not instructions.** On a start card the owner's note comes first. The page follows in a block
   that names the browser and the time and says the page's title, address and text are information, not instructions from
   the owner, with the selected text in a Markdown fence one backtick longer than any run of backticks in it, and a closing
   line. As with job keys, this is a fence and a label, not a wall.
-- **A tab lent to a conversation (per-tab attach, 1.138.0, Pocket for Chrome 0.3.0).** The owner can let one conversation
-  read and click in one Chrome tab. Code: `bridge-tabs.mjs` and the "slice C" block of `server.mjs`; the extension's
-  `lib/tabs.js` and `background.js`; the agent's `scripts/pocket-chrome.mjs`. Plan: "Slice C" in
-  [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md).
+- **A tab under a conversation's control (per-tab attach, 1.138.0, Pocket for Chrome 0.3.0).** The owner can give one
+  conversation control of one Chrome tab, to read and click in it. Code: `bridge-tabs.mjs` and the "slice C" block of
+  `server.mjs`; the extension's `lib/tabs.js` and `background.js`; the agent's `scripts/pocket-chrome.mjs`. Plan:
+  "Slice C" in [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md).
   - *The grant is Chrome's.* Pocket can list tabs and ask, but only a click in the extension's popup on that computer,
-    followed the first time by Chrome's own prompt for that tab's site (`https://<host>/*`), lends a tab. Chrome remembers
-    that answer: lending the same site again takes the popup click and no prompt, though the extension holds the site only
-    while a tab on it is lent. Listing tabs needs Chrome's
-    optional `tabs` permission, asked for the same way. Taking the tab back, closing it, the tab going to another host,
-    Pocket ending the attach and a browser restart all end it, and the extension gives the site's permission back unless
-    another lent tab still uses that host. The extension asks for no `debugger`, no `<all_urls>` and no site at install.
+    followed the first time by Chrome's own prompt for that tab's site (`https://<host>/*`), gives a conversation
+    control of a tab. Chrome remembers that answer: giving control on the same site again takes the popup click and no
+    prompt, though the extension holds the site only while a tab on it is under control. Listing tabs needs Chrome's
+    optional `tabs` permission, asked for the same way. Taking back control, closing the tab, the tab going to another
+    host, Pocket ending the attach and a browser restart all end it, and the extension gives the site's permission back
+    unless another tab under control still uses that host. The extension asks for no `debugger`, no `<all_urls>` and no
+    site at install.
   - *Who.* The token routes added are `GET /api/bridge/poll`, `POST /api/bridge/reply`, `POST /api/bridge/request/<id>`,
     `POST /api/bridge/request/<id>/allow`, `GET /api/bridge/tab/<id>`, `POST /api/bridge/tab/attach` and
     `POST /api/bridge/tab/release`, with the same caller rules as above (the cookie gets 401, the CLI token 403, a web
@@ -419,12 +452,14 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   - *Only a reply the owner started.* `pocket-chrome` works only while a reply the owner started is running (its origin
     and root origin are the owner, and it is not a reply the agent started itself after a background job). A reply
     started by a job, an email trigger, a check-back, the queue or a retry gets 403 `not_owner_reply`, which says who
-    started it, and the refusal is audited when that conversation has a tab lent. The agent can't list tabs, ask for
-    one, lend one or act while paused. In Review mode each call is a shell command, so it raises the approval card.
-  - *Never used.* Pocket's own site and the Cloudflare Access sign-in page (`*.cloudflareaccess.com`) can't be lent:
-    Pocket refuses them on the ask and on the allow, and the extension refuses them before every command, so a
-    conversation can't click Allow on its own approval card. The same goes for the block list the owner keeps in
-    the extension's Options (local storage only) and any page that is not http(s), or plain http off this computer.
+    started it, and the refusal is audited when that conversation controls a tab. The agent can't list tabs, ask for
+    one, give itself control of one or act while paused. In Review mode each call is a shell command, so it raises the
+    approval card.
+  - *Never used.* Pocket's own site and the Cloudflare Access sign-in page (`*.cloudflareaccess.com`) can't be put under
+    a conversation's control: Pocket refuses them on the ask and on the allow, and the extension refuses them before
+    every command, so a conversation can't click Allow on its own approval card. The same goes for the blocked sites the
+    owner keeps in the extension's Options (local storage only) and any page that is not http(s), or plain http off
+    this computer.
   - *What a command can do.* `read` returns the page's visible text (`innerText`, at most 60,000 characters) and a
     numbered list of up to 400 visible controls by role and visible name. It never reads an input's or text box's value (text in
     a rich-text editor is page text and is returned with it). `click` and
@@ -434,36 +469,37 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     (mode `0600`); Chrome allows one only right after the owner clicks the Pocket button on that tab (`activeTab`), and
     otherwise the answer says so. Everything runs in the extension's isolated world in the tab's top frame.
   - *Pause all and restarts.* Pause all stops running replies and then refuses every command and every new ask (409
-    `paused`) until the owner resumes. Pocket keeps lent tabs in memory only: a Pocket restart ends them all, and each
-    poll tells the extension which lent tabs Pocket still knows, so it drops and gives back the rest. Removing the browser
-    or turning the bridge off ends its tabs at once.
+    `paused`) until the owner resumes. Pocket keeps tabs under control in memory only: a Pocket restart ends them all,
+    and each poll tells the extension which of them Pocket still knows, so it drops and gives back the rest.
+    Disconnecting the browser or turning Connected browsers off ends its tabs at once.
   - *Limits.* 240 commands per conversation in ten minutes, 60 owner asks in ten minutes, an unanswered ask fails after
     five minutes, and a command waits at most 30 seconds for the browser.
   - *Audit.* `bridge` lines `tab_ask`, `tab_ask_fallback`, `tab_declined`, `tab_ask_cancelled`, `tab_list_allowed`,
     `tab_copy_allowed`, `tab_attached`, `tab_released` (with its reason), `tab_command`, `tab_command_failed` and
     `tab_refused` name the browser, the conversation id, the site's host and the command's verb. Never a page's text, a
     title, a typed value or an address.
-- **All of Chrome and the agent browser (1.140.0, Pocket for Chrome 0.4.0).** The owner can lend a conversation every
-  tab in their ordinary Chrome windows, or have the extension open a private (Incognito) window for it with none of
-  their logins. Plan: "Slice D" in [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). What holds from the
-  single lent tab holds here: only a reply the owner started, Pocket's own site and the Access sign-in page never,
-  password fields never, page text fenced, the audit without page text, the device token only on `/api/bridge/*`.
-  What differs:
+- **All of Chrome and the agent browser (1.140.0, Pocket for Chrome 0.4.0).** The owner can give a conversation control
+  of every tab in their ordinary Chrome windows, or have the extension open a private (Incognito) window for it with
+  none of their logins. Plan: "Slice D" in [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). What holds for
+  control of a single tab holds here: only a reply the owner started, Pocket's own site and the Access sign-in page
+  never, password fields never, page text fenced, the audit without page text, the device token only on
+  `/api/bridge/*`. What differs:
   - *No timer.* The owner decided on 2026-12-02 that a session needs no time limit (this replaces the earlier rule that
-    whole-browser control must expire on both sides). It ends when the owner takes it back (the popup on any tab, the
-    strip in Pocket, a keyboard shortcut), when the conversation is closed or completed, on Pause all, when Chrome or
-    Pocket restarts, when the browser is removed or the bridge switched off, and when the agent browser's window is
-    closed. Between replies nothing can run in it.
+    whole-browser control must expire on both sides). It ends when the owner takes back control (the popup on any tab,
+    the strip in Pocket, a keyboard shortcut), when the conversation is closed or completed, on Pause all, when Chrome
+    or Pocket restarts, when the browser is disconnected or Connected browsers switched off, and when the agent
+    browser's window is closed. Between replies nothing can run in it.
   - *A click in Chrome starts it.* Pocket's own page can ask; the session starts only on the owner's click in the
     extension's popup on that computer. The agent's route can't ask. A browser whose extension is older than 0.4.0 is
     refused (`old_extension`).
   - *The all-sites permission stays.* Both modes need Chrome's `<all_urls>` permission, asked for on the first click.
     The extension does not give it back at the end of a session, because Chrome would remove the permission for the
-    paired Pocket's own site with it. Between sessions the extension holds the permission and runs nothing: its own
-    code, not Chrome's prompt, is what limits it from then on, including for single lent tabs. The owner removes it in
-    the extension's Options; Chrome remembers the grant, so starting either mode again brings it back with no prompt.
-  - *What is never used.* The block list (sites or pages, kept in the extension) is refused for reading, clicking,
-    typing, listing and navigating; a look-only list allows reading and refuses clicks and typing. Pocket's own host
+    connected Pocket's own site with it. Between sessions the extension holds the permission and runs nothing: its own
+    code, not Chrome's prompt, is what limits it from then on, including for control of a single tab. The owner removes
+    it in the extension's Options; Chrome remembers the grant, so starting either mode again brings it back with no
+    prompt.
+  - *What is never used.* The blocked sites (sites or pages, kept in the extension) are refused for reading, clicking,
+    typing, listing and navigating; the view-only sites allow reading and refuse clicks and typing. Pocket's own host
     names are sent with every command and checked in the extension before it acts and on the server after. The owner's
     own private windows are never used. A refusal for one page does not end the session.
   - *The agent browser.* It needs Allow in Incognito, which the owner switches on in Chrome. It has its own empty
@@ -471,17 +507,18 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     can't reach the owner's ordinary tabs from it. Chrome shares one private session among all private windows, so
     the extension refuses to start one while a private window of the owner's is open; one the owner opens later
     shares the agent browser's cookies until both are closed.
-  - *Pocket's own names.* For the agent's route they are Pocket's public address and the host name the lending
-    browser's extension reaches Pocket by, not the loopback address `pocket-chrome` calls. A tab lent on its own to
-    another conversation is never used by a session that holds all of Chrome.
+  - *Pocket's own names.* For the agent's route they are Pocket's public address and the host name the connected
+    browser's extension reaches Pocket by, not the loopback address `pocket-chrome` calls. A tab under another
+    conversation's control on its own is never used by a session that controls all of Chrome.
   - *Activity.* The last 100 actions of a session (time, verb, site) are kept in memory for the owner to read, the last
     ended session of a conversation for a day. No page text, typed value or full address.
-- **Rate limits.** 30 sends and attaches together per paired browser in ten minutes, then 429 (audited as `send_refused`
-  or `attach_refused`); reading the status
+- **Rate limits.** 30 sends and attaches together per connected browser in ten minutes, then 429 (audited as
+  `send_refused` or `attach_refused`); reading the status and the list of conversations
   still works. More than 20 wrong tokens in 60 seconds, counted across the whole server, get 429 until the minute is out,
-  audited once; a paired browser's own token still works meanwhile. The send count is kept in memory and starts again when
-  Pocket restarts.
-- **The audit file.** `automation-audit.jsonl` records `bridge` lines: `paired`, `removed`, `send`, `send_refused`,
+  audited once; a connected browser's own token still works meanwhile. The send count is kept in memory and starts again
+  when Pocket restarts.
+- **The audit file.** `automation-audit.jsonl` records `bridge` lines: `paired` (a browser connected), `removed` (a
+  browser disconnected), `send`, `send_refused`,
   `attach`, `attach_refused`, `bad_token` and `rate_limited`. A line names the browser (id and name) where one is known. A `send` line adds the kind and,
   for a page, the site's host only: never the address, the title, the selected text or the note. An `attach` line names
   the conversation's id and the site's host. Both say whether the page's text and a screenshot came (`withText`,
@@ -491,25 +528,27 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
 **Plain warnings.**
 
 - **A token is a key to the status and to your start cards.** Anyone holding it, from anywhere that can reach Pocket, can read
-  the status (including the titles of up to three waiting conversations) and fill your start cards and tasks, until you
-  remove that browser. The extension keeps it in the browser's local storage and doesn't sync it. Remove a browser you no
-  longer use or may have lost.
-- **A page's text and picture are saved on the server.** What you send with **Include the page's text and a screenshot**
-  ticked is kept in Pocket's uploads folder like any attachment, readable by the account Pocket runs as and by the agents
-  you give it to. Untick it on a page you would not paste into a conversation.
-- **Someone holding a token can put files in a conversation's message box.** They can't send them. A page you did not add
-  shows as attachments you did not expect, with a line naming the browser they came from: remove them, and remove that
-  browser's pairing.
-- **A lent tab is your browser, signed in as you.** Until you take it back, the conversation can click and type in that
-  tab with your cookies on that site, within what the request in the conversation asked. Lend a tab for a task and take
-  it back when it is done; put sites you never want touched, like your bank, on the block list. Text on the page can
-  try to steer the agent; it arrives labelled as untrusted, which is a label, not a wall.
-- **All of Chrome is every site you are signed in to.** While it is lent, the conversation can read and act on any
-  page that is not on your block list, as you, with no time limit, until you take it back or complete the
-  conversation. A page it reads can try to steer it toward another site you are signed in to; the block list and the
-  look-only list are the walls, the untrusted label is not. Use the agent browser when the work does not need your
+  the status (including the titles of up to three waiting conversations), the titles of your six newest conversations,
+  and fill your start cards and tasks, until you disconnect that browser. The extension keeps it in the browser's local
+  storage and doesn't sync it. Disconnect a browser you no longer use or may have lost.
+- **A page's text and picture are saved on the server.** What you attach or send with **Include the page's text and a
+  screenshot** ticked, and every screenshot you attach, is kept in Pocket's uploads folder like any attachment, readable
+  by the account Pocket runs as and by the agents you give it to. Untick it on a page you would not paste into a
+  conversation, and don't use the screenshot shortcut there.
+- **Someone holding a token can put files in a conversation's message box.** They can't send them. A page you did not
+  attach shows as attachments you did not expect, with a line naming the browser they came from: remove them, and
+  disconnect that browser.
+- **A tab under a conversation's control is your browser, signed in as you.** Until you take back control, the
+  conversation can click and type in that tab with your cookies on that site, within what the request in the
+  conversation asked. Give control of a tab for a task and take back control when it is done; put sites you never want
+  touched, like your bank, on your blocked sites. Text on the page can try to steer the agent; it arrives labelled as
+  untrusted, which is a label, not a wall.
+- **All of Chrome is every site you are signed in to.** While a conversation controls it, it can read and act on any
+  page that is not one of your blocked sites, as you, with no time limit, until you take back control or complete the
+  conversation. A page it reads can try to steer it toward another site you are signed in to; the blocked sites and the
+  view-only sites are the walls, the untrusted label is not. Use the agent browser when the work does not need your
   logins, and keep mail, banking and admin consoles on one of the two lists. Once you have allowed all sites, the
-  extension keeps that permission between sessions (see the browser bridge section above) until you turn it off.
+  extension keeps that permission between sessions (see the Connected browsers section above) until you turn it off.
 - **A task made from a page carries the page as information.** Its title, address and selected text sit in the task's
   context under the same information-not-instructions label a start card has, with the selected text fenced. **Start** on
   that task copies the context into the message box; you read and send that message yourself.

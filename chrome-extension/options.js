@@ -1,5 +1,5 @@
-// Options: pair this browser with a Pocket Code (address + the pbt_ token Pocket shows once), check it, disconnect;
-// what is lent right now; what Chrome lets the extension do; the block list and the look-only list.
+// Options: connect this browser to a Pocket Code (address + the pbt_ token Pocket shows once), check it, disconnect;
+// what Pocket controls right now; what Chrome lets the extension do; the blocked sites and the view-only sites.
 // Connect asks Chrome for that one site first; nothing is stored until Pocket has answered with this token.
 import { cleanBase, getPocket, setPocket, clearPocket, call, TOKEN_RE } from './lib/pocket.js';
 import { NEVER_KEY, LOOK_KEY, ATTACH_KEY, ALL, parseSites, carryLists, getAttaches } from './lib/tabs.js';
@@ -23,7 +23,7 @@ $('#pocket-form').addEventListener('submit', async e => {
   let target;
   try { target = cleanBase($('#pocket-url').value); } catch (err) { say(err.message, 'err'); return $('#pocket-url').focus(); }
   const token = $('#pocket-token').value.trim();
-  if (!TOKEN_RE.test(token)) { say('Paste the token Pocket Code showed when you paired this browser. It starts with pbt_.', 'err'); return $('#pocket-token').focus(); }
+  if (!TOKEN_RE.test(token)) { say('Paste the token Pocket Code showed when you connected this browser. It starts with pbt_.', 'err'); return $('#pocket-token').focus(); }
   // The permission request must be the first await in the click, or Chrome drops the gesture and refuses to ask.
   let granted = false;
   try { granted = await chrome.permissions.request({ origins: [target.pattern] }); } catch (err) { return say('Chrome could not ask for permission: ' + (err.message || err), 'err'); }
@@ -36,7 +36,7 @@ $('#pocket-form').addEventListener('submit', async e => {
     // Nothing was paired, so the site's access goes back too. Chrome asks again on the next try.
     await chrome.permissions.remove({ origins: [target.pattern] }).catch(() => {});
     return say(res.reason === 'signin' ? `Open ${target.base} in this browser and sign in first, then choose Connect again.`
-      : res.reason === 'unpaired' ? 'Pocket Code does not know that token. Pair this browser again and paste the new token.' : res.message, 'err');
+      : res.reason === 'unpaired' ? 'Pocket Code does not know that token. Connect this browser again in Pocket and paste the new token.' : res.message, 'err');
   }
   await setPocket({ base: target.base, token, name: res.data.device?.name || '' });
   $('#pocket-token').value = '';
@@ -57,7 +57,7 @@ $('#pocket-disconnect').addEventListener('click', async () => {
   // Give the site's access back.
   if (pocket) await chrome.permissions.remove({ origins: [cleanBase(pocket.base).pattern] }).catch(() => {});
   $('#pocket-url').value = pocket?.base || '';
-  show('Disconnected. To stop the token working at all, remove this browser in Pocket Code → Settings → Features → Browser bridge.');
+  show('Disconnected. To stop the token working at all, disconnect this browser in Pocket Code → Settings → Features → Connected browsers.');
 });
 
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && 'pocket' in changes) show(...last); });
@@ -86,7 +86,7 @@ chrome.permissions.onAdded.addListener(showTabs);
 chrome.permissions.onRemoved.addListener(showTabs);
 showTabs();
 
-// ---- The block list and the look-only list (0.4.0: a line is a site or a page) ----
+// ---- Blocked sites and view-only sites (0.4.0: a line is a site or a page) ----
 function listBox(key, box, state, save, saved) {
   const say = (text, tone = '') => { const s = $(state); s.className = 'line-state' + (tone ? ' ' + tone : ''); s.textContent = text; };
   carryLists().then(() => chrome.storage.local.get(key)).then(v => { $(box).value = v[key] || ''; });
@@ -116,11 +116,14 @@ async function showWide() {
   $('#wide-reconnect').hidden = !pocket || await chrome.permissions.contains({ origins: [cleanBase(pocket.base).pattern] }).catch(() => false);
   const inc = await Promise.resolve(chrome.extension?.isAllowedIncognitoAccess?.()).then(Boolean, () => false);
   now('#incognito-now', inc ? 'On' : 'Off', inc);
-  const cmd = (await chrome.commands?.getAll?.().catch(() => []) || []).find(c => c.name === 'take-back');
-  now('#shortcut-now', cmd?.shortcut || 'Not set', Boolean(cmd?.shortcut));
+  const cmds = await chrome.commands?.getAll?.().catch(() => []) || [];
+  for (const [name, sel] of [['take-back', '#shortcut-now'], ['attach-screenshot', '#shot-now']]) {
+    const cmd = cmds.find(c => c.name === name);
+    now(sel, cmd?.shortcut || 'Not set', Boolean(cmd?.shortcut));
+  }
 }
 $('#wide-allow').addEventListener('click', () => {
-  chrome.permissions.request({ origins: [ALL] }).then(async ok => { await showWide(); mayState(ok ? 'Allowed. Nothing is lent until you lend it from the Pocket button.' : 'Chrome did not allow it.', ok ? 'ok' : 'err'); },
+  chrome.permissions.request({ origins: [ALL] }).then(async ok => { await showWide(); mayState(ok ? 'Allowed. Pocket controls nothing until you give control from the Pocket button.' : 'Chrome did not allow it.', ok ? 'ok' : 'err'); },
     async err => { await showWide(); mayState(String(err?.message || err), 'err'); });
 });
 const askPocketSite = async () => {
@@ -131,7 +134,7 @@ $('#wide-off').addEventListener('click', async () => {
   try {
     await chrome.permissions.remove({ origins: [ALL] });
     const ok = await askPocketSite();
-    mayState(ok ? 'Turned off. Anything that was lent has ended.' : 'Turned off, and this browser is no longer connected to Pocket. Choose Reconnect.', ok ? 'ok' : 'err');
+    mayState(ok ? 'Turned off. Pocket controls nothing now.' : 'Turned off, and this browser is no longer connected to Pocket. Choose Reconnect.', ok ? 'ok' : 'err');
   } catch (err) {
     mayState('Turned off. Choose Reconnect so this browser can reach your Pocket again.', 'err');
   }
@@ -142,13 +145,13 @@ $('#wide-reconnect').addEventListener('click', () => {
     async err => { await showWide(); mayState(String(err?.message || err), 'err'); });
 });
 $('#incognito-open').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id }));
-$('#shortcut-open').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+for (const sel of ['#shortcut-open', '#shot-open']) $(sel).addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 chrome.permissions.onAdded.addListener(showWide);
 chrome.permissions.onRemoved.addListener(showWide);
 window.addEventListener('focus', showWide); // back from Chrome's own settings page: Allow in Incognito or the shortcut may have changed
 showWide();
 
-// ---- Lent right now: everything this Chrome has lent, with the way to end each ----
+// ---- Under Pocket's control now: everything in this Chrome, with the way to end each ----
 const whenOf = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 async function showLent() {
   const all = Object.values(await getAttaches()).sort((a, b) => a.since - b.since);
@@ -156,11 +159,11 @@ async function showLent() {
   $('#lent-list').hidden = !all.length;
   $('#lent-acts').hidden = all.length < 2;
   $('#lent-list').replaceChildren(...all.map(a => {
-    const what = a.mode === 'chrome' ? 'All of Chrome' : a.mode === 'agent' ? 'An agent browser' : `A tab on ${a.site || 'a site'}`;
+    const what = a.mode === 'chrome' ? 'All of Chrome' : a.mode === 'agent' ? 'Agent browser' : `A tab on ${a.site || 'a site'}`;
     return el('li', {},
-      el('span', { class: 'what' }, el('span', { class: 't' }, what), el('span', { class: 'd' }, `${a.conversation || 'A conversation'} · since ${whenOf(a.since)}`)),
-      el('span', { class: 'ctl' }, el('button', { class: 'chip', type: 'button', 'aria-label': `${a.mode === 'agent' ? 'Close' : 'Take back'}: ${what}`,
-        onclick: async e => { e.currentTarget.disabled = true; await chrome.runtime.sendMessage({ type: 'takeBack', attachId: a.id }).catch(() => {}); showLent(); } }, a.mode === 'agent' ? 'Close it' : 'Take it back')));
+      el('span', { class: 'what' }, el('span', { class: 't' }, what), el('span', { class: 'd' }, `${a.conversation || 'A conversation'} · since ${whenOf(a.since)}${a.mode === 'agent' ? ' · taking back control closes its window' : ''}`)),
+      el('span', { class: 'ctl' }, el('button', { class: 'chip', type: 'button', 'aria-label': `Take back control: ${what}`,
+        onclick: async e => { e.currentTarget.disabled = true; await chrome.runtime.sendMessage({ type: 'takeBack', attachId: a.id }).catch(() => {}); showLent(); } }, 'Take back control')));
   }));
 }
 $('#lent-all').addEventListener('click', async e => {
