@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
+import { killStrays } from './stray-runners.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -33,7 +34,10 @@ async function server(t, port, extraEnv = {}) {
     },
   });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
-  t.after(() => { try { child.kill('SIGKILL'); } catch { } fs.rmSync(dir, { recursive: true, force: true }); });
+  // Wait for the server to be gone and stop what it left running before the folder goes: an agent still writing its
+  // store made the removal fail (ENOTEMPTY) now and then.
+  const gone = new Promise(r => child.once('exit', r));
+  t.after(async () => { try { child.kill('SIGKILL'); } catch { } await gone; killStrays(path.join(dir, 'data')); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 150) throw new Error('server did not start: ' + logs); await sleep(30); }
   const call = async (p, body, method) => { const r = await fetch(`http://127.0.0.1:${port}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch { } return { status: r.status, body: j }; };
   return { dir, port, headers, call, logs: () => logs };
