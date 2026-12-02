@@ -43,6 +43,7 @@ oauth_token_file = "state/gmail-token.json"
 # provider = "connector"              # instead: Claude Code's own Gmail connector (claude.ai → Settings → Connectors); no auth keys
 # agent = "claude"
 # model = "haiku"                      # the model that makes the read calls (the judge below still decides)
+# follow_ups = false                   # 1.142.1: skip the per-check read that finds replies the connector's search does not name
 # bin = "claude"
 
 [judge]

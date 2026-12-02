@@ -453,7 +453,9 @@ an earlier Not useful on its story: your own hand wins.
 1. The watcher applies the decisions you made in Pocket (Resolved, Not useful, Restore), notes which alerts you started a
    conversation from, and learns from new examples.
 2. The watcher finds threads with new messages since the last check (through a connector, by searching by date from
-   the day before the last check and skipping the messages it has already seen) and syncs the Gmail label. Mail counts
+   the day before the last check and skipping the messages it has already seen; through Claude Code's connector it also
+   reads the message ids of every thread with mail since the last check, because that connector's search names one
+   message of a thread and not always the newest) and syncs the Gmail label. Mail counts
    as seen only once its thread is in the backlog, so a check that stops part-way leaves it to the next one. Through a
    connector a check reads at most 3 days back: after a longer gap, `monitor.log` says which days were not checked.
 3. The [first pass](#first-pass), when on, sets aside clearly routine mail.
@@ -663,6 +665,13 @@ minute and catches up the missed mail once a search works again.
 **`monitor.log` says "the last check was … days ago and a check reads at most 3 days back".** Through a connector, a
 check after more than 3 days without one (Pocket or the connector was down) reads only the last 3 days. Mail that arrived
 in the days the line names was not checked: look through it in Gmail.
+
+**A reply in a thread the watcher already knew was never read, or was found hours late.** Through Claude Code's
+connector, before 1.142.1: since about 2026-11-21 that connector's search names one message of a thread, and not always
+the newest, so the watcher took a thread with a new reply for one it had read. Update Pocket Code. The first check
+after the update reads back three days and brings in what was missed, and `monitor.log` then says
+`follow-ups: N thread(s) had new mail the search did not name` whenever a check finds such a reply. Replies older than
+three days are not brought in: look through those threads in Gmail.
 
 **"Inbox Watch hasn't reported since …"** The watcher has been silent for a day. For Pocket's own watcher, check
 that `POCKET_INBOX_RUNNER` is not `0` and that there is no `STOP` file in `inbox-watch-data/`; `inbox-watch-data/status.json` and
