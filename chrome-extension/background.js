@@ -366,12 +366,14 @@ async function finishWide(pocket, pending, note) {
     return res;
   }
   const a = res.data.attach;
-  // Pocket ended this conversation's other attach and this browser's other one of the same kind: so do we, window and all.
-  for (const old of Object.values(await getAttaches())) if (old.session === pending.session || old.mode === mode) await dropAttach(old.id, { tell: false }).catch(() => {});
-  const all = await getAttaches();
-  all[a.id] = { id: a.id, mode, tabId: tab?.id ?? null, windowId: win?.id ?? tab?.windowId ?? null, site: '', pattern: ALL, session: pending.session,
-    conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId(), opened: win && tab ? [tab.id] : [] };
+  let all;
+  // From here Pocket holds the attach: anything that fails before it is recorded here hands it back and closes the window.
   try {
+    // Pocket ended this conversation's other attach and this browser's other one of the same kind: so do we, window and all.
+    for (const old of Object.values(await getAttaches())) if (old.session === pending.session || old.mode === mode) await dropAttach(old.id, { tell: false }).catch(() => {});
+    all = await getAttaches();
+    all[a.id] = { id: a.id, mode, tabId: tab?.id ?? null, windowId: win?.id ?? tab?.windowId ?? null, site: '', pattern: ALL, session: pending.session,
+      conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId(), opened: win && tab ? [tab.id] : [] };
     await setAttaches(all);
   } catch {
     await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: a.id, reason: 'blocked' } });
@@ -460,7 +462,8 @@ async function dropAttach(attachId, { tell = true, reason = 'owner', moved = nul
   if (!a) return;
   delete all[attachId];
   await setAttaches(all);
-  await giveBack(a.pattern);
+  // A give-back that fails is retried by the sweep; it must not stop the agent browser closing or Pocket being told.
+  await giveBack(a.pattern).catch(() => {});
   // The agent browser closes with its session. Only a private window of this browser session: after a restart the
   // number belongs to another window.
   if (a.mode === 'agent' && Number.isInteger(a.windowId) && a.boot === await bootId()) {
@@ -636,10 +639,15 @@ async function runWide(a, msg) {
       const made = windowId === null ? (await chrome.windows.create({ url: msg.args.url, focused: false })).tabs?.[0]
         : await chrome.tabs.create({ url: msg.args.url, windowId, active: agent });
       if (!made) return no('Chrome did not open the tab.', 'failed');
-      opened.add(made.id); tabId = made.id;
-      if (agent) await markTab(made.id);
-      await settled(made.id);
-      return done({});
+      // Taken back while it loaded, or Chrome could not record it: the tab Pocket just opened is not left behind.
+      try {
+        opened.add(made.id); tabId = made.id;
+        if (agent) await markTab(made.id);
+        await settled(made.id);
+        const r = await done({});
+        if (!r.ok) await chrome.tabs.remove(made.id).catch(() => {});
+        return r;
+      } catch (e) { await chrome.tabs.remove(made.id).catch(() => {}); throw e; }
     }
     if (msg.action === 'switch') {
       const t = await chrome.tabs.get(msg.args.tab).catch(() => null);

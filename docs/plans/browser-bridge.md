@@ -121,6 +121,9 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
   stopped (the tab went to another site), on the block list, Pocket's own site, paused, and no conversation open.
 - **In use.** The tab's toolbar badge reads ON in clay (that tab only), Pocket's composer shows "Using Chrome tab: <title> ·
   <site>" with Take it back, and each command shows in the reply as a plain step ("Chrome: read the page").
+- **Since 1.139.0** the globe button is labelled **Use Chrome** and opens a sheet titled **Chrome**, with the tab list
+  under **One tab**; the popup's "this tab" block became the popup's three lending blocks. See Slice D, "What the owner
+  sees".
 
 ### Who may do what
 
@@ -219,16 +222,40 @@ Built on `feat/whole-chrome`: Pocket Code 1.139.0, Pocket for Chrome 0.4.0. The 
 One conversation holds one of these at a time; a browser has at most one all-of-Chrome session and one agent browser.
 Lending something new ends what was lent before.
 
+### What the owner sees
+
+The screens were rebuilt in the same release (a UI pass on 2026-12-02); what can be lent and how it ends did not change.
+
+- **The popup** has three blocks. What Pocket is using now: **Using all of Chrome**, **Agent browser open** or **Using
+  this tab**, with the conversation's name, since when, how many actions, the last three actions, and **Take it back**
+  (**Close it** for the agent browser); **Take everything back** when more than one is lent. What a conversation is
+  asking for, with **Let it use all of Chrome**, **Start an agent browser**, **Let it use this tab**, **Attach a copy**
+  or **Allow** (the tab list), and **Not now**. And **Lend to <conversation>** for the conversation open in Pocket:
+  **This tab** (**Lend**), **All of Chrome** (**Lend**), **An agent browser** (**Start**, or **Set up** while Allow in
+  Incognito is off).
+- **Options**: Pocket Code; **Lent right now**; **What Chrome lets Pocket do** (**List my open tabs**, **Reach all
+  sites**, **Use private windows**, **Shortcut to take everything back**, each with its state and one button); **Sites
+  with limits** (**Block list**, **Look, don’t touch**); What it keeps and sends.
+- **Pocket's sheet.** The globe button is **Use Chrome**; the sheet is **Chrome**: **All of Chrome** (**Lend**) and **An
+  agent browser** (**Start**) on top, then **One tab** (search and the tab list), and **Activity**, **Attach a copy** and
+  **Let it use this tab** at the bottom. The strip in the message box reads **Using Chrome on <computer>** or **Agent
+  browser on <computer>**, with **Activity** and **Take it back** or **Close it**.
+- **Settings → Features → Browser bridge** lists **Lent right now** across all paired browsers (`GET /api/chrome/lent`,
+  owner sign-in only), each with Take it back or Close it, and each paired browser says whether it is connected and what
+  its Pocket for Chrome can lend.
+
 ### How a session starts and ends
 
-- **Starts with a click in Chrome.** The owner chooses **Let it use all of Chrome** or **Start an agent browser** in the
-  Pocket popup (for the conversation open in Pocket), or asks from Pocket's Chrome tabs sheet and confirms in the popup
-  on that computer. Pocket can ask; only the click in Chrome starts anything. The agent can't ask at all.
+- **Starts with a click in Chrome.** The owner chooses **Lend** beside **All of Chrome** or **Start** beside **An agent
+  browser** in the Pocket popup (for the conversation open in Pocket), or asks from Pocket's Chrome sheet and confirms in
+  the popup on that computer (**Let it use all of Chrome**, **Start an agent browser**). Pocket can ask; only the click in
+  Chrome starts anything. The agent can't ask at all.
 - **No timer** (the owner's decision, 2026-12-02, replacing the timed session this plan first described: 15, 30 or 60
   minutes with a dual-side deadline). The owner's reasoning: Take it back is always one click away, and Pocket already
   knows when a conversation is finished. A session ends when:
-  - the owner chooses **Take it back** (the popup on any tab, the strip in Pocket's message box, the Activity sheet, or
-    the keyboard shortcut, Alt+Shift+P by default, which ends everything lent);
+  - the owner chooses **Take it back** (the popup on any tab, the strip in Pocket's message box, the Activity sheet,
+    **Lent right now** in Options or in Pocket's Settings, or the keyboard shortcut, Alt+Shift+P by default, which ends
+    everything lent);
   - the conversation is closed or completed in Pocket (`POST /api/session/<id>/release` answering 200; reason
     `completed`);
   - the owner turns on **Pause all** (reason `paused`; a single lent tab only waits, as before);
@@ -252,10 +279,10 @@ all sites would also remove the permission for the paired Pocket's own site and 
   Pocket's own site, the block list and the look-only list first.
 - With it held, Chrome's per-site prompt no longer backs single-tab lending on that computer (the extension's own host
   check still ends a lent tab that leaves its site).
-- The owner turns it off in the extension's Options (**Turn it off**), which removes it and asks for the Pocket's own
+- The owner turns it off in the extension's Options (**Turn off** in the **Reach all sites** row), which removes it and asks for the Pocket's own
   site again in the same click; anything lent ends. Chrome gives the site back without a second prompt (checked against
   Chrome's real prompt on 2026-12-02); a **Reconnect** button covers a Chrome that does not.
-- Chrome remembers a permission it granted once. After Turn it off, the next **Let it use all of Chrome** gets all
+- Chrome remembers a permission it granted once. After Turn off, the next lend of all of Chrome gets all
   sites back with no prompt from Chrome, as a second lend of one site does. The click in the popup is the gate, not
   Chrome's prompt.
 
@@ -298,8 +325,8 @@ it, and so does a click that opens a new tab.
 
 Pocket keeps, in memory, the last 100 things a session did: when, what ("read the page", "clicked “Save”", "went to
 example.com") and on which site. Never page text, typed values or full addresses. The owner reads it in Pocket (the
-**Activity** button on the strip and in the Chrome tabs sheet; the last ended session of a conversation stays for a
-day) and in the popup (the last few lines). The audit lines of Slice C carry the mode.
+**Activity** button on the strip and in the Chrome sheet: **Chrome activity**, one line per action, newest first; the
+last ended session of a conversation stays for a day) and in the popup (the last three lines). The audit lines of Slice C carry the mode.
 
 ### Compatibility
 

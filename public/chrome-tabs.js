@@ -322,7 +322,7 @@ const ChromeTabs = (() => {
     sheetEl.querySelectorAll('.tab-acts [data-act=copy], .tab-acts [data-act=use]').forEach(b => { b.disabled = off || Boolean(b.dataset.busy); });
     sheetEl.querySelectorAll('[data-wide]').forEach(b => { b.disabled = paused || Boolean(b.dataset.busy); });
     const help = sheetEl.querySelector('#tab-help'), note = sheetEl.querySelector('#tab-paused');
-    if (st && st.paused && !note && help) help.insertAdjacentHTML('beforebegin', '<p class="sheet-help" id="tab-paused" role="status">Pocket for Chrome is paused, so no tab can be attached until you turn Pause all off in Chrome.</p>');
+    if (st && st.paused && !note && help) help.insertAdjacentHTML('beforebegin', '<p class="sheet-help" id="tab-paused" role="status">Pocket is paused. Resume it before a conversation can use Chrome.</p>');
     else if (!(st && st.paused) && note) note.remove();
   }
 
@@ -376,7 +376,7 @@ const ChromeTabs = (() => {
     const r = st && st.request; if (!pending(r)) return;
     const name = r.deviceName || (tracked && tracked.deviceName) || 'your browser';
     view = { kind: 'wait', id: r.id, state: r.state };
-    fill(`<h2>${r.kind === 'chrome' ? 'All of Chrome' : r.kind === 'agent' ? 'Agent browser' : 'Chrome tab'}</h2>
+    fill(`<h2>${r.kind === 'chrome' ? 'All of Chrome' : r.kind === 'agent' ? 'An agent browser' : 'Chrome'}</h2>
       <p class="sheet-name">Finish on ${esc(name)}</p>
       <p class="sheet-help" id="tab-wait-line" role="status">${waitLine(r, name)}</p>
       <div class="tab-acts"><button class="chip" type="button" id="tab-cancel">Cancel</button></div>`);
@@ -420,7 +420,7 @@ const ChromeTabs = (() => {
       const msg = (r && r.message) || 'Chrome could not do that.';
       if (open) {
         view = { kind: 'failed' };
-        fill(`<h2>Chrome tab</h2><p class="sheet-name">That did not work on ${esc(t.deviceName || 'your browser')}</p><p class="sheet-help" role="alert">${esc(msg)}</p><div class="tab-acts"><button class="chip" type="button" id="tab-close">Close</button></div>`);
+        fill(`<h2>Chrome</h2><p class="sheet-name">That did not work on ${esc(t.deviceName || 'your browser')}</p><p class="sheet-help" role="alert">${esc(msg)}</p><div class="tab-acts"><button class="chip" type="button" id="tab-close">Close</button></div>`);
         $s('#tab-close').onclick = closeSheet;
       } else toast(msg);
     } else closeSheet(); // cancelled elsewhere, or gone

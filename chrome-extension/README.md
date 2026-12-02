@@ -17,20 +17,45 @@ It does eight things:
   The page lands in that conversation's message box as attachments; you press send there.
 - **Quick note.** Type a note in the popup; it becomes a Pocket task. The first line is the task, the rest its
   details.
-- **Lend a tab (0.3.0).** Let one Pocket conversation read and click in one tab until you take it back: **Let it
-  use this tab** in the popup, or a request from Pocket's globe button that you allow here. The button on that tab
-  reads **ON** while it is lent, and **ASK** when Pocket is asking for it. Chrome asks you to allow that one site the
-  first time you lend it; later the click in the popup is enough, because Chrome remembers its answer. The extension
-  gives the site back when the tab is taken back, closed or goes to another site.
+- **Lend a tab (0.3.0).** Let one Pocket conversation read and click in one tab until you take it back: **Lend**
+  beside **This tab** in the popup, or a request from Pocket's **Use Chrome** (globe) button that you allow here with
+  **Let it use this tab**. The button on that tab reads **ON** while it is lent, and **ASK** when Pocket is asking for
+  it. Chrome asks you to allow that one site the first time you lend it; later the click in the popup is enough,
+  because Chrome remembers its answer. The extension gives the site back when the tab is taken back, closed or goes
+  to another site.
 - **Lend all of Chrome (0.4.0).** Let one conversation use every tab in your ordinary windows, with your logins:
-  **Let it use all of Chrome** in the popup. It can list tabs, switch, open new ones and go to other sites. There is
-  no timer: it ends when you choose **Take it back** (in the popup on any tab, in Pocket, or with Alt+Shift+P), when
-  you complete the conversation or pause Pocket, and when Chrome restarts. The button reads **ON** on every tab
-  meanwhile, and the popup lists what the conversation did.
-- **Agent browser (0.4.0).** **Start an agent browser** opens a private (Incognito) window for one conversation:
-  none of your logins, on your computer and network. It closes when the session ends. Switch on **Allow in
-  Incognito** for the extension once. Chrome shares one private session among private windows, so it will not start
-  while you have a private window of your own open.
+  **Lend** beside **All of Chrome** in the popup, or **Let it use all of Chrome** when Pocket asks. It can list tabs,
+  switch, open new ones and go to other sites. There is no timer: it ends when you choose **Take it back** (in the
+  popup on any tab, in Options, in Pocket, or with Alt+Shift+P), when you complete the conversation or pause Pocket,
+  and when Chrome restarts. The button reads **ON** on every tab meanwhile, and the popup shows the last things the
+  conversation did.
+- **Agent browser (0.4.0).** **Start** beside **An agent browser** in the popup (or **Start an agent browser** when
+  Pocket asks) opens a private (Incognito) window for one conversation: none of your logins, on your computer and
+  network. It closes when the session ends. Switch on **Allow in Incognito** for the extension once (**Set up** in the
+  popup opens the page). Chrome shares one private session among private windows, so it will not start while you have
+  a private window of your own open.
+
+### The popup's lending blocks
+
+Under Pocket's status the popup has up to three blocks, in this order:
+
+- **What Pocket is using now.** **Using all of Chrome**, **Agent browser open** or **Using this tab**, each with the
+  conversation's name (a link to it), since when, how many actions, and the last three things it did, and **Take it
+  back** (**Close it** for the agent browser). **Take everything back** shows when more than one thing is lent. A
+  lent tab that went to another site shows as **Stopped: this tab left <site>**.
+- **What a conversation is asking for.** For example "<conversation> asks to use all of Chrome", with **Let it use all
+  of Chrome** (or **Start an agent browser**, **Let it use this tab**, **Attach a copy**, **Allow** for the tab list)
+  and **Not now**.
+- **Lend to <conversation>**, for the conversation open in Pocket: **This tab** (**Lend**), **All of Chrome**
+  (**Lend**) and **An agent browser** (**Start**, or **Set up** while Allow in Incognito is off). A row is left out
+  while that thing is already lent, and **This tab** while all of Chrome is.
+
+### Options
+
+**Pocket Code** (pairing), **Lent right now** (each thing this browser has lent, with **Take it back** or **Close it**,
+and **Take everything back**), **What Chrome lets Pocket do** (one row each, with its current state and a button:
+**List my open tabs**, **Reach all sites**, **Use private windows**, **Shortcut to take everything back**), **Sites with
+limits** (the **Block list** and **Look, don’t touch**) and **What it keeps and sends**.
 
 ### Where a send opens
 
@@ -111,11 +136,11 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | `contextMenus` | The right-click **Send to Pocket** menu, shown only while paired. |
 | `activeTab` | Lets the extension into the one tab you clicked the toolbar button or a menu item on: its title and address, and (with Include ticked) its text and a screenshot. Nothing about the page is read until you click. |
 | `scripting` | Reads the page's visible text. It works only in a tab `activeTab` has opened to it; on its own it reaches no site. Added in 0.2.0; it adds no install or update warning. |
-| Optional `tabs` (0.3.0) | Only when you allow Pocket to list your tabs (in Options, or when Pocket's globe button asks). Chrome calls it "Read your browsing history". The list's titles and sites go to Pocket only while its Chrome tabs list is open. |
-| Optional host: a lent tab's site (0.3.0) | Asked for when you choose **Let it use this tab** (or **Attach a copy**), for that site only (`https://<host>/*`). Given back when the tab is taken back, closed, goes to another site, or Chrome restarts. It lets the extension read the page's visible text and click and type in it when the conversation asks. |
-| Optional host: all sites, `<all_urls>` (0.4.0) | Asked for the first time you choose **Let it use all of Chrome** or **Start an agent browser**. Chrome words it "Read and change all your data on all websites". **It stays once given**, also between sessions: Chrome removes every site a removed pattern covers, so giving it back would also take away the permission for your Pocket's own site. While nothing is lent the extension uses it for nothing; a command runs only inside something you started with a click, and never on the block list. Remove it in Options with **Turn it off**; your Pocket stays connected, and Chrome gives all sites back without asking the next time you start either mode. |
-| Allow in Incognito (0.4.0) | A switch in Chrome's settings for the extension, not a manifest permission. Needed only for the agent browser, which is a private window. Your own private windows are never listed or used. |
-| `commands` (0.4.0) | One keyboard shortcut, Alt+Shift+P by default: take back everything lent. No permission warning. |
+| Optional `tabs` (0.3.0) | Only when you allow Pocket to list your tabs (**Allow** in the **List my open tabs** row of Options, or when Pocket's **Use Chrome** button asks). Chrome calls it "Read your browsing history". The list's titles and sites go to Pocket only while its Chrome sheet shows the list. |
+| Optional host: a lent tab's site (0.3.0) | Asked for when you lend a tab (**Lend** beside **This tab**, or **Let it use this tab**) or choose **Attach a copy**, for that site only (`https://<host>/*`). Given back when the tab is taken back, closed, goes to another site, or Chrome restarts. It lets the extension read the page's visible text and click and type in it when the conversation asks. |
+| Optional host: all sites, `<all_urls>` (0.4.0) | Asked for the first time you lend all of Chrome or start an agent browser (or choose **Allow** in the **Reach all sites** row of Options). Chrome words it "Read and change all your data on all websites". **It stays once given**, also between sessions: Chrome removes every site a removed pattern covers, so giving it back would also take away the permission for your Pocket's own site. While nothing is lent the extension uses it for nothing; a command runs only inside something you started with a click, and never on the block list. Remove it in Options with **Turn off** in the **Reach all sites** row; your Pocket stays connected (**Reconnect** shows if Chrome did not give its site back), and Chrome gives all sites back without asking the next time you start either mode. |
+| Allow in Incognito (0.4.0) | A switch in Chrome's settings for the extension, not a manifest permission (Options shows it as **Use private windows**, with a button to Chrome's page). Needed only for the agent browser, which is a private window. Your own private windows are never listed or used. |
+| `commands` (0.4.0) | One keyboard shortcut, Alt+Shift+P by default: take back everything lent. Change it from the **Shortcut to take everything back** row of Options. No permission warning. |
 | Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. It is also what lets the extension see which of your tabs are Pocket's (and which conversation one shows), so a send can open there; no other tab's address is visible to it. |
 
 It does not ask for `history`, `bookmarks` or `debugger`, nor for `tabs` or any site at install. The popup does not read text you
@@ -209,8 +234,8 @@ The preview's `?pocket=attention|quiet|paused|signin|unpaired|unreachable`, `?pa
 | `lib/capture.js` | Reading a page for a send: its visible text, the screenshot and its size ladder, and the words for what was left out. |
 | `lib/badge.js` | Badge and hover-title rules, and painting them. |
 | `lib/dom.js` | Small element and icon helpers. |
-| `popup.html`, `popup.js` | The toolbar popup. |
-| `options.html`, `options.js` | Pairing, the tab list permission, the block list and the look-only list, the all-sites permission. |
+| `popup.html`, `popup.js` | The toolbar popup: status, what is lent, asked for and can be lent, send this page, quick note. |
+| `options.html`, `options.js` | Pairing, what is lent right now, what Chrome lets the extension do (the tab list, all sites, private windows, the shortcut), the block list and the look-only list. |
 | `pocket.css` | Pocket Code's colours, type and shapes, light and dark from the system setting. |
 
 ## Later

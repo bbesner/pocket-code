@@ -159,10 +159,10 @@ body.options { min-height: 100vh; }
 .page > header { display: flex; align-items: center; gap: 12px; }
 .page > header img { width: 36px; height: 36px; border-radius: 9px; }
 .page h1 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
-.page .lead { margin-top: 12px; color: var(--dim); max-width: 65ch; }
+.page .lead { margin-top: 12px; color: var(--dim); max-width: 65ch; text-wrap: pretty; }
 .panel { margin-top: 24px; padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .panel h2 { font-size: 16px; font-weight: 600; }
-.panel > p { margin-top: 6px; color: var(--dim); max-width: 65ch; }
+.panel > p { margin-top: 6px; color: var(--dim); max-width: 65ch; text-wrap: pretty; }
 .panel .line-state { margin-top: 12px; font-size: 14px; color: var(--text); }
 .panel .line-state.err { color: var(--err); }
 .panel .line-state.ok { color: var(--ok); }
