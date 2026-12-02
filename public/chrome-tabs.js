@@ -243,9 +243,10 @@ const ChromeTabs = (() => {
     bindChips();
     const live = () => seq === loadSeq && sid() === id && sheetEl && sheetEl.isConnected;
     try {
-      const r = await api('/chrome/tabs', { method: 'POST', body: JSON.stringify({ device: dev.id }), cache: 'no-store' });
+      // The browser's state is read again with its tabs: an extension updated a moment ago is offered all of Chrome at once.
+      const [r] = await Promise.all([api('/chrome/tabs', { method: 'POST', body: JSON.stringify({ device: dev.id }), cache: 'no-store' }), Promise.resolve(refresh()).catch(() => { })]);
       if (!live()) return;
-      view = { kind: 'picker', device: dev, tabs: Array.isArray(r.tabs) ? r.tabs.filter(t => t && t.tabId !== undefined) : [], sel: null };
+      view = { kind: 'picker', device: reachable().find(d => d.id === dev.id) || dev, tabs: Array.isArray(r.tabs) ? r.tabs.filter(t => t && t.tabId !== undefined) : [], sel: null };
       view.sel = view.tabs.find(t => t.active && !t.blocked) || null;
       renderPicker();
     } catch (e) {

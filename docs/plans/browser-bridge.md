@@ -36,7 +36,7 @@ that will later drive tabs carries nothing else:
 | B | Device token, Pocket's status in the browser, and Send to Pocket (a page or a note as a start card or a task). | Server built (`feat/chrome-bridge`); browser side in Pocket for Chrome 0.1.0 (toolbar badge and popup, not a New Tab strip) |
 | B+ | What the owner asked for after a day of use: a send carries the page's visible text and a screenshot (saved as attachments); **Add to open conversation** leaves the page in the open conversation's message box, unsent; a send opens in the Pocket window already open. One read of one page at the owner's click (`activeTab` + `scripting`); no control of the page. | Built (1.137.0, Pocket for Chrome 0.2.0) |
 | C | Per-tab attach: the owner attaches one tab, and a `pocket-chrome` command lets a conversation work in that tab over long-poll. | Built, not released (`feat/tab-attach`: 1.138.0, Pocket for Chrome 0.3.0) |
-| D | A timed full-browser session for a conversation. | Not built (Pocket for Chrome) |
+| D | All of Chrome lent to a conversation, and an agent browser (a private window with none of the owner's logins). No timer: it ends on Take it back, when the conversation is completed, on Pause all, or on a restart. | Built (`feat/whole-chrome`: 1.139.0, Pocket for Chrome 0.4.0) |
 
 ## Slice B: security design as built
 
@@ -107,7 +107,7 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
   the last 45 seconds). While a reply is running the message box has no paperclip row, so the button sits in the Working
   row before Stop and the in-use strip sits under that row (found in the owner's Allow test on 2026-12-02: a lent tab is
   used during a reply, and neither control was there). It opens **Chrome tabs**: the open tabs of that browser grouped by window, with Pocket's own tab
-  and never-touch sites listed but disabled with the reason. Two actions: **Attach a copy** (the page's text and a
+  and block-list sites listed but disabled with the reason. Two actions: **Attach a copy** (the page's text and a
   screenshot go into the message box, unsent, as B+'s Add to open conversation) and **Let it use this tab** (the
   conversation may read and click in that tab until it is taken back). The first time, the list needs Chrome's optional
   `tabs` permission ("Read your browsing history"), asked for on that computer.
@@ -118,7 +118,7 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
   button in Chrome on <browser>**. There is no small window.
 - **The popup** has a "this tab" block: the offer (the conversation open in Pocket), the ask (a conversation's request),
   waiting for Chrome's prompt, in use (which conversation, since when, how many actions, the last one, Take it back),
-  stopped (the tab went to another site), never-touch, Pocket's own site, paused, and no conversation open.
+  stopped (the tab went to another site), on the block list, Pocket's own site, paused, and no conversation open.
 - **In use.** The tab's toolbar badge reads ON in clay (that tab only), Pocket's composer shows "Using Chrome tab: <title> ·
   <site>" with Take it back, and each command shows in the reply as a plain step ("Chrome: read the page").
 
@@ -142,7 +142,7 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
   host all remove that permission, unless another attached tab still uses the same host. Chrome forgets the site on stop,
   so the prompt appears every time.
 - **Never controllable**, checked in the extension before every command and in Pocket for its own host: Pocket's own
-  site, the Cloudflare Access sign-in page (`*.cloudflareaccess.com`), the never-touch list the owner edits in Options
+  site, the Cloudflare Access sign-in page (`*.cloudflareaccess.com`), the block list (the never-touch list until 0.4.0) the owner edits in Options
   (one host per line, `*.` for subdomains), and pages that are not http(s).
 - **Pause all** stops running replies (so their runner tokens end), then blocks every command (409 `paused`) and every
   new ask until the owner resumes; an attach stays listed until taken back. Each poll answer tells the popup it is paused.
@@ -200,13 +200,117 @@ Messages to the extension: `tabs` (answer: the tabs), `ask` (no answer; the popu
 `test/bridge-tabs.test.mjs` (the hub, and the routes against a real server with a stand-in extension: the ask and
 allow, `pocket-chrome` in an owner reply, fencing, screenshots saved 0600, Pause all, a restart, removing the browser,
 the bridge off, job and queue replies refused, the audit holding no page text); `test/chrome-extension.test.mjs` (the
-never-touch list, blocks, tab rows, the manifest); `test/chrome-extension-page.test.mjs` (read, click and type in a
+block list, blocks, tab rows, the manifest); `test/chrome-extension-page.test.mjs` (read, click and type in a
 real Chromium through `chrome.scripting`, password fields refused, and the screenshot rule above).
 
-## Slice D: approved intent, not built
+## Slice D: all of Chrome and the agent browser, design as built
 
-- **A timed session.** A full-browser session lasts 15 minutes by default, with 30 or 60 minutes as options. The owner
-  can extend it by a click only in its last 2 minutes; the agent can never extend it. Both sides keep the deadline as a
-  duration. At expiry the extension removes Chrome's permission. A Pocket restart ends the session, and so does Pause all.
-- The same rules as C: only a reply the owner started, never Pocket's own site, the Access page or the never-touch list,
-  never password values.
+Built on `feat/whole-chrome`: Pocket Code 1.139.0, Pocket for Chrome 0.4.0. The owner approved the design on
+2026-12-02 and changed one earlier rule at the same time: **there is no timer.**
+
+### What the owner can lend now
+
+| | What the conversation can use | Whose logins |
+|---|---|---|
+| A tab (Slice C) | One tab, on one site. It stops when the tab goes to another site. | The owner's |
+| All of Chrome | Every tab in the owner's ordinary windows, and new tabs it opens. Moving to another site does not end it. | The owner's |
+| An agent browser | A private (Incognito) window the extension opens for the conversation, and the tabs in it. | None: a separate, empty session on the owner's network |
+
+One conversation holds one of these at a time; a browser has at most one all-of-Chrome session and one agent browser.
+Lending something new ends what was lent before.
+
+### How a session starts and ends
+
+- **Starts with a click in Chrome.** The owner chooses **Let it use all of Chrome** or **Start an agent browser** in the
+  Pocket popup (for the conversation open in Pocket), or asks from Pocket's Chrome tabs sheet and confirms in the popup
+  on that computer. Pocket can ask; only the click in Chrome starts anything. The agent can't ask at all.
+- **No timer** (the owner's decision, 2026-12-02, replacing the timed session this plan first described: 15, 30 or 60
+  minutes with a dual-side deadline). The owner's reasoning: Take it back is always one click away, and Pocket already
+  knows when a conversation is finished. A session ends when:
+  - the owner chooses **Take it back** (the popup on any tab, the strip in Pocket's message box, the Activity sheet, or
+    the keyboard shortcut, Alt+Shift+P by default, which ends everything lent);
+  - the conversation is closed or completed in Pocket (`POST /api/session/<id>/release` answering 200; reason
+    `completed`);
+  - the owner turns on **Pause all** (reason `paused`; a single lent tab only waits, as before);
+  - Chrome restarts, Pocket restarts, the browser is removed or the bridge is switched off;
+  - the owner closes the agent browser's window, or takes the all-sites permission away in Chrome.
+- **Only a reply the owner started** can use it, exactly as in Slice C. Between replies the session stays lent and
+  nothing can run in it.
+- While all of Chrome is lent the Pocket button reads **ON** on every tab; in the agent browser it reads ON on that
+  window's tabs.
+
+### The all-sites permission stays once given
+
+All of Chrome and the agent browser need Chrome's all-sites permission (`<all_urls>`, optional in the manifest). Chrome
+asks for it the first time, on the owner's click. Unlike a single tab's site, **it is not given back when the session
+ends**, and that is a property of Chrome, not a shortcut: `chrome.permissions.remove` removes every granted site the
+removed pattern covers (Chromium's `PermissionsRemoveFunction` intersects the request with the active set), so removing
+all sites would also remove the permission for the paired Pocket's own site and disconnect the browser. So:
+
+- Between sessions the extension holds the permission and uses it for nothing. What limits it is the extension's own
+  code: nothing runs outside an attach the owner started with a click, and every command checks the page against
+  Pocket's own site, the block list and the look-only list first.
+- With it held, Chrome's per-site prompt no longer backs single-tab lending on that computer (the extension's own host
+  check still ends a lent tab that leaves its site).
+- The owner turns it off in the extension's Options (**Turn it off**), which removes it and asks for the Pocket's own
+  site again in the same click; anything lent ends. A **Reconnect** button covers the case where Chrome won't ask twice
+  in one click.
+
+### The block list and the look-only list
+
+Both live in the extension's Options (local storage), one entry per line: `bank.com` (that site), `*.bank.com` (and
+every subdomain), `example.com/billing` (that page and everything under it). A pasted address works: scheme, port,
+query and fragment are dropped, and matching is in lower case.
+
+- **Block list** (was the never-touch list): never read, clicked, typed in, copied, listed or navigated to, in any mode.
+  A list saved before 0.4.0 is rewritten once as whole sites, since a line was a whole site then.
+- **Look, don't touch**: the page can be read; `click` and `type` are refused (`read_only`). Applies to a single lent
+  tab too.
+- Always blocked, as before: Pocket's own site (the extension's paired address, plus every host name Pocket knows itself
+  by, sent with each command and checked again on the server) and the Cloudflare Access sign-in page.
+
+A refusal for one page does not end the session.
+
+### Commands
+
+`pocket-chrome` gains `tabs`, `switch <tab>`, `open <address>`, `go <address>`, `back` and `close [<tab>]`; `read`,
+`click`, `type` and `screenshot` work in the tab in use. The session keeps one tab in use: `open` and `switch` change
+it, and so does a click that opens a new tab.
+
+- All of Chrome never touches the owner's own private windows. It closes only tabs it opened itself, opens new tabs in
+  the background, and does not bring a tab forward except to take a screenshot (Chrome can only picture the tab that is
+  showing).
+- The agent browser works only in its own window and the tabs opened from it, and never closes its last tab.
+- `back` uses the page's own history: Chrome's Back button skips pages the user never touched, which is every page a
+  conversation clicked through.
+- Addresses are http or https only, at most 2,000 characters, without a user name or password.
+- Tab titles and addresses are untrusted text from the web, like page text.
+
+### Activity
+
+Pocket keeps, in memory, the last 100 things a session did: when, what ("read the page", "clicked “Save”", "went to
+example.com") and on which site. Never page text, typed values or full addresses. The owner reads it in Pocket (the
+**Activity** button on the strip and in the Chrome tabs sheet; the last ended session of a conversation stays for a
+day) and in the popup (the last few lines). The audit lines of Slice C carry the mode.
+
+### Compatibility
+
+The extension tells Pocket its version and whether it may use private windows on every poll. Pocket refuses an ask for
+all of Chrome or an agent browser from a browser whose extension is older than 0.4.0 (`old_extension`), because that
+extension would treat the ask as an ask for one tab. A 0.4.0 extension against an older Pocket lends single tabs only.
+
+### Tests
+
+`chrome-extension/tools/e2e-wide.mjs` runs both modes in a real Chromium against a throwaway Pocket: lending with one
+click in the popup, the badge, every command, the block list and the look-only list, Pocket's own site, screenshots,
+Take it back, the agent browser's separate cookies and its window closing when the conversation is completed. Unit and
+route tests are in `test/bridge-tabs.test.mjs`, `test/bridge-routes.test.mjs`, `test/bugreview-tabs-*.test.mjs` and
+`test/chrome-extension.test.mjs`.
+
+### Not built
+
+- Real mouse and keyboard input, file uploads and full-page screenshots. They need Chrome's debugger permission, which
+  shows a banner on every tab and is a larger grant.
+- Starting an agent browser from Pocket with no click in Chrome. Today the owner confirms in the popup.
+- A separate Chrome profile as the agent browser, if a private window proves too limited (it has no extensions of its
+  own and forgets everything when it closes).

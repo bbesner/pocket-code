@@ -1,8 +1,8 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.3.1.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.4.0.
 
-It does six things:
+It does eight things:
 
 - **Toolbar badge.** The Pocket button shows what needs you: the number of conversations waiting on you plus tasks
   that are due, a pause mark while Pocket is paused, or `!` when it cannot reach Pocket. When nothing needs you it
@@ -22,6 +22,14 @@ It does six things:
   reads **ON** while it is lent, and **ASK** when Pocket is asking for it. Chrome asks you to allow that one site the
   first time you lend it; later the click in the popup is enough, because Chrome remembers its answer. The extension
   gives the site back when the tab is taken back, closed or goes to another site.
+- **Lend all of Chrome (0.4.0).** Let one conversation use every tab in your ordinary windows, with your logins:
+  **Let it use all of Chrome** in the popup. It can list tabs, switch, open new ones and go to other sites. There is
+  no timer: it ends when you choose **Take it back** (in the popup on any tab, in Pocket, or with Alt+Shift+P), when
+  you complete the conversation or pause Pocket, and when Chrome restarts. The button reads **ON** on every tab
+  meanwhile, and the popup lists what the conversation did.
+- **Agent browser (0.4.0).** **Start an agent browser** opens a private (Incognito) window for one conversation:
+  none of your logins, on your computer and network. It closes when the session ends. Switch on **Allow in
+  Incognito** for the extension once.
 
 ### Where a send opens
 
@@ -104,9 +112,12 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | `scripting` | Reads the page's visible text. It works only in a tab `activeTab` has opened to it; on its own it reaches no site. Added in 0.2.0; it adds no install or update warning. |
 | Optional `tabs` (0.3.0) | Only when you allow Pocket to list your tabs (in Options, or when Pocket's globe button asks). Chrome calls it "Read your browsing history". The list's titles and sites go to Pocket only while its Chrome tabs list is open. |
 | Optional host: a lent tab's site (0.3.0) | Asked for when you choose **Let it use this tab** (or **Attach a copy**), for that site only (`https://<host>/*`). Given back when the tab is taken back, closed, goes to another site, or Chrome restarts. It lets the extension read the page's visible text and click and type in it when the conversation asks. |
+| Optional host: all sites, `<all_urls>` (0.4.0) | Asked for the first time you choose **Let it use all of Chrome** or **Start an agent browser**. Chrome words it "Read and change all your data on all websites". **It stays once given**, also between sessions: Chrome removes every site a removed pattern covers, so giving it back would also take away the permission for your Pocket's own site. While nothing is lent the extension uses it for nothing; a command runs only inside something you started with a click, and never on the block list. Remove it in Options with **Turn it off**. |
+| Allow in Incognito (0.4.0) | A switch in Chrome's settings for the extension, not a manifest permission. Needed only for the agent browser, which is a private window. Your own private windows are never listed or used. |
+| `commands` (0.4.0) | One keyboard shortcut, Alt+Shift+P by default: take back everything lent. No permission warning. |
 | Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. It is also what lets the extension see which of your tabs are Pocket's (and which conversation one shows), so a send can open there; no other tab's address is visible to it. |
 
-It does not ask for `history`, `bookmarks`, `debugger` or `<all_urls>`, nor for `tabs` or any site at install. The popup does not read text you
+It does not ask for `history`, `bookmarks` or `debugger`, nor for `tabs` or any site at install. The popup does not read text you
 have selected; to send a selection, right-click it and use **Send to Pocket**, which gets the selected text from
 Chrome's menu event.
 
@@ -139,8 +150,13 @@ Running conversations and new Inbox items appear in the title and the popup, not
   on it.
 - A lent tab (0.3.0): the extension reads its visible text and clicks or types in it only when the conversation asks,
   and only while it is lent. It never reads what is typed in a field and never types into a password field. Pocket's
-  own site, its sign-in page and the sites on your never-touch list (Options, kept on this computer only) are never
-  used. Chrome takes a screenshot of a lent tab only right after you click the Pocket button on it.
+  own site, its sign-in page and the sites and pages on your block list (Options, kept on this computer only) are
+  never used. Chrome takes a screenshot of a lent tab only right after you click the Pocket button on it.
+- All of Chrome and the agent browser (0.4.0): the same rules, across every tab in your ordinary windows or in the
+  agent browser's window. Tab titles and addresses go to Pocket only when the conversation lists the tabs, and tabs on
+  the block list are left out. A page on your look-only list is read and never clicked or typed in. Your own private
+  windows are never used. Pocket keeps a list of what was done (the action and the site, never page text) for you to
+  read. The all-sites permission stays between sessions; see Permissions.
 
 ## Limits
 
@@ -161,6 +177,7 @@ From the repository root:
 POCKET_SKILLS=0 node --test test/chrome-extension.test.mjs   # unit tests: lib/, the badge rules, the manifest
 node --test test/chrome-extension-page.test.mjs              # read, click and type in a lent tab, in real Chromium
 node chrome-extension/tools/e2e.mjs                           # real Chromium against a throwaway Pocket
+node chrome-extension/tools/e2e-wide.mjs                      # all of Chrome and the agent browser, the same way
 node chrome-extension/tools/preview/serve.mjs 47952           # the pages with a stand-in chrome.*, for design work
 node chrome-extension/tools/preview/shots.mjs <out dir>       # every popup and Options state, light and dark, at 2x
 python3 chrome-extension/tools/icons.py                       # icons/ from public/icon-512.png
@@ -186,20 +203,20 @@ The preview's `?pocket=attention|quiet|paused|signin|unpaired|unreachable`, `?pa
 |---|---|
 | `manifest.json` | MV3 manifest. |
 | `background.js` | Service worker: badge (and per-tab ASK/ON), refresh alarm, right-click menu, the long poll to Pocket, Pocket's asks, and the commands a conversation runs in a lent tab. |
-| `lib/tabs.js` | Lent tabs: sites and permission patterns, the never-touch list, the tab list, and the read, click and type functions that run in the page. |
+| `lib/tabs.js` | Lent tabs: sites and permission patterns, the block list and the look-only list, the tab list, and the read, click and type functions that run in the page. |
 | `lib/pocket.js` | The pairing, calls to Pocket (`call()`), the status read and its session copy, sending and attaching, finding Pocket's tabs (`openInPocket`, `openConversation`). |
 | `lib/capture.js` | Reading a page for a send: its visible text, the screenshot and its size ladder, and the words for what was left out. |
 | `lib/badge.js` | Badge and hover-title rules, and painting them. |
 | `lib/dom.js` | Small element and icon helpers. |
 | `popup.html`, `popup.js` | The toolbar popup. |
-| `options.html`, `options.js` | Pairing, the tab list permission, the never-touch list. |
+| `options.html`, `options.js` | Pairing, the tab list permission, the block list and the look-only list, the all-sites permission. |
 | `pocket.css` | Pocket Code's colours, type and shapes, light and dark from the system setting. |
 
 ## Later
 
 Not built. The plan is in `docs/plans/browser-bridge.md`.
 
-- **A timed browser session.** Hand an agent the whole browser for a set time, with a visible end.
-
-It needs Pocket-side routes and further permissions, asked for when that feature is turned on, not at install. The
-background's `handlers` table and `lib/pocket.js`'s `call()` are where they plug in.
+- **Real mouse and keyboard input, file uploads, full-page screenshots.** They need Chrome's `debugger` permission,
+  which shows a banner on every tab and is a larger grant than this extension asks for.
+- **An agent browser started from Pocket with no click in Chrome.**
+- **A separate Chrome profile as the agent browser**, if a private window proves too limited.

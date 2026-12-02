@@ -190,7 +190,7 @@ async function attachPage() {
 
 // ---- This tab (0.3.0): lend it to a conversation in Pocket ----
 // Its states, as approved in the mock: a conversation asking for this tab (or a copy, or the tab list), the offer for the
-// conversation open in Pocket, waiting on Chrome's prompt, in use, stopped (the tab left its site), never-touch, Pocket's
+// conversation open in Pocket, waiting on Chrome's prompt, in use, stopped (the tab left its site), on the block list, Pocket's
 // own site, paused, and no conversation open. Allowing asks Chrome for this tab's site (or for `tabs`) as the very first
 // thing the click does; Chrome may close this popup while its prompt shows, so the worker is told first and finishes it.
 const T = { attach: null, detail: null, ask: null, moved: null, note: null, never: [], waiting: false };

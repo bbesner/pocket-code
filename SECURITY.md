@@ -423,7 +423,7 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     one, lend one or act while paused. In Review mode each call is a shell command, so it raises the approval card.
   - *Never used.* Pocket's own site and the Cloudflare Access sign-in page (`*.cloudflareaccess.com`) can't be lent:
     Pocket refuses them on the ask and on the allow, and the extension refuses them before every command, so a
-    conversation can't click Allow on its own approval card. The same goes for the never-touch list the owner keeps in
+    conversation can't click Allow on its own approval card. The same goes for the block list the owner keeps in
     the extension's Options (local storage only) and any page that is not http(s), or plain http off this computer.
   - *What a command can do.* `read` returns the page's visible text (`innerText`, at most 60,000 characters) and a
     numbered list of up to 400 visible controls by role and visible name. It never reads an input's or text box's value (text in
@@ -443,6 +443,34 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     `tab_copy_allowed`, `tab_attached`, `tab_released` (with its reason), `tab_command`, `tab_command_failed` and
     `tab_refused` name the browser, the conversation id, the site's host and the command's verb. Never a page's text, a
     title, a typed value or an address.
+- **All of Chrome and the agent browser (1.139.0, Pocket for Chrome 0.4.0).** The owner can lend a conversation every
+  tab in their ordinary Chrome windows, or have the extension open a private (Incognito) window for it with none of
+  their logins. Plan: "Slice D" in [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). What holds from the
+  single lent tab holds here: only a reply the owner started, Pocket's own site and the Access sign-in page never,
+  password fields never, page text fenced, the audit without page text, the device token only on `/api/bridge/*`.
+  What differs:
+  - *No timer.* The owner decided on 2026-12-02 that a session needs no time limit (this replaces the earlier rule that
+    whole-browser control must expire on both sides). It ends when the owner takes it back (the popup on any tab, the
+    strip in Pocket, a keyboard shortcut), when the conversation is closed or completed, on Pause all, when Chrome or
+    Pocket restarts, when the browser is removed or the bridge switched off, and when the agent browser's window is
+    closed. Between replies nothing can run in it.
+  - *A click in Chrome starts it.* Pocket's own page can ask; the session starts only on the owner's click in the
+    extension's popup on that computer. The agent's route can't ask. A browser whose extension is older than 0.4.0 is
+    refused (`old_extension`).
+  - *The all-sites permission stays.* Both modes need Chrome's `<all_urls>` permission, asked for on the first click.
+    The extension does not give it back at the end of a session, because Chrome would remove the permission for the
+    paired Pocket's own site with it. Between sessions the extension holds the permission and runs nothing: its own
+    code, not Chrome's prompt, is what limits it from then on, including for single lent tabs. The owner removes it in
+    the extension's Options.
+  - *What is never used.* The block list (sites or pages, kept in the extension) is refused for reading, clicking,
+    typing, listing and navigating; a look-only list allows reading and refuses clicks and typing. Pocket's own host
+    names are sent with every command and checked in the extension before it acts and on the server after. The owner's
+    own private windows are never used. A refusal for one page does not end the session.
+  - *The agent browser.* It needs Allow in Incognito, which the owner switches on in Chrome. It has its own empty
+    cookie jar, runs on the owner's computer and network, is visible, and closes with its session. The conversation
+    can't reach the owner's ordinary tabs from it.
+  - *Activity.* The last 100 actions of a session (time, verb, site) are kept in memory for the owner to read, the last
+    ended session of a conversation for a day. No page text, typed value or full address.
 - **Rate limits.** 30 sends and attaches together per paired browser in ten minutes, then 429 (audited as `send_refused`
   or `attach_refused`); reading the status
   still works. More than 20 wrong tokens in 60 seconds, counted across the whole server, get 429 until the minute is out,
@@ -469,8 +497,14 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   browser's pairing.
 - **A lent tab is your browser, signed in as you.** Until you take it back, the conversation can click and type in that
   tab with your cookies on that site, within what the request in the conversation asked. Lend a tab for a task and take
-  it back when it is done; put sites you never want touched, like your bank, on the never-touch list. Text on the page can
+  it back when it is done; put sites you never want touched, like your bank, on the block list. Text on the page can
   try to steer the agent; it arrives labelled as untrusted, which is a label, not a wall.
+- **All of Chrome is every site you are signed in to.** While it is lent, the conversation can read and act on any
+  page that is not on your block list, as you, with no time limit, until you take it back or complete the
+  conversation. A page it reads can try to steer it toward another site you are signed in to; the block list and the
+  look-only list are the walls, the untrusted label is not. Use the agent browser when the work does not need your
+  logins, and keep mail, banking and admin consoles on one of the two lists. Once you have allowed all sites, the
+  extension keeps that permission between sessions (see the browser bridge section above) until you turn it off.
 - **A task made from a page carries the page as information.** Its title, address and selected text sit in the task's
   context under the same information-not-instructions label a start card has, with the selected text fenced. **Start** on
   that task copies the context into the message box; you read and send that message yourself.

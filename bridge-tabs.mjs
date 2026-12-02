@@ -54,7 +54,7 @@ export const cleanTitle = v => String(typeof v === 'string' ? v : '').replace(/[
 
 // Sites no attach may ever name, whatever the extension says: Pocket's own host (an agent could otherwise click Allow on
 // its own approval card) and the Cloudflare Access sign-in pages. The extension checks the same and the owner's
-// never-touch list as well.
+// block list as well.
 export function blockedSite(site, ownHosts = []) {
   const s = cleanSite(site);
   if (!s) return 'page';

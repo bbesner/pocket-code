@@ -17,7 +17,7 @@ async function globalBadge() {
   const pocket = await getPocket();
   // All of Chrome is lent: every tab says so, whatever else is waiting.
   const whole = pocket ? (await wideAttaches().catch(() => [])).find(a => a.mode === 'chrome') : null;
-  if (whole) return { text: 'ON', color: CLAY, title: `Pocket: ${whole.conversation || 'a conversation'} is using Chrome. Click to take it back.` };
+  if (whole) return { text: 'ON', color: CLAY, textColor: COLORS.ink, title: `Pocket: ${whole.conversation || 'a conversation'} is using Chrome. Click to take it back.` };
   const result = pocket ? (await peekStatus())?.result : null;
   const flash = (await chrome.storage.session.get(FLASH_KEY).catch(() => ({})))[FLASH_KEY] || null;
   return badgeFor(result, { flash });
@@ -548,12 +548,17 @@ async function runCommand(msg) {
 // (the attach goes on), and a page on the look-only list is read, never clicked or typed in. All of Chrome means the
 // ordinary windows, never the owner's own private ones; the agent browser means its own window and the tabs it opened.
 
+// Wait for the tab to finish going somewhere. "complete" counts once a load was seen, or after half a second without
+// one (a page from Chrome's back cache never "loads"); a tab mid-navigation can read complete with the old address.
 const settled = async (tabId, ms = 8000) => {
   const end = Date.now() + ms;
-  for (;;) {
-    await wait(150);
+  let loading = false;
+  for (let i = 0; ; i++) {
+    await wait(100);
     const t = await chrome.tabs.get(tabId).catch(() => null);
-    if (!t || t.status === 'complete' || Date.now() > end) return t;
+    if (!t) return null;
+    if (t.status === 'loading') loading = true;
+    if ((t.status === 'complete' && t.url && (loading || i >= 4)) || Date.now() > end) return t;
   }
 };
 
@@ -578,7 +583,9 @@ async function runWide(a, msg) {
     if (!all[a.id]) return no('It was taken back while that ran.', 'not_attached');
     all[a.id] = { ...all[a.id], tabId, opened: [...opened] };
     await setAttaches(all);
-    return { ok: true, data: { ...data, tab: view(await current()), ...(note ? { note } : {}) } };
+    const now = view(await current());
+    if (!note && now.tabId !== null && !now.site) note = 'The tab in use is now on a page Pocket can’t use (not a web page, or on your block list).';
+    return { ok: true, data: { ...data, tab: now, ...(note ? { note } : {}) } };
   };
   const run = async (id, func, args) => { const [first] = await chrome.scripting.executeScript({ target: { tabId: id }, func, args }); return first?.result; };
   try {
@@ -591,7 +598,7 @@ async function runWide(a, msg) {
       for (const t of tabs) {
         if (!mine(t)) continue;
         const b = blockedFor(t.url, opts);
-        if (b) { if (b !== 'page') hidden += 1; continue; }
+        if (b) { if (b === 'never') hidden += 1; continue; } // the count is of the block list; Pocket's own tab is not news
         rows.push({ tabId: t.id, window: order.indexOf(t.windowId) + 1, title: String(t.title || '').slice(0, 200), site: hostOf(t.url), url: String(t.url).slice(0, 500),
           active: Boolean(t.active), current: t.id === tabId, opened: opened.has(t.id), lookOnly: onSiteList(t.url, look) });
       }
@@ -644,8 +651,13 @@ async function runWide(a, msg) {
       return done({});
     }
     if (msg.action === 'back') {
-      try { await chrome.tabs.goBack(tab.id); } catch { return no('There is no earlier page to go back to in this tab.', 'failed'); }
-      await settled(tab.id);
+      // The page's own history.back(), where the page can be used: Chrome's Back button (tabs.goBack) skips pages the
+      // owner never touched, which is every page a conversation clicked through.
+      const was = tab.url;
+      if (!blockedFor(tab.url, opts)) await run(tab.id, () => { history.back(); }, []).catch(() => {});
+      else try { await chrome.tabs.goBack(tab.id); } catch { return no('There is no earlier page to go back to in this tab.', 'failed'); }
+      const now = await settled(tab.id);
+      if (now?.url === was) note = 'The address did not change: there may be no earlier page in this tab.';
       return done({});
     }
     const blocked = why(tab.url);
