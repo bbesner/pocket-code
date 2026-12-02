@@ -3516,6 +3516,8 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
     g = globals()
     g["USAGE_DB"], g["CURRENT_RUN"] = store.db, run_id
     gmail = gmail_client()
+    if hasattr(gmail, "read_before"):
+        gmail.read_before = archive.known  # 1.142.1: the connector's first follow-up read does not judge again what was read before
     changed_n = evaluated = notified = recovered = 0
     error = None
     try:

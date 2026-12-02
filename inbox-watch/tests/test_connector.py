@@ -57,13 +57,16 @@ for i, c in enumerate(calls):
             threads = [] if box.get("date_blind") else [t for t in threads if newest(t) >= day(m.group(1))]
         if (m := re.search(r"before:(\d{4}/\d{2}/\d{2})", q)):
             threads = [t for t in threads if newest(t) < day(m.group(1))]
-        if (m := re.search(r"newer_than:(\d+)d", q)):
-            threads = [t for t in threads if newest(t) >= _t.time() - int(m.group(1)) * 86400]
+        if (m := re.search(r"newer_than:(\d+)([dh])", q)):
+            threads = [t for t in threads if newest(t) >= _t.time() - int(m.group(1)) * (86400 if m.group(2) == "d" else 3600)]
         if q.strip() == "in:sent":
             threads = [t for t in box["threads"] if any("SENT" in x["labelIds"] for x in t["messages"])]
         start, size = int(c["input"].get("pageToken") or 0), int(c["input"].get("pageSize") or 50)
         page = threads[start:start + size]
         res = {"threads": [{"id": t["id"], "messageCount": len(t["messages"]), "messages": [{k: v for k, v in t["messages"][-1].items() if k != "plaintextBody"}]} for t in page]}
+        if box.get("one_named"):  # the real connector since about 2026-11-21: one message a thread whatever the view, not always the newest, no labels or date
+            named = lambda t: next((x for x in t["messages"] if x["id"] == t.get("named")), t["messages"][0])
+            res = {"threads": [{"id": t["id"], "messageCount": 1, "messages": [{k: named(t)[k] for k in ("id", "threadId", "sender", "subject", "toRecipients")}]} for t in page]}
         if start + size < len(threads):
             res["nextPageToken"] = str(start + size)
     else:
@@ -71,7 +74,8 @@ for i, c in enumerate(calls):
         if t is None:
             emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "is_error": True, "content": "Thread not found"}]}})
             continue
-        res = {"id": t["id"], "messageCount": len(t["messages"]), "messages": t["messages"]}
+        light = c["input"].get("messageFormat") == "METADATA_ONLY"
+        res = {"id": t["id"], "messageCount": len(t["messages"]), "messages": [{k: v for k, v in x.items() if not (light and k in ("plaintextBody", "subject", "snippet"))} for x in t["messages"]]}
     emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": [{"type": "text", "text": json.dumps(res)}]}]},
           "tool_use_result": {"structuredContent": res}})
 emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "DONE"}]}})
@@ -198,10 +202,12 @@ def test_changed_threads_sees_new_messages_once():
     assert changed == {"t1"}
 
 
-def searches(b):
-    """Every search_threads call the fake was asked for, in order."""
+def searches(b, recent=False):
+    """Every search_threads call the fake was asked for, in order: the window, probe and other searches, or (recent=True)
+    the follow-up listings (`newer_than:Nh`, 1.142.1), which ride in the same call as a check's window search."""
     calls = (json.loads(x) for x in Path(str(b.log) + ".calls").read_text().splitlines())
-    return [c["input"] for call in calls for c in call if c["tool"].endswith("search_threads")]
+    found = [c["input"] for call in calls for c in call if c["tool"].endswith("search_threads")]
+    return [c for c in found if bool(re.match(r"newer_than:\d+h ", c["query"])) == recent]
 
 
 def test_a_check_after_more_than_three_days_says_what_it_skipped():
@@ -359,14 +365,223 @@ def test_paging_stops_at_mail_already_seen():
     assert m.changed_threads(cur)[0] == set() and len(searches(b)) == 6, "nothing new: one page"
 
 
-def test_a_blind_search_fails_the_check():
-    """Nothing found in a window of a day or more while newer_than:1d has mail: the third such check raises, status says why."""
+def one_named_box(now):
+    """A mailbox behind the connector as it has answered since about 2026-11-21: a search names one message a thread, and
+    for the thread here it is the owner's sent mail, not the newest."""
     b = Box()
+    b.data["one_named"] = True
+    b.data["threads"] = [{"id": "t1", "named": "s1", "messages": [msg("s1", "t1", now - 4000, sender="Alex <alex@example.com>", labels=("SENT",))]}]
+    b.save()
+    return b
+
+
+def reads(b):
+    """Every get_thread call the fake was asked for: (thread id, format)."""
+    calls = (json.loads(x) for x in Path(str(b.log) + ".calls").read_text().splitlines())
+    return [(c["input"]["threadId"], c["input"].get("messageFormat")) for call in calls for c in call if c["tool"].endswith("get_thread")]
+
+
+def test_a_reply_the_search_does_not_name_is_found():
+    """A colleague's report, 2026-12-02: a client's reply at 11:47 in a thread the watcher knew was never read. The search kept
+    naming his own 10:47 message, which was seen, so the thread counted as unchanged."""
     now = int(time.time())
+    b = one_named_box(now)
+    m = b.mail()
+    m._meta("follow_ups_at", now - 4300)  # not this mailbox's first check
+    assert m.changed_threads(f"t:{now - 4300}")[0] == {"t1"}, "the owner's email, new at the time"
+    m.commit_seen()
+    b.data["threads"][0]["messages"].append(msg("r1", "t1", now - 120, body="Yes, let's go ahead."))
+    b.save()
+    before = len(b.argv())
+    changed, cur, _ = m.changed_threads(f"t:{now - 300}")
+    assert changed == {"t1"}, "the reply makes the thread changed though the search still names the seen message"
+    assert searches(b, recent=True)[-1]["query"] == "newer_than:1h -in:spam -in:trash -in:draft", searches(b, recent=True)[-1]
+    assert reads(b)[-1] == ("t1", "METADATA_ONLY"), "the thread's message ids, without its text"
+    assert len(b.argv()) - before == 2, "two calls: both searches in one, the id read in another"
+    m.commit_seen()
+    assert m.changed_threads(cur)[0] == set(), "and it is not changed again"
+    b.data["threads"][0]["messages"].append(msg("s2", "t1", now - 5, sender="Alex <alex@example.com>", labels=("SENT",)))
+    b.save()
+    assert m.changed_threads(cur)[0] == {"t1"}, "the owner's answer counts too: it is how the watcher learns a story was answered"
+
+
+def test_the_follow_up_read_costs_nothing_on_a_quiet_hour():
+    now = int(time.time())
+    b = one_named_box(now)
+    m = b.mail()
+    m._meta("follow_ups_at", now - 4300)
+    m.changed_threads(f"t:{now - 4300}")
+    m.commit_seen()
+    before = len(b.argv())
+    assert m.changed_threads(f"t:{now - 300}")[0] == set()
+    assert len(b.argv()) - before == 1, "no mail in the last hour: one call, no thread read"
+    assert m.changed_threads(f"t:{now - 3 * 3600}")[0] == set()
+    assert searches(b, recent=True)[-1]["query"].startswith("newer_than:4h "), "after a gap the listing reaches back to the last check (plus the overlap)"
+
+
+def test_messages_the_search_never_named_are_not_news():
+    """Before 1.142.1 only the named message was marked seen. The rest of a thread was read when that one was judged, so on
+    the first follow-up read an unseen message OLDER than a seen one is not new; one newer than every seen one is."""
+    now = int(time.time())
+    b = one_named_box(now)
+    old = [msg("i0", "t1", now - 9000), msg("s1", "t1", now - 4000, sender="Alex <alex@example.com>", labels=("SENT",))]
+    b.data["threads"] = [{"id": "t1", "named": "s1", "messages": old},
+                         {"id": "t2", "named": "s3", "messages": [msg("i2", "t2", now - 8000), msg("s3", "t2", now - 7000, labels=("SENT",)), msg("i4", "t2", now - 6000)]},
+                         {"id": "t3", "named": "i5", "messages": [msg("i5", "t3", now - 9000), msg("s6", "t3", now - 5000, labels=("SENT",))]}]
+    b.save()
+    said = []
+    m = C.ConnectorMail({"provider": "connector", "bin": str(b.bin)}, "alex@example.com", "newer_than:2d", "", b.dir, log=said.append)
+    m._mark_seen([("s1", "t1"), ("s3", "t2"), ("s6", "t3")])  # what an older version left: the named messages only (t3's search names another one now)
+    m.commit_seen()
+    m.db.execute("delete from connector_meta where key='follow_ups_at'")
+    m.db.commit()
+    changed, cur, _ = m.changed_threads(f"t:{now - 300}")
+    assert searches(b, recent=True)[-1]["query"].startswith("newer_than:72h "), "the first follow-up read reaches back three days"
+    assert changed == {"t2"}, f"t2's reply came after the last message seen there; t1's and t3's unseen messages are older than one: {changed}"
+    assert any("follow-ups: 1 thread" in x for x in said), said
+    m.commit_seen()
+    assert m._meta("follow_ups_at") and m.changed_threads(cur)[0] == set()
+    assert searches(b, recent=True)[-1]["query"].startswith("newer_than:1h "), "only the first read is the long one"
+    assert m._was_seen("i0") and m._was_seen("i4"), "every message read is seen from then on"
+
+
+def test_the_first_read_does_not_judge_again_what_the_watcher_read():
+    """Before 1.142.1 a thread judged for one named message was read whole: a reply judged with it was never marked seen.
+    The first read asks the engine's archive; later ones do not (a lookup's mail is archived unjudged)."""
+    now = int(time.time())
+    b = one_named_box(now)
+    b.data["threads"] = [{"id": "t1", "named": "s1", "messages": [msg("s1", "t1", now - 4000, labels=("SENT",)), msg("r1", "t1", now - 3900)]},
+                         {"id": "t2", "named": "s2", "messages": [msg("s2", "t2", now - 4000, labels=("SENT",)), msg("r2", "t2", now - 3900)]}]
+    b.save()
+    m = b.mail()
+    m._mark_seen([("s1", "t1"), ("s2", "t2")])
+    m.commit_seen()
+    m.db.execute("delete from connector_meta where key='follow_ups_at'")
+    m.db.commit()
+    m.read_before = lambda ids: {"r1"} & set(ids)  # r1 was read (and judged) with s1; r2 never was
+    assert m.changed_threads(f"t:{now - 300}")[0] == {"t2"}
+    m.commit_seen()
+    b.data["threads"][0]["messages"].append(msg("r3", "t1", now - 30))
+    b.save()
+    m.read_before = lambda ids: set(ids)
+    assert m.changed_threads(f"t:{now - 300}")[0] == {"t1"}, "after the first read the archive is not asked"
+
+
+def test_a_run_that_dies_reads_the_follow_ups_again():
+    """The marks and the first-read flag are written by commit_seen (1.124.1), after the engine has the threads in its backlog."""
+    now = int(time.time())
+    b = one_named_box(now)
+    b.data["threads"][0]["messages"].append(msg("r1", "t1", now - 120))
+    b.save()
+    m = b.mail()
+    m._mark_seen([("s1", "t1")])
+    m.commit_seen()
+    assert b.mail().changed_threads(f"t:{now - 300}")[0] == {"t1"}, "a run that never reached commit_seen"
+    assert b.mail().changed_threads(f"t:{now - 300}")[0] == {"t1"}, "so the next run finds the reply again"
+
+
+def test_follow_ups_respect_promotions_scope_and_the_switch():
+    now = int(time.time())
+    b = one_named_box(now)
+    b.data["threads"] = [{"id": "promo", "named": "p1", "messages": [msg("p1", "promo", now - 4000), msg("p2", "promo", now - 60, labels=("CATEGORY_PROMOTIONS",))]},
+                         {"id": "mine", "named": "o1", "messages": [msg("o1", "mine", now - 60, sender="Alex <alex@example.com>", labels=("SENT",))]},
+                         {"id": "real", "named": "a1", "messages": [msg("a1", "real", now - 4000), msg("a2", "real", now - 60)]}]
+    b.save()
+    m = b.mail(scope={"mode": "inbox"})
+    m._mark_seen([("p1", "promo"), ("a1", "real"), ("o1", "mine")])
+    m.commit_seen()
+    assert m.changed_threads(f"t:{now - 300}")[0] == {"real"}, "a promotion alone is not a change"
+    m = b.mail(scope={"mode": "inbox"})
+    m.db.execute("delete from connector_seen where message_id='o1'")
+    m.db.commit()
+    m.db.execute("delete from connector_seen where message_id='p1'")
+    m.db.execute("update connector_seen set message_id='p0' where message_id='a1'")  # so only the search's own naming speaks for these two
+    m.db.commit()
+    b.data["threads"][0] = {"id": "promo", "named": "p2", "messages": [msg("p2", "promo", now - 60, labels=("CATEGORY_PROMOTIONS",))]}
+    b.save()
+    assert m.changed_threads(f"t:{now - 300}")[0] == {"real"}, ("the search names new mail without its labels; the read shows a promotion and "
+                                                                 "an email the owner started outside an inbox scope, so both are taken back")
+    off = b.mail(scope={"mode": "inbox"}, follow_ups=False)
+    before = len(b.argv())
+    assert off.changed_threads(f"t:{now - 300}")[0] == {"promo", "mine", "real"}, "follow_ups = false: the search alone, which no longer tells them apart"
+    assert len(b.argv()) - before == 1 and len(searches(b, recent=True)) == 2, "one call, no follow-up listing"
+
+
+def test_a_blind_window_still_reads_what_the_listing_finds():
+    """The follow-up listing does not use the date form, so mail it finds is read even if the window search answers nothing; that check is not blind."""
+    now = int(time.time())
+    b = one_named_box(now)
     b.data["threads"] = [{"id": "t1", "messages": [msg("m1", "t1", now - 600)]}]
     b.data["date_blind"] = True
     b.save()
     m = b.mail()
+    m._meta("follow_ups_at", now - 300)
+    assert m.changed_threads(f"t:{now - 300}")[0] == {"t1"}
+    for _ in range(C.BLIND_RUNS + 1):
+        m.changed_threads(f"t:{now - 300}")
+    assert m._meta("blind_runs") in (None, "0"), "the listing held the thread each time"
+
+
+def test_a_failed_follow_up_read_fails_the_check():
+    now = int(time.time())
+    b = one_named_box(now)
+    b.data["threads"][0]["messages"].append(msg("r1", "t1", now - 120))
+    b.save()
+    m = b.mail()
+    m._mark_seen([("s1", "t1")])
+    m.commit_seen()
+    m.fetch.thread_ids = lambda tids: {t: C.MailError(503, "the fetch model did not make this call") for t in tids}
+    try:
+        m.changed_threads(f"t:{now - 300}")
+        assert False, "a read that failed must not pass for a quiet thread"
+    except C.MailError as e:
+        assert e.resp.status == 503
+    assert not m._swept and not b.mail()._was_seen("r1"), "nothing recorded: the next check reads it again"
+
+
+def test_a_fallback_transport_reads_follow_ups_only_for_the_one_that_needs_them():
+    """Codex's search lists every email, so a check Codex answered needs no thread read; one Claude answered does, and a failed
+    light read falls back to Codex reading the threads whole."""
+    class T:
+        page, threads_per_call, name = 50, 8, "connector"
+
+        def __init__(self, one, fail=False):
+            self.names_one_message, self.fail, self.calls, self.last_usage = one, fail, [], {}
+
+        def search(self, q, size, token):
+            self.calls.append(("search", q))
+            if self.fail:
+                raise C.MailError(503, "down")
+            return [{"id": "t1", "messages": [{"id": "s1"}]}], None
+
+        def read_threads(self, tids):
+            self.calls.append(("read", tuple(tids)))
+            return {t: [{"id": "s1", "internalDate": "1000", "labelIds": []}, {"id": "r1", "internalDate": "2000", "labelIds": ["INBOX"]}] for t in tids}
+
+    def mail(primary, backup):
+        d = Path(tempfile.mkdtemp(prefix="conn-test-"))
+        m = C.ConnectorMail.__new__(C.ConnectorMail)
+        C.ConnectorMail.__init__(m, {"provider": "connector", "bin": "/bin/false"}, "alex@example.com", "newer_than:2d", "", d)
+        m.fetch = C.FallbackConnector(primary, backup)
+        m._mark_seen([("s1", "t1")])
+        m.commit_seen()
+        return m
+    now = int(time.time())
+    claude, codex = T(True), T(False)
+    assert mail(claude, codex).changed_threads(f"t:{now - 300}")[0] == {"t1"} and ("read", ("t1",)) in claude.calls and not codex.calls
+    claude, codex = T(True, fail=True), T(False)
+    assert mail(claude, codex).changed_threads(f"t:{now - 300}")[0] == set() and not [c for c in codex.calls if c[0] == "read"], "Codex answered the search: no thread read"
+
+
+def test_a_blind_search_fails_the_check():
+    """Nothing found in a window of a day or more while newer_than:1d has mail: the third such check raises, status says why."""
+    b = Box()
+    now = int(time.time())
+    b.data["threads"] = [{"id": "t1", "messages": [msg("m1", "t1", now - 7200)]}]
+    b.data["date_blind"] = True
+    b.save()
+    m = b.mail()
+    m._meta("follow_ups_at", now - 300)  # not the first check: the follow-up listing is the last hour, which holds nothing here
     for i in range(C.BLIND_RUNS - 1):
         assert m.changed_threads(f"t:{now - 300}")[0] == set()
         assert len(searches(b)) == 2 * (i + 1), "the window search and the newer_than:1d probe"
@@ -664,8 +879,8 @@ def test_mail_counts_as_seen_only_once_its_thread_is_in_the_backlog():
         return f"killed {os.WTERMSIG(status)}" if os.WIFSIGNALED(status) else f"exit {os.WEXITSTATUS(status)}"
 
     def kill_in_fetch(m):
-        search = m.fetch.search
-        m.fetch.search = lambda *a: (search(*a), die())  # the connector's read came back; the run dies before it returns
+        many = m.fetch.search_many  # every search goes through it (1.142.1: a check's window and follow-up listing share a call)
+        m.fetch.search_many = lambda *a: (many(*a), die())  # the connector's read came back; the run dies before it returns
         return m
 
     def kill_in_label_sync(m):

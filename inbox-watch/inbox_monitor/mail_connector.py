@@ -15,6 +15,14 @@ Time bounds reach the connector in Gmail's date form (`after:YYYY/MM/DD`, a day 
 2026-10-27 the claude.ai connector answers the Unix-seconds form with no threads and no error (a colleague's report,
 2026-10-28), and a check that finds nothing while `newer_than:1d` does is reported as a failure, not as a quiet day.
 
+The search does not say which message is a thread's newest. Since about 2026-11-21 the claude.ai connector's
+search_threads names one message per thread whatever `view` it is asked for (messageCount 1, no labels, no date), and
+for a thread with replies it is often an older one, usually the owner's own sent mail (the same colleague's report,
+2026-12-02: 7 of 12 threads with replies on his box). A reply in a thread the watcher knew was therefore never read. So
+every check also lists the threads with mail in the hours since the last one (`newer_than:Nh`, in the same call as the
+window search) and reads those threads' message ids without their text (get_thread, METADATA_ONLY): a message newer than
+the newest one the watcher has seen in its thread makes the thread changed. See `ConnectorMail._follow_ups`.
+
 Why the call loads the user's settings: claude.ai connectors only load with the user setting source and without
 --strict-mcp-config. Those settings can allow every Gmail tool (send included) and bypass permissions, so the call is
 confined three ways: no built-in tools (`--tools ""`), `--disallowedTools` for every Gmail write tool and the other
@@ -62,6 +70,7 @@ THREADS_PER_CALL = 8     # every thread's text passes through the fetch model's 
 SEARCH_PAGES = 4         # per check: 200 changed threads is a burst the backlog spreads over later runs anyway
 BLIND_RUNS = 3           # checks in a row that find nothing while newer_than:1d does before the check fails (1.83.1)
 PROBE_QUERY = "newer_than:1d -in:spam -in:trash -in:draft"
+IDS_PER_CALL = 16        # threads per call when only their message ids are read (no text): about 1,700 tokens a thread
 EPOCH_RX = re.compile(r"\b(after|before):(\d{9,11})\b")
 
 
@@ -184,16 +193,41 @@ class ClaudeConnector:
 
     page = PAGE
     threads_per_call = THREADS_PER_CALL
+    ids_per_call = IDS_PER_CALL
+    names_one_message = True  # 1.142.1: a search result names one message of a thread, not always its newest (module header)
 
     def search(self, query: str, size: int, token: str | None) -> tuple[list[dict], str | None]:
-        """One page: [{id, messages: [{id, labelIds, sender}]}] newest first, and the next page token."""
-        args = {"query": query, "pageSize": min(PAGE, size)}
-        if token:
-            args["pageToken"] = token
-        res = self.call([(PREFIX + "search_threads", args)])[self.key(PREFIX + "search_threads", args)]
-        if isinstance(res, MailError):
-            raise res
-        return [t for t in res.get("threads") or [] if t.get("id")], res.get("nextPageToken")
+        """One page: [{id, messages: [{id, sender}]}] newest first, and the next page token. Each thread names ONE of its
+        messages, not always the newest (module header)."""
+        return self.search_many([(query, size, token)])[0]
+
+    def search_many(self, pages: list[tuple[str, int, str | None]]) -> list[tuple[list[dict], str | None]]:
+        """Several searches in one call (a call's cost is mostly its fixed part, so the second search is nearly free)."""
+        batch = []
+        for query, size, token in pages:
+            args = {"query": query, "pageSize": min(PAGE, size)}
+            if token:
+                args["pageToken"] = token
+            batch.append((PREFIX + "search_threads", args))
+        res = self.call(batch)
+        out = []
+        for tool, args in batch:
+            r = res[self.key(tool, args)]
+            if isinstance(r, MailError):
+                raise r
+            out.append(([t for t in r.get("threads") or [] if t.get("id")], r.get("nextPageToken")))
+        return out
+
+    def thread_ids(self, tids: list[str]) -> dict[str, list[dict] | MailError]:
+        """Every message of each thread without its text (id, labelIds, internalDate), oldest first: what a search no longer tells."""
+        batch = [(PREFIX + "get_thread", {"threadId": t, "messageFormat": "METADATA_ONLY"}) for t in tids]
+        res = self.call(batch)
+        out: dict[str, list[dict] | MailError] = {}
+        for tool, args in batch:
+            r = res.get(self.key(tool, args))
+            tid = args["threadId"]
+            out[tid] = r if isinstance(r, MailError) else [to_gmail(m, tid) for m in (r or {}).get("messages") or [] if m.get("id")]
+        return out
 
     def read_threads(self, tids: list[str]) -> dict[str, list[dict] | MailError]:
         batch = [(PREFIX + "get_thread", {"threadId": t, "messageFormat": "PLAIN_TEXT"}) for t in tids]
@@ -563,7 +597,13 @@ class FallbackConnector:
         self.name = primary.name
         self.page = min(primary.page, backup.page)
         self.threads_per_call = min(primary.threads_per_call, backup.threads_per_call)
+        self.ids_per_call = min(getattr(t, "ids_per_call", t.threads_per_call) for t in (primary, backup))
         self.used = primary
+
+    @property
+    def names_one_message(self):
+        """Whether the transport that answered the last search names one message per thread (Codex's lists every email)."""
+        return getattr(self.used, "names_one_message", False)
 
     @property
     def last_usage(self):
@@ -576,22 +616,27 @@ class FallbackConnector:
     def label_map(self):
         return self._try("label_map")
 
-    def _try(self, op: str, *args):
+    def _try(self, op: str, *args, other: str | None = None):
+        """`other`: the method a transport without `op` answers with instead."""
+        fn = lambda t: getattr(t, op, None) or getattr(t, other)
         try:
             self.used = self.primary
-            return getattr(self.primary, op)(*args)
+            return fn(self.primary)(*args)
         except MailError as e:
             if e.resp.status == 404:
                 raise
             self.log(f"connector: {type(self.primary).__name__} {op} failed ({e}); using {type(self.backup).__name__}")
             self.used = self.backup
-            return getattr(self.backup, op)(*args)
+            return fn(self.backup)(*args)
 
     def search(self, *a):
         return self._try("search", *a)
 
     def read_threads(self, *a):
         return self._try("read_threads", *a)
+
+    def thread_ids(self, *a):
+        return self._try("thread_ids", *a, other="read_threads")  # Codex has no light read: it reads the threads whole
 
     def whoami(self):
         return self._try("whoami")
@@ -633,6 +678,10 @@ class ConnectorMail:
         self.search_cap = int(mail.get("search_cap", 400))
         self._cache: dict[str, list[dict]] = {}  # thread id -> messages read this run
         self._seen: dict[str, tuple[str, int]] = {}  # 1.124.1: message id -> (thread id, when), seen this run, written by commit_seen()
+        self.follow_ups = mail.get("follow_ups", True) is not False  # 1.142.1: `follow_ups = false` turns the per-check thread read off
+        self._swept = 0  # when this run's follow-up read finished; commit_seen() records it with the marks it made
+        # Set by the engine: which of these message ids are in its archive. Only the first follow-up read asks (see _follow_ups).
+        self.read_before: Callable[[list[str]], set[str]] | None = None
         self.db = sqlite3.connect(state_dir / "mail.sqlite", timeout=60)
         self.db.execute("pragma busy_timeout=60000")
         self.db.execute("create table if not exists connector_seen(message_id text primary key, thread_id text, seen_at integer)")
@@ -662,10 +711,20 @@ class ConnectorMail:
     def _page(self, query: str, size: int, token: str | None, purpose: str) -> tuple[list[dict], str | None]:
         """One page of a search, time bounds in date form, each message's thread remembered."""
         page, token = self._use(purpose, 1, self.fetch.search, date_form(query), size, token)
+        self._remember(page)
+        return page, token
+
+    def _pages(self, pages: list[tuple[str, int, str | None]], purpose: str) -> list[tuple[list[dict], str | None]]:
+        """Several searches in one call, for a transport that can (`search_many`); otherwise as `_page` each."""
+        got = self._use(purpose, 1, self.fetch.search_many, [(date_form(q), size, token) for q, size, token in pages])
+        for page, _ in got:
+            self._remember(page)
+        return got
+
+    def _remember(self, page: list[dict]) -> None:
         for t in page:
             self.db.executemany("insert or replace into connector_msg_thread(message_id,thread_id) values(?,?)",
                                 [(m["id"], t["id"]) for m in t.get("messages") or [] if m.get("id")])
-        return page, token
 
     def _meta(self, key: str, value=None):
         if value is None:
@@ -696,21 +755,26 @@ class ConnectorMail:
             self.log(f"the last check was {(now - last) // 86400} days ago and a check reads at most {MAX_LOOKBACK_S // 86400} days back: "
                      f"mail that arrived from {day(last)} to {day(since)} (UTC) was not checked; look in Gmail for anything from then")
         query = f"after:{since} -in:spam -in:trash -in:draft {self.scope_new}".strip()
+        first = self._meta("follow_ups_at") is None
+        recent_query = self._recent_query(since, now, first)
+        together = self.follow_ups and hasattr(self.fetch, "search_many") and getattr(self.fetch, "names_one_message", False)
         changed: set[str] = set()
+        unlabelled: dict[str, set[str]] = {}  # thread -> messages a search called new without saying their labels
+        recent = None  # the follow-up listing's first page and its next-page token, once it has been read
         found, token = 0, None
-        for _ in range(SEARCH_PAGES):
-            page, token = self._page(query, PAGE, token, "fetch")
+        for n in range(SEARCH_PAGES):
+            if n == 0 and together:
+                (page, token), recent = self._pages([(query, PAGE, None), (recent_query, PAGE, None)], "fetch")
+            else:
+                page, token = self._page(query, PAGE, token, "fetch")
             found += len(page)
             unseen = False
             for t in page:
-                msgs = [m for m in t.get("messages") or [] if m.get("id")]
-                fresh = [m for m in msgs if not self._was_seen(m["id"])]
-                unseen = unseen or bool(fresh)
-                if fresh and not all(SKIP_LABELS & set(m.get("labelIds") or []) for m in fresh) and not (self.scope and new_outbound(t)):
-                    changed.add(t["id"])
-                self._mark_seen((m["id"], t["id"]) for m in msgs)
+                unseen = self._listed(t, changed, unlabelled) or unseen
             if not token or not unseen:
                 break
+        if self.follow_ups and getattr(self.fetch, "names_one_message", False):  # asked after the search: a fallback transport may have answered
+            found += self._follow_ups(recent or self._page(recent_query, PAGE, None, "fetch"), recent_query, changed, unlabelled, now, first)
         self.db.execute("delete from connector_seen where seen_at < ?", (now - 30 * 86400,))
         blind = self._blind_check(found, query, now)
         self.db.commit()
@@ -718,8 +782,81 @@ class ConnectorMail:
             raise blind
         return changed, f"t:{now}", False
 
+    def _listed(self, t: dict, changed: set[str], unlabelled: dict[str, set[str]]) -> bool:
+        """One search result: the thread is changed when a message the search names is new. True when one was unseen."""
+        msgs = [m for m in t.get("messages") or [] if m.get("id")]
+        fresh = [m for m in msgs if not self._was_seen(m["id"])]
+        if fresh and not all(SKIP_LABELS & set(m.get("labelIds") or []) for m in fresh) and not (self.scope and new_outbound(t)):
+            changed.add(t["id"])
+            if not any("labelIds" in m for m in fresh):  # promotions and an email the owner started could not be told apart here
+                unlabelled[t["id"]] = {m["id"] for m in fresh}
+        self._mark_seen((m["id"], t["id"]) for m in msgs)
+        return bool(fresh)
+
+    def _recent_query(self, since: int, now: int, first: bool) -> str:
+        """Threads with mail in the hours since the last check. The first time, three days: the replies missed before 1.142.1."""
+        hours = max(1, -(-(MAX_LOOKBACK_S if first else now - since) // 3600))
+        return f"newer_than:{hours}h -in:spam -in:trash -in:draft {self.scope_new}".strip()
+
+    def _follow_ups(self, listing: tuple[list[dict], str | None], query: str, changed: set[str], unlabelled: dict[str, set[str]], now: int,
+                    first: bool = False) -> int:
+        """Replies the search did not name (1.142.1; module header). Returns how many threads the listing held.
+
+        Every thread with mail since the last check has its message ids read, without the text; which message this listing
+        names is not looked at. A message that is unseen and no older than the newest seen one of its thread is new: the
+        thread is changed. A thread with no seen message is new altogether. (An unseen message older than a seen
+        one was in the thread when that one was judged; the search never named it, so it was never marked.) Every message
+        read is then seen, so the next check compares against the whole thread. A failed read fails the check, like any
+        other read: the cursor stays, nothing is marked, and the next check does it again.
+
+        The read also gives the labels and dates the search left out. A thread the window search called changed without
+        them (`unlabelled`) is taken back when its new mail turns out to be promotions or spam alone, or an email the owner
+        started outside the scope (what the search's own labels decided before the connector stopped sending them), or
+        when the message it named is an old one the watcher read with a later message.
+
+        The first read (three days) also counts as seen whatever the engine has in its archive (`read_before`). Before
+        1.142.1 a thread judged because of one named message was read whole, and its other messages were judged with it
+        but never marked; without this the first read would have the watcher judge those again. Later reads do not ask:
+        the archive also holds mail a lookup fetched, which nobody judged."""
+        recent, token = listing
+        for _ in range(SEARCH_PAGES - 1):
+            if not token:
+                break
+            page, token = self._page(query, PAGE, token, "fetch")
+            recent = recent + page
+        tids = list(dict.fromkeys(t["id"] for t in recent))
+        read = getattr(self.fetch, "thread_ids", None) or self.fetch.read_threads
+        per_call = getattr(self.fetch, "ids_per_call", self.fetch.threads_per_call)
+        found = 0
+        for i in range(0, len(tids), per_call):
+            batch = tids[i:i + per_call]
+            for tid, msgs in self._use("fetch", len(batch), read, batch).items():
+                if isinstance(msgs, MailError):
+                    if msgs.resp.status == 404:
+                        continue
+                    raise msgs
+                self.db.executemany("insert or replace into connector_msg_thread(message_id,thread_id) values(?,?)", [(m["id"], tid) for m in msgs])
+                at = lambda m: int(m.get("internalDate") or 0)
+                named = unlabelled.get(tid) or set()
+                archived = self.read_before([m["id"] for m in msgs]) if first and self.read_before else set()
+                seen = lambda m: m["id"] in archived or (self._was_seen(m["id"]) and m["id"] not in named)  # seen before this check
+                newest_seen = max((at(m) for m in msgs if seen(m)), default=-1)
+                fresh = [m for m in msgs if not seen(m) and (at(m) >= newest_seen or not at(m))]
+                outside = self.scope and new_outbound({"messageCount": len(msgs), "messages": msgs})
+                if fresh and not all(SKIP_LABELS & set(m.get("labelIds") or []) for m in fresh) and not outside:
+                    found += tid not in changed
+                    changed.add(tid)
+                elif named:
+                    changed.discard(tid)
+                self._mark_seen((m["id"], tid) for m in msgs)
+        if found:
+            self.log(f"follow-ups: {found} thread(s) had new mail the search did not name ({query.split(' ')[0]}, {len(tids)} read)")
+        self._swept = now
+        return len(tids)
+
     def _blind_check(self, found: int, query: str, now: int) -> MailError | None:
-        """Nothing in a window of a day or more, while `newer_than:1d` has mail, is the search failing silently."""
+        """Nothing in a window of a day or more (and nothing in the follow-up listing), while `newer_than:1d` has mail, is the
+        search failing silently."""
         if found:
             self._meta("blind_runs", 0)
             return None
@@ -751,6 +888,7 @@ class ConnectorMail:
     def baseline_threads(self, query: str | None = None, cap: int = 60) -> set[str]:
         found = self._search(self.scoped(query or self.baseline_query), cap, "fetch")
         self._mark_seen((m["id"], t["id"]) for t in found for m in t.get("messages") or [] if m.get("id"))
+        self._swept = int(time.time())  # a baseline judges nothing, so the first follow-up read after it does not reach back three days
         return {t["id"] for t in found}
 
     # 1.124.1: what a check saw is written only once the engine has the threads in its backlog (monitor.sqlite, another file,
@@ -767,8 +905,9 @@ class ConnectorMail:
 
     def commit_seen(self) -> None:
         """Record what this check saw. The engine calls it once the changed threads are committed to its backlog."""
-        if not self._seen:
-            return
+        if self._swept:
+            self._meta("follow_ups_at", self._swept)
+            self._swept = 0
         self.db.executemany("insert or ignore into connector_seen(message_id,thread_id,seen_at) values(?,?,?)",
                             [(mid, tid, at) for mid, (tid, at) in self._seen.items()])
         self.db.commit()
