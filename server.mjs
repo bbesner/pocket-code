@@ -3410,6 +3410,24 @@ app.get('/api/sessions', requireAuth, async (req, res) => {
     const cbRows = checkbackRows(); // 1.119: the row's clock (how many check-backs wait, and the next one's time)
     for (const s of sessions) if (cbRows.has(s.id)) s.checkback = cbRows.get(s.id);
     for (const s of sessions) Object.assign(s, jobRequestFor(s.id)); // a job key it proposed waits for the owner's Allow
+    if (specialistStore) {
+      const sessionIds = new Set(sessions.map(s => s.id));
+      const agentByConv = new Map();
+      for (const a of specialistStore.state.agents) {
+        for (const c of a.chats) if (sessionIds.has(c.id)) agentByConv.set(c.id, a.id);
+      }
+      for (const r of jobStore.runs) {
+        if (r.conversation && sessionIds.has(r.conversation) && !agentByConv.has(r.conversation)) {
+          const aid = specialistAgentId(r.keyId);
+          if (aid) agentByConv.set(r.conversation, aid);
+        }
+      }
+      for (const s of sessions) {
+        const aid = smeta[s.id]?.specialist || pendingAgentChats.get(s.id)?.agentId || agentByConv.get(s.id);
+        const agent = aid && specialistStore.get(aid);
+        if (agent) s.agent = { id: agent.id, name: agent.profile.name, avatar: agent.profile.avatar, ...(agent.archived ? { archived: true } : {}) };
+      }
+    }
     for (const s of sessions) delete s.prompt;
     // 1.19: the list rarely changes between 5 s polls. A matching If-None-Match gets 304 with the
     // check time in a header, which still counts as a fresh server confirmation for the client.
@@ -3485,12 +3503,12 @@ function historyState(row, messages, before) {
 app.get('/api/session/:id', requireAuth, async (req, res) => {
   if (!anyId(req.params.id)) return res.status(400).json({ error: 'Invalid conversation' }); // 1.118: a Codex id reaches a lock-file path below
   const before = smeta[req.params.id]?.outcome;
-  const agentId = smeta[req.params.id]?.specialist || pendingAgentChats.get(req.params.id)?.agentId;
+  const agentId = sessionAgentId(req.params.id);
   const agent = agentId && specialistStore?.get(agentId);
   const identity = {};
   if (agent) {
     const { id, name, avatar, avatarImage } = agent.profile;
-    identity.agent = { id, name, avatar, ...(avatarImage && { avatarImage }), archived: agent.archived };
+    identity.agent = { id, name, avatar, ...(avatarImage && { avatarImage }), archived: agent.archived, activeRuns: specialistActiveRuns().byAgent.get(agent.id) || 0 };
   }
 
   if (isAcpId(req.params.id)) { // OpenRouter and Antigravity (ACP): history from the program's session/load; a live turn streams the rest
@@ -8192,6 +8210,33 @@ function specialistTypes(id) {
 function specialistKey(agentId, assignmentId) {
   return (agentId === SAM ? 'sam' : 'agent:' + agentId) + ':' + assignmentId;
 }
+function specialistAgentId(keyId) {
+  if (typeof keyId !== 'string') return null;
+  if (keyId.startsWith('sam:')) return SAM;
+  if (keyId.startsWith('agent:')) {
+    const sep = keyId.indexOf(':', 6);
+    return sep > 6 ? keyId.slice(6, sep) : null;
+  }
+  return null;
+}
+function sessionAgentId(id) {
+  if (!specialistStore || !id) return null;
+  const direct = smeta[id]?.specialist || pendingAgentChats.get(id)?.agentId;
+  if (direct) return direct;
+  const run = jobStore.runs.find(r => r.conversation === id && specialistJobKey(r.keyId));
+  if (run) return specialistAgentId(run.keyId);
+  return specialistStore.state.agents.find(a => a.chats.some(c => c.id === id))?.id || null;
+}
+function specialistActiveRuns() {
+  const byAgent = new Map();
+  if (!specialistStore) return { total: 0, byAgent };
+  const active = jobActive().filter(r => specialistJobKey(r.keyId));
+  for (const r of active) {
+    const aid = specialistAgentId(r.keyId);
+    if (aid) byAgent.set(aid, (byAgent.get(aid) || 0) + 1);
+  }
+  return { total: active.length, byAgent };
+}
 function specialistRuns(agentId, id) {
   return jobStore.runsFor(specialistKey(agentId, id)).map(run => {
     const value = jobAnswer(run);
@@ -8204,8 +8249,8 @@ const specialistEngines = () => Object.keys(ENGINES).filter(e =>
   e === 'claude' ? claudeInstalled() : e === 'antigravity' ? acpOn(e) : jobEngineOn(e));
 const specialistDefaultEngine = () => specialistEngines()[0];
 const specialistCreateBlock = () => LOCK_CWD ? 'This installation pins conversations to one folder. Creating another agent requires a separate workspace.' : null;
-function profileView(agent) {
-  return { ...agent.profile, id: agent.id, archived: agent.archived, assignmentTypes: specialistTypes(agent.id) };
+function profileView(agent, activeRuns = 0) {
+  return { ...agent.profile, id: agent.id, archived: agent.archived, assignmentTypes: specialistTypes(agent.id), activeRuns };
 }
 app.get('/api/specialists', requireAuth, (req, res) => {
   res.set('Cache-Control', 'private, no-store');
@@ -8213,8 +8258,8 @@ app.get('/api/specialists', requireAuth, (req, res) => {
   const source = typeof req.query.source === 'string' && req.query.source;
   const sourceAssignments = source ? agents.flatMap(agent => agent.assignments.filter(a => a.source === source).map(a => ({
     agentId: agent.id, name: agent.profile.name, assignment: visibleAssignment(agent.id, a, 1) }))) : [];
-  const activeRuns = specialistStore ? jobActive().filter(r => specialistJobKey(r.keyId)).length : 0;
-  res.json({ enabled: specialistsOn(), ...(source ? {} : { agents: agents.map(profileView) }), sourceAssignments, activeRuns,
+  const { total: activeRuns, byAgent } = specialistActiveRuns();
+  res.json({ enabled: specialistsOn(), ...(source ? {} : { agents: agents.map(a => profileView(a, byAgent.get(a.id) || 0)) }), sourceAssignments, activeRuns,
     engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), createBlocked: specialistCreateBlock() });
 });
 function getSpecialist(req, res, next) {
@@ -8285,7 +8330,8 @@ app.get('/api/specialists/:agent', requireAuth, specialistGate, getSpecialist, (
   const { assignments, id } = req.specialist;
   const pending = [...pendingAgentChats.values()].filter(x => x.agentId === id).map(x => x.chat).reverse();
   const chats = [...pending, ...req.specialist.chats];
-  res.json({ profile: profileView(req.specialist), chats, assignments: assignments.map(a => visibleAssignment(id, a, 40)) });
+  const { byAgent } = specialistActiveRuns();
+  res.json({ profile: profileView(req.specialist, byAgent.get(id) || 0), chats, assignments: assignments.map(a => visibleAssignment(id, a, 40)) });
 });
 // Explicit choices use the same validation as a normal send; a later install-wide
 // restriction also applies to previously saved agent and assignment preferences.
@@ -8526,7 +8572,7 @@ app.post('/api/specialists/:agent/profile', requireAuth, ownerControl, specialis
       if ('archived' in req.body) agent.archived = req.body.archived;
       if (agent.archived) for (const a of agent.assignments) { a.paused = true; a.pendingEvents = []; }
     });
-    res.json({ profile: profileView(specialistStore.get(id)) });
+    res.json({ profile: profileView(specialistStore.get(id), specialistActiveRuns().byAgent.get(id) || 0) });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 function specialistWorkspace(agentId) {

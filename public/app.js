@@ -1976,7 +1976,7 @@ function filterButtons(keys) {
 }
 function filteredSessions() {
   const needle = sessionQuery.trim().toLowerCase();
-  return allSessions.filter(s => (!workspaceFilter||s.cwd===workspaceFilter)&&(!providerFilter||s.provider===providerFilter)&&(sessionFilter==='hidden'?isHiddenSession(s):!isHiddenSession(s))&&(!needle || (s.title + ' ' + (s.cwd || '')).toLowerCase().includes(needle)) &&
+  return allSessions.filter(s => (!workspaceFilter||s.cwd===workspaceFilter)&&(!providerFilter||s.provider===providerFilter)&&(sessionFilter==='hidden'?isHiddenSession(s):!isHiddenSession(s))&&(!needle || (s.title + ' ' + (s.cwd || '') + ' ' + (s.agent?.name || '')).toLowerCase().includes(needle)) &&
     (sessionFilter === 'all' || sessionFilter === 'active' && ['running','background','observed','input'].includes(rowState(s).kind) ||
      sessionFilter === 'attention' && inAttention(s) || sessionFilter === 'new' && isUnread(s) || sessionFilter==='pinned'&&s.pinned || sessionFilter==='hidden'));
 }
@@ -1990,11 +1990,13 @@ function sessionRowHTML(s) {
     : state.kind === 'waiting' && state.retryAt && !state.held ? `Retry at ${new Date(state.retryAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}` // 1.117: a retry Pause all holds has no time to run at
     : state.kind === 'news' && state.summary ? state.summary // 1.115: what came in on its Inbox story
     : state.kind === 'input' && state.card?.question ? state.card.question : complete && state.summary ? state.summary : `Updated ${rel(s.mtimeMs)}`; // 1.111: the agent's outcome line, until you have seen it
-  return `<div class="session-item ${s.id === chatId ? 'cur' : ''} ${s.pinned ? 'pinned' : ''}" data-item="${esc(s.id)}">
+  const metaCwd = s.cwd && s.cwd !== sessionsHome && !(s.agent && projName(s.cwd) === s.agent.id) ? projName(s.cwd) : '';
+  return `<div class="session-item ${s.id === chatId ? 'cur' : ''} ${s.pinned ? 'pinned' : ''}${s.agent ? ' agent-session' : ''}" data-item="${esc(s.id)}">
     <button class="row" data-id="${esc(s.id)}">
       <span class="body"><span class="title">${esc(s.title)}</span>
+      ${s.agent ? `<span class="session-agent" title="Managed by agent ${esc(s.agent.name)}">${IC.agents}<span>Agent · ${esc(s.agent.name)}</span></span>` : ''}
       ${project ? `<span class="session-project" title="Project: ${esc(project.name)}">${IC.railProjects}<span>Project · ${esc(project.name)}</span></span>` : ''}
-      <span class="meta">${s.cwd && s.cwd !== sessionsHome ? esc(projName(s.cwd)) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : ''}
+      <span class="meta">${metaCwd ? esc(metaCwd) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : ''}
       <span class="session-status state-${sessionsStale ? 'unknown' : state.kind}">${running && !sessionsStale ? '<span class="ember" aria-hidden="true"></span>' : background && !sessionsStale ? '<span class="ember dim" aria-hidden="true"></span>' : ''}${sessionsStale ? 'Status unavailable' : esc(state.label)}${isUnread(s) ? '<span class="unread">New</span>' : ''}${running && state.queued ? ` · ${state.queued} queued` : ''}${typeof CheckBacks !== 'undefined' ? CheckBacks.rowClock(s) : ''}</span>
       <span class="activity-detail">${esc(detail)}${running?' · <span data-run-age></span>':''}</span></span>
     </button>${rowCloseHTML(s)}<button class="pin-toggle" type="button" data-pin-toggle="${esc(s.id)}" aria-pressed="${s.pinned ? 'true' : 'false'}" aria-label="${s.pinned ? 'Unpin' : 'Pin'} ${esc(s.title)}" title="${s.pinned ? 'Unpin' : 'Pin to the top'}">${IC.pin}</button>${s.pinned ? `<button class="pin-grip" type="button" data-grip="${esc(s.id)}" aria-label="Reorder pinned conversation ${esc(s.title)}: drag it, or press the up and down arrow keys">${IC.grip}</button>` : ''}<button class="session-more icon" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.title)}">${IC.more}</button>
@@ -2138,7 +2140,7 @@ function bindAssistantIntro() {
 function homeRowHTML(s) {
   const st = listState(s), kind = st.kind === 'input' ? 'input' : st.kind === 'running' || st.kind === 'observed' ? 'running' : st.kind === 'failed' ? 'failed' : st.kind === 'news' ? 'news' : isUnread(s) ? 'ready' : 'idle';
   const label = { input: 'Needs you', running: 'Working', failed: 'Didn’t finish', news: 'New mail', ready: 'Ready', idle: '' }[kind];
-  return `<a class="home-row state-${kind}" href="#/chat/${esc(s.id)}"><span class="home-dot" aria-hidden="true"></span><span class="home-title">${esc(s.title || 'Untitled conversation')}</span><span class="home-when">${label ? `<span class="home-state">${esc(label)}</span> · ` : ''}${esc(rel(s.mtimeMs))}</span></a>`;
+  return `<a class="home-row state-${kind}${s.agent ? ' agent-session' : ''}" href="#/chat/${esc(s.id)}"><span class="home-dot" aria-hidden="true"></span>${s.agent ? `<span class="home-agent" role="img" aria-label="Agent: ${esc(s.agent.name)}">${IC.agents}</span>` : ''}<span class="home-title">${esc(s.title || 'Untitled conversation')}</span><span class="home-when">${label ? `<span class="home-state">${esc(label)}</span> · ` : ''}${esc(rel(s.mtimeMs))}</span></a>`;
 }
 function paintAssistantHome() {
   const waiting = $('#home-waiting'), recent = $('#home-recent');
@@ -3550,7 +3552,7 @@ async function renderChat(id, { away = false } = {}) {
   markRead(id, s.state);
   if (s.agent) $('#ctitle').dataset.agentName = s.agent.name;
   paintConversationTitle(s.title);
-  $('#cproj').textContent = projName(s.cwd);
+  $('#cproj').textContent = s.agent && projName(s.cwd) === s.agent.id ? 'Agent · ' + s.agent.name : projName(s.cwd);
   const gitButton = $('#git-open'); if (gitButton) gitButton.hidden = s.repo === false; // 1.20.1: no Git control outside a repository
   paintChatProject(s); // 1.29: the linked project, or Add project
   Branch.paintLineage(s); // 1.79: Branch of …, and this conversation's branches

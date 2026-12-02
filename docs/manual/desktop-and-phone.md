@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.135.1
+checked: 1.140.1
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -51,7 +51,7 @@ This browser keeps 12 tabs (opening a 13th closes the one you opened longest ago
 of the same browser see the same tabs. Projects, files, tasks, the Vault and the Inbox can be tabs too, and so
 can a conversation a [start link](sessions.md#start-links) opened that you have not sent yet.
 A tab carries the conversation's current name, so a new conversation's tab takes its name as soon as the
-list has it.
+list has it. Tabs for Pocket Agent conversations (and agent views) carry the agent icon and a subtle dashed frame so you can tell background agent tabs apart from the conversations you are driving yourself.
 
 To move a tab, drag it along the strip; a clay bar shows where it will land, and the strip scrolls when you
 reach either end. On a touch screen, hold the tab a moment, then drag. From the keyboard, press Alt Shift [
