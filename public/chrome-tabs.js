@@ -318,8 +318,9 @@ const ChromeTabs = (() => {
       if (waiting() && (view.state !== r.state)) { view.state = r.state; const line = $s('#tab-wait-line'); if (line) line.innerHTML = waitLine(r, r.deviceName || tracked.deviceName || 'your browser'); }
       return;
     }
-    // An answer that was already on its way when the ask was made may not know the ask yet: give it a few seconds.
-    if (Date.now() - (tracked.at || 0) < 4000) return;
+    // An answer that was already on its way when the ask was made may not know the ask yet: give it a few seconds. An
+    // answer that names this ask as finished settles it at once.
+    if (!(r && r.id === tracked.id) && Date.now() - (tracked.at || 0) < 4000) return;
     const t = tracked; tracked = null;
     // Pocket may drop a finished ask from the answer: an attach that is there then says a use was allowed.
     const state = r && r.id === t.id ? r.state : t.kind === 'use' && st.attach ? 'done' : r ? 'cancelled' : 'gone';
