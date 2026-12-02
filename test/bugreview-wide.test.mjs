@@ -226,7 +226,7 @@ globalThis.fetch = async (url, init = {}) => {
     let m;
     if ((m = /^\/api\/bridge\/tab\/(ta_[0-9a-f]{12})$/.exec(p))) {
       const a = w.hub.attach(m[1]); if (!a || a.device !== DEV) return jsonRes(404, { error: 'Pocket no longer controls that tab.', code: 'no_tab' });
-      return jsonRes(200, { ok: true, attach: H.attachView(a), conversation: { id: a.session, title: 'Conv ' + a.session }, paused: w.paused, log: a.log.slice(-8) });
+      return jsonRes(200, { ok: true, attach: H.attachView(a), conversation: { id: a.session, session: a.session, title: 'Conv ' + a.session, ...(H.isDraft(a.session) ? { draft: true } : {}) }, paused: w.paused, log: a.log.slice(-8) });
     }
     if ((m = /^\/api\/bridge\/request\/(tr_[0-9a-f]{12})\/allow$/.exec(p))) {
       const r = w.hub.request(m[1]); if (!r) return jsonRes(404, { error: 'That ask is no longer open.', code: 'no_request' });
@@ -255,7 +255,7 @@ async function servePoll(w, rec) {
   if (!Array.isArray(r)) { w.pollsPending++; w.pollCancels.push(r.cancel); try { msgs = await r.promise; } finally { w.pollsPending--; } }
   if (msgs === null) { if (w.hub !== hub) msgs = []; else return NEVER(); }
   if (w.pollsDead) return NEVER();
-  return jsonRes(200, { ok: true, msgs, live: w.hub.attachesOf(DEV).map(a => a.id), requests: w.hub.openRequestsOf(DEV).map(x => x.id), paused: w.paused });
+  return jsonRes(200, { ok: true, msgs, live: w.hub.attachesOf(DEV).map(a => a.id), ...(w.noHeldList ? {} : { held: w.hub.attachesOf(DEV).filter(a => H.isDraft(a.session)).map(a => a.id) }), requests: w.hub.openRequestsOf(DEV).map(x => x.id), paused: w.paused });
 }
 
 async function startWorker(w, label = 'w') {
@@ -2067,5 +2067,46 @@ describe('worker: control waiting for a new conversation (0.5.1)', () => {
     w.hub.release(a.id, 'unstarted');
     await until(() => !L(w)[a.id], 3000);
     assert.equal(w.hub.attachesOf(DEV).length, 0);
+  }));
+
+  test('the message is sent while Chrome\'s question is still open: the allow that follows records the conversation, not the box', () => withWorker('h4', {}, async w => {
+    const r = await asked(w, 'chrome');
+    w.hub.bindDraft(K, REAL, 'Check the lens');
+    // The popup's click carried what it read before the send: the box's key, waiting.
+    await lend(w, 'chrome', { session: K, conversation: 'A new conversation', held: true, requestId: r.id, tabId: 2, site: 'example.com' }); await settle(60);
+    const [a] = Object.values(L(w));
+    assert.equal(w.hub.attachFor(REAL)?.id, a.id, 'Pocket gave it to the conversation');
+    assert.deepEqual([a.session, a.held, a.conversation], [REAL, undefined, 'Conv ' + REAL]);
+    assert.equal(w.session.pocketTarget.session, REAL);
+    assert.equal(w.session.pocketTabNote.text, `Conv ${REAL} can use Chrome now.`);
+    assert.ok(!titles(w).at(-1).includes('waiting'), titles(w).at(-1));
+  }));
+
+  test('the ask and the send arrive together: the stored ask names the conversation, whichever the worker handles first', () => withWorker('h5', {}, async w => {
+    w.hub.noteDraft(K);
+    const r = w.hub.addRequest({ session: K, conversation: H.DRAFT_TITLE, device: DEV, deviceName: 'Fixture', kind: 'chrome' });
+    w.hub.bindDraft(K, REAL, 'Check the lens'); // in the same answer of the poll as the ask
+    await until(() => w.session.pocketAsks?.[r.id], 3000);
+    await settle(150);
+    assert.deepEqual([w.session.pocketAsks[r.id].session, w.session.pocketAsks[r.id].held, w.session.pocketAsks[r.id].conversation], [REAL, undefined, 'Check the lens']);
+  }));
+
+  test('the word that the conversation started could not be saved: the next answer from Pocket repairs the record; an older Pocket Code changes nothing', () => withWorker('h6', {}, async w => {
+    const r = await asked(w, 'chrome');
+    await lend(w, 'chrome', { session: K, conversation: 'A new conversation', requestId: r.id, tabId: 2, site: 'example.com' }); await settle(60);
+    const [a0] = Object.values(L(w));
+    assert.equal(a0.held, true);
+    w.noHeldList = true; // a Pocket Code that does not say which are waiting: nothing is concluded from that
+    w.hub.push(DEV, { type: 'noop' }); await settle(150);
+    assert.equal(L(w)[a0.id].held, true);
+    w.noHeldList = false;
+    w.faults['local.set'] = () => true; // Chrome will not save while the bound message is handled
+    w.hub.bindDraft(K, REAL, 'Check the lens');
+    await settle(300);
+    delete w.faults['local.set'];
+    w.hub.push(DEV, { type: 'noop' }); // any next answer of the poll
+    await until(() => L(w)[a0.id]?.session === REAL, 4000);
+    assert.deepEqual([L(w)[a0.id].held, L(w)[a0.id].conversation], [undefined, 'Conv ' + REAL]);
+    await until(() => !titles(w).at(-1).includes('waiting'), 3000);
   }));
 });

@@ -139,6 +139,12 @@ conversation. The link on **A new conversation** opens `#/chat/<key>` in Pocket,
 key or to the conversation it became. Pocket takes waiting control back after an hour without a message, and when the
 box is started over.
 
+If `bound` does not arrive or cannot be saved (Chrome's storage refused, the message queue overflowed, the allow was
+clicked after the message was already sent), the worker still finds out: each poll answer carries `held`, the ids of
+this browser's attaches that still wait. A record marked waiting that is not in that list is looked up with
+`GET /api/bridge/tab/<id>` and rewritten to name its conversation. A Pocket Code that sends no `held` list changes
+nothing.
+
 0.5.0 ignores `held` and `bound`, so with Pocket Code 1.143.0 it shows such control as already **Controlling** for "A
 new conversation". Pocket still lets nothing use it until the message is sent.
 

@@ -543,6 +543,11 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   - *What the extension shows.* A request and a session for a key carry `held`; 0.5.1 says **A new conversation**,
     **waiting**, and that control starts with the first message. 0.5.0 ignores `held` and `bound`: its popup words are
     wrong (it says the conversation can use the tab now) but the server-side rule above is what holds.
+  - *When the `bound` message is missed.* Every answer of the poll lists which of the browser's attaches still wait
+    (`held`). A record the worker holds as waiting that Pocket no longer lists has started: the worker asks Pocket
+    which conversation has it (`GET /api/bridge/tab/<id>`, its own attach only) and corrects the record. The same
+    lookup is made when the owner allows in Chrome after the message was already sent. This changes only what the
+    extension shows; what a conversation may use is decided by Pocket alone.
 - **Rate limits.** 30 sends and attaches together per connected browser in ten minutes, then 429 (audited as
   `send_refused` or `attach_refused`); reading the status and the list of conversations
   still works. More than 20 wrong tokens in 60 seconds, counted across the whole server, get 429 until the minute is out,

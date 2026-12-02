@@ -9480,6 +9480,7 @@ async function bridgeConversation(id) {
     id = started.session;
   }
   const row = (await listAllSessions(200)).find(s => s.id === id);
+  if (started && tabHub.draft(started.key) !== started) return null; // forgotten while the list was read
   if (row) return { session: row.id, title: String(row.title || 'Untitled').slice(0, 120), ...bridgeNoControl(row.id) };
   // started a moment ago: the list may not have it yet. Only for that moment: a conversation the list has dropped since
   // (deleted, or too old) is gone under the key too, as it is under its own id.
@@ -9653,7 +9654,10 @@ app.get('/api/bridge/poll', bridgeCaller, async (req, res) => {
   const msgs = await promise;
   if (msgs === null || res.writableEnded || res.destroyed) return;
   bridgeSeen(d);
-  res.json({ ok: true, msgs, live: tabHub.attachesOf(d.id).map(a => a.id), requests: tabHub.openRequestsOf(d.id).map(r => r.id), paused: Boolean(pausedNow()) });
+  // held (1.143): which of `live` still wait for a new conversation's first message. A browser whose record says waiting
+  // for one that is not listed here learns it has started, even when the bound message never reached it.
+  const mine = tabHub.attachesOf(d.id);
+  res.json({ ok: true, msgs, live: mine.map(a => a.id), held: mine.filter(a => isDraft(a.session)).map(a => a.id), requests: tabHub.openRequestsOf(d.id).map(r => r.id), paused: Boolean(pausedNow()) });
 });
 
 app.post('/api/bridge/reply', bridgeCaller, (req, res) => {
