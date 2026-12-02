@@ -328,4 +328,35 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     assert.deepEqual(p.errors, []);
     await p.close();
   });
+
+  // 0.5.1: given in Pocket's New conversation box. The popup says it is waiting, for whom, and when control starts.
+  await t.test('popup: control waiting for a new conversation says so, with no "Controlling" mark, and an ask from one says when control starts', async () => {
+    const NOTE = 'Control starts when you send the first message of that conversation in Pocket.';
+    for (const [lent, title] of [['tab', 'This tab, waiting'], ['chrome', 'All of Chrome, waiting'], ['agent', 'Agent browser, waiting']]) {
+      const p = await open('popup.html', `?pocket=quiet&lent=${lent}&held=1`);
+      await until(() => p.$eval('#live', x => !x.hidden), lent + ': what waits shows');
+      assert.equal(await text(p, '#live h2 .label'), title);
+      assert.equal(await p.$eval('#live h2 .mark', x => x.classList.contains('on')), false, lent + ': the mark is not lit while nothing controls it');
+      assert.equal(await text(p, '#live .block-head button'), 'Take back control');
+      assert.deepEqual(await p.$eval('#live .who-line a', x => [x.textContent, new URL(x.href).hash]), ['A new conversation', '#/chat/draft-5f0c2a9e41d74c1b9a632e8b'], lent + ': its link is the box\'s key, which Pocket opens as the New box');
+      assert.match(await text(p, '#live'), new RegExp('Nothing controls it yet\\. ' + NOTE.replace(/\./g, '\\.')));
+      assert.doesNotMatch(await text(p, '#live'), /Controlling|actions?\b/, lent);
+      assert.deepEqual(p.errors, []);
+      await p.close();
+    }
+    for (const kind of ['use', 'chrome', 'agent']) {
+      const p = await open('popup.html', `?pocket=quiet&ask=${kind}&held=1${kind === 'agent' ? '&all=on&inc=on' : ''}`);
+      await until(() => shown(p, '#ask'), kind + ': the ask');
+      const words = await text(p, '#ask');
+      assert.match(words, /^A new conversation/, kind);
+      assert.ok(words.includes(NOTE), kind + ': ' + words);
+      assert.deepEqual(p.errors, []);
+      await p.close();
+    }
+    // Not held: none of it.
+    const plain = await open('popup.html', '?pocket=quiet&ask=chrome');
+    await until(() => shown(plain, '#ask'), 'the ask');
+    assert.ok(!(await text(plain, '#ask')).includes(NOTE));
+    await plain.close();
+  });
 });

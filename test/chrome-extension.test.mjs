@@ -246,7 +246,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.5.0');
+  assert.equal(m.version, '0.5.1');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
@@ -893,7 +893,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.5.0');
+  assert.equal(m.version, '0.5.1');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));

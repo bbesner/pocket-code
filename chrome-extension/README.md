@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.5.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.5.1.
 
 It does nine things:
 
@@ -124,6 +124,23 @@ sends nothing.
 in that conversation's message box within a few seconds. When a Pocket tab here shows the conversation, it comes
 forward as it is (its address is not changed); otherwise the popup stays and says "Attached to <title>. It is in the
 message box, unsent." with **Open it**. The token cannot send a message or start a reply: you press send in Pocket.
+
+### A new conversation (0.5.1, Pocket Code 1.143.0)
+
+Pocket's New conversation box can ask for a page or for control before the conversation exists. The request then names
+**A new conversation** and carries `held`. The popup says "A new conversation asks to control this tab" with "Control
+starts when you send the first message of that conversation in Pocket." After you allow it, the block reads **This
+tab, waiting** (or **All of Chrome, waiting**, **Agent browser, waiting**), its mark is not lit, and the badge's hover
+text says the same. Nothing can use it until then: Pocket files it under a key no conversation has.
+
+When the first message is sent, Pocket sends `bound` with the conversation's id. The worker rewrites its record (and
+an ask still open, and the conversation the popup is "for" when that was the key), and the popup then names the
+conversation. The link on **A new conversation** opens `#/chat/<key>` in Pocket, which goes to the box that holds the
+key or to the conversation it became. Pocket takes waiting control back after an hour without a message, and when the
+box is started over.
+
+0.5.0 ignores `held` and `bound`, so with Pocket Code 1.143.0 it shows such control as already **Controlling** for "A
+new conversation". Pocket still lets nothing use it until the message is sent.
 
 It has no New Tab page, no bookmarks and no AI of its own. Open-tab search and tab stashes are the Ultra Bookmarks
 extension's job, which has no Pocket code.

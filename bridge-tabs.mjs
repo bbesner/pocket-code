@@ -10,7 +10,10 @@
 //   - what each attach did (verbs and site names, never page text), kept for a day after it ends so the owner can read it;
 //   - asks: the owner asked from Pocket for a tab, a copy of a tab or the tab list, and Chrome's prompt on that computer
 //     answers it;
-//   - sliding-window allowances.
+//   - sliding-window allowances;
+//   - drafts (1.143): a New conversation box in Pocket that has not been sent yet, by a key Pocket's page made. An ask or
+//     an attach for that key is held: no conversation has that id, so no agent's command reaches it. The first message
+//     makes it that conversation's (bindDraft). Held control nobody started ends after an hour.
 //
 // Nothing here knows about HTTP, settings or the audit: server.mjs calls it and says what happened. The ids are random
 // and short; they name things to the extension and the app, and grant nothing by themselves (every route checks its caller).
@@ -25,12 +28,17 @@ export const TABS = Object.freeze({
   queueMax: 50,           // messages waiting for one browser; the oldest go first when it is full
   cmdMax: 240, cmdWindowMs: 10 * 60_000, // commands per conversation
   askMax: 60, askWindowMs: 10 * 60_000,  // owner asks, all browsers together
+  heldMs: 60 * 60_000,    // control held for a conversation that was never started ends after this
+  draftsMax: 50,          // New conversation boxes Pocket remembers a key for
+  draftKeepMs: 24 * 3600_000, // a key with nothing held or waiting is forgotten after this
 });
 export const KINDS = Object.freeze(['use', 'copy', 'list', 'chrome', 'agent']);
 export const MODES = Object.freeze(['tab', 'chrome', 'agent']);
 export const WIDE_ACTIONS = Object.freeze(['tabs', 'open', 'go', 'switch', 'back', 'close']); // not for a single lent tab
 export const ACTIONS = Object.freeze(['status', 'read', 'click', 'type', 'screenshot', ...WIDE_ACTIONS]);
 export const RELEASE_REASONS = Object.freeze(['owner', 'agent', 'closed', 'moved', 'restart', 'blocked', 'replaced', 'removed', 'bridge_off', 'paused', 'completed']);
+// Two more that only Pocket gives (a browser can't claim them): 'unstarted', held control whose conversation was never
+// started; 'engine', held control whose conversation started on an engine that can't control Chrome.
 export const LOG_MAX = 100;            // actions kept per attach
 export const PAST_MAX = 30;            // ended attaches kept, newest first out
 export const PAST_MS = 24 * 3600_000;
@@ -45,6 +53,10 @@ export const ATTACH_ID_RE = /^ta_[0-9a-f]{12}$/;
 export const REQUEST_ID_RE = /^tr_[0-9a-f]{12}$/;
 export const MSG_ID_RE = /^tm_[0-9a-f]{12}$/;
 export const isTabId = v => Number.isInteger(v) && v >= 0 && v <= TAB_ID_MAX;
+// The key of a New conversation box that has not been sent yet. Pocket's page makes it; it is never a conversation's id.
+export const DRAFT_RE = /^draft-[0-9a-f]{24}$/;
+export const isDraft = v => typeof v === 'string' && DRAFT_RE.test(v);
+export const DRAFT_TITLE = 'A new conversation';
 // A host name as Chrome reports it for an http(s) tab: lower case, no port, no user. '' when it is not one.
 export function cleanSite(v) {
   const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -138,6 +150,7 @@ export class TabHub {
     this.past = new Map();      // conversation -> its last ended attach, with what it did
     this.exts = new Map();      // device id -> { version, wide, incognito, host }: what its extension last said of itself on the poll
     this.windows = new Map();   // allowance key -> [times]
+    this.drafts = new Map();    // draft key -> { key, at, session, title }: session '' until the first message starts the conversation
   }
 
   #dev(id) {
@@ -286,6 +299,60 @@ export class TabHub {
     return { attach: a ? attachView(a) : null, log: a ? a.log.slice() : [], last: a ? null : last };
   }
 
+  // ---- a conversation that has not started ----
+
+  // The owner asked for something in a New conversation box: Pocket remembers its key. When there are too many, a key
+  // that already became a conversation goes first, then one with nothing held or waiting; never one that holds control.
+  noteDraft(key) {
+    if (!isDraft(key)) throw fail('That is not a new conversation of this Pocket.', 400, 'bad_draft');
+    let d = this.drafts.get(key);
+    if (d) { if (!d.session) d.at = this.now(); return d; }
+    if (this.drafts.size >= this.limits.draftsMax) {
+      const idle = [...this.drafts.values()].filter(x => x.session || !this.#busyDraft(x.key)).sort((a, b) => Boolean(b.session) - Boolean(a.session) || a.at - b.at)[0];
+      if (!idle) throw fail('Too many new conversations are waiting for Chrome. Send one, or take back control in one, first.', 429, 'too_many_drafts');
+      this.drafts.delete(idle.key);
+    }
+    d = { key, at: this.now(), session: '', title: '' };
+    this.drafts.set(key, d);
+    return d;
+  }
+  draft(key) { return isDraft(key) ? this.drafts.get(key) || null : null; }
+  // The box was started over: its key stands for nothing from now on. One that became a conversation keeps pointing at it.
+  dropDraft(key) { const d = this.draft(key); if (!d || d.session) return false; this.drafts.delete(key); return true; }
+  #busyDraft(key) {
+    if (this.attachFor(key)) return true;
+    for (const r of this.requests.values()) if (r.session === key && isOpen(r)) return true;
+    return false;
+  }
+
+  // The first message was sent: what the key held is conversation `session`'s from now on, and so is an ask still waiting
+  // in Chrome. Answers { attach, ended } (attach null when nothing was held), or null when Pocket does not know the key or
+  // it already became a conversation. The browser is told, so its popup names the conversation.
+  bindDraft(key, session, title = '') {
+    const d = this.draft(key);
+    if (!d || d.session || !session || isDraft(session)) return null;
+    const a = this.attachFor(key), ended = [];
+    for (const old of [...this.attaches.values()]) if (old.session === session) ended.push(this.release(old.id, 'replaced'));
+    d.session = session; d.title = cleanTitle(title).slice(0, 120); d.at = this.now();
+    this.past.delete(key);
+    if (a) { a.session = session; this.push(a.device, { type: 'bound', attachId: a.id, session, conversation: d.title }); }
+    for (const r of this.requests.values()) {
+      if (r.session !== key) continue;
+      r.session = session;
+      if (isOpen(r)) this.push(r.device, { type: 'bound', requestId: r.id, session, conversation: d.title });
+    }
+    return { attach: a, ended };
+  }
+
+  // Held control whose conversation was not started in time ends (answered, for the audit), and keys nobody uses are forgotten.
+  sweepHeld() {
+    const now = this.now(), ended = [];
+    for (const a of [...this.attaches.values()]) if (isDraft(a.session) && now - a.since > this.limits.heldMs) ended.push(this.release(a.id, 'unstarted'));
+    this.#sweepRequests();
+    for (const d of [...this.drafts.values()]) if (now - d.at > this.limits.draftKeepMs && (d.session || !this.#busyDraft(d.key))) this.drafts.delete(d.key);
+    return ended;
+  }
+
   // ---- asks ----
 
   request(id) { this.#sweepRequests(); return REQUEST_ID_RE.test(String(id)) ? this.requests.get(id) || null : null; }
@@ -296,6 +363,7 @@ export class TabHub {
     return best;
   }
   openRequestsOf(deviceId) { this.#sweepRequests(); return [...this.requests.values()].filter(r => r.device === deviceId && isOpen(r)); }
+  openRequestsFor(session) { this.#sweepRequests(); return [...this.requests.values()].filter(r => r.session === session && isOpen(r)); }
 
   // An ask from the owner in Pocket. An earlier open ask of the same conversation is cancelled. The browser is told at once.
   addRequest({ session, conversation = '', device, deviceName = '', kind, tabId = null, site = '', title = '' }) {
@@ -306,7 +374,8 @@ export class TabHub {
     const r = { id: newId('tr_'), session, device, deviceName: cleanTitle(deviceName).slice(0, 80), kind, tabId: oneTab ? tabId : null,
       site: oneTab ? cleanSite(site) : '', title: oneTab ? cleanTitle(title) : '', state: 'asking', at: this.now(), endedAt: 0, message: '' };
     this.requests.set(r.id, r);
-    this.push(device, { type: 'ask', request: { id: r.id, kind: r.kind, session, conversation: cleanTitle(conversation).slice(0, 120), tabId: r.tabId, site: r.site, title: r.title } });
+    // held: the conversation has not started; control given now starts with its first message
+    this.push(device, { type: 'ask', request: { id: r.id, kind: r.kind, session, conversation: cleanTitle(conversation).slice(0, 120), tabId: r.tabId, site: r.site, title: r.title, ...(isDraft(session) ? { held: true } : {}) } });
     return r;
   }
 
@@ -370,6 +439,7 @@ export class TabHub {
   reset(reason = 'bridge_off') {
     const ended = [];
     for (const id of new Set([...this.devices.keys(), ...[...this.attaches.values()].map(a => a.device)])) ended.push(...this.dropDevice(id, reason));
+    this.drafts.clear();
     return ended;
   }
 }
@@ -384,5 +454,6 @@ export function wideVersion(v) {
   return Boolean(m) && (Number(m[1]) > 0 || Number(m[2]) >= 4);
 }
 
-export function attachView(a) { return a ? { id: a.id, mode: a.mode || 'tab', device: a.device, deviceName: a.deviceName, tabId: a.tabId, title: a.title, site: a.site, since: a.since, actions: a.actions, last: a.last } : null; }
-export const requestView = r => r ? { id: r.id, kind: r.kind, device: r.device, deviceName: r.deviceName, tabId: r.tabId, title: r.title, site: r.site, state: r.state, ...(r.message ? { message: r.message } : {}) } : null;
+// held: it belongs to a conversation that has not started, so nothing can use it yet.
+export function attachView(a) { return a ? { id: a.id, mode: a.mode || 'tab', device: a.device, deviceName: a.deviceName, tabId: a.tabId, title: a.title, site: a.site, since: a.since, actions: a.actions, last: a.last, ...(isDraft(a.session) ? { held: true } : {}) } : null; }
+export const requestView = r => r ? { id: r.id, kind: r.kind, device: r.device, deviceName: r.deviceName, tabId: r.tabId, title: r.title, site: r.site, state: r.state, ...(r.message ? { message: r.message } : {}), ...(isDraft(r.session) ? { held: true } : {}) } : null;

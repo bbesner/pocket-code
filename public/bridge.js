@@ -6,7 +6,7 @@
    /api/bridge/devices → { devices, limit }, POST /api/bridge/devices { name } → 201 { ok, device, token, note }, POST
    /api/bridge/devices/:id/delete → { ok, device }. While the switch is off the device routes answer 404 bridge_off.
    GET /api/chrome/lent → { ok, paused, devices: [{ id, name, reachable, version, wide, incognito, lent: [{ session,
-   conversation, mode, site, since, actions }] }] }; POST /api/chrome/release { session } takes one back.
+   conversation, mode, site, since, actions, held? }] }] }; POST /api/chrome/release { session } takes one back.
    Loaded before app.js: everything here runs only when called, so app.js's helpers (api, esc, toast, mountSheet, IC,
    assistantMode, vaultCopy, onSheetGone) are there by then.
    The token lives only in the read-only field that shows it: never in a variable that outlives the answer, localStorage,
@@ -88,7 +88,9 @@ const Bridge = (() => {
   const rowHTML = d => { const now = nowOf(d); return `<li class="trusted-row" data-bridge-device="${esc(d.id)}"><span class="job-key-text"><span class="job-key-name">${esc(d.name)}</span>${now ? `<span class="title-note bridge-now${live.get(d.id).reachable ? ' on' : ''}" data-bridge-now>${esc(now)}</span>` : ''}<span class="title-note" data-bridge-facts>${esc(factsOf(d))}</span></span><button type="button" class="chip" data-bridge-remove="${esc(d.id)}" aria-label="Disconnect ${esc(d.name)}">Disconnect</button></li>`; };
   const lentHTML = l => {
     const what = LENT[l.mode] || `A tab${l.site ? ' on ' + l.site : ''}`, since = clock(l.since), n = Number(l.actions) || 0;
-    const facts = [since && 'Since ' + since, l.mode !== 'tab' && l.site && 'now on ' + l.site, n ? `${n} action${n === 1 ? '' : 's'}` : 'nothing done yet'].filter(Boolean).join(' · ');
+    // 1.143: given in the New conversation box, so nothing controls it until that conversation's first message
+    const facts = l.held ? [since && 'Waiting since ' + since, 'starts when you send its first message'].filter(Boolean).join(' · ')
+      : [since && 'Since ' + since, l.mode !== 'tab' && l.site && 'now on ' + l.site, n ? `${n} action${n === 1 ? '' : 's'}` : 'nothing done yet'].filter(Boolean).join(' · ');
     return `<li class="trusted-row" data-bridge-lent="${esc(l.session)}"><span class="job-key-text"><span class="job-key-name">${esc(what)} on ${esc(l.deviceName)}</span><span class="title-note bridge-conv">${esc(l.conversation || 'A conversation')}</span><span class="title-note" data-bridge-lent-facts>${esc(facts)}</span></span><button type="button" class="chip" data-bridge-back="${esc(l.session)}" aria-label="${esc(`Take back control of ${what.replace(/^A/, 'a')} from ${l.conversation || 'the conversation'}`)}">Take back control</button></li>`;
   };
 

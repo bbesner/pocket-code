@@ -510,8 +510,13 @@ function renderToolbar() {
   const att = $('#c-att');
   const actions=$('#composer-actions');
   if(att&&actions){att.className='icon composer-attach';att.innerHTML=IC.clip;actions.prepend(att);}
-  if (att) att.onclick = () => sheet('Attach a file or screenshot',[['file','Choose files','Select from this device'],['paste','Paste screenshot','Use an image from your clipboard'],
-    ...(vaultOn() ? [['vault','Store in the Vault','Save a key or password here instead of pasting it into the message']] : [])],null,v=>{if(v==='file')$('#fpick')?.click();else if(v==='vault')addVaultItemFromComposer();else pasteClipboardImage();}); // 1.39: the Vault option
+  if (att) att.onclick = () => {
+    // 1.143: with a connected browser online, a page from Chrome is one more thing to attach; it opens the globe's sheet.
+    const browsers = typeof ChromeTabs !== 'undefined' ? ChromeTabs.online() : [];
+    sheet(browsers.length ? 'Attach a file, a screenshot or a page' : 'Attach a file or screenshot',[['file','Choose files','Select from this device'],['paste','Paste screenshot','Use an image from your clipboard'],
+      ...(browsers.length ? [['chrome','A page from Chrome',browsers.length === 1 ? 'Choose an open tab on ' + browsers[0].name : 'Choose an open tab in a connected browser']] : []),
+      ...(vaultOn() ? [['vault','Store in the Vault','Save a key or password here instead of pasting it into the message']] : [])],null,v=>{if(v==='file')$('#fpick')?.click();else if(v==='vault')addVaultItemFromComposer();else if(v==='chrome')ChromeTabs.open();else pasteClipboardImage();}); // 1.39: the Vault option
+  };
   $('#c-model').onclick = () => modelPanel();
   if (loadOutbox(tb.key)) {
     bar.querySelectorAll('button:not(#c-mute):not([data-voice-mute]):not(#project-open):not(#mode-open):not(#task-open):not(#side-open):not(#branch-open):not(#handoff-open)').forEach(b => { b.disabled = true; });
@@ -2244,17 +2249,18 @@ async function fetchSessionList() {
 // unsent: the owner reads what arrived, types the question and sends. The list above says which conversations have one.
 let bridgeIn = [], bridgeTaking = false;
 async function takeBridgeIn() {
-  const id = chatId;
-  if (bridgeTaking || !id || tb?.key !== id || !bridgeIn.includes(id) || document.visibilityState !== 'visible' || loadOutbox(id)) return;
+  // 1.143: the New conversation box has no id yet; the server knows it by the key ChromeTabs made, and its files are kept under the box's own key.
+  const id = chatId || (typeof ChromeTabs !== 'undefined' && ChromeTabs.draftKey()) || null, box = chatId || tb?.key;
+  if (bridgeTaking || !id || !box || tb?.key !== box || !bridgeIn.includes(id) || document.visibilityState !== 'visible' || loadOutbox(box)) return;
   bridgeTaking = true;
   try {
     const r = await api('/bridge/incoming', { method: 'POST', body: JSON.stringify({ session: id }) });
     bridgeIn = bridgeIn.filter(x => x !== id);
     const got = (Array.isArray(r.files) ? r.files : []).filter(f => f && typeof f.path === 'string' && typeof f.name === 'string');
     if (!got.length) return;
-    const files = loadAttachments(id).concat(got.map(f => ({ path: f.path, name: f.name })));
-    try { localStorage.setItem('pc-attachments-' + id, JSON.stringify(files)); } catch { }
-    if (tb?.key === id) { tb.attachments = files; renderToolbar(); }
+    const files = loadAttachments(box).concat(got.map(f => ({ path: f.path, name: f.name })));
+    try { localStorage.setItem('pc-attachments-' + box, JSON.stringify(files)); } catch { }
+    if (tb?.key === box) { tb.attachments = files; renderToolbar(); }
     const from = got.find(f => typeof f.title === 'string' && f.title) || {};
     toast(`Added from ${from.device ? 'your browser (' + from.device + ')' : 'your browser'}${from.title ? ': ' + (from.title.length > 60 ? from.title.slice(0, 59) + '…' : from.title) : ''}. It is attached to your next message.`, { high: true });
   } catch { } finally { bridgeTaking = false; }
@@ -3360,6 +3366,7 @@ function openFreshNew(hash = '#/new') {
   if (here && document.getElementById('first') && !loadOutbox(NEW_BASE)) {
     clearDraft(NEW_BASE);
     try { [newStartKeyOf(NEW_BASE), briefingKey(), 'pc-attachments-' + NEW_BASE].forEach(k => localStorage.removeItem(k)); } catch { }
+    if (typeof ChromeTabs !== 'undefined') ChromeTabs.forget(NEW_BASE, { release: true }); // 1.143: control of Chrome waiting for this box goes back
     return Promise.resolve(route()).then(() => document.getElementById('first')?.focus());
   }
   const brief = readLocal(briefingKey(), null);
@@ -4584,6 +4591,7 @@ function briefingTitle(text) {
 function forgetNewSlot(id) {
   const key = newSlotKey(id);
   try { ['pc-new-start-' + key, 'pc-new-briefing-' + key, 'pc-attachments-' + key, 'pc-prefs-' + key].forEach(k => localStorage.removeItem(k)); } catch { }
+  if (typeof ChromeTabs !== 'undefined') ChromeTabs.forget(key, { release: true }); // 1.143: nothing after a send (the key is forgotten by then); started elsewhere, what Chrome held goes back
   clearDraft(key);
   if (typeof forgetOpenSession === 'function') forgetOpenSession('new/' + id);
 }
@@ -4979,9 +4987,12 @@ async function renderNew({ home = false, slot = '' } = {}) {
       const payload = savedStart?.payload || { cwd, text: noted, provider, ...turnOpts(), ...(startFrom?.project ? { project: startFrom.project, projectName: startFrom.projectName || '' } : {}), ...(startFrom?.start ? { start: startFrom.start } : {}), ...(startChoice() ? { projectStart: startChoice() } : {}) };
       const saved = loadOutbox(NK);
       if (saved && JSON.stringify(saved.payload) !== JSON.stringify(payload)) { toast('Retry the saved new conversation request before changing it.'); return false; }
-      newPending = saved || { payload, clientMessageId: crypto.randomUUID(), ...(allowSecrets ? { allowSecrets: true } : {}) };
+      // 1.143: the key ChromeTabs made for this box, when Chrome was asked for something here. Kept with the request, so a retry sends the same one.
+      const chromeDraft = typeof ChromeTabs !== 'undefined' ? ChromeTabs.draftKey() : null;
+      newPending = saved || { payload, clientMessageId: crypto.randomUUID(), ...(allowSecrets ? { allowSecrets: true } : {}), ...(chromeDraft ? { chromeDraft } : {}) };
       saveOutbox(NK, newPending);
-      const { id, modelFallback, projectLinkError } = await api('/new', { method: 'POST', body: JSON.stringify({ ...newPending.payload, clientMessageId: newPending.clientMessageId, ...(newPending.allowSecrets ? { allowSecrets: true } : {}) }) });
+      const { id, modelFallback, projectLinkError, chrome } = await api('/new', { method: 'POST', body: JSON.stringify({ ...newPending.payload, clientMessageId: newPending.clientMessageId, ...(newPending.allowSecrets ? { allowSecrets: true } : {}), ...(newPending.chromeDraft ? { chromeDraft: newPending.chromeDraft } : {}) }) });
+      if (typeof ChromeTabs !== 'undefined') ChromeTabs.forget(NK); // the key is the conversation's now
       setPrefs(id,{model:modelFallback?'default':payload.model||'default',effort:payload.effort||'default',executionMode:payload.executionMode||'work',approvalMode:payload.approvalMode||approvalPolicy.defaultMode});
       if (!modelFallback) rememberPick(payload.provider, payload.model, payload.effort); // 1.124.9: Recent in the model panel
       saveOutbox(NK, null);
@@ -4995,6 +5006,7 @@ async function renderNew({ home = false, slot = '' } = {}) {
       // 1.106: the conversation started, but the server could not link it (the project's conversation limit, say), so
       // it runs without the project and its mode.
       if (projectLinkError && payload.project) toast(`Started, but not linked to ${payload.projectName || 'the project'}: ${projectLinkError}`);
+      if (chrome?.refused) toast(String(chrome.refused), { high: true }); // 1.143: what Chrome held did not start with it, and why
       return true;
     } catch (e) {
       // 1.124.5: not_started is certain (nothing ran, no receipt kept), so nothing is left to check: the draft stays in the
@@ -5064,6 +5076,8 @@ async function route() {
     if (draft && main?.isConnected) await openAgentAssignment(draft, draft.source).catch(e => toast(e.message));
     return;
   }
+  // 1.143: Pocket for Chrome names a New conversation box by its key until the box is sent; its link opens the box, or the conversation it became.
+  if (/^#\/chat\/draft-[0-9a-f]{24}$/.test(h)) { location.replace(typeof ChromeTabs !== 'undefined' ? await ChromeTabs.whereIs(h.slice(7)) : '#/new'); return; }
   if (h.startsWith('#/chat/')) return renderChat(h.slice(7), { away: true });
   if (typeof docView !== 'undefined') docView = null;
   if (h === '#/projects/scheduled' && tasksOn()) { location.replace('#/tasks'); return; } // 1.50: with Tasks on, reminders are listed there

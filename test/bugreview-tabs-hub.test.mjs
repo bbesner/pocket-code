@@ -344,7 +344,7 @@ const UNREACH = 'That browser is not connected to Pocket right now. Open Chrome 
 // =========================================================================================== section 2
 describe('bridge-tabs exports', () => {
   it('constants', () => {
-    assert.deepEqual(BT.TABS, { pollWaitMs: 20000, reachableMs: 45000, commandMs: 30000, askMs: 300000, doneKeepMs: 60000, queueMax: 50, cmdMax: 240, cmdWindowMs: 600000, askMax: 60, askWindowMs: 600000 });
+    assert.deepEqual(BT.TABS, { pollWaitMs: 20000, reachableMs: 45000, commandMs: 30000, askMs: 300000, doneKeepMs: 60000, queueMax: 50, cmdMax: 240, cmdWindowMs: 600000, askMax: 60, askWindowMs: 600000, heldMs: 3600000, draftsMax: 50, draftKeepMs: 86400000 });
     assert.deepEqual(BT.KINDS, ['use', 'copy', 'list', 'chrome', 'agent']);
     assert.deepEqual(BT.MODES, ['tab', 'chrome', 'agent']);
     assert.deepEqual(BT.WIDE_ACTIONS, ['tabs', 'open', 'go', 'switch', 'back', 'close']);
@@ -963,7 +963,7 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
     // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
     assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
-    assert.equal(MANIFEST_VERSION, '0.5.0');
+    assert.equal(MANIFEST_VERSION, '0.5.1');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');
