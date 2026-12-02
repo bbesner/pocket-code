@@ -8,6 +8,7 @@ import path from 'node:path';
 import { cleanBase, readAnswer, statusModel, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
 import { visibleText, shotSize, fitShot, pageWith, missedAfter, missedNote, capturePage, SHOT_LADDER, SHOT_MAX, TEXT_MAX } from '../chrome-extension/lib/capture.js';
 import { badgeFor, sendFlash, countWords, COLORS, FLASH_MS } from '../chrome-extension/lib/badge.js';
+import { hostOf, sitePattern, parseNever, onNeverList, blockedFor, tabRows, patternInUse, getNever, attachOfTab, sessionGet, ATTACH_KEY, NEVER_KEY } from '../chrome-extension/lib/tabs.js';
 
 const TOKEN = 'pbt_' + 'a'.repeat(43);
 const area = () => {
@@ -239,11 +240,11 @@ test('countWords lists what there is, in the badge title\'s order', () => {
 
 // ---- the package ----
 
-test('the manifest asks for storage, alarms, the menu, activeTab and scripting, and for a Pocket site only when you connect', () => {
+test('the manifest asks for storage, alarms, the menu, activeTab and scripting, for a Pocket site only when you connect, and (0.3.0) for tabs only when you allow it', () => {
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.2.0');
+  assert.equal(m.version, '0.3.0');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   assert.deepEqual(m.optional_host_permissions, ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*']);
@@ -252,7 +253,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   for (const size of ['16', '32', '48', '128']) assert.ok(fs.existsSync(path.join(dir, m.icons[size])), m.icons[size]);
   for (const f of [m.background.service_worker, m.action.default_popup, m.options_ui.page]) assert.ok(fs.existsSync(path.join(dir, f)), f);
   // Nothing in the shipped files reaches anywhere but the paired Pocket: no remote script, style or font.
-  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js'];
+  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js', 'lib/tabs.js'];
   // Every file that ships is in that list (tools/ never ships).
   const all = fs.readdirSync(dir, { recursive: true }).filter(f => /\.(js|mjs|html|css)$/.test(f) && !f.startsWith('tools')).sort();
   assert.deepEqual(all, [...shipped].sort());
@@ -262,7 +263,8 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
     assert.doesNotMatch(text, /storage\.sync/, f + ' never uses synced storage');
     assert.doesNotMatch(text, /\bdebugger\b|<all_urls>/, f + ' never asks for the debugger or every site');
   }
-  assert.doesNotMatch(JSON.stringify(m), /debugger|<all_urls>|"tabs"/);
+  assert.deepEqual(m.optional_permissions, ['tabs'], 'listing tabs is asked for when you allow it, never at install');
+  assert.doesNotMatch(JSON.stringify({ ...m, optional_permissions: undefined }), /debugger|<all_urls>|"tabs"/);
 });
 
 test('the function that runs in the page reads what the page shows, never a form field', () => {
@@ -271,9 +273,14 @@ test('the function that runs in the page reads what the page shows, never a form
   assert.doesNotMatch(src, /\.value\b|querySelector|getElementsBy|elements|FormData|\binput\b|textarea|getSelection/i);
   // chrome.scripting sends only its source: it uses nothing from the module around it.
   assert.doesNotMatch(src, /TEXT_MAX|SHOT|pageOf|chrome\./);
-  // background.js and popup.js run nothing else in a page.
+  // popup.js and the rest run nothing in a page; background.js only in a lent tab (0.3.0), through one call that runs
+  // the read, click and type functions of lib/tabs.js and nothing else.
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
-  for (const f of ['background.js', 'popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
+  for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
+  const bg = fs.readFileSync(path.join(dir, 'background.js'), 'utf8');
+  assert.equal(bg.match(/executeScript\(/g).length, 1);
+  assert.deepEqual([...bg.matchAll(/await run\((\w+),/g)].map(x => x[1]).sort(), ['pageClick', 'pageRead', 'pageType']);
+  assert.doesNotMatch(bg, /world:\s*['"]MAIN/, 'never in the page\'s own world');
   assert.equal(fs.readFileSync(path.join(dir, 'lib/capture.js'), 'utf8').match(/executeScript\(/g).length, 1);
 });
 
@@ -522,4 +529,71 @@ test('openConversation: the Pocket tab showing a conversation, the one used last
   assert.deepEqual(await openConversation(base), { tabId: 3, windowId: 4, session: 'bbbbbb-2' });
   globalThis.chrome.tabs.query = async () => { throw new Error('no access'); };
   assert.equal(await openConversation(base), null);
+});
+
+// ---------- 0.3.0: a tab lent to a conversation (lib/tabs.js) ----------
+
+test('tabs: a site and its Chrome permission pattern; only web pages, http only on this computer', () => {
+  assert.equal(hostOf('https://Cams.Example.com:8443/p?q=1'), 'cams.example.com');
+  for (const bad of ['chrome://extensions', 'file:///etc/passwd', 'javascript:alert(1)', 'nope', '']) assert.equal(hostOf(bad) === '' || sitePattern(bad) === '', true, bad);
+  assert.equal(sitePattern('https://a.example.com:8443/x'), 'https://a.example.com/*');
+  assert.equal(sitePattern('http://localhost:3000/'), 'http://localhost/*');
+  assert.equal(sitePattern('http://example.com/'), '', 'plain http off this computer is not lent');
+});
+
+test('tabs: the never-touch list as typed; subdomains only with *.', () => {
+  const { hosts, bad } = parseNever('secure.chase.com\n\n*.BankOfAmerica.com  # every branch\nhttps://www.paypal.com/signin\nexample.com:8443/x\nnot a site\n*.\nsecure.chase.com');
+  assert.deepEqual(hosts, ['secure.chase.com', '*.bankofamerica.com', 'www.paypal.com', 'example.com']);
+  assert.deepEqual(bad, ['not a site', '*.']);
+  assert.equal(onNeverList('bankofamerica.com', hosts), true);
+  assert.equal(onNeverList('login.bankofamerica.com', hosts), true);
+  assert.equal(onNeverList('evilbankofamerica.com', hosts), false);
+  assert.equal(onNeverList('chase.com', hosts), false, 'a listed host does not cover its parent');
+  assert.equal(onNeverList('x.secure.chase.com', hosts), false, 'nor its subdomains without *.');
+  assert.equal(onNeverList('', hosts), false);
+});
+
+test('tabs: why a page can\'t be lent: not a page, Pocket itself or its sign-in, the owner\'s list', () => {
+  const opts = { pocketBase: 'https://pocket.example.com', never: ['*.bank.com'] };
+  assert.equal(blockedFor('chrome://settings', opts), 'page');
+  assert.equal(blockedFor('https://pocket.example.com/#/chat/x', opts), 'own');
+  assert.equal(blockedFor('https://team.cloudflareaccess.com/cdn-cgi/access/login', opts), 'own');
+  assert.equal(blockedFor('https://cloudflareaccess.com.evil.net/', opts), null);
+  assert.equal(blockedFor('https://online.bank.com/', opts), 'never');
+  assert.equal(blockedFor('https://docs.example.com/', opts), null);
+});
+
+test('tabs: the picker\'s rows carry a title and a host, never a full address', () => {
+  const rows = tabRows([
+    { id: 4, windowId: 9, title: 'Specs', url: 'https://cams.example.com/p/123?token=SECRET', active: true },
+    { id: 5, windowId: 2, title: 'Pocket', url: 'https://pocket.example.com/' },
+    { id: -1, windowId: 2, title: 'devtools', url: 'devtools://x' },
+    { id: 6, windowId: 9, title: 'x'.repeat(300), url: 'chrome://newtab' },
+  ], { pocketBase: 'https://pocket.example.com', never: [] });
+  assert.deepEqual(rows.map(r => [r.tabId, r.window, r.site, r.active, r.blocked]), [[4, 1, 'cams.example.com', true, null], [5, 2, 'pocket.example.com', false, 'own'], [6, 1, '', false, 'page']]);
+  assert.equal(rows[2].title.length, 200);
+  assert.doesNotMatch(JSON.stringify(rows), /SECRET|\/p\/123/);
+});
+
+test('tabs: a site\'s permission is given back only when no other lent tab needs it; stored state reads safely', async () => {
+  const all = { ta_1: { id: 'ta_1', tabId: 4, pattern: 'https://a.com/*' }, ta_2: { id: 'ta_2', tabId: 5, pattern: 'https://a.com/*' } };
+  assert.equal(patternInUse(all, 'https://a.com/*', 'ta_1'), true);
+  assert.equal(patternInUse({ ta_1: all.ta_1 }, 'https://a.com/*', 'ta_1'), false);
+  const { local } = fakeChrome();
+  assert.equal(await attachOfTab(4), null);
+  assert.deepEqual(await getNever(), []);
+  assert.deepEqual(await sessionGet('pocketAsks'), {});
+  local.data[ATTACH_KEY] = all; local.data[NEVER_KEY] = 'secure.chase.com\nbad line';
+  assert.equal((await attachOfTab(5)).id, 'ta_2');
+  assert.deepEqual(await getNever(), ['secure.chase.com']);
+  local.data[ATTACH_KEY] = 'garbage';
+  assert.equal(await attachOfTab(5), null);
+});
+
+test('tabs: the extension asks only for what 0.3.0 needs: tabs is optional, no debugger, no all-sites grant', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
+  assert.equal(m.version, '0.3.0');
+  assert.deepEqual(m.optional_permissions, ['tabs']);
+  assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
+  assert.ok(m.permissions.includes('scripting'));
 });

@@ -110,6 +110,20 @@ a.row:hover, button.row:hover { background: var(--surface); }
 :is(#send-state, #note-state):empty { display: none; }
 #send-state { margin-top: 8px; }
 
+/* This tab (0.3.0): lend it to a conversation */
+#tab .page-line { margin-top: 4px; }
+#tab .help { margin-top: 6px; }
+#tab .help b { color: var(--text); font-weight: 600; }
+#tab .acts-row { margin-top: 12px; flex-wrap: wrap; }
+#tab .who-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; min-width: 0; }
+#tab .who-line a, #tab .who-line span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; text-decoration: none; }
+#tab .who-line a:hover { color: var(--clay); }
+#tab .mark.on { border-color: var(--clay); background: var(--clay); }
+#tab .facts { margin: 2px 0 0 16px; font-size: 12.5px; color: var(--faint); }
+#tab .last { margin: 2px 0 0 16px; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tab .line-state { margin-top: 8px; }
+#tab .acts-row .line-state { margin-top: 0; }
+
 /* Quick note */
 .note-form { display: grid; gap: 10px; margin-top: 6px; }
 
@@ -134,4 +148,7 @@ body.options { min-height: 100vh; }
 .panel .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
 .panel ul { margin: 8px 0 0; padding-left: 18px; color: var(--dim); max-width: 65ch; }
 .panel li + li { margin-top: 4px; }
+.panel .check { margin-top: 12px; font-size: 14px; color: var(--text); }
+.panel textarea { margin-top: 12px; background: var(--bg); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.panel .note { margin-top: 10px; }
 code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

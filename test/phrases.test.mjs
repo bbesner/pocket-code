@@ -24,6 +24,26 @@ test('steps: files, commands, web, skills and helpers read as plain past-tense s
   assert.equal(P.step('SomethingNew', ''), 'Used SomethingNew');
 });
 
+test('steps: the Chrome tab command reads as one plain step and never echoes a typed value', () => {
+  assert.equal(P.step('Bash', 'pocket-chrome read'), 'Chrome: read the page');
+  assert.equal(P.step('Bash', 'node /home/u/projects/pocket-claude/scripts/pocket-chrome.mjs read | head -50'), 'Chrome: read the page');
+  assert.equal(P.step('Bash', 'cd /tmp && pocket-chrome screenshot'), 'Chrome: took a screenshot');
+  assert.equal(P.step('Bash', 'pocket-chrome status'), 'Chrome: checked the tab');
+  assert.equal(P.step('Bash', 'pocket-chrome click "Specifications"'), 'Chrome: clicked “Specifications”');
+  assert.equal(P.step('Bash', "node scripts/pocket-chrome.mjs click 'Add to cart'"), 'Chrome: clicked “Add to cart”');
+  assert.equal(P.step('Bash', 'pocket-chrome click "Terms & Conditions of a very long page title that the server cut off at one hund'), 'Chrome: clicked “Terms & Conditions of a very long page title that the serve…”');
+  assert.equal(P.step('Bash', 'pocket-chrome click --ref 12'), 'Chrome: clicked control 12');
+  assert.equal(P.step('Bash', 'pocket-chrome type --ref 3 "hunter2 secret value"'), 'Chrome: typed into control 3');
+  assert.equal(P.step('Bash', 'pocket-chrome type --field "Email address" hunter2'), 'Chrome: typed into the “Email address” field');
+  assert.doesNotMatch(P.step('Bash', 'pocket-chrome type --field Email hunter2'), /hunter2/);
+  assert.doesNotMatch(P.step('Bash', 'pocket-chrome type --ref 3 "hunter2 secret value"'), /hunter2/);
+  assert.doesNotMatch(P.step('Bash', 'pocket-chrome type "hunter2"'), /hunter2/);
+  assert.equal(P.step('Bash', '/bin/bash -lc "pocket-chrome read"'), 'Chrome: read the page');          // Codex
+  assert.equal(P.step('Bash', 'pocket-chrome read (exit 1)'), 'A command didn’t succeed');
+  assert.equal(P.step('Bash', 'Read the page in Chrome'), 'Read the page in Chrome');                    // a description wins as written
+  assert.equal(P.step('Bash', 'ls pocket-chrome-notes'), 'Ran a command');                               // not the tool
+});
+
 test('steps: connectors by server and verb, Claude and Codex name forms', () => {
   assert.equal(P.step('mcp__claude_ai_Gmail__create_draft', '{}'), 'Made a Gmail draft');
   assert.equal(P.step('mcp__claude_ai_Gmail__search_threads', '{}'), 'Checked Gmail');

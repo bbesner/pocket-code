@@ -72,6 +72,32 @@
   const looksLikeSentence = s => /^[A-Z][^|&;<>$`=\\]*$/.test(s) && /\s/.test(s) && !/^[A-Z_]+=/.test(s);
   const unsentence = s => s.replace(/[.\s]+$/, '');
 
+  // A command that runs the Chrome tab tool (`pocket-chrome <verb>` or `node …/scripts/pocket-chrome.mjs <verb>`) reads as
+  // one plain step. The server clips a raw command to 140 characters, so the text of a click may be cut off. A typed value
+  // is never repeated: the step names the control and nothing else.
+  const CHROME_CMD = /(?:^|[\s;&|(/"'])pocket-chrome(?:\.mjs)?\s+(status|read|click|type|screenshot)\b([^]*)$/;
+  function chromeStep(d) {
+    const m = CHROME_CMD.exec(d); if (!m) return '';
+    const rest = m[2].replace(/^\s+/, '');
+    const ref = (/--ref(?:=|\s+)(\d+)\b/.exec(rest) || /^(\d+)(?:\s|$)/.exec(rest) || [])[1];
+    switch (m[1]) {
+      case 'status': return 'Chrome: checked the tab';
+      case 'read': return 'Chrome: read the page';
+      case 'screenshot': return 'Chrome: took a screenshot';
+      case 'type': { // --ref <n> or --field <label>; the value after it is never read
+        if (ref) return `Chrome: typed into control ${ref}`;
+        const f = /--field(?:=|\s+)(?:"([^"]*)"?|'([^']*)'?|(\S+))/.exec(rest), label = f && (f[1] || f[2] || f[3]);
+        return label ? `Chrome: typed into the ${quote(label)} field` : 'Chrome: typed into the page';
+      }
+      default: { // click
+        if (ref) return `Chrome: clicked control ${ref}`;
+        const q = /^(["“])([^]*?)(?:["”]|$)/.exec(rest) || /^'([^]*?)(?:'|$)/.exec(rest);
+        const text = q ? q[q.length - 1] : rest.replace(/\s*[|;&].*$/, '').replace(/\s--?[a-z][\w-]*\b.*$/i, '');
+        return text.trim() ? `Chrome: clicked ${quote(text)}` : 'Chrome: clicked a control';
+      }
+    }
+  }
+
   function step(name, detail) {
     const d = String(detail ?? '');
     const mcp = mcpPhrase(name, false); if (mcp) return mcp;
@@ -90,6 +116,7 @@
       case 'Bash': {
         const exit = /\s\(exit (\d+)\)$/.exec(d);
         if (exit) return 'A command didn’t succeed';
+        const chrome = chromeStep(d); if (chrome) return chrome;
         return looksLikeSentence(d) ? clip(unsentence(d)) : 'Ran a command';
       }
       case 'BashOutput': case 'TaskOutput': return 'Checked a background task';

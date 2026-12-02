@@ -32,12 +32,29 @@
     </div>
   </section>
 
+  <section class="panel" aria-labelledby="tabs-h">
+    <h2 id="tabs-h">Tabs</h2>
+    <p>A conversation can use a tab only after you click Let it use this tab and allow the site in Chrome. It stops when you take it back, close the tab, or the tab goes to another site.</p>
+    <label class="check"><input type="checkbox" id="tabs-list">Let Pocket list my open tabs</label>
+    <p class="help note">Chrome calls this “Read your browsing history.” Pocket sees your tabs’ titles and sites only while its Chrome tabs list is open, and keeps none of them.</p>
+    <p class="line-state" id="tabs-state" role="status"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="never-h">
+    <h2 id="never-h">Never let Pocket use these sites</h2>
+    <p>One site per line. A conversation can’t read, click in or attach a copy of these, even if you ask it to. Start a line with *. to include every subdomain.</p>
+    <textarea id="never" rows="5" aria-labelledby="never-h" spellcheck="false" placeholder="secure.chase.com&#10;*.bankofamerica.com"></textarea>
+    <p class="help note">Pocket’s own site and its sign-in page are always on this list.</p>
+    <div class="acts"><button class="chip" type="button" id="never-save">Save</button><span class="line-state" id="never-state" role="status"></span></div>
+  </section>
+
   <section class="panel" aria-labelledby="privacy-h">
     <h2 id="privacy-h">What it keeps and sends</h2>
     <ul>
       <li>The address and this browser's token stay in this computer's extension storage. They are never synced to your Google account.</li>
       <li>It reads Pocket's status about once a minute while paired, to draw the toolbar badge.</li>
       <li>A page's title and address, and text you selected, go to Pocket only when you choose Send or Send to Pocket.</li>
+      <li>A tab you lend to a conversation: Pocket reads its visible text and clicks or types in it when the conversation asks, until you take it back. It never reads what is typed in a field, and never types into a password field.</li>
       <li>No other server, no analytics, no code loaded from the web.</li>
     </ul>
   </section>
