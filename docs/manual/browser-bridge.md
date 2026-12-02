@@ -63,7 +63,7 @@ Pocket saves both in its uploads folder as files only you can read, named `page-
 - **As a conversation**: the start card opens with both files attached to its message. Remove either one before **Start** if you don't want the agent to have it. The briefing names them and does not repeat the page's text.
 - **As a task**: a task has no attachments, so its context says where the files were saved.
 
-What you typed into the page's form fields is not read, and a password field shows as dots in the picture, as it does on screen. Chrome's own pages, the Chrome Web Store and its PDF viewer can't be read: the send goes with the address only, and the extension says so. A link sent from the right-click menu is the link's address only.
+What you typed into the page's form fields is not read (text in a rich-text editor, such as an email draft, is part of the page and goes with it), and a password field shows as dots in the picture, as it does on screen. Chrome's own pages, the Chrome Web Store and its PDF viewer can't be read: the send goes with the address only, and the extension says so. A link sent from the right-click menu is the link's address only.
 
 ## Add to open conversation
 
@@ -99,7 +99,7 @@ The first time, the list needs Chrome's permission to see your tabs ("Read your 
 What the conversation can't do:
 
 - Use any tab you did not lend, list your tabs, ask Chrome for anything, or lend itself a tab.
-- Read what is typed in a form field, or type into a password field. For a sign-in, sign in yourself in that tab.
+- Read what is typed in an input or text box, or type into a password field. For a sign-in, sign in yourself in that tab.
 - Use Pocket's own site, its sign-in page, or a site on your never-touch list. Edit the list in the extension's **Options**, one site per line, with `*.` in front to include every subdomain (for example `*.bankofamerica.com`).
 - Work while Pocket is paused. **Pause all** stops replies and refuses tab commands until you resume.
 - Take a screenshot unless you clicked the Pocket button on that tab since the page last changed. Chrome requires that click; reading the page works without it.

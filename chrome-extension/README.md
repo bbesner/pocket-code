@@ -37,8 +37,9 @@ sent. That click is what lets the extension into the tab (`activeTab`); the perm
 With **Include the page's text and a screenshot** ticked:
 
 - **Text:** what the page shows (`document.body.innerText`), blank lines run together, up to 200,000 characters
-  (Pocket is told when the page had more). Form fields are never read: `innerText` does not contain what is typed in
-  them, and the extension does not look. Only the top page, not frames inside it.
+  (Pocket is told when the page had more). A form field's value is never read: `innerText` leaves out what is typed in
+  an input or text box, and the extension does not look. Text in a rich-text editor (an editable area such as an email
+  draft or a notes page) is part of the page, so it is read like the rest. Only the top page, not frames inside it.
 - **Screenshot:** the visible part of the tab as a JPEG, shrunk until it is at most about 900 KB as text: 1600 px
   wide at quality 0.7, then 0.5, then 1280 px at 0.5, then 1024 px at 0.4. Never enlarged. If none of those fits, no
   screenshot goes.

@@ -5,7 +5,7 @@
 import { KEY, CACHE_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, hostOf, blockedFor, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, getNever, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
+import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, hostOf, blockedFor, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, getNever, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
 const FLASH_END = 'pocket-flash-end';
@@ -100,18 +100,32 @@ async function pollLoop() {
   polling = true;
   try {
     for (;;) {
-      const pocket = await getPocket();
-      if (!pocket || !(await hasAccess(pocket))) { await dropAll('unpaired'); return; }
-      const res = await call(pocket, `/api/bridge/poll?wait=${POLL_WAIT_S}`, { timeout: POLL_TIMEOUT });
-      if ((await getPocket())?.base !== pocket.base) continue; // re-paired meanwhile
-      if (!res.ok) {
-        // No longer paired, the bridge off, signed out: nothing may stay lent. Not answering: try again shortly.
-        if (['unpaired', 'off', 'signin', 'access'].includes(res.reason)) { await dropAll(res.reason); return; }
-        await wait(RETRY_MS);
-        continue;
+      try {
+        const pocket = await getPocket();
+        if (!pocket || !(await hasAccess(pocket))) { await dropAll('unpaired'); return; }
+        const asked = Date.now();
+        const res = await call(pocket, `/api/bridge/poll?wait=${POLL_WAIT_S}`, { timeout: POLL_TIMEOUT });
+        if ((await getPocket())?.base !== pocket.base) continue; // re-paired meanwhile
+        if (!res.ok) {
+          // No longer paired, the bridge off, signed out: nothing may stay lent. Not answering: try again shortly.
+          if (['unpaired', 'off', 'signin', 'access'].includes(res.reason)) { await dropAll(res.reason); return; }
+          await wait(RETRY_MS);
+          continue;
+        }
+        const msgs = Array.isArray(res.data.msgs) ? res.data.msgs : [];
+        await serial(() => syncLive(pocket, res.data.live || [], asked));
+        // Asks: keep only those Pocket still lists as open (a Pocket restart or a lost cancel ends one silently), and skip an
+        // ask cancelled in this same answer, so it never marks the toolbar button or brings Chrome forward.
+        const open = Array.isArray(res.data.requests) ? new Set(res.data.requests) : null;
+        const cancelled = new Set(msgs.filter(m => m?.type === 'cancel').map(m => m.requestId));
+        if (open) await dropClosedAsks(open);
+        for (const msg of msgs) {
+          if (msg?.type === 'ask' && (cancelled.has(msg.request?.id) || (open && !open.has(msg.request?.id)))) continue;
+          handleMsg(pocket, msg).catch(() => {});
+        }
+      } catch {
+        await wait(RETRY_MS); // a storage write failed: try again shortly rather than stop until the alarm
       }
-      await syncLive(res.data.live || []);
-      for (const msg of res.data.msgs || []) handleMsg(pocket, msg).catch(() => {});
     }
   } finally {
     polling = false;
@@ -179,6 +193,10 @@ async function bringForward(tab, requestId) {
 
 const reportAsk = (pocket, id, state) => call(pocket, `/api/bridge/request/${encodeURIComponent(id)}`, { method: 'POST', body: { state } });
 
+async function dropClosedAsks(open) {
+  for (const id of Object.keys(await sessionGet(ASKS_KEY))) if (!open.has(id)) await dropAsk(id);
+}
+
 async function dropAsk(requestId) {
   const asks = await sessionGet(ASKS_KEY);
   const r = asks[requestId];
@@ -193,17 +211,46 @@ async function dropAsk(requestId) {
 // because Chrome may close the popup while its prompt shows. Whichever arrives first finishes it: the popup's own
 // "allowed", or Chrome's permissions.onAdded for that origin. A second arrival finds nothing left to do.
 
+// Finishing an allow, matching Pocket's attaches and sweeping site permissions read and write the same records, and the
+// popup's "allowed" and Chrome's onAdded arrive together for one click: they take turns.
+let lane = Promise.resolve();
+const serial = fn => { const run = lane.then(fn, fn); lane = run.catch(() => {}); return run; };
+
+const ALLOW_MS = 3 * 60_000; // a click older than this no longer lends anything; the site it was granted goes back
+let finishing = null;        // the token of the allow this worker is finishing now
+
 async function noteAllowing(msg) {
-  await sessionSet(ALLOWING_KEY, { ...msg.allowing, at: Date.now() });
+  const a = msg.allowing || {};
+  if (a.pattern) await rememberGrant(a.pattern).catch(() => {}); // before Chrome can grant it, so a sweep can always give it back
+  await sessionSet(ALLOWING_KEY, { ...a, at: Date.now() });
 }
 
-async function finishAllowing(matches) {
+const finishAllowing = matches => serial(() => finishOne(matches));
+
+async function finishOne(matches) {
   const pending = await sessionGet(ALLOWING_KEY);
-  if (!pending?.at || Date.now() - pending.at > 3 * 60_000 || !matches(pending)) return null;
-  await chrome.storage.session.remove(ALLOWING_KEY).catch(() => {});
-  const pocket = await getPocket();
-  if (!pocket) return null;
+  if (!pending?.at || pending.claimed || !matches(pending)) return null;
   const note = (text, tone = 'err') => sessionSet(TAB_NOTE_KEY, { tabId: pending.tabId ?? null, text, tone, at: Date.now() });
+  if (Date.now() - pending.at > ALLOW_MS) {
+    await chrome.storage.session.remove(ALLOWING_KEY).catch(() => {});
+    await giveBack(pending.pattern);
+    await note('Chrome’s question stayed open too long, so nothing was lent. Ask again from Pocket.');
+    return null;
+  }
+  // Claimed, not removed: a sweep keeps this site while the allow runs, and a second arrival finds it taken.
+  await sessionSet(ALLOWING_KEY, { ...pending, claimed: true });
+  finishing = pending.token;
+  try {
+    return await finishClaimed(pending, note);
+  } finally {
+    finishing = null;
+    if ((await sessionGet(ALLOWING_KEY)).token === pending.token) await chrome.storage.session.remove(ALLOWING_KEY).catch(() => {});
+  }
+}
+
+async function finishClaimed(pending, note) {
+  const pocket = await getPocket();
+  if (!pocket) { await giveBack(pending.pattern); return null; } // disconnected while Chrome asked
   if (pending.kind === 'list') {
     const res = await call(pocket, `/api/bridge/request/${encodeURIComponent(pending.requestId)}/allow`, { method: 'POST', body: {} });
     await dropAsk(pending.requestId);
@@ -244,8 +291,16 @@ async function finishAllowing(matches) {
   const a = res.data.attach;
   const all = await getAttaches();
   for (const [id, old] of Object.entries(all)) if (old.tabId === tab.id || old.session === pending.session) delete all[id]; // Pocket ended those (replaced)
-  all[a.id] = { id: a.id, tabId: tab.id, windowId: tab.windowId, site: pending.site, pattern: pending.pattern, session: pending.session, conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now() };
-  await setAttaches(all);
+  all[a.id] = { id: a.id, tabId: tab.id, windowId: tab.windowId, site: pending.site, pattern: pending.pattern, session: pending.session, conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId() };
+  try {
+    await setAttaches(all);
+  } catch {
+    // Pocket lent the tab but this browser could not record it: end it on both sides rather than keep half an attach.
+    await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: a.id, reason: 'blocked' } });
+    await giveBack(pending.pattern);
+    await note('Chrome could not save the lent tab, so nothing was lent.');
+    return { ok: false, reason: 'refused', message: 'Chrome could not save the lent tab.' };
+  }
   const moved = await sessionGet(MOVED_KEY); delete moved[tab.id]; await sessionSet(MOVED_KEY, moved);
   await markTab(tab.id);
   await note(`${all[a.id].conversation || 'The conversation'} can use this tab now.`, 'ok');
@@ -253,12 +308,64 @@ async function finishAllowing(matches) {
 }
 
 // Give a site's permission back unless another lent tab still uses it. Pocket's own site is never given back here.
+// A site asked for to lend a tab stays on a list (local storage) until Chrome confirms it was given back, so a removal
+// that failed, a worker stopped mid-allow or an allow that ended oddly is retried by the next sweep.
 async function giveBack(pattern) {
   if (!pattern) return;
   const pocket = await getPocket();
-  if (pocket && pattern === cleanBase(pocket.base).pattern) return;
+  if (pocket && pattern === cleanBase(pocket.base).pattern) return forgetGrant(pattern);
   if (patternInUse(await getAttaches(), pattern)) return;
-  await chrome.permissions.remove({ origins: [pattern] }).catch(() => {});
+  try {
+    await chrome.permissions.remove({ origins: [pattern] });
+  } catch {
+    return rememberGrant(pattern).catch(() => {}); // listed: the next sweep tries again
+  }
+  await forgetGrant(pattern).catch(() => {});
+}
+
+async function getGrants() {
+  const v = (await chrome.storage.local.get(GRANTS_KEY))[GRANTS_KEY];
+  return v && typeof v === 'object' ? v : {};
+}
+async function rememberGrant(pattern) {
+  const g = await getGrants();
+  if (!g[pattern]) { g[pattern] = Date.now(); await chrome.storage.local.set({ [GRANTS_KEY]: g }); }
+}
+async function forgetGrant(pattern) {
+  const g = await getGrants();
+  if (g[pattern]) { delete g[pattern]; await chrome.storage.local.set({ [GRANTS_KEY]: g }); }
+}
+
+// Give back every listed site no lent tab uses, except the one an allow is waiting on or finishing in this worker. An allow
+// claimed by a worker that Chrome since stopped is over: its site goes back too. Runs in the lane (serial).
+async function sweepGrants() {
+  const grants = Object.keys(await getGrants());
+  if (!grants.length) return;
+  const pending = await sessionGet(ALLOWING_KEY);
+  let waiting = null;
+  if (pending?.at) {
+    if (pending.claimed ? pending.token === finishing : Date.now() - pending.at <= ALLOW_MS) waiting = pending.pattern;
+    else if (pending.claimed) await chrome.storage.session.remove(ALLOWING_KEY).catch(() => {});
+  }
+  for (const pattern of grants) if (pattern !== waiting) await giveBack(pattern);
+}
+
+// This browser session's id. Chrome empties session storage when the browser restarts, and onStartup makes a new one too:
+// an attach recorded under another id belongs to an earlier session (tab ids don't survive it) and runs nothing.
+let bootP = null;
+function bootId() {
+  return (bootP ||= (async () => {
+    const v = (await chrome.storage.session.get(BOOT_KEY).catch(() => ({})))[BOOT_KEY];
+    if (v) return v;
+    const id = crypto.randomUUID();
+    await chrome.storage.session.set({ [BOOT_KEY]: id }).catch(() => {});
+    return id;
+  })());
+}
+async function newBoot() {
+  const id = crypto.randomUUID();
+  bootP = Promise.resolve(id);
+  await chrome.storage.session.set({ [BOOT_KEY]: id }).catch(() => {});
 }
 
 // ---- attaches ----
@@ -275,14 +382,22 @@ async function dropAttach(attachId, { tell = true, reason = 'owner', moved = nul
   if (tell) { const pocket = await getPocket(); if (pocket) await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId, reason } }); }
 }
 
-async function syncLive(live) {
+// Match Pocket's attaches (`live`, as of the poll that was sent at `asked`). One Pocket no longer keeps ends here; one
+// recorded here after that poll went out is too new for its answer to judge. One Pocket keeps that this browser never
+// recorded (the save failed, or Chrome stopped the worker before it) ends in Pocket too. Then unused sites go back.
+// Runs in the lane, so an allow being finished has recorded its attach first.
+async function syncLive(pocket, live, asked) {
   const keep = new Set(live);
-  for (const id of Object.keys(await getAttaches())) if (!keep.has(id)) await dropAttach(id, { tell: false });
+  const all = await getAttaches();
+  for (const [id, a] of Object.entries(all)) if (!keep.has(id) && !(a.since >= asked)) await dropAttach(id, { tell: false });
+  for (const id of keep) if (!all[id]) await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: id, reason: 'blocked' } });
+  await sweepGrants();
 }
 
-// Everything lent ends: not paired any more, the bridge off, the browser just started (tab ids don't survive it).
+// Everything lent ends: not paired any more, the bridge off, the browser just started (tab ids don't survive it). One
+// failed write does not stop the rest; the browser-session id voids anything left over.
 async function dropAll(reason) {
-  for (const id of Object.keys(await getAttaches())) await dropAttach(id, { tell: reason === 'restart', reason });
+  for (const id of Object.keys(await getAttaches().catch(() => ({})))) await dropAttach(id, { tell: reason === 'restart', reason }).catch(() => {});
   await chrome.storage.session.remove([ASKS_KEY, ALLOWING_KEY]).catch(() => {});
 }
 
@@ -305,7 +420,8 @@ async function runCommand(msg) {
   const all = await getAttaches();
   const a = all[msg.attach?.id];
   if (!a || a.tabId !== msg.attach.tabId) return no('This browser has no such lent tab.', 'not_attached');
-  const tab = await chrome.tabs.get(a.tabId).catch(() => null);
+  if (a.boot !== await bootId()) { await dropAttach(a.id, { reason: 'restart' }).catch(() => {}); return no('Chrome restarted since this tab was lent, so it is not lent any more.', 'not_attached'); }
+  const tab =await chrome.tabs.get(a.tabId).catch(() => null);
   if (!tab) { await dropAttach(a.id, { reason: 'closed' }); return no('The tab was closed.', 'closed'); }
   if (hostOf(tab.url || '') !== a.site) { await dropAttach(a.id, { reason: 'moved', moved: hostOf(tab.url || '') || 'another site' }); return no(`The tab left ${a.site}, so Pocket stopped using it.`, 'moved'); }
   const pocket = await getPocket();
@@ -335,6 +451,8 @@ async function runCommand(msg) {
       if (!shot) return no('Chrome takes a screenshot only after the user clicks the Pocket button in Chrome on this tab (it forgets that when the page changes). Ask them to click it, then try again. Reading the page works without it.', 'needs_click');
       out = { ok: true, data: { title: now.title || '', shot } };
     } else return no('Unknown command.', 'bad_action');
+    // Taken back while the page ran it: say so rather than report success for a tab no longer lent.
+    if (!(await getAttaches())[a.id]) return no('The tab stopped being lent while that ran.', 'not_attached');
     await bumpTab(a);
     return out;
   } catch (e) {
@@ -405,9 +523,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(() => setup());
 // Tab ids don't survive a browser restart: everything lent before it ends, with its permission.
-chrome.runtime.onStartup.addListener(async () => { await dropAll('restart'); await chrome.storage.session.remove(MARKED_KEY).catch(() => {}); setup(); });
-// Chrome's prompt was allowed: the popup that asked may have closed under it, so the worker finishes the allow.
-chrome.permissions.onAdded.addListener(perms => finishAllowing(p => (p.pattern && (perms.origins || []).includes(p.pattern)) || (p.kind === 'list' && (perms.permissions || []).includes('tabs'))));
+chrome.runtime.onStartup.addListener(async () => {
+  await newBoot();
+  await dropAll('restart');
+  await chrome.storage.session.remove(MARKED_KEY).catch(() => {});
+  await serial(sweepGrants).catch(() => {});
+  setup();
+});
+// Chrome's prompt was allowed: the popup that asked may have closed under it, so the worker finishes the allow. A grant
+// nothing is waiting for any more (the click expired, the browser was disconnected meanwhile) goes back in the sweep.
+chrome.permissions.onAdded.addListener(perms => {
+  finishAllowing(p => (p.pattern && (perms.origins || []).includes(p.pattern)) || (p.kind === 'list' && (perms.permissions || []).includes('tabs')))
+    .catch(() => {}).then(() => serial(sweepGrants)).catch(() => {});
+});
 // The owner took a site's access back in chrome://extensions: whatever used it ends.
 chrome.permissions.onRemoved.addListener(async perms => {
   for (const a of Object.values(await getAttaches())) if ((perms.origins || []).includes(a.pattern)) await dropAttach(a.id, { reason: 'blocked' });

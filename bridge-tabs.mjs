@@ -40,7 +40,7 @@ export const isTabId = v => Number.isInteger(v) && v >= 0 && v <= TAB_ID_MAX;
 // A host name as Chrome reports it for an http(s) tab: lower case, no port, no user. '' when it is not one.
 export function cleanSite(v) {
   const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
-  return /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*$/.test(s) || /^\[[0-9a-f:.]+\]$/.test(s) ? s : '';
+  return /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(s) || /^\[[0-9a-f:.]+\]$/.test(s) ? s : '';
 }
 export const cleanTitle = v => String(typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 

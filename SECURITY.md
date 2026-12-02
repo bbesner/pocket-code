@@ -383,8 +383,8 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   (mode `0600`, the folder `0700`); the site in the name is the address's host with unsafe characters replaced. The text
   file opens with the information-not-instructions label and fences the selected text and the page's text. On a start
   card the two files ride as attachments chosen by the server (the request can't name a path), and the owner can remove
-  them before **Start**. A task's context names where they were saved. The extension reads `innerText` only, so form
-  field values never travel; a screenshot shows what the owner's screen showed. These files are not removed
+  them before **Start**. A task's context names where they were saved. The extension reads `innerText` only, so input and
+  text-box values never travel (text in a rich-text editor is page text and does); a screenshot shows what the owner's screen showed. These files are not removed
   automatically, like any attachment.
 - **Adding to an open conversation (1.137.0).** `POST /api/bridge/attach` names a conversation id and a page. Pocket
   saves the page as above (the text file always, so an unreadable page is still its title and address) and holds the
@@ -424,7 +424,8 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     conversation can't click Allow on its own approval card. The same goes for the never-touch list the owner keeps in
     the extension's Options (local storage only) and any page that is not http(s), or plain http off this computer.
   - *What a command can do.* `read` returns the page's visible text (`innerText`, at most 60,000 characters) and a
-    numbered list of up to 400 visible controls by role and visible name. It never reads a field's value. `click` and
+    numbered list of up to 400 visible controls by role and visible name. It never reads an input's or text box's value (text in
+    a rich-text editor is page text and is returned with it). `click` and
     `type` find a control by that number or by its visible name or label; a password field is refused either way, and a
     typed value is never logged, audited or shown in the reply's steps. Pocket wraps the page's text in the
     information-not-instructions fence before the agent sees it. `screenshot` saves a JPEG or PNG to the uploads folder

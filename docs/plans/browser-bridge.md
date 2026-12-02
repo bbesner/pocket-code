@@ -145,8 +145,9 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
 - **Pause all** stops running replies (so their runner tokens end), then blocks every command (409 `paused`) and every
   new ask until the owner resumes; an attach stays listed until taken back. Each poll answer tells the popup it is paused.
 - **Page content.** `read` returns the visible text (`innerText`, capped at 60,000 characters) and a numbered list of the
-  page's controls (links, buttons, fields: role and visible name). Field values are never read, and password fields
-  can't be typed into, by number or by label. Pocket fences the text as untrusted (`fenceFor`) before the agent sees it.
+  page's controls (links, buttons, fields: role and visible name). Input and text-box values are never read (text in a
+  rich-text editor is page text and is read with the rest), and password fields can't be typed into, by number or by
+  label. Pocket fences the text as untrusted (`fenceFor`) before the agent sees it.
 - **Screenshots need the toolbar click.** Chrome's `captureVisibleTab` refuses a site permission alone ("Either the
   '<all_urls>' or 'activeTab' permission is required", checked in Chromium 2026-12-02). A lent tab can be photographed
   right after the owner clicks the Pocket button on it, until the page changes; otherwise `screenshot` answers

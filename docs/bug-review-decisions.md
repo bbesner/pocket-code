@@ -18,6 +18,7 @@ The files bug reviews target here: they hold secrets, write state, start or stop
 - `specialist.mjs`, the Inbox agent delivery queue, and the specialist launch paths in `server.mjs` (reviewed 2026-11-29)
 - `automation.mjs` (reviewed 2026-11-23, 1.124.3)
 - `self-update.mjs` and `scripts/pocket-self-update.sh` (reviewed 2026-11-23, 1.124.3)
+- `bridge-tabs.mjs`, the slice C routes in `server.mjs` (`/api/bridge/poll|reply|request|tab`, `/api/chrome/*`), `scripts/pocket-chrome.mjs`, and the Pocket for Chrome worker (`chrome-extension/background.js`, `lib/tabs.js`) (reviewed 2026-12-02, 1.138.0 before release)
 - Not yet reviewed this way: `acp.mjs`, the Claude runner and keeper in `server.mjs`, `store-file.mjs`, `inbox-watch`.
 
 ## Settled findings
@@ -218,3 +219,21 @@ after correcting fixture formats. The patched tests caught nine of ten planted f
 | Finding | Ruling | Reason |
 |---|---|---|
 | An agent does not run again when the same Inbox producer event ID is delivered after 24 hours. | Deliberate | The 24-hour Inbox card deduplication window and the retained assignment event identity serve separate purposes. The assignment starts once per producer event ID across retry and restart. A distinct event ID can start another run with the same title. |
+
+Run 2026-12-02 on browser bridge slice C (per-tab attach) at 1.138.0, before release. Spec Codex GPT-6 Sol, tests and
+verifier Claude Opus, mutation Claude Opus (9 of 10 caught; the missed one now has a test). Nine real faults, all in the
+extension worker, fixed in the same build: DIV-3, DIV-4, DIV-6, DIV-9, 5.4 (stale asks), 5.6 (double allow, worker
+stopped mid-allow), the failed `dropAll` at browser start, and DIV-7/DIV-8 hardened as well.
+
+| Finding | Ruling | Reason |
+|---|---|---|
+| DIV-1: `ownerControl` accepts a foreign `Origin` when `Sec-Fetch-Site` is absent | Not a fault | Shared helper since 1.117.0 for about 25 owner routes. `pc_auth` is `SameSite=Lax`, the server sends no CORS headers (a cross-origin JSON POST fails preflight), and an Access cookie with a foreign Origin is refused. Only a non-browser client already holding the owner's cookie gets through. An Origin check would be optional defence in depth. |
+| DIV-2: a device token plus an echoed tab and site can create an attach | Deliberate | The plan lists the popup (device token, after a click) as the allow path; Chrome's grant is enforced in the worker, which runs a command only on an attach it recorded itself, with Chrome's permission, and answers `not_attached` otherwise, after which Pocket releases. A stolen token can only end attaches. |
+| DIV-5: a failed copy leaves the site granted | Not a fault | Did not reproduce; the copy path gives the site back. The grant list sweep (1.138.0) covers it as well. |
+| DIV-10: a command polled at browser start runs before the old attaches are cleared | Not a fault | Did not reproduce; also fenced since 1.138.0 by the browser-session id on every attach. |
+| DIV-12-like: a failed `permissions.remove` is never retried | Hardened | Chrome rejects removal only for required or undeclared permissions, which a lent site never is; the worker keeps the site on its grant list and retries anyway. |
+| A command running when the tab is taken back replies `ok` | Guarded (hardened) | The server checks the attach after every send and answers `409 no_tab`; the worker now also re-checks and answers `not_attached`. A click that was already running in the page can land a moment after Take it back: inherent to the timing. |
+| `cleanSite` and the never-touch list accept a 64-character DNS label | Not a fault (fixed anyway) | A site is only compared and displayed. Labels are limited to 63 characters now. |
+| A screenshot of a lent tab answers `needs_click` | Deliberate | Chrome's `captureVisibleTab` refuses a site permission alone (needs `activeTab` or `<all_urls>`); documented in the plan, SKILL.md and the README. |
+| Pocket keeps an attach the extension never recorded until the next command | Fixed | The worker now releases, on each poll, any attach Pocket lists that it did not record (after an allow in progress has finished). |
+| Text typed into a rich-text editor (`contenteditable`) is part of `read` | Product question (open) | `innerText` includes it. Hiding it keeps "values are never read" literal but blanks pages such as an email draft or a notes page. The docs now say what happens; the owner decides. |

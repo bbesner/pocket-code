@@ -14,6 +14,8 @@ export const ASKS_KEY = 'pocketAsks';         // session: { [requestId]: { id, k
 export const MOVED_KEY = 'pocketMoved';       // session: { [tabId]: { site, conversation, at } } a tab that left its site
 export const ALLOWING_KEY = 'pocketAllowing'; // session: the click waiting on Chrome's prompt (the popup may close under it)
 export const TAB_NOTE_KEY = 'pocketTabNote';  // session: { tabId, text, tone } what the last allow said, for the popup
+export const GRANTS_KEY = 'pocketGrants';     // local: { [pattern]: at } site permissions asked for to lend a tab, until given back
+export const BOOT_KEY = 'pocketBoot';         // session: this browser session's id; an attach from an earlier session is void
 export const READ_MAX = 60_000;               // characters of page text a read returns
 export const CONTROLS_MAX = 400;
 
@@ -48,7 +50,7 @@ export function parseNever(text) {
     line = line.replace(/\/.*$/, '').replace(/:\d+$/, '');
     const wild = line.startsWith('*.');
     const host = wild ? line.slice(2) : line;
-    if (/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*$/.test(host)) hosts.push(wild ? '*.' + host : host);
+    if (/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(host)) hosts.push(wild ? '*.' + host : host);
     else bad.push(raw.trim());
   }
   return { hosts: [...new Set(hosts)], bad };
