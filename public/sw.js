@@ -1,5 +1,5 @@
 /* Pocket Code SW — cache the shell, never the API; handle push notifications */
-const V = 'pc-v255';
+const V = 'pc-v256';
 const SHELL = ['/theme.js?v=256', '/', '/release.json?v=256', '/app.css?v=256', '/app.js?v=256', '/specialists.js?v=256', '/cli-updates.js?v=256', '/workspace.js?v=256', '/sidechat.js?v=256', '/projects.js?v=256', '/documents.js?v=256', '/links.js?v=256', '/listtools.js?v=256', '/tasks.js?v=256', '/coordination.js?v=256', '/inbox.js?v=256', '/vault.js?v=256', '/secret-detect.js?v=256', '/phrases.js?v=256', '/approvals.js?v=256', '/automation.js?v=256', '/checkbacks.js?v=256', '/jobs.js?v=256', '/bridge.js?v=256', '/chrome-tabs.js?v=256', '/split.js?v=256', '/tips.js?v=256', '/format.js?v=256', '/voice-text.js?v=256', '/voice.js?v=256', '/voice-worklet.js?v=256', '/vendor/marked.js?v=256', '/vendor/purify.js?v=256', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

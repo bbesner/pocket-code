@@ -652,7 +652,7 @@ describe('slice C routes', { concurrency: true }, () => {
       autoDo(LA);
       const rd = await cli(S, ['read'], { runner: C1.runner });
       assert.equal(rd.code, 0, rd.err);
-      assert.ok(rd.out.includes(SECRET_TITLE) && rd.out.includes('example.com') && rd.out.includes(SECRET_PATH), 'title/site/full URL printed');
+      assert.ok(rd.out.includes(SECRET_TITLE) && /\bexample\.com\b/.test(rd.out) && rd.out.includes(SECRET_PATH), 'title/site/full URL printed');
       assert.ok(rd.out.includes(fence(READ_TEXT)), 'exact fenced text printed');
       const rj = await cli(S, ['read', '--json'], { runner: C1.runner });
       assert.equal(JSON.parse(rj.out).text, fence(READ_TEXT));

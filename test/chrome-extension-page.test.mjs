@@ -85,8 +85,10 @@ test('page functions in a real Chromium: read lists what shows and never a value
   assert.equal(await page.title(), 'sent:cameras', 'Enter submits the form');
 
   // A screenshot: the site permission alone is not enough (Chrome wants the toolbar click, activeTab, or every site).
-  const shot = await worker.evaluate(`(async () => { const tab = (await chrome.tabs.query({})).find(x => (x.url || '').startsWith(${JSON.stringify(url)}));
-    try { await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg' }); return 'ok'; } catch (e) { return 'refused: ' + e.message; } })()`);
+  const shot = await worker.evaluate(async u => {
+    const tab = (await chrome.tabs.query({})).find(x => (x.url || '').startsWith(u));
+    try { await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg' }); return 'ok'; } catch (e) { return 'refused: ' + e.message; }
+  }, url);
   t.diagnostic('screenshot with the site permission only: ' + shot);
   assert.match(shot, /^refused: .*(activeTab|all_urls)/, 'Chrome refuses it, and the extension must say how to get one');
 });
