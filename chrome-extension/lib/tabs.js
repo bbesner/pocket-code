@@ -114,11 +114,11 @@ export function blockedFor(url, { pocketBase = '', never = [], own = [], wide = 
 
 // The words the popup and the picker use for a block.
 export const BLOCK_WORDS = {
-  page: 'Only web pages can be lent to Pocket.',
+  page: 'Pocket can only control web pages.',
   own: 'Pocket can’t use its own site or its sign-in page, so no conversation can click Allow on its own approval card.',
-  never: 'This page is on your block list, which you can change in Options.',
+  never: 'This page is one of your blocked sites, which you can change in Options.',
 };
-export const LOOK_WORDS = 'This page is on your look-only list: Pocket can read it, and can’t click or type in it.';
+export const LOOK_WORDS = 'This page is one of your view-only sites: Pocket can read it, and can’t click or type in it.';
 export const INCOGNITO_WORDS = 'The agent browser is a private window, and Chrome has not let Pocket for Chrome use those yet. Turn on Allow in Incognito for it in Chrome’s extension settings, then try again.';
 export const PRIVATE_OPEN_WORDS = 'Close your other private (Incognito) windows first. Chrome keeps one private session for all of them, so an agent browser opened now would be signed in wherever they are.';
 export const isWide = a => Boolean(a) && (a.mode === 'chrome' || a.mode === 'agent');

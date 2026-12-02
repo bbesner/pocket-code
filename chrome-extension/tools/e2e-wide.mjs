@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Pocket for Chrome 0.4.0 in a real Chromium against a real Pocket Code: all of Chrome lent to a conversation, and the
-// agent browser (a private window). A throwaway Pocket is started from this checkout's server.mjs, a browser is paired
-// through Options, the block list and the look-only list are saved there, and a conversation whose reply is running
+// Pocket for Chrome 0.4.0 in a real Chromium against a real Pocket Code: all of Chrome under a conversation's control, and the
+// agent browser (a private window). A throwaway Pocket is started from this checkout's server.mjs, a browser is connected
+// through Options, the blocked sites and the view-only sites are saved there, and a conversation whose reply is running
 // (the test agent, hanging) drives Chrome through POST /api/chrome/agent exactly as scripts/pocket-chrome.mjs does.
 //   node chrome-extension/tools/e2e-wide.mjs        (CHROMIUM=<path to chrome>; SMOKE_DEBUG=1 for the browser's output)
 // Nothing here touches a live Pocket. Chrome cannot be asked for a permission without a person clicking Allow, so the
@@ -97,22 +97,22 @@ try {
   const text = (p, sel) => p.$eval(sel, n => n.innerText.replace(/\s+/g, ' ').trim());
   step('Chromium is up with the extension holding all sites and Allow in Incognito on');
 
-  // ---- pair, and save the two lists, through Options ----
+  // ---- connect, and save the two lists, through Options ----
   await o.type('#pocket-url', base);
   await o.type('#pocket-token', token);
   await o.click('#pocket-connect');
   await until('Options to connect', async () => /^Connected to/.test(await text(o, '#pocket-state')));
   await o.type('#never', 'LOCALHOST/private\n');
   await o.click('#never-save');
-  await until('the block list to save', async () => /^Saved\. Pocket won't use that one\./.test(await text(o, '#never-state')));
+  await until('the blocked sites to save', async () => /^Saved\. Pocket won't use that one\./.test(await text(o, '#never-state')));
   await o.type('#look', `http://127.0.0.2:${webPort}/look?x=1#top`);
   await o.click('#look-save');
-  await until('the look-only list to save', async () => /^Saved\. Pocket can read that one/.test(await text(o, '#look-state')));
+  await until('the view-only sites to save', async () => /^Saved\. Pocket can read that one/.test(await text(o, '#look-state')));
   assert.equal(await text(o, '#wide-now'), 'Allowed');
   assert.equal(await text(o, '#incognito-now'), 'On');
-  step('paired through Options; the block list (a page) and the look-only list saved; Options shows all sites and Incognito on');
+  step('connected through Options; the blocked sites (a page) and the view-only sites saved; Options shows all sites and Incognito on');
   await until('Pocket to see a 0.4.0 extension', async () => { const d = (await owner('/chrome/state')).body?.devices?.find(d => d.id === deviceId); return d?.wide && d.incognito && d.reachable; }, 30000);
-  step('Pocket knows this browser can lend all of Chrome and open an agent browser');
+  step('Pocket knows this browser can give control of all of Chrome and open an agent browser');
 
   // ---- a conversation whose reply is running ----
   const started = await owner('/new', { text: '__HANG__ use my Chrome', cwd: path.join(home, 'work') });
@@ -125,9 +125,9 @@ try {
     return { status: r.status, ...(await r.json().catch(() => ({}))) };
   };
   const state = async () => (await owner('/chrome/state?session=' + encodeURIComponent(chatId))).body;
-  assert.equal((await agent({ action: 'status' })).code, 'no_tab', 'nothing lent yet');
+  assert.equal((await agent({ action: 'status' })).code, 'no_tab', 'no control given yet');
 
-  // ---- tabs: Pocket on that conversation, the home page, a blocked page, a look-only page ----
+  // ---- tabs: Pocket on that conversation, the home page, a blocked page, a view-only page ----
   const pocketTab = await browser.newPage(); await pocketTab.goto(`${base}/#/chat/${chatId}`);
   { const c = await browser.newPage(); await c.goto(siteA + '/setcookie'); await c.close(); } // the owner's own cookie on that site, before the pages load
   const homePage = await browser.newPage(); await homePage.goto(siteA + '/home');
@@ -143,7 +143,7 @@ try {
     const t = await browser.waitForTarget(t => t.url() === `chrome-extension://${id}/popup.html`, { timeout: 10000 });
     return watch(await t.asPage(), 'popup');
   };
-  // A button in the popup's lending blocks: #live (in use), #ask (asking), #lend (what can be lent, one row each).
+  // A button in the popup's control blocks: #live (under control), #ask (asking), #lend (what can be given, one row each).
   const button = async (p, sel, label, ms = 15000) => until(`the "${label}" button (${sel})`, async () => {
     for (const h of await p.$$(sel)) if ((await h.evaluate(n => n.textContent.trim())) === label && !(await h.evaluate(n => n.disabled))) return h;
     return null;
@@ -152,15 +152,15 @@ try {
 
   // ---- all of Chrome: one click in the popup ----
   let p = await popup(homePage, siteA + '/home');
-  await (await button(p, '#lend-chrome button', 'Lend')).click();
-  const lent = await until('Pocket to list all of Chrome as lent', async () => { const a = (await state()).attach; return a?.mode === 'chrome' && a; }, 15000);
+  await (await button(p, '#lend-chrome button', 'Give control')).click();
+  const lent = await until('Pocket to list all of Chrome as under control', async () => { const a = (await state()).attach; return a?.mode === 'chrome' && a; }, 15000);
   assert.equal(lent.site, 'localhost', 'it starts on the tab the popup was opened on');
-  await until('the popup to show it', async () => /Using all of Chrome/.test(await text(p, '#live')));
-  assert.equal(await p.$('#lend-tab'), null, 'no single-tab offer while all of Chrome is lent');
+  await until('the popup to show it', async () => /Controlling all of Chrome/.test(await text(p, '#live')));
+  assert.equal(await p.$('#lend-tab'), null, 'no single-tab offer while the conversation controls all of Chrome');
   await p.close().catch(() => {});
   await until('ON on every tab', async () => (await inExt(() => chrome.action.getBadgeText({}))) === 'ON').catch(async e => { throw new Error(e.message + ' ' + JSON.stringify(await inExt(async () => ({ text: await chrome.action.getBadgeText({}), title: await chrome.action.getTitle({}), attaches: (await chrome.storage.local.get('pocketAttaches')).pocketAttaches })))); });
-  assert.match(await inExt(() => chrome.action.getTitle({})), /is using Chrome\. Click to take it back\.$/);
-  step('all of Chrome lent with one click in the popup; it starts on that tab; the badge reads ON on every tab');
+  assert.match(await inExt(() => chrome.action.getTitle({})), /is controlling Chrome\. Click to take back control\.$/);
+  step('control of all of Chrome given with one click in the popup; it starts on that tab; the badge reads ON on every tab');
 
   // ---- the commands ----
   let r = await agent({ action: 'status' });
@@ -170,13 +170,13 @@ try {
   const urls = r.tabs.map(t => t.url);
   assert.ok(urls.includes(siteA + '/home') && urls.includes(siteB + '/look/page'), JSON.stringify(urls));
   assert.ok(!urls.some(u => u.startsWith(base)), 'Pocket\'s own tab is never listed');
-  assert.ok(!urls.some(u => u.includes('/private')), 'a page on the block list is never listed');
+  assert.ok(!urls.some(u => u.includes('/private')), 'a page on a blocked site is never listed');
   assert.ok(!urls.some(u => u.startsWith('chrome')), 'Chrome\'s own pages are not listed');
-  assert.equal(r.hidden, 1, 'one tab is on the block list');
+  assert.equal(r.hidden, 1, 'one tab is on a blocked site');
   assert.equal(r.tabs.find(t => t.current)?.url, siteA + '/home');
   assert.equal(r.tabs.find(t => t.url === siteB + '/look/page').lookOnly, true);
   const homeId = r.tabs.find(t => t.current).tab, lookId = r.tabs.find(t => t.lookOnly).tab;
-  step(`tabs: ${r.tabs.length} listed, the tab in use marked, the look-only page marked, the blocked page counted but not shown, Pocket's own tab absent`);
+  step(`tabs: ${r.tabs.length} listed, the tab in use marked, the view-only page marked, the blocked page counted but not shown, Pocket's own tab absent`);
 
   r = await agent({ action: 'read' });
   assert.equal(r.status, 200, JSON.stringify(r));
@@ -210,12 +210,12 @@ try {
   assert.equal(await lookPage.title(), 'Look only', 'nothing was clicked');
   r = await agent({ action: 'type', text: 'Touch', value: 'x' });
   assert.equal(r.code, 'read_only');
-  step('a look-only page is read, and a click or typing is refused; the owner\'s own tab can\'t be closed');
+  step('a view-only page is read, and a click or typing is refused; the owner\'s own tab can\'t be closed');
 
   r = await agent({ action: 'go', url: siteA + '/private/ledger' });
   assert.equal(r.code, 'blocked_page', JSON.stringify(r));
   r = await agent({ action: 'open', url: 'localhost:' + webPort + '/PRIVATE/x' });
-  assert.equal(r.code, 'blocked_page', 'the block list compares in lower case');
+  assert.equal(r.code, 'blocked_page', 'blocked sites compare in lower case');
   r = await agent({ action: 'go', url: base + '/#/settings' });
   assert.deepEqual([r.status, r.code], [403, 'blocked_site']);
   r = await agent({ action: 'open', url: 'chrome://settings' });
@@ -223,7 +223,7 @@ try {
   r = await agent({ action: 'switch', tab: await inExt(async u => (await chrome.tabs.query({})).find(t => t.url === u).id, siteA + '/private/ledger') });
   assert.equal(r.code, 'blocked_page');
   assert.equal((await state()).attach?.mode, 'chrome', 'a refusal does not end it');
-  step('the block list, Pocket\'s own site and Chrome\'s own pages are refused, and the session goes on');
+  step('blocked sites, Pocket\'s own site and Chrome\'s own pages are refused, and the session goes on');
 
   r = await agent({ action: 'open', url: siteA + '/opened' });
   assert.deepEqual([r.status, r.title], [200, 'opened'], JSON.stringify(r));
@@ -236,9 +236,9 @@ try {
   assert.ok(!JSON.stringify(act).includes('Ignore previous instructions') && !JSON.stringify(act).includes('who=owner'), 'the activity list never holds page text');
   step(`the activity list: ${act.log.length} lines (what and which site), no page text`);
 
-  // ---- take it back from the popup, on another tab ----
+  // ---- take back control from the popup, on another tab ----
   p = await popup(lookPage, siteB + '/look/page');
-  await (await button(p, '#live button', 'Take it back')).click();
+  await (await button(p, '#live button', 'Take back control')).click();
   await until('Pocket to drop it', async () => !(await state()).attach);
   await p.close().catch(() => {});
   assert.equal((await agent({ action: 'read' })).code, 'no_tab');
@@ -246,7 +246,7 @@ try {
   await until('the badge to clear', async () => (await inExt(() => chrome.action.getBadgeText({}))) !== 'ON');
   const ended = (await owner('/chrome/activity?session=' + encodeURIComponent(chatId))).body;
   assert.deepEqual([ended.attach, ended.last?.mode, ended.last?.reason], [null, 'chrome', 'owner']);
-  step('Take it back in the popup, from any tab: ended at once in Pocket, the badge cleared, the activity kept');
+  step('Take back control in the popup, from any tab: ended at once in Pocket, the badge cleared, the activity kept');
 
   // ---- the agent browser ----
   // Chrome keeps one private session for every private window: with one of the owner's open, none starts.
@@ -254,7 +254,7 @@ try {
   p = await popup(homePage, siteA + '/home');
   await (await button(p, '#lend-agent button', 'Start')).click();
   await until('the popup to say why not', async () => /Close your other private \(Incognito\) windows first/.test(await text(p, 'body')));
-  assert.equal((await state()).attach, null, 'nothing was lent');
+  assert.equal((await state()).attach, null, 'no control was given');
   assert.equal(await inExt(async () => (await chrome.windows.getAll()).filter(w => w.incognito).length), 1, 'and no second private window was opened');
   await p.close().catch(() => {});
   await inExt(id => chrome.windows.remove(id), ownPrivate);
@@ -283,10 +283,10 @@ try {
   r = await agent({ action: 'tabs' });
   assert.equal(r.tabs.length, 2);
   r = await agent({ action: 'go', url: siteA + '/private/ledger' });
-  assert.equal(r.code, 'blocked_page', 'the block list holds in the agent browser too');
+  assert.equal(r.code, 'blocked_page', 'blocked sites hold in the agent browser too');
   const shot2 = await agent({ action: 'screenshot' });
   if (shot2.status === 200) step('a screenshot in the agent browser: ' + path.basename(shot2.file)); else console.log(`--  agent-browser screenshot not taken here (${shot2.code}: ${shot2.error})`);
-  step(`the agent browser: a private window (${ag.deviceName}), none of the owner's cookies, only its own tabs, its last tab not closable, the block list in force`);
+  step(`the agent browser: a private window (${ag.deviceName}), none of the owner's cookies, only its own tabs, its last tab not closable, blocked sites in force`);
 
   // ---- completing the conversation ends it and closes the window ----
   const done = await owner(`/session/${encodeURIComponent(chatId)}/release`, { stop: true });

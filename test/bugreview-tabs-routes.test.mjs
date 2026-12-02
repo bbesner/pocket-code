@@ -20,18 +20,18 @@ const SECRET_QUERY = 'SECRETQUERYVAL';
 const SECRET_TYPED = 'SECRETTYPEDVALUE';
 const MSG = {
   noToken: "Send the browser's token: Authorization: Bearer <token>.",
-  deviceOnly: "This route takes a paired browser's token only, not the CLI token.",
-  notExt: 'The browser bridge answers the Pocket browser extension only, not a web page.',
-  badToken: 'This browser is not paired with this Pocket, or its pairing was removed. Pair it again in Settings → Features → Browser bridge.',
+  deviceOnly: "This route takes a connected browser's token only, not the CLI token.",
+  notExt: 'The connection answers the Pocket browser extension only, not a web page.',
+  badToken: 'This browser is not connected to this Pocket, or it was disconnected in Pocket. Connect it again in Settings → Features → Connected browsers.',
   rateWrong: 'Too many calls with a wrong token. Wait a minute.',
-  bridgeOff: 'The browser bridge is off on this Pocket. Turn it on in Settings → Features.',
+  bridgeOff: 'Connected browsers is off on this Pocket. Turn it on in Settings → Features.',
   ownerCtl: 'Open this control from Pocket Code.',
-  agentOnly: 'pocket-chrome is the agent\'s command. The owner lends a tab from Pocket or the Pocket button in Chrome.',
+  agentOnly: 'pocket-chrome is the agent\'s command. The owner gives control of a tab from Pocket or the Pocket button in Chrome.',
   noRunner: 'pocket-chrome works only inside a Pocket conversation, and this command is not running in one (no runner token).',
   noReply: 'No reply is running in this conversation, so there is no request from the owner to act on.',
   badName: 'Name this browser, for example "Office desktop".',
-  tooMany: 'Up to 10 browsers can be paired. Remove one you no longer use.',
-  notFound: 'There is no paired browser with that id.',
+  tooMany: 'Up to 10 browsers can be connected. Disconnect one you no longer use.',
+  notFound: 'There is no connected browser with that id.',
   badId: 'Which message is this an answer to?',
   badState: 'Say shown, fallback or declined.',
   noRequest: 'That ask is no longer open.',
@@ -40,17 +40,17 @@ const MSG = {
   askEnded: 'That ask has already ended.',
   pausedAllow: 'Pocket is paused. Resume it in Pocket first.',
   pausedAsk: 'Pocket is paused. Resume it before a conversation uses a tab.',
-  pausedAgent: 'Pocket is paused, so no conversation can use a Chrome tab until the owner resumes.',
+  pausedAgent: 'Pocket is paused, so no conversation can control Chrome until the owner resumes.',
   ownSite: 'Pocket can’t use its own site or its sign-in page.',
-  pageSite: 'Only a web page can be lent to Pocket.',
+  pageSite: 'Only a web page can be put under Pocket’s control.',
   rateAsk: 'Too many tab requests. Wait a few minutes.',
   rateCmd: 'More than 240 Chrome commands in 10 minutes. Wait a few minutes.',
   noConv: 'That conversation is no longer in Pocket.',
-  noTabDevice: 'Pocket is not using that tab any more.',
+  noTabDevice: 'Pocket no longer controls that tab.',
   badSiteAsk: 'Choose a tab from the list first.',
   badTabHub: 'That is not a Chrome tab.',
-  noTab: 'No Chrome tab is lent to this conversation. Ask the user to lend you a tab, all of Chrome or an agent browser: the globe button in Pocket\'s message box, or the Pocket button\'s popup in Chrome.',
-  takenBack: 'The tab was taken back while the command ran.',
+  noTab: 'This conversation has no control of Chrome. Ask the user to give control of a tab, all of Chrome or an agent browser: the globe button in Pocket\'s message box, or the Pocket button\'s popup in Chrome.',
+  takenBack: 'Control of the tab ended while the command ran.',
   noShot: 'Chrome sent no screenshot. Is the tab showing in its window?',
   unreach: 'That browser is not connected to Pocket right now. Open Chrome on that computer.',
   timeout: 'The browser did not answer in time.',
@@ -247,7 +247,7 @@ describe('slice C routes', { concurrency: true }, () => {
       assert.ok(!list.text.includes(r.body.token) && !list.text.includes(r.body.token.slice(4)), 'list leaks token');
       assert.ok(list.body.devices.every(d => !('token' in d) && !('hash' in d) && !('tokenHash' in d)));
       errIs(await S.own('POST', '/api/bridge/devices', { name: ' \u0001\t ' }), 400, 'bad_name', MSG.badName);
-      errIs(await S.own('POST', '/api/bridge/devices', { name: 'test CHROME' }), 409, 'name_taken', 'A browser named "test CHROME" is already paired. Remove it first, or choose another name.');
+      errIs(await S.own('POST', '/api/bridge/devices', { name: 'test CHROME' }), 409, 'name_taken', 'A browser named "test CHROME" is already connected. Disconnect it first, or choose another name.');
       const long = await S.own('POST', '/api/bridge/devices', { name: 'x'.repeat(50) });
       assert.equal(long.status, 201); assert.equal(long.body.device.name.length, 40);
       const extra = [r.body.device.id, long.body.device.id];
@@ -349,7 +349,7 @@ describe('slice C routes', { concurrency: true }, () => {
       errIs(await S.own('POST', '/api/chrome/ask', { session: 'no-such-conversation', device: A.id, kind: 'list' }), 404, 'no_conversation', MSG.noConv);
       errIs(await S.own('POST', '/api/chrome/ask', { session: C1.id, device: A.id, kind: 'use', tabId: 5, site: 'not a site' }), 400, 'bad_site', MSG.badSiteAsk);
       errIs(await S.own('POST', '/api/chrome/ask', { session: C1.id, device: A.id, kind: 'use', tabId: 5, site: 'team.cloudflareaccess.com' }), 403, 'blocked_site', MSG.ownSite);
-      errIs(await S.own('POST', '/api/chrome/ask', { session: C1.id, device: A.id, kind: 'grab', tabId: 5, site: 'example.com' }), 400, 'bad_kind', 'Ask for a tab to use, a copy of a tab, or the tab list.');
+      errIs(await S.own('POST', '/api/chrome/ask', { session: C1.id, device: A.id, kind: 'grab', tabId: 5, site: 'example.com' }), 400, 'bad_kind', 'Ask to control a tab, to attach a page, or for the tab list.');
       errIs(await S.own('POST', '/api/chrome/ask', { session: C1.id, device: A.id, kind: 'use', tabId: -1, site: 'example.com' }), 400, 'bad_tab', 'Choose a tab first.');
     });
 
@@ -599,7 +599,7 @@ describe('slice C routes', { concurrency: true }, () => {
       const auditBefore = S.auditRows().length;
       const r = await S.agent({ action: 'read' }, line.runnerToken);
       assert.equal(r.status, 403, r.text); assert.equal(r.body.code, 'not_owner_reply');
-      assert.match(r.body.error, /^Only a reply the owner started can use a Chrome tab\. This reply was started by .+\.$/);
+      assert.match(r.body.error, /^Only a reply the owner started can control Chrome\. This reply was started by .+\.$/);
       assert.ok(!LA.log.some(m => m.type === 'do' && m.attach?.id === lend.body.attach.id), 'no command dispatched');
       assert.ok(S.auditRows().length > auditBefore, 'refusal audited when the conversation has a tab');
       await S.own('POST', '/api/chrome/release', { session: line.id });

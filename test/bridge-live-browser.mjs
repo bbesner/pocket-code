@@ -101,25 +101,25 @@ try {
   };
   await p.goto(base + '/#/all'); await p.waitForSelector('.session-home');
 
-  console.log('Browser bridge: off by default, its switch in Features and the page inactive');
+  console.log('Connected browsers: off by default, its switch in Features and the page inactive');
   assert.equal(await p.evaluate(() => window.pocketFeatures.bridge), false);
   assert.equal((await call('/bridge/devices')).status, 404);
   await features();
   assert.equal(await p.$eval(SWITCH, x => x.getAttribute('aria-pressed')), 'false');
-  assert.equal(await p.$eval('#s-features-list [data-feature="f-bridge"] .feature-open', x => x.getAttribute('aria-label')), 'Browser bridge settings');
+  assert.equal(await p.$eval('#s-features-list [data-feature="f-bridge"] .feature-open', x => x.getAttribute('aria-label')), 'Connected browsers settings');
   await closeSheet();
   await openPage();
-  assert.match(await text('#s-bridge-lead'), /^Pairing lets the Pocket for Chrome browser extension .* lend Chrome to a conversation: one tab, all of Chrome, or a private agent browser\. A paired browser cannot start or read a conversation\. Nothing runs until you tap Start\.$/);
-  assert.equal(await text('#s-bridge-off'), 'These apply when Browser bridge is on.');
+  assert.match(await text('#s-bridge-lead'), /^Connecting lets the Pocket for Chrome browser extension .* give a conversation control of Chrome: one tab, all of Chrome, or a private agent browser\. A connected browser cannot start or read a conversation\. Nothing runs until you tap Start\.$/);
+  assert.equal(await text('#s-bridge-off'), 'These apply when Connected browsers is on.');
   assert.equal(await p.$eval('#s-bridge-off', x => x.hidden), false);
   assert.deepEqual(await p.$eval(PAGE, x => [x.querySelector('#s-bridge-name').disabled, x.querySelector('#s-bridge-pair').disabled]), [true, true]);
-  assert.equal(await text('#s-bridge-empty'), 'Pairings are kept while the bridge is off. Turn it on to see them.');
+  assert.equal(await text('#s-bridge-empty'), 'Connected browsers are kept while this is off. Turn it on to see them.');
   assert.equal(await p.$eval('[data-settings-panel="f-bridge"] .settings-scope', x => x.textContent), 'All your devices');
   await fourWays('off', () => p.$eval(PAGE, x => x.scrollIntoView({ block: 'start' })));
   await scan('off', PAGE);
   await closeSheet();
 
-  console.log('Browser bridge: the switch turns it on; the list is empty');
+  console.log('Connected browsers: the switch turns it on; the list is empty');
   await features();
   await p.click(SWITCH);
   await p.waitForFunction(() => window.pocketFeatures.bridge === true);
@@ -128,20 +128,20 @@ try {
   assert.equal((await call('/me')).body.features.bridge, true);
   await p.click('#s-features-list [data-feature="f-bridge"] .feature-open');
   await p.waitForSelector('[data-settings-panel="f-bridge"]:not([hidden])');
-  await p.waitForFunction(() => /^No browser is paired yet/.test(document.querySelector('#s-bridge-empty')?.textContent || ''));
-  assert.equal(await text('#s-bridge-empty'), 'No browser is paired yet. Up to 10 can be.');
+  await p.waitForFunction(() => /^No browser is connected yet/.test(document.querySelector('#s-bridge-empty')?.textContent || ''));
+  assert.equal(await text('#s-bridge-empty'), 'No browser is connected yet. Up to 10 can be.');
   assert.equal(await p.$eval('#s-bridge-off', x => x.hidden), true);
   assert.equal(await p.$eval('#s-bridge-name', x => x.disabled), false);
   await fourWays('on-empty', () => p.$eval(PAGE, x => x.scrollIntoView({ block: 'start' })));
   await scan('on-empty', PAGE);
 
-  console.log('Browser bridge: Pair shows the token once, with Copy and the address');
+  console.log('Connected browsers: Connect shows the token once, with Copy and the address');
   const before = answers.length;
   await pairAs('Office desktop');
   await p.waitForFunction(() => document.querySelector('#s-bridge-once')?.hidden === false);
   const token1 = await p.$eval('#s-bridge-token', x => x.value);
   assert.match(token1, TOKEN_RE);
-  assert.equal(await text('#s-bridge-once-h'), 'Paired “Office desktop”. This is the only time the token is shown.');
+  assert.equal(await text('#s-bridge-once-h'), 'Connected “Office desktop”. This is the only time the token is shown.');
   assert.equal(await p.$eval('#s-bridge-origin', x => x.value), base);
   assert.match(await text('#s-bridge-where'), /^In Pocket for Chrome, open Options .* It is not shown again\.$/);
   assert.equal(await p.evaluate(() => document.activeElement?.id), 's-bridge-copy', 'focus on Copy');
@@ -159,7 +159,7 @@ try {
   assert.equal(await p.evaluate(() => document.activeElement?.id), 's-bridge-name', 'Done returns to the name field');
   assert.deepEqual(await tokenAnywhere(token1), NOWHERE, 'Done empties it');
 
-  console.log('Browser bridge: a name already taken shows the server\'s words');
+  console.log('Connected browsers: a name already taken shows the server\'s words');
   await pairAs('office DESKTOP');
   await p.waitForFunction(() => document.querySelector('#s-bridge-name-err')?.textContent);
   const taken = (await call('/bridge/devices', { name: 'office DESKTOP' })).body;
@@ -169,7 +169,7 @@ try {
   assert.equal(await p.$eval('#s-bridge-once', x => x.hidden), true, 'no token shown');
   await phone(); await sleep(120); await p.$eval('#s-bridge-form', x => x.scrollIntoView({ block: 'center' })); await shot('name-taken-390-dark'); await desk();
 
-  console.log('Browser bridge: a second browser; leaving the page or Settings empties the token');
+  console.log('Connected browsers: a second browser; leaving the page or Settings empties the token');
   await pairAs('Laptop');
   await p.waitForFunction(() => document.querySelector('#s-bridge-once')?.hidden === false);
   const token2 = await p.$eval('#s-bridge-token', x => x.value);
@@ -198,7 +198,7 @@ try {
     assert.equal(with_.length, 1, `token ${i + 1} came back once`); assert.ok(pairing.includes(with_[0]), 'in the answer that made it');
   }
 
-  console.log('Browser bridge: Remove asks first; Keep returns; Remove removes and the token is refused');
+  console.log('Connected browsers: Disconnect asks first; Keep returns; Disconnect disconnects and the token is refused');
   await p.evaluate(async () => { await api('/bridge/devices/' + (await api('/bridge/devices')).devices.find(d => d.name === 'Spare').id + '/delete', { method: 'POST', body: '{}' }); });
   await closeSheet(); await openPage();
   await p.waitForFunction(() => document.querySelectorAll('#s-bridge-list [data-bridge-device]').length === 2);
@@ -206,14 +206,14 @@ try {
   assert.equal((await ext(token1)).status, 200); // a use shows in the list
   await closeSheet(); await openPage();
   await p.waitForFunction(() => /Last used/.test(document.querySelector('#s-bridge-list [data-bridge-facts]')?.textContent || ''));
-  assert.match(await p.$eval('#s-bridge-list [data-bridge-facts]', x => x.textContent), /^Paired \w+ \d+ · Last used .+ · Nothing sent yet$/);
+  assert.match(await p.$eval('#s-bridge-list [data-bridge-facts]', x => x.textContent), /^Connected \w+ \d+ · Last used .+ · No page or note yet$/);
   await fourWays('list-two', () => p.$eval('#s-bridge-list', x => x.scrollIntoView({ block: 'center' })));
   await scan('list-two', PAGE);
   const removeOffice = '#s-bridge-list [data-bridge-device]:first-child [data-bridge-remove]';
-  assert.equal(await p.$eval(removeOffice, x => x.getAttribute('aria-label')), 'Remove Office desktop');
+  assert.equal(await p.$eval(removeOffice, x => x.getAttribute('aria-label')), 'Disconnect Office desktop');
   await p.click(removeOffice);
   await p.waitForSelector('.bridge-confirm');
-  assert.equal(await text('.bridge-confirm h2'), 'Remove Office desktop?');
+  assert.equal(await text('.bridge-confirm h2'), 'Disconnect Office desktop?');
   assert.match(await text('.bridge-confirm .sheet-help'), /^Its token stops working at once/);
   assert.equal(await p.evaluate(() => document.activeElement?.matches('.bridge-confirm [data-yes]')), true);
   await fourWays('remove-confirm');
@@ -221,28 +221,28 @@ try {
   await p.click('.bridge-confirm [data-no]');
   await p.waitForSelector('[data-settings-panel="f-bridge"]:not([hidden])');
   await p.waitForFunction(() => document.activeElement?.matches?.('[data-bridge-remove]'));
-  assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Remove Office desktop', 'Keep returns focus to the row\'s Remove');
+  assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Disconnect Office desktop', 'Keep returns focus to the row\'s Disconnect');
   assert.equal((await ext(token1)).status, 200, 'kept');
   await p.click(removeOffice);
   await p.waitForSelector('.bridge-confirm');
   await p.click('.bridge-confirm [data-yes]');
   await p.waitForSelector('[data-settings-panel="f-bridge"]:not([hidden])');
-  await p.waitForFunction(() => document.querySelector('#s-bridge-status')?.textContent === 'Removed Office desktop. Its token no longer works.');
+  await p.waitForFunction(() => document.querySelector('#s-bridge-status')?.textContent === 'Disconnected Office desktop. Its token no longer works.');
   assert.deepEqual(await rows(), ['Laptop']);
-  assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Remove Laptop', 'focus on the next row');
+  assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Disconnect Laptop', 'focus on the next row');
   const refused = await ext(token1);
   assert.equal(refused.status, 401); assert.equal(refused.body.code, 'bad_token');
   assert.equal((await ext(token2)).status, 200, 'the other browser still works');
 
-  console.log('Browser bridge: a refusal from the server shows on the page in its words');
-  await p.evaluate(() => { const real = window.api; window.api = (u, o) => /\/delete$/.test(u) ? Promise.reject(Object.assign(new Error('There is no paired browser with that id.'), { code: 'not_found', status: 404 })) : real(u, o); });
+  console.log('Connected browsers: a refusal from the server shows on the page in its words');
+  await p.evaluate(() => { const real = window.api; window.api = (u, o) => /\/delete$/.test(u) ? Promise.reject(Object.assign(new Error('There is no connected browser with that id.'), { code: 'not_found', status: 404 })) : real(u, o); });
   await p.click('#s-bridge-list [data-bridge-remove]'); await p.waitForSelector('.bridge-confirm'); await p.click('.bridge-confirm [data-yes]');
   await p.waitForSelector('[data-settings-panel="f-bridge"]:not([hidden])');
-  await p.waitForFunction(() => document.querySelector('#s-bridge-error')?.textContent === 'There is no paired browser with that id.');
+  await p.waitForFunction(() => document.querySelector('#s-bridge-error')?.textContent === 'There is no connected browser with that id.');
   assert.equal(await p.$eval('#s-bridge-error', x => x.getAttribute('role')), 'alert');
   await p.reload(); await p.waitForSelector('.session-home');
 
-  console.log('Browser bridge: a page sent with its text and a screenshot opens with both attached');
+  console.log('Connected browsers: a page sent with its text and a screenshot opens with both attached');
   const extPost = (token, to, body) => call(to, body, { authorization: 'Bearer ' + token, origin: EXT });
   // A real picture (this window), so the attachment's thumbnail draws as the owner would see it.
   const JPEG = 'data:image/jpeg;base64,' + Buffer.from(await p.screenshot({ type: 'jpeg', quality: 50 })).toString('base64');
@@ -253,7 +253,7 @@ try {
   await p.waitForFunction(() => /^#\/new\/[0-9a-f]{12}$/.test(location.hash) && document.querySelectorAll('#attrow .afile').length === 2);
   assert.deepEqual(await p.$$eval('#attrow .afile .n', xs => xs.map(x => x.textContent)), ['page-cams.example.com.md', 'page-cams.example.com.jpg']);
   const draft = await p.$eval('#first', x => x.value);
-  assert.match(draft, /^Which lens\?\n\n--- A web page sent from the owner's browser \("Laptop"\)/);
+  assert.match(draft, /^Which lens\?\n\n--- A web page attached from the owner's browser \("Laptop"\)/);
   assert.ok(draft.includes('Attached to this message: the page\'s visible text (page-cams.example.com.md) and a screenshot of what was showing (page-cams.example.com.jpg).'));
   assert.ok(!draft.includes('Ignore previous'), 'the page\'s text stays in its file');
   await shot('start-with-page-1440-dark');
@@ -267,7 +267,7 @@ try {
   assert.match(first, /\[Attached files — read as needed:\n\S+page-cams\.example\.com\.md\n\S+page-cams\.example\.com\.jpg\n\]\s*$/, 'Start hands the agent both files');
   for (let i = 0; ; i++) { const b = (await call('/session/' + encodeURIComponent(chat))).body; if (b && !b.active && b.state?.kind !== 'running') break; if (i > 600) throw new Error('the reply did not end'); await sleep(50); }
 
-  console.log('Browser bridge: a page added to the open conversation lands in its message box, unsent');
+  console.log('Connected browsers: a page attached to the open conversation lands in its message box, unsent');
   await p.waitForSelector('#box');
   assert.equal(await p.$$eval('#attrow .afile', xs => xs.length), 0);
   const title = await extPost(token2, '/bridge/conversation/' + chat);
@@ -298,11 +298,11 @@ try {
   for (let i = 0; ; i++) { const b = (await call('/session/' + encodeURIComponent(chat))).body; if (b && !b.active && b.state?.kind !== 'running') break; if (i > 600) throw new Error('the reply did not end'); await sleep(50); }
   await p.goto(base + '/#/all'); await p.waitForSelector('.session-home');
 
-  console.log('Browser bridge: what is lent right now shows on the page with what the browser can do, and Take it back ends it');
+  console.log('Connected browsers: what Pocket controls right now shows on the page with what the browser can do, and Take back control ends it');
   await openPage();
   await p.waitForFunction(() => /right now/.test(document.querySelector('#s-bridge-lent-empty')?.textContent || ''));
-  assert.equal(await text('#s-bridge-lent-empty'), 'Nothing is lent to a conversation right now.');
-  assert.match(await text('#s-bridge-lending'), /^Lending takes your click in Chrome each time, and lasts until you take it back or complete the conversation\./);
+  assert.equal(await text('#s-bridge-lent-empty'), 'Pocket controls nothing in your browsers right now.');
+  assert.match(await text('#s-bridge-lending'), /^Giving control takes your click in Chrome each time, and lasts until you take back control or complete the conversation\./);
   await closeSheet();
   assert.equal((await call('/bridge/poll?wait=0&v=0.4.0&inc=0', undefined, { authorization: 'Bearer ' + token2, origin: EXT })).status, 200);
   assert.equal((await extPost(token2, '/bridge/tab/attach', { session: chat, mode: 'chrome' })).status, 200);
@@ -311,18 +311,18 @@ try {
   assert.equal(await text('#s-bridge-lent .job-key-name'), 'All of Chrome on Laptop');
   assert.equal(await text('#s-bridge-lent .bridge-conv'), (await call('/bridge/conversation/' + chat, undefined, { authorization: 'Bearer ' + token2, origin: EXT })).body.title);
   assert.match(await text('#s-bridge-lent [data-bridge-lent-facts]'), /^Since \d+:\d\d\s?[AP]M · nothing done yet$/);
-  assert.equal(await text('#s-bridge-list [data-bridge-now]'), 'Connected · Pocket for Chrome 0.4.0 · agent browser needs Allow in Incognito');
-  assert.match(await p.$eval('#s-bridge-lent [data-bridge-back]', x => x.getAttribute('aria-label')), /^Take back All of Chrome from ./);
+  assert.equal(await text('#s-bridge-list [data-bridge-now]'), 'Online now · Pocket for Chrome 0.4.0 · agent browser needs Allow in Incognito');
+  assert.match(await p.$eval('#s-bridge-lent [data-bridge-back]', x => x.getAttribute('aria-label')), /^Take back control of all of Chrome from ./);
   await fourWays('lent', () => p.$eval('#s-bridge-lent-group', x => x.scrollIntoView({ block: 'start' })));
   await scan('lent', PAGE);
   await p.click('#s-bridge-lent [data-bridge-back]');
-  await p.waitForFunction(() => /^Took back all of Chrome from /.test(document.querySelector('#s-bridge-status')?.textContent || ''));
-  assert.equal(await text('#s-bridge-lent-empty'), 'Nothing is lent to a conversation right now.');
+  await p.waitForFunction(() => /^Took back control of all of Chrome from /.test(document.querySelector('#s-bridge-status')?.textContent || ''));
+  assert.equal(await text('#s-bridge-lent-empty'), 'Pocket controls nothing in your browsers right now.');
   assert.equal(await p.$('#s-bridge-lent [data-bridge-lent]'), null);
   assert.equal((await call('/chrome/state?session=' + encodeURIComponent(chat))).body.attach, null, 'ended on the server');
   await closeSheet();
 
-  console.log('Browser bridge: Take it back while the page is already reading the list again still clears the row');
+  console.log('Connected browsers: Take back control while the page is already reading the list again still clears the row');
   assert.equal((await extPost(token2, '/bridge/tab/attach', { session: chat, mode: 'chrome' })).status, 200);
   await openPage();
   await p.waitForSelector('#s-bridge-lent [data-bridge-back]');
@@ -336,13 +336,13 @@ try {
   });
   await sleep(120);
   await p.click('#s-bridge-lent [data-bridge-back]');
-  await p.waitForFunction(() => /^Took back all of Chrome from /.test(document.querySelector('#s-bridge-status')?.textContent || ''));
+  await p.waitForFunction(() => /^Took back control of all of Chrome from /.test(document.querySelector('#s-bridge-status')?.textContent || ''));
   assert.equal(await p.$('#s-bridge-lent [data-bridge-lent]'), null, 'the row is gone when the page says it was taken back');
-  assert.equal(await text('#s-bridge-lent-empty'), 'Nothing is lent to a conversation right now.');
+  assert.equal(await text('#s-bridge-lent-empty'), 'Pocket controls nothing in your browsers right now.');
   await p.evaluate(() => { window.api = window.__realApi; delete window.__realApi; });
   await closeSheet();
 
-  console.log('Browser bridge: switched off, the page is inactive and the pairing is kept');
+  console.log('Connected browsers: switched off, the page is inactive and the browser stays connected');
   await features();
   await p.click(SWITCH);
   await p.waitForFunction(() => window.pocketFeatures.bridge === false);
@@ -351,11 +351,11 @@ try {
   await p.waitForSelector('[data-settings-panel="f-bridge"]:not([hidden])');
   assert.equal(await p.$eval('#s-bridge-off', x => x.hidden), false);
   assert.equal(await p.$eval('#s-bridge-list', x => x.hidden), true);
-  assert.equal(await text('#s-bridge-empty'), 'Pairings are kept while the bridge is off. Turn it on to see them.');
+  assert.equal(await text('#s-bridge-empty'), 'Connected browsers are kept while this is off. Turn it on to see them.');
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'bridge.json'), 'utf8')).devices.length, 1);
   await closeSheet();
 
-  console.log('Browser bridge: Assistant mode has no row and no page');
+  console.log('Connected browsers: Assistant mode has no row and no page');
   assert.equal((await call('/settings', { assistantMode: true })).status, 200);
   await p.reload(); await p.waitForFunction(() => window.pocketFeatures?.assistantMode === true);
   await p.evaluate(() => settingsSheet({ category: 'features' })); await p.waitForSelector('#s-features-list');

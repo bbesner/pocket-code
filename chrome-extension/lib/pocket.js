@@ -47,10 +47,10 @@ export function readAnswer({ type, status, json }) {
   if (status === 413) return no('too_big', 'The page is too big for Pocket to take.');
   const code = json?.code;
   if (status === 401 && !json) return no('signin', 'Sign in to Pocket Code in this browser.');
-  if (status === 401) return no('unpaired', 'This browser is not paired with Pocket Code any more. Pair it again in Settings.');
-  if (code === 'bridge_off') return no('off', 'The browser bridge is switched off in Pocket Code (Settings → Features).');
+  if (status === 401) return no('unpaired', 'This browser was disconnected in Pocket Code. Connect it again in Settings → Features → Connected browsers.');
+  if (code === 'bridge_off') return no('off', 'Connected browsers is switched off in Pocket Code (Settings → Features).');
   if (code === 'no_conversation') return no('no_conversation', json.error || 'That conversation is no longer in Pocket.');
-  if (status === 404 && !json) return no('off', 'Pocket Code did not answer at that address, or its browser bridge is off (Settings → Features).');
+  if (status === 404 && !json) return no('off', 'Pocket Code did not answer at that address, or Connected browsers is off there (Settings → Features).');
   if (status === 429) return no('rate', json?.error || 'Too many requests. Wait a minute.');
   if (json?.error) return no('refused', String(json.error).slice(0, 300));
   return no('unreachable', `Pocket Code answered with an error (${status || 'no status'}).`);
@@ -59,8 +59,8 @@ export function readAnswer({ type, status, json }) {
 // The words for a problem, short enough for a badge's title and the popup's heading.
 export const PROBLEM = {
   signin: 'Sign in to Pocket',
-  unpaired: 'This browser is no longer paired',
-  off: 'The browser bridge is off in Pocket',
+  unpaired: 'This browser is no longer connected',
+  off: 'Connected browsers is off in Pocket',
   rate: 'Pocket is busy',
   refused: 'Pocket refused the request',
   access: 'Chrome is not allowed to reach Pocket',
@@ -242,11 +242,11 @@ export const sendToPocket = payload => postPage('/api/bridge/send', payload);
 
 // The page goes into the message box of conversation `session` in Pocket, as files; you press send there.
 export function attachToConversation(session, page) {
-  if (!SESSION_RE.test(String(session || ''))) return Promise.resolve({ ok: false, reason: 'refused', message: 'There is no conversation open in Pocket to add to.' });
+  if (!SESSION_RE.test(String(session || ''))) return Promise.resolve({ ok: false, reason: 'refused', message: 'Choose a conversation to attach to.' });
   return postPage('/api/bridge/attach', { session, page });
 }
 
-// The title of a conversation, to show under "Add to open conversation". A 404 means Pocket has no such conversation.
+// The title of a conversation, to show beside Attach and Give control. A 404 means Pocket has no such conversation.
 export async function conversationTitle(session) {
   const pocket = await getPocket();
   if (!pocket) return NOT_PAIRED;
@@ -291,5 +291,55 @@ export async function openConversation(base) {
   try { tabs = await pocketTabs(base); } catch { return null; }
   const open = tabs.map(t => ({ t, session: chatIdOf(t.url, base) })).filter(x => x.session)
     .sort((a, b) => (b.t.lastAccessed || 0) - (a.t.lastAccessed || 0))[0];
-  return open ? { tabId: open.t.id, windowId: open.t.windowId, session: open.session } : null;
+  return open ? { tabId: open.t.id, windowId: open.t.windowId, session: open.session, at: open.t.lastAccessed || 0 } : null;
+}
+
+// ---- the conversation Attach and Give control go to ----
+// The one used last: the conversation open in a Pocket tab of this Chrome, or the one chosen in the popup (or attached
+// to from the shortcut) since then, whichever is newer. The choice is kept for the browser session only.
+export const TARGET_KEY = 'pocketTarget'; // session: { session, title, at }
+export async function getTarget() {
+  const v = (await chrome.storage.session?.get(TARGET_KEY).catch(() => ({})))?.[TARGET_KEY];
+  return v && SESSION_RE.test(String(v.session || '')) ? v : null;
+}
+export const setTarget = ({ session, title }, now = Date.now()) =>
+  Promise.resolve(chrome.storage.session?.set({ [TARGET_KEY]: { session, title: String(title || '').slice(0, 120), at: now } })).catch(() => {});
+
+// Which of the two comes first: the open conversation, unless one was chosen after that Pocket tab was last used.
+export const targetOrder = (open, chosen) => (chosen && (!open || chosen.at > (open.at || 0)) ? [chosen, open] : [open, chosen]).filter(Boolean);
+
+// { session, title, tabId?, windowId? } (the tab, when a Pocket tab here shows it); null when there is none;
+// undefined when Pocket could not say (the status above names the trouble).
+export const targetConversation = async base => { const found = await findTarget(base); return found.problem ? undefined : found.target; };
+// The same, keeping the trouble: { target } (null when there is none) or { problem } (Pocket's answer, with its words).
+// target.noControl: why this conversation can't be given control of Chrome (its engine has no pocket-chrome), in Pocket's words.
+export async function findTarget(base) {
+  const [open, chosen] = await Promise.all([openConversation(base), getTarget()]);
+  for (const c of targetOrder(open, chosen)) {
+    const res = await conversationTitle(c.session);
+    if (res.ok) return { target: { session: c.session, title: String(res.data.title || 'Untitled conversation'), ...noControlOf(res.data), ...(open && open.session === c.session ? { tabId: open.tabId, windowId: open.windowId } : {}) } };
+    if (res.reason !== 'no_conversation') return { problem: res };
+  }
+  return { target: null };
+}
+export const noControlOf = c => (typeof c?.noControl === 'string' && c.noControl.trim() ? { noControl: c.noControl.trim().slice(0, 200) } : {});
+
+// Pocket Code lists its conversations for the popup since 1.141.0. An older one still takes Attach and Give control for
+// the conversation open in a Pocket tab.
+export const LIST_SINCE = '1.141.0';
+// Is `version` (Pocket's, from its status) older than `min`? One that cannot be read is not called old.
+export function olderThan(version, min) {
+  const parts = v => (/^\d+\.\d+\.\d+(?:$|[^\d.])/.test(String(v ?? '')) ? String(v).split('.').slice(0, 3).map(n => parseInt(n, 10)) : null);
+  const a = parts(version), b = parts(min);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+
+// The newest few conversations in Pocket, for the popup's list: data.conversations = [{ session, title, running }].
+export async function recentConversations() {
+  const pocket = await getPocket();
+  if (!pocket) return NOT_PAIRED;
+  if (!(await hasAccess(pocket))) return NO_ACCESS;
+  return call(pocket, '/api/bridge/conversations');
 }

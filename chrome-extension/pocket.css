@@ -92,15 +92,19 @@ a.row:hover, button.row:hover { background: var(--surface); }
 .problem .acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 6px 18px; }
 .checking { padding: 10px 8px; color: var(--dim); font-size: 13px; }
 
-/* Send this page */
+/* Attach this page */
 .page-line { display: flex; flex-direction: column; margin-top: 2px; min-width: 0; }
 .page-line .t { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-line .h { font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Pocket's own checkbox: the system control in the accent colour (public/app.css .specialist-checkbox). */
 .check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 6px; font-size: 13px; color: var(--dim); cursor: pointer; }
 .check input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--clay); cursor: pointer; }
-.attach { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 6px; min-width: 0; }
-.attach-title { max-width: 100%; font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; min-width: 0; }
+/* The quieter way out of a block: a line of text that is a button. */
+.linkish { display: inline-flex; align-items: center; min-height: 28px; margin-top: 6px; padding: 0; color: var(--clay); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.linkish:hover { color: var(--accent-hover); }
+.linkish:disabled { cursor: default; color: var(--faint); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #attach-none { margin-top: 6px; }
 .send-form { display: grid; gap: 10px; margin-top: 12px; }
 .acts-row { display: flex; align-items: center; gap: 10px; }
@@ -110,21 +114,25 @@ a.row:hover, button.row:hover { background: var(--surface); }
 :is(#send-state, #note-state):empty { display: none; }
 #send-state { margin-top: 8px; }
 
-/* Lending Chrome (0.3.0 a tab, 0.4.0 all of Chrome and the agent browser): in use, asking, what can be lent */
-:is(#live, #ask, #lend) .page-line { margin-top: 4px; }
-:is(#live, #ask, #lend) .help { margin-top: 6px; }
-:is(#live, #ask, #lend) :is(h2, .help, .line-state) { overflow-wrap: anywhere; }
-:is(#live, #ask, #lend) b { color: var(--text); font-weight: 600; }
-:is(#live, #ask, #lend) .acts-row { margin-top: 12px; flex-wrap: wrap; }
-:is(#live, #ask, #lend) > .line-state { margin-top: 8px; }
+/* Control of Chrome (0.3.0 a tab, 0.4.0 all of Chrome and the agent browser): under control, asking, what can be given */
+:is(#live, #ask, #for, #lend) .page-line { margin-top: 4px; }
+:is(#live, #ask, #for, #lend) .help { margin-top: 6px; }
+:is(#live, #ask, #for, #lend) :is(h2, .help, .line-state) { overflow-wrap: anywhere; }
+:is(#live, #ask, #for, #lend) b { color: var(--text); font-weight: 600; }
+:is(#live, #ask, #for, #lend) .acts-row { margin-top: 12px; flex-wrap: wrap; }
+:is(#live, #ask, #for, #lend) > .line-state { margin-top: 8px; }
+/* The conversation: one line with its Change, close to the block it heads. */
+#for:has(> .block-head:only-child) { padding-block: 6px; }
 .mark.on { border-color: var(--clay); background: var(--clay); }
 
-/* In use: the one tinted block, so it is seen first. Its text is tinted from the same hue, never grey. */
+/* Under control: the one tinted block, so it is seen first. Its text is tinted from the same hue, never grey. */
 .live { background: var(--clay-deep); --dim: color-mix(in srgb, var(--text) 72%, var(--clay-deep)); --line: color-mix(in srgb, var(--text) 22%, var(--clay-deep)); }
 .live-item + .live-item { margin-top: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
 .live-item + .acts-row { padding-top: 12px; border-top: 1px solid var(--line); }
-.live h2 { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); font-size: 14px; }
-.live h2 .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live h2 { display: flex; align-items: flex-start; gap: 8px; min-width: 0; color: var(--text); font-size: 14px; line-height: 1.3; }
+/* The heading says what is under control, so it wraps beside the button and is never cut short. */
+.live h2 .mark { margin-top: 5px; }
+.live h2 .label { min-width: 0; overflow-wrap: anywhere; }
 .live .block-head .chip { flex: none; }
 .live :is(.who-line, .facts, .log, .help, .acts-row) { margin-left: 16px; }
 .who-line { display: flex; min-width: 0; font-size: 13.5px; }
@@ -142,15 +150,22 @@ a.row:hover, button.row:hover { background: var(--surface); }
 /* Asking: the conversation's name carries the line */
 .block h2.say { min-height: 28px; padding-top: 4px; color: var(--dim); font-size: 14px; font-weight: 400; text-wrap: balance; }
 
-/* What can be lent: one row each, what it is on the left and the click on the right */
-.lend-h { min-height: 28px; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The conversation it is for, and what it can be given control of: one row each, what it is on the left and the click
+   on the right */
+.lend-h { flex: 1; min-width: 0; min-height: 28px; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Choosing the conversation: Pocket's newest few, one row each. The rows reach the block's edge so their text lines up
+   with the heading. */
+.pick { list-style: none; margin: 0 -8px; padding: 0; }
+.pick .row { min-height: 34px; padding-block: 5px; font-size: 14px; }
+.pick .row[aria-current] .label { font-weight: 600; }
+.pick .tag { flex: none; font-size: 12.5px; color: var(--dim); }
 .lend-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .lend-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lend-what .t { font-size: 14px; color: var(--text); }
 .lend-what .d { font-size: 12.5px; color: var(--dim); text-wrap: pretty; overflow-wrap: anywhere; }
 .lend-row .chip { flex: none; min-width: 68px; }
 
-/* Quick note */
+/* Add a task */
 .note-form { display: grid; gap: 10px; margin-top: 6px; }
 
 

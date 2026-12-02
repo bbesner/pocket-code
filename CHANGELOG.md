@@ -3,6 +3,20 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.141.0] — 2026-12-02 · build 259
+
+- **One set of words for Pocket for Chrome, in Chrome and in Pocket.** **Attach** is a one-time copy of a page, put into a conversation's message box, unsent. **Give control** lets a conversation work in a tab, in all of Chrome or in an agent browser, and **Take back control** ends it. **Blocked sites** and **View-only sites** are the block list and the look-only list. **Connected browsers** is the page in Settings that was Browser bridge, and a browser is connected, where it used to be paired. **Add a task** is the popup's quick note. How each of them works is unchanged; the buttons, the messages, `pocket-chrome`, its skill and the manual all use these words now, and a test fails if an old one comes back.
+- **Choose the conversation in the popup.** The popup names the conversation at the top (**For …**). **Change** lists your newest six conversations by title; choosing one sends nothing, and Attach and Give control then go to it. They used to need that conversation open in a Pocket tab. The conversation used is the one you looked at or chose last, and the choice is kept until Chrome closes.
+- **Attach screenshot.** Alt+Shift+S, or right-click → **Pocket** → **Attach screenshot**, puts a picture of what you can see of the page into the message box of the conversation you used last, unsent, and Chrome stays where it is; the Pocket button says where it went. With no conversation to attach to, it opens as a start card. **Screenshot only** in the popup does the same. The picture goes with the page's title and address and none of its text.
+- **Blocked sites are blocked for attaching too.** A page on one of your blocked sites, and Pocket's own site, is refused by Attach, by Attach screenshot and by the right-click items, the same as it already was for control. A link you right-click on such a page still goes, by its address alone.
+- **The popup, tidied.** What Pocket controls is named in full beside **Take back control** and wraps where it used to be cut short. With no conversation, the popup shows the list to choose from in place of rows that could do nothing. The device rows in Settings read **Last page or note**.
+- **An OpenRouter or Antigravity conversation is never given control of Chrome.** Its agent has no `pocket-chrome`, so control given to it could not be used and left Chrome open to nothing. The popup now says so in place of the Give control rows, and Pocket refuses it from the globe button too. A page can still be attached to it.
+- **A page that changed is not sent under the first page's name.** If the tab goes to another page while the popup is open, Attach, Screenshot only, New conversation and Task say the page changed and send nothing.
+- The **Open it** link and the conversation link in the popup now open a Codex conversation (they pointed at an address Pocket could not read).
+- In **Settings → Features → Connected browsers**, each browser now reads **Online now** or **Not online right now**, so *connected* means one thing: the browser holds a token for this Pocket.
+- On a Pocket Code older than 1.141 the popup says it can't list conversations there and to open one in Pocket; Attach and Give control still go to the conversation open in a Pocket tab.
+- **Pocket for Chrome 0.5.0** carries this; reload it from `chrome-extension/`. Chrome sets Alt+Shift+S if nothing else uses it; the **Shortcut to attach a screenshot** row in Options shows the keys in force.
+
 ## [1.140.1] — 2026-12-02 · build 258
 
 - **The shortcut that takes everything back is now Alt+Shift+K.** 1.140.0 named Alt+Shift+P. Chrome on Windows and Linux keeps that key for itself (it starts a new tab group) and never hands such a key to an extension, so the shortcut was never set and pressing it opened a tab while Chrome stayed lent. Found on the owner's Chrome in the first live test.

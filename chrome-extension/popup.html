@@ -19,37 +19,40 @@
   <p class="checking">Checking Pocket…</p>
 </section>
 
-<section class="block live" id="live" aria-label="What Pocket is using" hidden></section>
+<section class="block live" id="live" aria-label="Under Pocket's control" hidden></section>
 
 <section class="block" id="ask" aria-label="A conversation is asking" aria-live="polite" hidden></section>
 
-<section class="block" id="lend" aria-label="Lend Chrome to a conversation" hidden></section>
+<section class="block" id="for" aria-label="The conversation Attach and Give control go to" hidden></section>
 
 <section class="block" id="send" aria-labelledby="send-h" hidden>
-  <div class="block-head">
-    <h2 id="send-h">Send this page</h2>
-    <button class="chip" id="send-toggle" type="button" aria-expanded="false" aria-controls="send-form">Send</button>
-  </div>
+  <h2 id="send-h">Attach this page</h2>
   <p class="page-line" id="page-line"><span class="t" id="page-title"></span><span class="h" id="page-host"></span></p>
   <label class="check" id="include-row"><input type="checkbox" id="include" checked>Include the page's text and a screenshot</label>
   <div class="attach" id="attach" hidden>
-    <button class="chip" id="attach-add" type="button" aria-describedby="attach-title">Add to open conversation</button>
-    <span class="attach-title" id="attach-title"></span>
+    <div class="acts-row">
+      <button class="primary" id="attach-add" type="button" aria-describedby="attach-title">Attach</button>
+      <button class="chip" id="attach-shot" type="button" aria-describedby="attach-title">Screenshot only</button>
+    </div>
+    <span class="sr" id="attach-title"></span>
   </div>
-  <p class="help" id="attach-none" hidden>Open a conversation in Pocket to add this page to it.</p>
+  <p class="help" id="attach-none" hidden>Choose a conversation above to attach this page to it.</p>
+  <button class="linkish" id="send-toggle" type="button" aria-expanded="false" aria-controls="send-form">Or start a new conversation or task with it</button>
   <form class="send-form" id="send-form" hidden>
     <textarea id="send-note" rows="2" maxlength="2000" placeholder="Note (optional)" aria-label="Note for Pocket"></textarea>
     <div class="acts-row">
-      <button class="primary" type="submit" value="start">Conversation</button>
+      <button class="primary" type="submit" value="start">New conversation</button>
       <button class="chip" type="submit" value="task">Task</button>
     </div>
-    <p class="help">Conversation opens a start card in Pocket. Nothing runs until you tap Start. To send selected text, right-click it and choose Send to Pocket.</p>
+    <p class="help">New conversation opens a start card in Pocket. Nothing runs until you tap Start. To use selected text, right-click it and choose Pocket.</p>
   </form>
   <p class="line-state" id="send-state" role="status"></p>
 </section>
 
+<section class="block" id="lend" aria-label="Give a conversation control of Chrome" hidden></section>
+
 <section class="block" id="note" aria-labelledby="note-h" hidden>
-  <h2 id="note-h"><label for="note-text">Quick note</label></h2>
+  <h2 id="note-h"><label for="note-text">Add a task</label></h2>
   <form class="note-form" id="note-form">
     <textarea id="note-text" rows="3" maxlength="2000" placeholder="The first line becomes the task"></textarea>
     <div class="acts-row"><button class="chip" type="submit" id="note-add">Add task</button></div>
