@@ -74,8 +74,8 @@ const ChromeTabs = (() => {
     let v = readDraft(box);
     if (!v && make) {
       v = 'draft-' + [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
-      kept.set(box, v);
-      try { localStorage.setItem(DRAFT_STORE + box, v); } catch { }
+      // kept only when the browser would not store it: a key another window removed (it sent the box) must not live on here
+      try { localStorage.setItem(DRAFT_STORE + box, v); } catch { kept.set(box, v); }
     }
     return v;
   }
@@ -99,6 +99,8 @@ const ChromeTabs = (() => {
         const k = localStorage.key(i);
         if (!k || !k.startsWith(DRAFT_STORE) || localStorage.getItem(k) !== key) continue;
         const box = k.slice(DRAFT_STORE.length);
+        // A split pane's box has no address of its own: say where it is instead of showing another box as if it were that one.
+        if (box.startsWith('new-pane-')) { toast('That new conversation is in a split pane of your Pocket window.'); return '#/new'; }
         return box.startsWith('new-s-') ? '#/new/' + box.slice(6) : '#/new';
       }
     } catch { }
@@ -133,8 +135,11 @@ const ChromeTabs = (() => {
     const id = sid(); if (!id) return Promise.resolve();
     if (busy) return busy;
     if (window.pocketFeatures && window.pocketFeatures.bridge === false) { take(id, OFF); return Promise.resolve(); }
-    const known = ses(false); // a New box nothing was asked for yet: only which browsers are online
-    busy = api('/chrome/state' + (known ? '?session=' + encodeURIComponent(known) : ''), { cache: 'no-store' }).then(a => take(id, a), e => {
+    const known = ses(false), box = draftBox(); // a New box nothing was asked for yet: only which browsers are online
+    busy = api('/chrome/state' + (known ? '?session=' + encodeURIComponent(known) : ''), { cache: 'no-store' }).then(a => {
+      if (a && a.became && box && readDraft(box) === known) forget(box); // sent from another window: this box starts over with its own key
+      take(id, a);
+    }, e => {
       if (e.message === 'login') return;
       if (e.code === 'bridge_off') { take(id, OFF); return; }
       failed = true;
@@ -413,7 +418,7 @@ const ChromeTabs = (() => {
   }
 
   /* ---------- asking, and Finish on <browser> ---------- */
-  async function ask(kind, dev, tab) {
+  async function ask(kind, dev, tab, again) {
     const id = sid(); if (!id) return;
     const buttons = [...sheetEl.querySelectorAll('button[data-act=copy], button[data-act=use], button[data-wide], #tab-ask-list')];
     buttons.forEach(b => { b.disabled = true; b.dataset.busy = '1'; });
@@ -431,6 +436,8 @@ const ChromeTabs = (() => {
     } catch (e) {
       if (e.message === 'login') return;
       restore();
+      // The key was sent from another window: this box is a new one. Forget the key and ask once more with its own.
+      if (e.code === 'draft_used' && !again && draftBox() && sid() === id) { forget(draftBox()); return ask(kind, dev, tab, true); }
       if (e.status === 503 || e.code === 'unreachable') toast(`Pocket for Chrome on ${dev.name} isn’t answering. Check that the browser is open.`);
       else toast(e.message || 'Could not ask Chrome');
       syncSheet();

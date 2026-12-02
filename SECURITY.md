@@ -528,7 +528,10 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   - *The first message binds it.* `POST /api/new` (the owner's sign-in only; the CLI and device tokens are refused)
     carries the key as `chromeDraft`. Pocket moves the control and any request still open to the new conversation's
     id, tells the extension (`bound`), and audits `tab_started`. A key binds once, to one conversation, and afterwards
-    only resolves to it. The engine is checked again at that moment against the conversation as it was really
+    only resolves to it for a connected browser that still holds it. Pocket's page can't ask with a sent key
+    (`/api/chrome/ask` answers 409 `draft_used`), so a second Pocket window still showing that box gives the
+    conversation nothing; the page forgets the key and asks with a new one. A minute after the send, a key whose
+    conversation is not in Pocket's list (deleted, say) resolves to nothing. The engine is checked again at that moment against the conversation as it was really
     started: for one that can't control Chrome, the control is released (reason `engine`), an open request is
     cancelled, and the answer says so.
   - *It ends by itself.* Control that waits is released after one hour without a first message (reason `unstarted`),

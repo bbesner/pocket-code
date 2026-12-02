@@ -215,11 +215,15 @@ try {
   assert.equal(await keyOf(), null);
 
   console.log('Starting the box over (the plus) hands back what waited and forgets the key');
+  // This window still holds the key that was sent (as when another window sent the box): it must ask with a key of its
+  // own, never for the conversation the old key became.
+  await p.evaluate(k => localStorage.setItem('pc-chrome-draft-new', k), K);
   await p.click('#c-tab'); await p.waitForSelector('#tab-wide [data-wide="agent"]');
   await p.click('#tab-wide [data-wide="agent"]');
   const agentAsk = await nextAsk(3);
   const K2 = await keyOf();
-  assert.notEqual(K2, K); assert.deepEqual([agentAsk.kind, agentAsk.session, agentAsk.held], ['agent', K2, true]);
+  assert.match(K2, /^draft-[0-9a-f]{24}$/); assert.notEqual(K2, K); assert.deepEqual([agentAsk.kind, agentAsk.session, agentAsk.held], ['agent', K2, true]);
+  assert.notEqual((await stateOf(id)).request?.kind, 'agent', 'the conversation the old key became was asked nothing');
   assert.equal((await ext('/bridge/request/' + agentAsk.id + '/allow', { tabId: 40 })).status, 200);
   await p.waitForFunction(() => /^Starts when you send · agent browser on Office desktop/.test(document.querySelector('#attrow .tab-held')?.innerText.replace(/\s+/g, ' ').trim() || ''));
   await sheetGone();
@@ -232,6 +236,12 @@ try {
   for (let i = 0; !heard.some(m => m.type === 'release' && m.attachId === agentId); i++) { if (i > 200) throw new Error('the extension was never told to close the agent browser'); await sleep(50); }
   assert.equal((await ext('/bridge/conversation/' + K2)).status, 404, 'the key stands for nothing now');
   assert.equal((await stateOf(id)).attach.id, heldId, 'the started conversation keeps all of Chrome');
+
+  console.log('A link to a split pane\'s box says where it is');
+  const PK = 'draft-' + 'c'.repeat(24);
+  await p.evaluate(k => localStorage.setItem('pc-chrome-draft-new-pane-0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f', k), PK);
+  await p.goto(base + '/#/chat/' + PK);
+  await p.waitForFunction(() => location.hash === '#/new' && /split pane/.test(document.querySelector('#toast')?.innerText || ''));
 
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true, chromeNewChatLive: true, seconds: Math.round((Date.now() - t0) / 1000), screenshots: shots }));

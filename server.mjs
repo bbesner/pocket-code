@@ -4793,10 +4793,11 @@ app.post('/api/new', requireAuth, ownerSendGate, validateApprovalMode, validateT
     if (!CODEX_ON) return res.status(400).json({ error: 'codex not available on this box' });
     try { // Codex mints the thread id, so the client learns it from the response
       const turn = await startCodexFromApi({ threadId: null, cwd, text, body: req.body, projectMode: ps.project ? { project: { id: ps.project }, start: ps.start } : null });
+      const chrome = bindChromeDraft(req, codex.CX + turn.threadId, text); // first: the turn is already running, and its first command may be pocket-chrome
       if (!req.body?.project) try { promptStore.recordRecent({ text, cwd, provider: 'codex' }); } catch (e) { log(`recent prompt not saved: ${e.message}`); }
       linkProjectStart(ps, codex.CX + turn.threadId);
       linkStartLink(req.body?.start, codex.CX + turn.threadId);
-      return res.status(202).json({ id: codex.CX + turn.threadId, ...linkNote, ...bindChromeDraft(req, codex.CX + turn.threadId, text) });
+      return res.status(202).json({ id: codex.CX + turn.threadId, ...linkNote, ...chrome });
     } catch (e) { return res.status(500).json({ error: String(e.message) }); }
   }
   if (['acp', 'antigravity'].includes(req.body?.provider)) { // the ACP engine's two runtimes: OpenRouter (OpenCode) and Antigravity
@@ -9480,11 +9481,13 @@ async function bridgeConversation(id) {
   }
   const row = (await listAllSessions(200)).find(s => s.id === id);
   if (row) return { session: row.id, title: String(row.title || 'Untitled').slice(0, 120), ...bridgeNoControl(row.id) };
-  // started a moment ago: the list may not have it yet
-  return started ? { session: id, title: started.title || 'New conversation', ...bridgeNoControl(id) } : null;
+  // started a moment ago: the list may not have it yet. Only for that moment: a conversation the list has dropped since
+  // (deleted, or too old) is gone under the key too, as it is under its own id.
+  return started && Date.now() - started.at < BOUND_FRESH_MS ? { session: id, title: started.title || 'New conversation', ...bridgeNoControl(id) } : null;
 }
 // 1.142: an OpenRouter or Antigravity conversation has no pocket-chrome, so it is never given control of Chrome (a page
 // can still be attached to it). The popup is told with the conversation; the routes that start control refuse.
+const BOUND_FRESH_MS = 60_000;
 const noControlFor = id => noControl(id, engineForSessionId, e => ENGINES[e]?.label);
 const bridgeNoControl = id => { const why = noControlFor(id); return why ? { noControl: why } : {}; };
 const refuseNoControl = (res, id) => { const why = noControlFor(id); return why ? res.status(409).json({ error: `${why} You can still attach a page to it.`, code: 'engine_unsupported' }) : null; };
@@ -9590,7 +9593,12 @@ function endChromeFor(session, reason) {
 function bindChromeDraft(req, id, text) {
   try {
     const key = req.body?.chromeDraft;
-    if (!isDraft(key) || req.boardActor === 'cli' || !bridgeOn() || !tabHub.draft(key)) return {};
+    if (!isDraft(key) || req.boardActor === 'cli' || !bridgeOn()) return {};
+    // A page attached for the box follows the conversation, even when the key itself was forgotten meanwhile (the fifty-key
+    // limit, a day idle): the page is the owner's, and nothing else would ever hand it over.
+    const slot = bridgeIncoming.get(key);
+    if (slot && !tabHub.draft(key)?.session) { bridgeIncoming.delete(key); bridgeIncoming.set(id, { ...slot, files: [...(bridgeIncoming.get(id)?.files || []), ...slot.files] }); }
+    if (!tabHub.draft(key)) return {};
     const late = tabHub.sweepHeld();
     endTabs(late, 'unstarted');
     const why = noControlFor(id), held = tabHub.attachFor(key);
@@ -9602,8 +9610,6 @@ function bindChromeDraft(req, id, text) {
     const bound = tabHub.bindDraft(key, id, String(text || '').split('\n')[0].slice(0, 60));
     if (!bound) return {};
     endTabs(bound.ended, 'replaced');
-    const slot = bridgeIncoming.get(key);
-    if (slot) { bridgeIncoming.delete(key); bridgeIncoming.set(id, slot); }
     const a = bound.attach;
     if (a) {
       tabAudit('tab_started', { deviceId: a.device, session: id, ...(a.mode !== 'tab' ? { mode: a.mode } : { site: a.site }) });
@@ -9793,7 +9799,10 @@ app.post('/api/chrome/ask', requireAuth, ownerControl, tabOwner, bridgeGate, asy
   if (!tabHub.allow('ask', TABS.askMax, TABS.askWindowMs)) return res.status(429).json({ error: 'Too many tab requests. Wait a few minutes.', code: 'rate_limited' });
   let c;
   // 1.143: asked from the New conversation box. Pocket's page made the key; what Chrome gives is held until the first message.
-  if (isDraft(session) && !tabHub.draft(session)?.session) { try { tabHub.noteDraft(session); } catch (e) { return tabFail(res, e); } }
+  // A key that was sent is no box's any more: a window still showing that box (another window sent it) must not give
+  // the conversation it became control of Chrome. The page forgets the key and asks again with its own.
+  if (isDraft(session) && tabHub.draft(session)?.session) return res.status(409).json({ error: 'That new conversation was already sent from another window. Try again here.', code: 'draft_used' });
+  if (isDraft(session)) { try { tabHub.noteDraft(session); } catch (e) { return tabFail(res, e); } }
   try { c = await bridgeConversation(session); } catch (e) { log(`chrome ask: ${e.message}`); return res.status(503).json({ error: 'Pocket\'s conversations are unavailable. Please retry.' }); }
   if (!c) return res.status(404).json({ error: 'That conversation is no longer in Pocket.', code: 'no_conversation' });
   if (b.kind !== 'copy' && b.kind !== 'list') {

@@ -879,10 +879,13 @@ test('routes 1.143: control given in the New box waits under the box\'s key; not
   assert.equal(r.status, 202, r.text); assert.equal(r.body.chrome, undefined);
   assert.equal((await stateOf(s, r.body.id)).attach, null);
   assert.equal((await stateOf(s, id)).attach.id, attachId);
-  // Nor is it a key to ask with again: an ask naming it is the conversation's own.
-  r = await s.owner('/chrome/ask', { session: K, device: device.id, kind: 'list' });
-  assert.equal(r.status, 200, r.text); assert.equal(r.body.request.held, undefined);
-  assert.equal((await stateOf(s, id)).request.id, r.body.request.id);
+  // Nor is it a key to ask with again: a window still showing that box (another one sent it) gives the conversation nothing.
+  for (const kind of ['list', 'chrome', 'use']) {
+    r = await s.owner('/chrome/ask', { session: K, device: device.id, kind, tabId: 6, site: 'books.example.com', title: 'Books' });
+    assert.deepEqual([r.status, r.body.code], [409, 'draft_used'], kind);
+  }
+  assert.equal((await stateOf(s, id)).request.id, reqId, 'the conversation was asked nothing more');
+  assert.equal((await stateOf(s, id)).attach.id, attachId);
 
   const events = s.audit();
   const of = e => events.filter(a => a.event === e);
@@ -890,6 +893,28 @@ test('routes 1.143: control given in the New box waits under the box\'s key; not
   assert.ok(of('tab_attached').some(a => a.held === true && a.session === K));
   assert.deepEqual(of('tab_started').map(a => [a.session, a.site, a.deviceId]), [[id, 'cams.example.com', device.id]]);
   assert.ok(events.every(a => !JSON.stringify(a).includes('XNV-8082R') && !JSON.stringify(a).includes('Check the lens')), 'the audit holds no title and none of the message');
+});
+
+test('routes 1.143: a page attached for a New box reaches its conversation even when the box\'s key was forgotten first (the fifty-key limit)', { timeout: 120_000 }, async t => {
+  const { s, token, device, b } = await ready(t, { v: '0.5.1' });
+  await b.poll(0);
+  const K = draftOf('b');
+  let r = await s.owner('/chrome/ask', { session: K, device: device.id, kind: 'copy', tabId: 5, site: 'cams.example.com', title: 'Cams' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal((await s.ext(token, `/bridge/request/${r.body.request.id}/allow`, { tabId: 5, site: 'cams.example.com' })).status, 200);
+  assert.equal((await s.ext(token, '/bridge/attach', { session: K, page: PAGE })).status, 201);
+  // Fifty other boxes ask, and their asks stay open, so none of them is idle: K, with only a page waiting, is the one forgotten.
+  for (let i = 0; i < 50; i++) {
+    r = await s.owner('/chrome/ask', { session: 'draft-' + String(i).padStart(24, '0'), device: device.id, kind: 'list' });
+    assert.equal(r.status, 200, i + ' ' + r.text);
+  }
+  assert.equal((await s.ext(token, '/bridge/conversation/' + K)).status, 404, 'the key is forgotten');
+  assert.ok((await s.owner('/sessions')).body.bridgeIn.includes(K), 'the page still waits');
+  r = await s.owner('/new', { provider: 'claude', cwd: repo, text: 'With the page __HANG__', approvalMode: 'full', chromeDraft: K });
+  assert.equal(r.status, 202, r.text); assert.equal(r.body.chrome, undefined);
+  const list = (await s.owner('/sessions')).body.bridgeIn;
+  assert.ok(list.includes(r.body.id) && !list.includes(K), JSON.stringify(list));
+  assert.ok((await s.owner('/bridge/incoming', { session: r.body.id })).body.files.length >= 1, 'the page is the conversation\'s');
 });
 
 test('routes 1.143: every way held control ends before a message: Take back control, starting the box over, Pause all, the hour, an engine with no pocket-chrome', { timeout: 120_000 }, async t => {

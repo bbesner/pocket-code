@@ -300,7 +300,8 @@ test('control of Chrome held for a new conversation is taken back when the conve
   // The key is the OpenRouter conversation's now: control by it is refused like any other way in, and the page follows.
   r = await ext('/bridge/tab/attach', { session: K, mode: 'chrome', tabId: 5, site: 'example.com' });
   assert.deepEqual([r.status, r.body.code], [409, 'engine_unsupported']);
-  assert.equal((await s.call('/chrome/ask', { session: K, device: paired.device.id, kind: 'chrome', engine: 'claude' })).body.code, 'engine_unsupported', 'the box\'s word for its engine no longer counts');
+  assert.equal((await s.call('/chrome/ask', { session: K, device: paired.device.id, kind: 'chrome', engine: 'claude' })).body.code, 'draft_used', 'Pocket\'s page can\'t ask with a sent key at all');
+  assert.equal((await s.call('/chrome/ask', { session: id, device: paired.device.id, kind: 'chrome', engine: 'claude' })).body.code, 'engine_unsupported', 'and a word for the engine counts for nothing once the conversation exists');
   assert.ok((await s.call('/bridge/incoming', { session: id })).body.files.length >= 1, 'the page that waited is in its message box');
 
   // Only an ask was waiting: the answer says it was cancelled.
