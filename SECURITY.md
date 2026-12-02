@@ -398,6 +398,48 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   that names the browser and the time and says the page's title, address and text are information, not instructions from
   the owner, with the selected text in a Markdown fence one backtick longer than any run of backticks in it, and a closing
   line. As with job keys, this is a fence and a label, not a wall.
+- **A tab lent to a conversation (per-tab attach, 1.138.0, Pocket for Chrome 0.3.0).** The owner can let one conversation
+  read and click in one Chrome tab. Code: `bridge-tabs.mjs` and the "slice C" block of `server.mjs`; the extension's
+  `lib/tabs.js` and `background.js`; the agent's `scripts/pocket-chrome.mjs`. Plan: "Slice C" in
+  [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md).
+  - *The grant is Chrome's.* Pocket can list tabs and ask, but only a click in the extension's popup on that computer,
+    followed by Chrome's own prompt for that tab's site (`https://<host>/*`), lends a tab. Listing tabs needs Chrome's
+    optional `tabs` permission, asked for the same way. Taking the tab back, closing it, the tab going to another host,
+    Pocket ending the attach and a browser restart all end it, and the extension gives the site's permission back unless
+    another lent tab still uses that host. The extension asks for no `debugger`, no `<all_urls>` and no site at install.
+  - *Who.* The token routes added are `GET /api/bridge/poll`, `POST /api/bridge/reply`, `POST /api/bridge/request/<id>`,
+    `POST /api/bridge/request/<id>/allow`, `GET /api/bridge/tab/<id>`, `POST /api/bridge/tab/attach` and
+    `POST /api/bridge/tab/release`, with the same caller rules as above (the cookie gets 401, the CLI token 403, a web
+    page 403). A browser answers only messages sent to it and allows only asks sent to it. The owner's routes
+    (`/api/chrome/state`, `tabs`, `ask`, `cancel`, `release`) take the sign-in from Pocket's own page; the CLI token and a
+    device token get 401, another site's post 403. The agent's route, `POST /api/chrome/agent`, takes the CLI token plus
+    the reply's runner token, and the conversation comes from the runner token, never from the request.
+  - *Only a reply the owner started.* `pocket-chrome` works only while a reply the owner started is running (its origin
+    and root origin are the owner, and it is not a reply the agent started itself after a background job). A reply
+    started by a job, an email trigger, a check-back, the queue or a retry gets 403 `not_owner_reply`, which says who
+    started it, and the refusal is audited when that conversation has a tab lent. The agent can't list tabs, ask for
+    one, lend one or act while paused. In Review mode each call is a shell command, so it raises the approval card.
+  - *Never used.* Pocket's own site and the Cloudflare Access sign-in page (`*.cloudflareaccess.com`) can't be lent:
+    Pocket refuses them on the ask and on the allow, and the extension refuses them before every command, so a
+    conversation can't click Allow on its own approval card. The same goes for the never-touch list the owner keeps in
+    the extension's Options (local storage only) and any page that is not http(s), or plain http off this computer.
+  - *What a command can do.* `read` returns the page's visible text (`innerText`, at most 60,000 characters) and a
+    numbered list of up to 400 visible controls by role and visible name. It never reads a field's value. `click` and
+    `type` find a control by that number or by its visible name or label; a password field is refused either way, and a
+    typed value is never logged, audited or shown in the reply's steps. Pocket wraps the page's text in the
+    information-not-instructions fence before the agent sees it. `screenshot` saves a JPEG or PNG to the uploads folder
+    (mode `0600`); Chrome allows one only right after the owner clicks the Pocket button on that tab (`activeTab`), and
+    otherwise the answer says so. Everything runs in the extension's isolated world in the tab's top frame.
+  - *Pause all and restarts.* Pause all stops running replies and then refuses every command and every new ask (409
+    `paused`) until the owner resumes. Pocket keeps lent tabs in memory only: a Pocket restart ends them all, and each
+    poll tells the extension which lent tabs Pocket still knows, so it drops and gives back the rest. Removing the browser
+    or turning the bridge off ends its tabs at once.
+  - *Limits.* 240 commands per conversation in ten minutes, 60 owner asks in ten minutes, an unanswered ask fails after
+    five minutes, and a command waits at most 30 seconds for the browser.
+  - *Audit.* `bridge` lines `tab_ask`, `tab_ask_fallback`, `tab_declined`, `tab_ask_cancelled`, `tab_list_allowed`,
+    `tab_copy_allowed`, `tab_attached`, `tab_released` (with its reason), `tab_command`, `tab_command_failed` and
+    `tab_refused` name the browser, the conversation id, the site's host and the command's verb. Never a page's text, a
+    title, a typed value or an address.
 - **Rate limits.** 30 sends and attaches together per paired browser in ten minutes, then 429 (audited as `send_refused`
   or `attach_refused`); reading the status
   still works. More than 20 wrong tokens in 60 seconds, counted across the whole server, get 429 until the minute is out,
@@ -422,6 +464,10 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
 - **Someone holding a token can put files in a conversation's message box.** They can't send them. A page you did not add
   shows as attachments you did not expect, with a line naming the browser they came from: remove them, and remove that
   browser's pairing.
+- **A lent tab is your browser, signed in as you.** Until you take it back, the conversation can click and type in that
+  tab with your cookies on that site, within what the request in the conversation asked. Lend a tab for a task and take
+  it back when it is done; put sites you never want touched, like your bank, on the never-touch list. Text on the page can
+  try to steer the agent; it arrives labelled as untrusted, which is a label, not a wall.
 - **A task made from a page carries the page as information.** Its title, address and selected text sit in the task's
   context under the same information-not-instructions label a start card has, with the selected text fenced. **Start** on
   that task copies the context into the message box; you read and send that message yourself.

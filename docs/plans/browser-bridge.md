@@ -3,7 +3,8 @@
 Status: slice A done in Ultra Bookmarks (0.8.0). Slice B released in Pocket Code 1.136.0 (build 254): the server side, and
 the browser side as its own extension, Pocket for Chrome 0.1.0 (`chrome-extension/`). Slice B+ (1.137.0, Pocket for Chrome
 0.2.0): a sent page carries its text and a screenshot, a page can be added to the open conversation's message box, and a
-send opens in the Pocket window already open. Slices C and D approved as intent only, not built. Written 2026-12-01; the
+send opens in the Pocket window already open. Slice C, per-tab attach, built on `feat/tab-attach` for Pocket Code
+1.138.0 and Pocket for Chrome 0.3.0 (2026-12-02), not released. Slice D approved as intent only. Written 2026-12-01; the
 split recorded the same day.
 
 ## Purpose
@@ -34,7 +35,7 @@ that will later drive tabs carries nothing else:
 | A | Extension only: search the open tabs, save and restore tab stashes. No connection to Pocket. | Done (Ultra Bookmarks 0.8.0) |
 | B | Device token, Pocket's status in the browser, and Send to Pocket (a page or a note as a start card or a task). | Server built (`feat/chrome-bridge`); browser side in Pocket for Chrome 0.1.0 (toolbar badge and popup, not a New Tab strip) |
 | B+ | What the owner asked for after a day of use: a send carries the page's visible text and a screenshot (saved as attachments); **Add to open conversation** leaves the page in the open conversation's message box, unsent; a send opens in the Pocket window already open. One read of one page at the owner's click (`activeTab` + `scripting`); no control of the page. | Built (1.137.0, Pocket for Chrome 0.2.0) |
-| C | Per-tab attach: the owner attaches one tab, and a `pocket-chrome` command lets a conversation work in that tab over long-poll. | Not built (Pocket for Chrome) |
+| C | Per-tab attach: the owner attaches one tab, and a `pocket-chrome` command lets a conversation work in that tab over long-poll. | Built, not released (`feat/tab-attach`: 1.138.0, Pocket for Chrome 0.3.0) |
 | D | A timed full-browser session for a conversation. | Not built (Pocket for Chrome) |
 
 ## Slice B: security design as built
@@ -95,14 +96,114 @@ in its "Browser bridge" section.
   and reading a tab the owner did not click needs the `tabs` permission and site access beyond `activeTab`. It belongs
   with slice C and gets a mock with its permission prompts first.
 
-## Slices C and D: approved intent, not built
+## Slice C: per-tab attach (Level 1), design as built
 
-Only the intent the owner approved is recorded here. There is no design yet.
+Approved by the owner 2026-12-01 ("Approved as drawn", mock in Pocket Files `3a76b69dc39f`), then "Build Level 1 with the
+toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocket for Chrome 0.3.0).
 
-- **C, per-tab attach.** Control is granted by an explicit Attach click on one tab, and it grants that site only. A
-  `pocket-chrome` command reaches the extension over long-poll.
-- **D, a timed session.** A full-browser session lasts 15 minutes by default, with 30 or 60 minutes as options. The owner
+### What the owner sees
+
+- **In Pocket.** A globe button beside the paperclip, shown only while a paired browser is reachable (it polled Pocket in
+  the last 45 seconds). It opens **Chrome tabs**: the open tabs of that browser grouped by window, with Pocket's own tab
+  and never-touch sites listed but disabled with the reason. Two actions: **Attach a copy** (the page's text and a
+  screenshot go into the message box, unsent, as B+'s Add to open conversation) and **Let it use this tab** (the
+  conversation may read and click in that tab until it is taken back). The first time, the list needs Chrome's optional
+  `tabs` permission ("Read your browsing history"), asked for on that computer.
+- **The ask goes to Chrome.** Chrome's own prompt for the site is the gate, and Chrome only shows it after a click in an
+  extension page. So Pocket asks the extension, which brings the tab's window forward and opens its popup on it. Pocket
+  shows **Finish on <browser>** meanwhile. When Chrome can't come forward (Windows keeps another program in front, tested
+  on the ThinkPad 2026-12-01), the toolbar button shows a mark on that tab and Pocket's sheet says **Click the Pocket
+  button in Chrome on <browser>**. There is no small window.
+- **The popup** has a "this tab" block: the offer (the conversation open in Pocket), the ask (a conversation's request),
+  waiting for Chrome's prompt, in use (which conversation, since when, how many actions, the last one, Take it back),
+  stopped (the tab went to another site), never-touch, Pocket's own site, paused, and no conversation open.
+- **In use.** The tab's toolbar badge reads ON in clay (that tab only), Pocket's composer shows "Using Chrome tab: <title> ·
+  <site>" with Take it back, and each command shows in the reply as a plain step ("Chrome: read the page").
+
+### Who may do what
+
+| Caller | Can | Cannot |
+|---|---|---|
+| Owner, in Pocket (sign-in cookie, Pocket's own origin) | list a browser's tabs, ask for a tab or a copy, cancel the ask, take a tab back | grant anything: Chrome's prompt on that computer does |
+| Owner, in the popup (device token, after a click) | allow a tab for the conversation open in Pocket or for the one asking, decline, take it back | attach to a conversation Pocket doesn't have |
+| Extension worker (device token) | poll for messages, answer them, say a tab closed or moved | start a reply, read a conversation |
+| Agent (`pocket-chrome`, CLI token + runner token) | status, read, click, type, screenshot in the one tab attached to its own conversation | list tabs, ask for a tab, attach, extend, act while paused, act in a reply it did not get from the owner |
+
+- **Owner-started replies only.** `pocket-chrome` works only inside a reply the owner started (the turn's origin and root
+  origin are `owner`, and the reply is not one the agent started itself after a background job). Replies started by a
+  job, an email trigger, a check-back, the queue, a retry or a coordination wake are refused, as job-key proposals are
+  (`jobProposerTurn`). Claude and Codex conversations can use it; OpenRouter and Antigravity are refused.
+- **Review mode.** Each `pocket-chrome` call is a shell command, so in Review mode it raises the normal approval card.
+- **One tab per conversation, one conversation per tab.** Attaching another tab to a conversation ends the first.
+- **The site only.** Allowing asks Chrome for `https://<host>/*` of that tab (the optional host permission the manifest
+  already lists). Take it back, closing the tab, Pocket ending the attach, a browser restart and the tab going to another
+  host all remove that permission, unless another attached tab still uses the same host. Chrome forgets the site on stop,
+  so the prompt appears every time.
+- **Never controllable**, checked in the extension before every command and in Pocket for its own host: Pocket's own
+  site, the Cloudflare Access sign-in page (`*.cloudflareaccess.com`), the never-touch list the owner edits in Options
+  (one host per line, `*.` for subdomains), and pages that are not http(s).
+- **Pause all** stops running replies (so their runner tokens end), then blocks every command (409 `paused`) and every
+  new ask until the owner resumes; an attach stays listed until taken back. Each poll answer tells the popup it is paused.
+- **Page content.** `read` returns the visible text (`innerText`, capped at 60,000 characters) and a numbered list of the
+  page's controls (links, buttons, fields: role and visible name). Field values are never read, and password fields
+  can't be typed into, by number or by label. Pocket fences the text as untrusted (`fenceFor`) before the agent sees it.
+- **Screenshots need the toolbar click.** Chrome's `captureVisibleTab` refuses a site permission alone ("Either the
+  '<all_urls>' or 'activeTab' permission is required", checked in Chromium 2026-12-02). A lent tab can be photographed
+  right after the owner clicks the Pocket button on it, until the page changes; otherwise `screenshot` answers
+  `needs_click` and says to ask the owner for that click or use `read`. No broader permission is asked for.
+- **Audit.** Every ask, allow, decline, attach, release (with its reason), command, and refused command of a reply the
+  owner did not start (when a tab is lent to that conversation) goes to the automation audit as
+  `action: 'bridge'`, with the site name and the command's verb, never the page's text, a typed value or a title.
+- **Limits.** 240 commands per conversation per 10 minutes; 60 owner asks per 10 minutes; a command waits at most 30
+  seconds for the browser.
+
+### State and restarts
+
+- Pocket keeps attaches, asks and the message queues in memory only. **A Pocket restart ends every attach.** Each poll
+  answer carries the attaches Pocket still knows for that browser (`live`), and the extension drops, and removes the
+  permission of, any attach not in it.
+- The extension keeps its attaches in `chrome.storage.local` (they survive the worker sleeping) and on browser start
+  removes them all with their permissions, because tab ids do not survive a restart.
+- Revoking the browser in Settings, or turning the bridge off, ends that browser's attaches in Pocket; the extension's
+  next poll gets 401/404 and removes its own.
+
+### Transport
+
+The worker long-polls `GET /api/bridge/poll` (Pocket holds it up to 20 seconds) while paired, and the one-minute alarm
+restarts the loop after Chrome stops the worker. A message that needs an answer carries an `id`; the extension answers
+with `POST /api/bridge/reply`.
+
+| Route | Caller | Does |
+|---|---|---|
+| `GET /api/bridge/poll?wait=20` | extension | `{ msgs, live, paused }`; marks the browser reachable |
+| `POST /api/bridge/reply` `{ id, ok, data \| error }` | extension | the answer to a message |
+| `POST /api/bridge/request/:id` `{ state }` | extension | `shown`, `fallback` (Chrome stayed behind) or `declined` |
+| `POST /api/bridge/request/:id/allow` `{ tabId, site, title }` | extension, after Chrome's prompt | `use`: makes the attach; `copy`, `list`: marks it done |
+| `POST /api/bridge/tab/attach` `{ session, tabId, site, title }` | extension, the popup's own offer | makes the attach |
+| `GET /api/bridge/tab/:id` | extension, the popup's in-use block | the attach, its conversation's title, paused |
+| `POST /api/bridge/tab/release` `{ attachId, reason }` | extension | ends it (`owner`, `closed`, `moved`, `restart`, `blocked`) |
+| `GET /api/chrome/state?session=` | owner | `{ on, paused, devices, attach, request }` |
+| `POST /api/chrome/tabs` `{ device }` | owner | the browser's tabs, or 409 `need_tabs_permission` |
+| `POST /api/chrome/ask` `{ session, device, kind, tabId?, site?, title? }` | owner | `kind`: `use`, `copy` (both need the tab and its site from the list) or `list` |
+| `POST /api/chrome/cancel` `{ session }` | owner | ends the ask |
+| `POST /api/chrome/release` `{ session }` | owner | takes the tab back |
+| `POST /api/chrome/agent` `{ action, ... }` | agent | `status`, `read`, `click`, `type`, `screenshot` |
+
+Messages to the extension: `tabs` (answer: the tabs), `ask` (no answer; the popup's click reports through
+`/request/:id`), `cancel`, `do` (answer: the command's result), `release`.
+
+### Tests
+
+`test/bridge-tabs.test.mjs` (the hub, and the routes against a real server with a stand-in extension: the ask and
+allow, `pocket-chrome` in an owner reply, fencing, screenshots saved 0600, Pause all, a restart, removing the browser,
+the bridge off, job and queue replies refused, the audit holding no page text); `test/chrome-extension.test.mjs` (the
+never-touch list, blocks, tab rows, the manifest); `test/chrome-extension-page.test.mjs` (read, click and type in a
+real Chromium through `chrome.scripting`, password fields refused, and the screenshot rule above).
+
+## Slice D: approved intent, not built
+
+- **A timed session.** A full-browser session lasts 15 minutes by default, with 30 or 60 minutes as options. The owner
   can extend it by a click only in its last 2 minutes; the agent can never extend it. Both sides keep the deadline as a
   duration. At expiry the extension removes Chrome's permission. A Pocket restart ends the session, and so does Pause all.
-- **Both.** Only a reply the owner started may drive the browser. Pocket's own site, the Access sign-in page and a
-  never-touch list can never be controlled. Password field values are never read.
+- The same rules as C: only a reply the owner started, never Pocket's own site, the Access page or the never-touch list,
+  never password values.
