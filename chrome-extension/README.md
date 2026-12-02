@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.3.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.3.1.
 
 It does six things:
 
@@ -19,8 +19,9 @@ It does six things:
   details.
 - **Lend a tab (0.3.0).** Let one Pocket conversation read and click in one tab until you take it back: **Let it
   use this tab** in the popup, or a request from Pocket's globe button that you allow here. The button on that tab
-  reads **ON** while it is lent, and **ASK** when Pocket is asking for it. Chrome asks you to allow that one site each
-  time, and forgets it when the tab is taken back, closed or goes to another site.
+  reads **ON** while it is lent, and **ASK** when Pocket is asking for it. Chrome asks you to allow that one site the
+  first time you lend it; later the click in the popup is enough, because Chrome remembers its answer. The extension
+  gives the site back when the tab is taken back, closed or goes to another site.
 
 ### Where a send opens
 

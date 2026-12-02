@@ -403,7 +403,9 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
   `lib/tabs.js` and `background.js`; the agent's `scripts/pocket-chrome.mjs`. Plan: "Slice C" in
   [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md).
   - *The grant is Chrome's.* Pocket can list tabs and ask, but only a click in the extension's popup on that computer,
-    followed by Chrome's own prompt for that tab's site (`https://<host>/*`), lends a tab. Listing tabs needs Chrome's
+    followed the first time by Chrome's own prompt for that tab's site (`https://<host>/*`), lends a tab. Chrome remembers
+    that answer: lending the same site again takes the popup click and no prompt, though the extension holds the site only
+    while a tab on it is lent. Listing tabs needs Chrome's
     optional `tabs` permission, asked for the same way. Taking the tab back, closing it, the tab going to another host,
     Pocket ending the attach and a browser restart all end it, and the extension gives the site's permission back unless
     another lent tab still uses that host. The extension asks for no `debugger`, no `<all_urls>` and no site at install.

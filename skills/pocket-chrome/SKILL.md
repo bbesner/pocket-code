@@ -6,7 +6,7 @@ description: Read and click in a Chrome tab the user lent to this Pocket convers
 # Pocket for Chrome: a lent tab
 
 The user can lend one Chrome tab to this conversation: the globe button in Pocket's message box, or **Let it use
-this tab** in the Pocket button's popup in Chrome. Chrome asks them to allow that one site. Then `pocket-chrome` can
+this tab** in the Pocket button's popup in Chrome. Chrome asks them to allow that one site the first time. Then `pocket-chrome` can
 read the page and click and type in it, until they take it back, close the tab, or the tab goes to another site.
 
 <!-- pocket:commands -->

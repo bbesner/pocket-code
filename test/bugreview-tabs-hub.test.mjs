@@ -1061,6 +1061,61 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
     assert.equal(Object.keys(localAttaches())[0], lastServerAttach.id, 'local attach is the one Pocket holds last');
     assert.equal(posts('/api/bridge/tab/attach').length, 1, 'one allow made more than one Pocket attach');
   });
+  // Found on the owner's Chrome, 2026-12-02: lending a site a second time shows no Chrome prompt, so Chrome's grant
+  // arrives in the same moment as the click, before the worker has finished noting the click.
+  for (const order of ['click noted first', 'grant first', 'grant while the click is being noted']) {
+    it(`no Chrome prompt, ${order}: the lent tab keeps its site and the first command runs`, async () => {
+      await boot(); await nextPoll();
+      const al = allowingMsg();
+      const set = chrome.storage.session.set;
+      let noted;
+      try {
+        if (order === 'grant first') { grant([P5]); noted = sendMsg({ type: 'allowing', allowing: al }); }
+        else if (order === 'click noted first') { noted = sendMsg({ type: 'allowing', allowing: al }); grant([P5]); }
+        else {
+          // The site is on the give-back list already; the click's own marker is still being written when Chrome grants.
+          chrome.storage.session.set = (obj, cb) => (obj.pocketAllowing && !obj.pocketAllowing.claimed ? sleep(80).then(() => set(obj, cb)) : set(obj, cb));
+          noted = sendMsg({ type: 'allowing', allowing: al });
+          await until(() => Boolean(chrome.storage.local._data().pocketGrants?.[P5]), 1000);
+          grant([P5]);
+        }
+        await noted;
+      } finally { chrome.storage.session.set = set; }
+      await sendMsg({ type: 'allowed', token: al.token });
+      await sleep(300);
+      assert.ok(perms.origins.has(P5), 'the site was given back under the tab being lent');
+      assert.equal(Object.keys(localAttaches()).length, 1, 'one local attach');
+      assert.equal(posts('/api/bridge/tab/attach').length, 1, 'one Pocket attach');
+      const id = lastServerAttach.id;
+      await cycle({ live: [id], msgs: [{ type: 'do', id: 'tm_0000000000c1', attach: { id, tabId: 5, site: 'example.com' }, action: 'read', args: {} }] }, 300);
+      assert.equal(replyFor('tm_0000000000c1')?.body.ok, true, 'the first command was refused: ' + JSON.stringify(replyFor('tm_0000000000c1')?.body));
+      await cycle({ live: [id] }, 250);
+      assert.ok(perms.origins.has(P5), 'the next poll gave the site back');
+      assert.equal(Object.keys(localAttaches()).length, 1, 'still lent after a poll');
+    });
+  }
+  it('Chrome does not hold the site when the allow is finished -> nothing is lent, and the popup says so', async () => {
+    await boot(); await nextPoll();
+    const al = allowingMsg();
+    await sendMsg({ type: 'allowing', allowing: al });
+    await sendMsg({ type: 'allowed', token: al.token }); // no grant: Chrome answered yes but the site is not held
+    await sleep(200);
+    assert.equal(posts('/api/bridge/tab/attach').length, 0, 'Pocket was told to lend a tab Chrome does not allow');
+    assert.equal(Object.keys(localAttaches()).length, 0);
+    assert.match(chrome.storage.session._data().pocketTabNote?.text || '', /Chrome did not keep/);
+    assert.ok(!chrome.storage.local._data().pocketGrants?.[P5], 'site left on the give-back list');
+  });
+  it('a grant nobody claims goes back once its moment has passed', async () => {
+    await boot({ local: { pocketGrants: { [P5]: Date.now() } } }); await nextPoll();
+    grant([P5]);
+    await sleep(100);
+    assert.ok(perms.origins.has(P5), 'kept for the moment a click may still be on its way');
+    await cycle({}, 200);
+    assert.ok(perms.origins.has(P5), 'a poll in the same moment gave it back');
+    for (const end = Date.now() + 9000; perms.origins.has(P5) && Date.now() < end;) await cycle({}, 300);
+    assert.ok(!perms.origins.has(P5), 'an unclaimed site stayed granted');
+    assert.ok(!chrome.storage.local._data().pocketGrants?.[P5], 'site left on the give-back list');
+  });
   it('messages from a foreign sender are ignored', async () => {
     await boot({ attaches: { [A1]: rec(A1, 5, 'example.com', P5) }, origins: [P5] }); await nextPoll();
     const r = await sendMsg({ type: 'takeBack', attachId: A1 }, { id: 'someotherextensionid' });

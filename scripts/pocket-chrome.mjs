@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readEnvFile } from '../env-file.mjs';
+import { ownerZone, whenIn } from './owner-zone.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const envFile = process.env.POCKET_ENV_FILE ?? path.join(root, '.env');
@@ -82,7 +83,7 @@ if (['status', 'read', 'screenshot'].includes(cmd) && rest.length) die(`${cmd} t
 const d = await call(body);
 if (opts.json) { console.log(JSON.stringify(d, null, 2)); process.exit(EXIT.ok); }
 if (cmd === 'status') {
-  console.log(`Lent tab: ${d.tab.title || '(untitled)'} · ${d.tab.site}, on ${d.tab.browser || 'Chrome'}, since ${new Date(d.tab.since).toLocaleTimeString()}, ${d.tab.actions} action${d.tab.actions === 1 ? '' : 's'} so far.`);
+  console.log(`Lent tab: ${d.tab.title || '(untitled)'} · ${d.tab.site}, on ${d.tab.browser || 'Chrome'}, since ${whenIn(ownerZone(dataDir, env('POCKET_TZ')))(d.tab.since)}, ${d.tab.actions} action${d.tab.actions === 1 ? '' : 's'} so far.`);
   if (!d.reachable) console.log('That browser has not checked in with Pocket in the last 45 seconds: Chrome may be closed or asleep.');
   if (d.paused) console.log('Pocket is paused: commands wait until the owner resumes.');
 } else if (cmd === 'read') {

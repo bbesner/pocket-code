@@ -85,12 +85,12 @@ You can lend one Chrome tab to one conversation. The conversation can then read 
 
 1. Choose the globe button. **Chrome tabs** lists that browser's open tabs by window. With two browsers paired, pick one at the top. Pocket's own tab and sites on your never-touch list show, but can't be chosen.
 2. Pick a tab, then choose **Let it use this tab**, or **Attach a copy** to put the page's text and a screenshot in the message box, unsent.
-3. Pocket shows **Finish on <computer>**. On that computer, Chrome brings the tab forward and opens the Pocket popup on it. Choose **Let it use this tab** there, then **Allow** in Chrome's prompt for that site.
+3. Pocket shows **Finish on <computer>**. On that computer, Chrome brings the tab forward and opens the Pocket popup on it. Choose **Let it use this tab** there, then **Allow** in Chrome's prompt for that site. Chrome shows that prompt the first time you lend a site; after that your click in the popup is enough.
 4. If Chrome stays behind another program, Pocket says **Click the Pocket button in Chrome on <computer>**, and the Pocket button on that tab shows **ASK**. Click it to see the request.
 
 The first time, the list needs Chrome's permission to see your tabs ("Read your browsing history"). Pocket asks for it the same way, and you can turn it off in the extension's **Options**. Pocket sees the tabs' titles and sites only while the list is open.
 
-**From Chrome.** With a conversation open in Pocket, open the Pocket popup on any tab and choose **Let it use this tab**. Chrome asks you to allow that site.
+**From Chrome.** With a conversation open in Pocket, open the Pocket popup on any tab and choose **Let it use this tab**. Chrome asks you to allow that site the first time you lend it.
 
 **While it is in use.** The Pocket button on that tab reads **ON**, the message box in Pocket says **Using Chrome tab: <title> · <site>**, and each thing the conversation does shows in the reply as a step, such as "Chrome: read the page". The popup on that tab says which conversation has it, how many actions it took and the last one.
 

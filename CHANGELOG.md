@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.138.1] — 2026-12-02 · build 256
+
+- **Lending a tab on a site lent before works.** Chrome asks for a site only the first time; on a later lend its answer arrives in the same moment as the click. Pocket for Chrome could give the site straight back while it was still writing the click down, and then told Pocket the tab was lent anyway: the message box showed **Using Chrome tab** and the conversation's first step ended it with "Chrome no longer lets Pocket use this site". Found on the owner's Chrome on the first real second lend. The extension now leaves a site Chrome granted in the last five seconds for the next sweep, and tells Pocket to lend a tab only when Chrome holds its site at that moment (otherwise the popup says nothing was lent and to try again).
+- **Pocket for Chrome 0.3.1** carries the fix. Reload it from `chrome-extension/` to update.
+- `pocket-chrome status` prints when the tab was lent in the owner's time zone, as the other commands do. It printed the server's.
+
 ## [1.138.0] — 2026-12-02 · build 256
 
 - **Lend a Chrome tab to a conversation.** With the browser bridge on and Pocket for Chrome 0.3.0, a globe button beside the paperclip opens **Chrome tabs**: the open tabs of a paired browser, by window. **Let it use this tab** asks Chrome on that computer; after your click in the extension's popup and Chrome's own prompt for that one site, the conversation can read the page and click and type in it until you choose **Take it back**. **Attach a copy** puts the page's text and a screenshot in the message box instead. When Chrome can't come forward (Windows keeps another program in front), the Pocket button on that tab shows **ASK** and Pocket says to click it. The message box shows **Using Chrome tab: <title> · <site>** while a tab is lent, and each step shows in the reply. While a reply is running, the globe button and that strip with **Take it back** sit with the Working row.

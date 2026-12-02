@@ -259,10 +259,12 @@ async function finishClaimed(pending, note) {
   }
   const tab = await chrome.tabs.get(pending.tabId).catch(() => null);
   const blocked = tab ? blockedFor(tab.url, { pocketBase: pocket.base, never: await getNever() }) : 'page';
-  if (!tab || blocked || hostOf(tab.url) !== pending.site) {
+  // Pocket is told only about a site Chrome holds right now: a tab lent without it would fail on its first command.
+  const held = Boolean(pending.pattern) && await chrome.permissions.contains({ origins: [pending.pattern] }).catch(() => false);
+  if (!tab || blocked || hostOf(tab.url) !== pending.site || !held) {
     await giveBack(pending.pattern);
     if (pending.requestId) { await reportAsk(pocket, pending.requestId, 'declined'); await dropAsk(pending.requestId); }
-    await note(!tab ? 'The tab was closed.' : blocked ? BLOCK_WORDS[blocked] : 'The tab went to another site, so nothing was lent.');
+    await note(!tab ? 'The tab was closed.' : blocked ? BLOCK_WORDS[blocked] : hostOf(tab.url) !== pending.site ? 'The tab went to another site, so nothing was lent.' : 'Chrome did not keep this site’s permission, so nothing was lent. Try again.');
     return null;
   }
   if (pending.kind === 'copy') {
@@ -338,6 +340,10 @@ async function forgetGrant(pattern) {
 
 // Give back every listed site no lent tab uses, except the one an allow is waiting on or finishing in this worker. An allow
 // claimed by a worker that Chrome since stopped is over: its site goes back too. Runs in the lane (serial).
+// A site Chrome granted in the last few seconds is left for the next sweep: when Chrome shows no prompt (the site was
+// lent before), its grant arrives with the click, and the worker may still be writing down which click it belongs to.
+const FRESH_MS = 5_000;
+const fresh = new Map(); // pattern -> when Chrome said it was granted (this worker's memory only)
 async function sweepGrants() {
   const grants = Object.keys(await getGrants());
   if (!grants.length) return;
@@ -347,7 +353,8 @@ async function sweepGrants() {
     if (pending.claimed ? pending.token === finishing : Date.now() - pending.at <= ALLOW_MS) waiting = pending.pattern;
     else if (pending.claimed) await chrome.storage.session.remove(ALLOWING_KEY).catch(() => {});
   }
-  for (const pattern of grants) if (pattern !== waiting) await giveBack(pattern);
+  for (const [pattern, at] of fresh) if (Date.now() - at > FRESH_MS) fresh.delete(pattern);
+  for (const pattern of grants) if (pattern !== waiting && !fresh.has(pattern)) await giveBack(pattern);
 }
 
 // This browser session's id. Chrome empties session storage when the browser restarts, and onStartup makes a new one too:
@@ -533,6 +540,7 @@ chrome.runtime.onStartup.addListener(async () => {
 // Chrome's prompt was allowed: the popup that asked may have closed under it, so the worker finishes the allow. A grant
 // nothing is waiting for any more (the click expired, the browser was disconnected meanwhile) goes back in the sweep.
 chrome.permissions.onAdded.addListener(perms => {
+  for (const pattern of perms.origins || []) fresh.set(pattern, Date.now());
   finishAllowing(p => (p.pattern && (perms.origins || []).includes(p.pattern)) || (p.kind === 'list' && (perms.permissions || []).includes('tabs')))
     .catch(() => {}).then(() => serial(sweepGrants)).catch(() => {});
 });
