@@ -461,7 +461,7 @@ The browser bridge lets a browser the owner paired (the Pocket for Chrome extens
     The extension does not give it back at the end of a session, because Chrome would remove the permission for the
     paired Pocket's own site with it. Between sessions the extension holds the permission and runs nothing: its own
     code, not Chrome's prompt, is what limits it from then on, including for single lent tabs. The owner removes it in
-    the extension's Options.
+    the extension's Options; Chrome remembers the grant, so starting either mode again brings it back with no prompt.
   - *What is never used.* The block list (sites or pages, kept in the extension) is refused for reading, clicking,
     typing, listing and navigating; a look-only list allows reading and refuses clicks and typing. Pocket's own host
     names are sent with every command and checked in the extension before it acts and on the server after. The owner's

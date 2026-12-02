@@ -253,8 +253,11 @@ all sites would also remove the permission for the paired Pocket's own site and 
 - With it held, Chrome's per-site prompt no longer backs single-tab lending on that computer (the extension's own host
   check still ends a lent tab that leaves its site).
 - The owner turns it off in the extension's Options (**Turn it off**), which removes it and asks for the Pocket's own
-  site again in the same click; anything lent ends. A **Reconnect** button covers the case where Chrome won't ask twice
-  in one click.
+  site again in the same click; anything lent ends. Chrome gives the site back without a second prompt (checked against
+  Chrome's real prompt on 2026-12-02); a **Reconnect** button covers a Chrome that does not.
+- Chrome remembers a permission it granted once. After Turn it off, the next **Let it use all of Chrome** gets all
+  sites back with no prompt from Chrome, as a second lend of one site does. The click in the popup is the gate, not
+  Chrome's prompt.
 
 ### The block list and the look-only list
 

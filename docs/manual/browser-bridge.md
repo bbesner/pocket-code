@@ -155,7 +155,7 @@ All of Chrome and the agent browser need Chrome's permission for all websites. C
 
 While nothing is lent, the extension uses that permission for nothing. A conversation can act only inside something you started with a click, and never on your block list.
 
-To remove it, open the extension's **Options** and choose **Turn it off** under All of Chrome and the agent browser. That ends anything lent. Chrome may ask you to allow your Pocket's own site again.
+To remove it, open the extension's **Options** and choose **Turn it off** under All of Chrome and the agent browser. That ends anything lent, and your Pocket stays connected. Chrome remembers that you allowed all sites once: the next time you choose All of Chrome or an agent browser it gives the permission back without asking again.
 
 ## Limits
 
