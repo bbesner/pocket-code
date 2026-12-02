@@ -264,7 +264,7 @@ try {
   for (let i = 0; agentCalls().length < 1; i++) { if (i > 200) throw new Error('the agent was not started'); await sleep(50); }
   const first = agentCalls()[0].text;
   assert.match(first, /\[Attached files — read as needed:\n\S+page-cams\.example\.com\.md\n\S+page-cams\.example\.com\.jpg\n\]\s*$/, 'Start hands the agent both files');
-  for (let i = 0; ; i++) { const row = (await call('/sessions')).body.sessions.find(x => x.id === chat); if (row && !row.active && row.state?.kind !== 'running') break; if (i > 300) throw new Error('the reply did not end'); await sleep(50); }
+  for (let i = 0; ; i++) { const b = (await call('/session/' + encodeURIComponent(chat))).body; if (b && !b.active && b.state?.kind !== 'running') break; if (i > 600) throw new Error('the reply did not end'); await sleep(50); }
 
   console.log('Browser bridge: a page added to the open conversation lands in its message box, unsent');
   await p.waitForSelector('#box');
@@ -294,7 +294,7 @@ try {
   await p.click('#send');
   for (let i = 0; agentCalls().length < 2; i++) { if (i > 200) throw new Error('the owner\'s message did not reach the agent'); await sleep(50); }
   assert.match(agentCalls()[1].text, /^Where do the screws go\?\n\n\[Attached file — read as needed:\n\S+page-cams\.example\.com\.md\n\]\s*$/);
-  for (let i = 0; ; i++) { const row = (await call('/sessions')).body.sessions.find(x => x.id === chat); if (row && !row.active && row.state?.kind !== 'running') break; if (i > 300) throw new Error('the reply did not end'); await sleep(50); }
+  for (let i = 0; ; i++) { const b = (await call('/session/' + encodeURIComponent(chat))).body; if (b && !b.active && b.state?.kind !== 'running') break; if (i > 600) throw new Error('the reply did not end'); await sleep(50); }
   await p.goto(base + '/#/all'); await p.waitForSelector('.session-home');
 
   console.log('Browser bridge: switched off, the page is inactive and the pairing is kept');

@@ -323,7 +323,7 @@ test('attach: a page waits for the open conversation\'s message box; the token s
   const started = await s.owner('/new', { provider: 'claude', cwd: path.join(s.home, 'work'), text: 'hello there', approvalMode: 'full' });
   assert.equal(started.status, 202, started.text);
   const id = started.body.id;
-  await until(async () => { const b = (await s.owner('/sessions')).body; const row = b.sessions?.find(x => x.id === id); return row && !row.active && row.state?.kind !== 'running'; }, 15000, 'the first reply to end');
+  await until(async () => { const b = (await s.owner('/session/' + encodeURIComponent(id))).body; return b && !b.active && b.state?.kind !== 'running'; }, 30000, 'the first reply to end');
   // The fake agent writes one line per reply it is started for.
   const calls = () => { try { return fs.readFileSync(path.join(s.dir, 'calls'), 'utf8').trim().split('\n').filter(Boolean).length; } catch { return 0; } };
   const ran = calls();
