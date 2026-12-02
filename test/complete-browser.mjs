@@ -87,29 +87,67 @@ export async function runCompleteRegressions({browser,base,rows,out,conversation
   await open(1440,id);await page.waitForFunction(()=>document.querySelector('[data-done]'));
   await new Promise(r=>setTimeout(r,400));assert.equal(await card(),null,'an earlier reply never shows its card');
 
-  console.log('Complete: the list row says Complete with the outcome line, and closes in one tap');
+  // 1.139: the row's X replaced the one-tap tick. Two taps: the first asks (Close?), the second closes.
+  console.log('Complete: the list row says Complete with the outcome line, and its X closes in two taps');
   complete();await open(1440,other.id);
-  const item=`.rail [data-item="${id}"]`;await page.waitForSelector(item+' [data-done-close]');
-  assert.deepEqual(await page.$eval(item,e=>({status:e.querySelector('.session-status').textContent,detail:e.querySelector('.activity-detail').textContent,target:e.querySelector('[data-done-close]').getBoundingClientRect().height>=36})),{status:'CompleteNew',detail:SUMMARY,target:true});
+  const item=`.rail [data-item="${id}"]`,x=item+' [data-row-close]';await page.waitForSelector(x);
+  assert.deepEqual(await page.$eval(item,e=>({status:e.querySelector('.session-status').textContent,detail:e.querySelector('.activity-detail').textContent,target:e.querySelector('[data-row-close]').getBoundingClientRect().height>=36,label:e.querySelector('[data-row-close]').getAttribute('aria-label')})),{status:'CompleteNew',detail:SUMMARY,target:true,label:'Close '+row.title});
   await page.evaluate(i=>rememberOpenSession({id:i,title:'Monthly warehouse summary'}),id);
   assert.match(await page.$eval(`.open-session a[href="#/chat/${id}"]`,a=>a.title),/· Complete$/,'the tab says Complete too');
   await scan('row-1440',item);
   await page.screenshot({path:path.join(out,'complete-row-1440.png')});
   before=released();
-  await page.click(item+' [data-done-close]');
-  await page.waitForFunction(i=>!document.querySelector(i+' [data-done-close]'),{},item);
+  await page.click(x);await page.waitForSelector(x+'.armed');
+  assert.equal(released(),before,'the first tap only asks');
+  const armed=await page.$eval(x,b=>{const cs=getComputedStyle(b),probe=document.createElement('i');probe.style.color='var(--err)';document.body.append(probe);const err=getComputedStyle(probe).color;probe.remove();return {text:b.textContent,label:b.getAttribute('aria-label'),red:cs.color===err,focus:document.activeElement===b,inside:b.getBoundingClientRect().right<=b.closest('.session-item').getBoundingClientRect().right};});
+  assert.deepEqual(armed,{text:'Close?',label:'Confirm: close '+row.title,red:true,focus:true,inside:true});
+  await scan('row-armed-1440',item);await page.screenshot({path:path.join(out,'complete-row-armed-1440.png')});
+  console.log('Complete: Esc, and waiting, put the X back');
+  await page.keyboard.press('Escape');await page.waitForFunction(s=>!document.querySelector(s+'.armed'),{},x);
+  await page.click(x);await page.waitForSelector(x+'.armed');
+  await page.waitForFunction(s=>!document.querySelector(s+'.armed'),{timeout:6000},x);
+  assert.equal(released(),before,'nothing closed');
+  console.log('Complete: the second tap closes it');
+  await page.click(x);await page.waitForSelector(x+'.armed');await page.click(x);
+  await page.waitForFunction(s=>!document.querySelector(s),{},x);
   assert.equal(released(),before+1);await until(()=>row.seenAt>=row.state.at,'reviewed');
   assert.equal(await page.$(`[data-close-session="${id}"]`),null,'its tab closes with it');
   assert.equal(await page.evaluate(()=>location.hash),'#/chat/'+other.id,'the conversation you are in stays');
   assert.equal(await page.$eval(item+' .session-status',e=>e.textContent),'Recent','read: an ordinary recent conversation');
   console.log('Complete: Undo puts it back in Attention');
-  await page.click('#toast .toast-act');await page.waitForSelector(item+' [data-done-close]');
+  await page.click('#toast .toast-act');await page.waitForSelector(x);
   await until(()=>!(row.seenAt>=row.state.at),'the review is undone on the server');
 
-  console.log('Complete: an ordinary finished reply has no close button and still says Response ready');
+  console.log('Attention: a Response ready reply has the X too');
   row.state={kind:'finished',label:'Response ready',at:Date.now(),confirmed:true};delete row.seenAt;row.mtimeMs=row.state.at;
   await open(1440,other.id);await page.waitForFunction(i=>document.querySelector(i+' .session-status')?.textContent==='Response readyNew',{},item);
-  assert.equal(await page.$(item+' [data-done-close]'),null);
+  assert.ok(await page.$(x),'Response ready can be closed from the list');
+
+  console.log('Attention: closing a reply that asks for a decision dismisses it; Undo puts the buttons back');
+  row.state={kind:'input',label:'Needs your answer',at:Date.now(),confirmed:true,card:{t:'choices',options:['Ship it','Wait']}};delete row.seenAt;row.mtimeMs=row.state.at;
+  await open(1440,other.id);await page.waitForSelector(x);
+  await page.click(x);await page.waitForSelector(x+'.armed');await page.click(x);await page.waitForFunction(s=>!document.querySelector(s),{},x);
+  assert.equal(row.state.card.t,'dismissed','the decision is dismissed on the server');await until(()=>row.seenAt>=row.state.at,'reviewed');
+  await page.click('#toast .toast-act');await until(()=>row.state.card?.t==='choices','the decision is back');
+  await page.waitForSelector(x);
+
+  console.log('Attention: a failed reply has the X; a running one, or one with messages queued, does not');
+  row.state={kind:'failed',label:'Didn\u2019t finish',at:Date.now(),confirmed:true};delete row.seenAt;row.mtimeMs=row.state.at;
+  await open(1440,other.id);await page.waitForSelector(x);
+  for(const st of [{kind:'running',label:'Running',startedAt:Date.now(),confirmed:true},{kind:'input',label:'Needs approval',approvals:1,startedAt:Date.now(),confirmed:true},{kind:'failed',label:'Didn\u2019t finish',queued:1,confirmed:true}]){
+   row.state={...st,at:Date.now()};delete row.seenAt;row.mtimeMs=row.state.at;
+   await open(1440,other.id);await page.waitForSelector(item);await new Promise(r=>setTimeout(r,300));
+   assert.equal(await page.$(x),null,'no X while '+st.label+(st.queued?' with a queue':''));
+  }
+
+  console.log('Attention: on a phone the X keeps a 44px target and Close? fits the row');
+  complete();await page.setViewport({width:390,height:844});await page.goto(base+'/?complete=list-390-'+(++visit)+'#/');
+  const px=`[data-session-results] [data-item="${id}"] [data-row-close]`;await page.waitForSelector(px);
+  assert.ok(await page.$eval(px,b=>b.getBoundingClientRect().height>=44&&b.getBoundingClientRect().width>=44),'44px on touch');
+  await page.click(px);await page.waitForSelector(px+'.armed');
+  assert.ok(await page.$eval(px,b=>b.getBoundingClientRect().right<=innerWidth&&b.closest('.session-item').querySelector('.title').getBoundingClientRect().width>80),'Close? leaves the title readable');
+  await scan('row-armed-390',`[data-item="${id}"]`);await page.screenshot({path:path.join(out,'complete-row-armed-390.png')});
+  await page.keyboard.press('Escape');
 
   console.log('Complete: tapped inside a pane, the pane closes and the main conversation stays');
   complete();await open(1440,other.id);

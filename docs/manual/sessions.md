@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.130.1
+checked: 1.139.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -154,12 +154,19 @@ The conversation list is the home screen on a phone and the rail on a desktop. C
   A final decision reads **Needs your answer** until you reply or dismiss it. Opening the conversation on
   another device or using **Mark all reviewed** preserves that decision. Mark all reviewed clears unread
   replies and failures on every device, with **Undo** for ten seconds.
+- **Close a conversation from the list (1.139).** A conversation in **Attention** that is at rest (**Response
+  ready**, **Complete**, **Needs your answer** on a finished reply, **Didn't finish**) has an X beside its pin.
+  Tap it and it turns into **Close?**; tap that within four seconds to close the conversation. Waiting, Esc or
+  moving away puts the X back. Closing dismisses any reply buttons or question it was waiting on, marks it reviewed
+  on every device so it leaves **Attention**, closes its tab and releases its server process. Nothing is deleted:
+  it stays in **All** as **Recent**, and **Undo** in the toast puts it back for ten seconds, buttons included. A
+  conversation that is running, waiting on an approval or a question mid-reply, working in the background or
+  holding queued messages has no X, because closing it would stop work.
 - A reply that ends with a [Complete card](conversation.md#close-a-finished-conversation-the-complete-card) reads
-  **Complete** in the list, with the agent's one-line outcome under it, until you open or close it. The tick on that
-  row closes the conversation without opening it: it leaves **Attention** on every device, its tab closes and its
-  server process is released, with **Undo** for ten seconds. Its notification reads *Complete* and the outcome.
+  **Complete** in the list, with the agent's one-line outcome under it, until you open or close it. Its
+  notification reads *Complete* and the outcome.
 - A finished conversation whose Inbox entry has had more mail since reads **New mail** instead, with what arrived
-  under it, and has no close tick until you have dealt with the mail (see [Inbox Watch](inbox-watch.md#what-goes-on-the-list)).
+  under it, and has no X until you have dealt with the mail (see [Inbox Watch](inbox-watch.md#what-goes-on-the-list)).
 - A reply to a wrap-up request skips **Attention**. When the message you send is a short closing reply,
   such as **Mark resolved**, **Mark the alert resolved**, **Dismiss**, **Remind me Nov 7 to recheck the numbers**, **Add a task to test
   the fix**, **No thanks** or **That's all**, the agent's confirmation counts as read the moment it

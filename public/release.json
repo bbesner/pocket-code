@@ -1,7 +1,8 @@
 {
- "version": "1.138.1",
- "assetV": 256,
+ "version": "1.139.0",
+ "assetV": 257,
  "notes": [
+  "Close a conversation from Attention in two taps. A conversation waiting in Attention (Response ready, Complete, Needs your answer or Didn't finish) has an X on its row. Tap it, then tap Close? to confirm: the conversation leaves Attention on every device, any reply buttons it was waiting on are dismissed, and its tab closes. Nothing is deleted; it stays in Recent, and Undo puts it back. A conversation that is still working has no X.",
   "Pocket for Chrome 0.3.1: lending a tab on a site you have lent before works again. Chrome shows no prompt the second time, and the tab was lent but stopped at its first step with \"Chrome no longer lets Pocket use this site\". The pocket-chrome status command shows the time in your time zone. Reload the extension to update.",
   "Pocket for Chrome 0.3.0: lend a tab. A conversation can read and click in one Chrome tab you lend it, until you take it back. Choose the new globe button beside the paperclip to pick a tab, or Let it use this tab in the extension's popup, and allow the site in Chrome. Only a reply you started can use it, never Pocket's own site or the sites on your never-touch list, and Pause all stops it. Update the extension to 0.3.0 to get it.",
   "Pocket for Chrome 0.2.0. A page you send from your browser can now carry what is on it: its visible text and a screenshot, attached to the start card. Add to open conversation puts the page in the message box of the conversation you have open, and you press send. A send opens in the Pocket window you already have open. Update the extension to 0.2.0 to get these.",

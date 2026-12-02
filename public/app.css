@@ -1184,12 +1184,17 @@ header.bar { gap: 2px; padding-inline: 8px; }
 .pin-toggle:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
 @media (pointer: fine) { .pin-toggle { width: 36px; flex-basis: 36px; } }
 /* 1.111: a row whose unread reply ended with a Complete card: one tap closes it without opening it. */
-.done-close { width: 44px; height: 44px; flex: 0 0 44px; display: flex; align-items: center; justify-content: center; margin: 7px 0 0; border-radius: 10px; color: var(--ok); }
-.done-close .i { width: 18px; height: 18px; stroke-width: 2.2; }
-.done-close:hover { background: var(--raised); }
-.done-close:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
-.done-close:disabled { opacity: .5; }
-@media (pointer: fine) { .done-close { width: 36px; flex-basis: 36px; } }
+/* 1.139: the X on a row in Attention. Same footprint, hover and focus as the pin; it reads --dim at rest so it is findable
+   without competing with the title. The second step, Close?, is the only --err on the row: text in --err on a faint
+   --err wash with a hairline, widened to fit the word, no motion. */
+.row-close { min-width: 44px; height: 44px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; margin: 7px 0 0; padding: 0; border-radius: 10px; color: var(--dim); }
+.row-close .i { width: 16px; height: 16px; }
+.row-close:hover { color: var(--text); background: var(--surface); }
+.row-close:focus-visible { outline: 2px solid var(--clay); outline-offset: -2px; }
+.row-close:disabled { opacity: .5; }
+.row-close.armed { padding: 0 12px; margin-right: 4px; color: var(--err); font-size: 14px; font-weight: 650; background: color-mix(in srgb, var(--err) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 55%, var(--line)); }
+.row-close.armed:hover { color: var(--err); background: color-mix(in srgb, var(--err) 16%, transparent); }
+@media (pointer: fine) { .row-close { min-width: 36px; } }
 .pin-grip { display: none; width: 44px; height: 44px; flex: 0 0 44px; align-items: center; justify-content: center; margin: 7px 0 0; border-radius: 10px; color: var(--faint); cursor: grab; touch-action: none; }
 .pin-grip .i { width: 18px; height: 18px; }
 .pin-grip:hover { color: var(--dim); background: var(--surface); }

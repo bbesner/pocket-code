@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.139.0] — 2026-12-02 · build 257
+
+- **Close a conversation from Attention in two taps.** A row in Attention that is at rest (Response ready, Complete, Needs your answer on a finished reply, Didn't finish) carries an X beside the pin. The first tap turns it into **Close?** in place, the only red on the row; a second tap within four seconds closes the conversation. Waiting, Esc or moving focus away puts the X back. Closing dismisses the reply's choice or question card, marks the reply reviewed on every device (so it leaves Attention), releases the conversation's process and closes its tab; it stays in Recent and **Undo** puts the card and the Attention marker back. A conversation that is running, waiting on an approval or question mid-reply, working in the background or holding queued messages has no X, because closing it would stop work, and a row showing New mail is left to the Inbox. The X replaces the one-tap ✓ that Complete rows carried since 1.111; the Complete card inside the conversation is unchanged.
+- New routes `POST /api/session/<id>/close` (refused with 409 while anything runs or when the reply is not the one the page saw) and `POST /api/session/<id>/close-undo`.
+
 ## [1.138.1] — 2026-12-02 · build 256
 
 - **Lending a tab on a site lent before works.** Chrome asks for a site only the first time; on a later lend its answer arrives in the same moment as the click. Pocket for Chrome could give the site straight back while it was still writing the click down, and then told Pocket the tab was lent anyway: the message box showed **Using Chrome tab** and the conversation's first step ended it with "Chrome no longer lets Pocket use this site". Found on the owner's Chrome on the first real second lend. The extension now leaves a site Chrome granted in the last five seconds for the next sweep, and tells Pocket to lend a tab only when Chrome holds its site at that moment (otherwise the popup says nothing was lent and to try again).

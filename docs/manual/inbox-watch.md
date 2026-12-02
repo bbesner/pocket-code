@@ -147,7 +147,7 @@ it:
   - **New conversation** opens the two ways to take the mail somewhere else (below).
   - **Not now** puts the card away on this device, and the Complete card comes back, until more mail arrives.
 - In the conversation list, on its tab and in its header the conversation reads **New mail** instead of Complete, and
-  the list's one-tap close tick is hidden while it does.
+  the list's close X is hidden while it does.
 - When the conversation is large, the card says how large (*This conversation is at 412K tokens*), which is the usual
   reason to start a new one.
 - The same happens when another entry is merged into this one, and a conversation that was started from the merged

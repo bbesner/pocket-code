@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.134.0
+checked: 1.139.0
 sources: checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -124,8 +124,8 @@ When an agent recommends a next action or needs you to choose how work proceeds,
   is sent.
 - The buttons show only under the latest reply, once it has finished, while the message box is empty. Typing hides
   them; the X dismisses them for that reply on this browser.
-- Opening a final decision leaves it in **Attention** until you answer or press **Dismiss decision**.
-  Dismissal applies across devices. **Type an answer** focuses the message box for an open question.
+- Opening a final decision leaves it in **Attention** until you answer, press **Dismiss decision**, or close it with
+  the X on its row in the list (see [Conversations](sessions.md#find-a-conversation)). Dismissal applies across devices. **Type an answer** focuses the message box for an open question.
 - Questions an agent asks while it is still working use the question form instead (see
   [Questions and approvals](approvals.md#answer-a-question)).
 
@@ -156,8 +156,8 @@ and a green **Close conversation** button, so you do not have to read the reply 
 - You do not have to tap it. Reading the reply and leaving the conversation open works as before.
 - The card shows only under the latest reply, once it has finished, while the message box is empty. It is not shown
   while background jobs are still running or a question is waiting, and never together with reply buttons.
-- In the conversation list the row reads **Complete** with the same line, and the tick on that row closes it without
-  opening it (see [Conversations](sessions.md#find-a-conversation)).
+- In the conversation list the row reads **Complete** with the same line, and the X on that row closes it without
+  opening it, in two taps (see [Conversations](sessions.md#find-a-conversation)).
 - When mail has arrived on the Inbox entry this conversation was started from, a news card takes the Complete card's
   place until you bring the mail in, start a new conversation for it or choose **Not now** (see
   [Inbox Watch](inbox-watch.md#what-goes-on-the-list)). The conversation reads **New mail**, not Complete, while it does. The
