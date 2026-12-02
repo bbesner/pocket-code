@@ -108,8 +108,8 @@ try {
   await o.type('#look', `http://127.0.0.2:${webPort}/look?x=1#top`);
   await o.click('#look-save');
   await until('the look-only list to save', async () => /^Saved\. Pocket can read that one/.test(await text(o, '#look-state')));
-  assert.match(await text(o, '#wide-now'), /^Chrome lets Pocket for Chrome reach all sites\./);
-  assert.match(await text(o, '#incognito-now'), /^Allow in Incognito is on/);
+  assert.equal(await text(o, '#wide-now'), 'Allowed');
+  assert.equal(await text(o, '#incognito-now'), 'On');
   step('paired through Options; the block list (a page) and the look-only list saved; Options shows all sites and Incognito on');
   await until('Pocket to see a 0.4.0 extension', async () => { const d = (await owner('/chrome/state')).body?.devices?.find(d => d.id === deviceId); return d?.wide && d.incognito && d.reachable; }, 30000);
   step('Pocket knows this browser can lend all of Chrome and open an agent browser');
@@ -143,20 +143,20 @@ try {
     const t = await browser.waitForTarget(t => t.url() === `chrome-extension://${id}/popup.html`, { timeout: 10000 });
     return watch(await t.asPage(), 'popup');
   };
-  const button = async (p, label, ms = 15000) => until(`the "${label}" button`, async () => {
-    const hs = await p.$$('#wide button, #tab button');
-    for (const h of hs) if ((await h.evaluate(n => n.textContent.trim())) === label && !(await h.evaluate(n => n.disabled))) return h;
+  // A button in the popup's lending blocks: #live (in use), #ask (asking), #lend (what can be lent, one row each).
+  const button = async (p, sel, label, ms = 15000) => until(`the "${label}" button (${sel})`, async () => {
+    for (const h of await p.$$(sel)) if ((await h.evaluate(n => n.textContent.trim())) === label && !(await h.evaluate(n => n.disabled))) return h;
     return null;
   }, ms);
   const closed = () => until('the popup to close', async () => !(await browser.targets()).some(t => t.url() === `chrome-extension://${id}/popup.html`));
 
   // ---- all of Chrome: one click in the popup ----
   let p = await popup(homePage, siteA + '/home');
-  await (await button(p, 'Let it use all of Chrome')).click();
+  await (await button(p, '#lend-chrome button', 'Lend')).click();
   const lent = await until('Pocket to list all of Chrome as lent', async () => { const a = (await state()).attach; return a?.mode === 'chrome' && a; }, 15000);
   assert.equal(lent.site, 'localhost', 'it starts on the tab the popup was opened on');
-  await until('the popup to show it', async () => /Pocket is using Chrome/.test(await text(p, '#wide')));
-  assert.equal(await p.$eval('#tab', n => n.hidden), true, 'no single-tab offer while all of Chrome is lent');
+  await until('the popup to show it', async () => /Using all of Chrome/.test(await text(p, '#live')));
+  assert.equal(await p.$('#lend-tab'), null, 'no single-tab offer while all of Chrome is lent');
   await p.close().catch(() => {});
   await until('ON on every tab', async () => (await inExt(() => chrome.action.getBadgeText({}))) === 'ON').catch(async e => { throw new Error(e.message + ' ' + JSON.stringify(await inExt(async () => ({ text: await chrome.action.getBadgeText({}), title: await chrome.action.getTitle({}), attaches: (await chrome.storage.local.get('pocketAttaches')).pocketAttaches })))); });
   assert.match(await inExt(() => chrome.action.getTitle({})), /is using Chrome\. Click to take it back\.$/);
@@ -238,7 +238,7 @@ try {
 
   // ---- take it back from the popup, on another tab ----
   p = await popup(lookPage, siteB + '/look/page');
-  await (await button(p, 'Take it back')).click();
+  await (await button(p, '#live button', 'Take it back')).click();
   await until('Pocket to drop it', async () => !(await state()).attach);
   await p.close().catch(() => {});
   assert.equal((await agent({ action: 'read' })).code, 'no_tab');
@@ -252,7 +252,7 @@ try {
   // Chrome keeps one private session for every private window: with one of the owner's open, none starts.
   const ownPrivate = await inExt(async () => (await chrome.windows.create({ incognito: true, url: 'about:blank', focused: false })).id);
   p = await popup(homePage, siteA + '/home');
-  await (await button(p, 'Start an agent browser')).click();
+  await (await button(p, '#lend-agent button', 'Start')).click();
   await until('the popup to say why not', async () => /Close your other private \(Incognito\) windows first/.test(await text(p, 'body')));
   assert.equal((await state()).attach, null, 'nothing was lent');
   assert.equal(await inExt(async () => (await chrome.windows.getAll()).filter(w => w.incognito).length), 1, 'and no second private window was opened');
@@ -261,7 +261,7 @@ try {
   await until('the private window to close', async () => !(await inExt(async () => (await chrome.windows.getAll()).some(w => w.incognito))));
   step('with a private window of the owner\'s open, the agent browser does not start, and says why');
   p = await popup(homePage, siteA + '/home');
-  await (await button(p, 'Start an agent browser')).click();
+  await (await button(p, '#lend-agent button', 'Start')).click();
   const ag = await until('Pocket to list the agent browser', async () => { const a = (await state()).attach; return a?.mode === 'agent' && a; }, 15000);
   await p.close().catch(() => {});
   const wins = await inExt(async () => (await chrome.windows.getAll({ populate: true })).map(w => ({ id: w.id, incognito: w.incognito, tabs: w.tabs.length })));

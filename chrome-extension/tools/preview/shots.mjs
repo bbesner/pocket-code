@@ -63,6 +63,7 @@ const SHOTS = [
   ['popup-chrome-lent-paused', 'popup.html', '?pocket=paused&lent=chrome', ['dark']],
   ['options-not-connected', 'options.html', '', ['dark', 'light']],
   ['options-connected-lists-all-sites', 'options.html', '?pocket=quiet&lists=1&all=on&inc=on&tabs=on', ['dark', 'light']],
+  ['options-chrome-lent', 'options.html', '?pocket=quiet&lists=1&lent=chrome&inc=on&tabs=on', ['dark', 'light']],
   ['options-connected', 'options.html', '?pocket=quiet', ['dark', 'light']],
   ['options-bad-token', 'options.html', '', ['dark'], async p => { await p.type('#pocket-url', 'pocket.example.com'); await p.type('#pocket-token', 'nope'); await p.click('#pocket-connect'); }],
 ];

@@ -37,7 +37,7 @@
     ...(state ? { pocket: { base, token: 'pbt_' + 'a'.repeat(43), name: 'Office desktop' } } : {}),
     ...(params.get('include') === 'off' ? { pocketInclude: false } : {}),
     pocketListsV: 2,
-    ...(lists ? { pocketNever: 'bankofamerica.com\n*.chase.com\nbooks.zoho.com/app/billing', pocketLook: 'mail.google.com\nbooks.zoho.com' } : {}),
+    ...(lists ? { pocketNever: '*.bankofamerica.com\n*.chase.com\nbooks.zoho.com/app/billing', pocketLook: 'mail.google.com\nbooks.zoho.com' } : {}),
     ...(lent ? { pocketAttaches: { [attachId]: lent === 'tab'
       ? { id: attachId, tabId: 2, windowId: 1, site: 'www.example.com', pattern: 'https://www.example.com/*', session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: 'Lox Club camera outage', since: now - 14 * 60_000, boot: 'preview' }
       : { id: attachId, mode: lent, tabId: lent === 'agent' ? 41 : 2, windowId: lent === 'agent' ? 9 : 1, site: '', pattern: '<all_urls>', session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: 'Lox Club camera outage', since: now - 14 * 60_000, boot: 'preview', opened: lent === 'agent' ? [41] : [] } } } : {}),

@@ -9,7 +9,7 @@
 <body class="options">
 <main class="page">
   <header><img src="icons/48.png" alt=""><h1>Pocket for Chrome</h1></header>
-  <p class="lead">See what is waiting for you in your own Pocket Code from the toolbar, and send it the page you are on or a quick note. Requests go straight from this browser to the address you enter, and nowhere else.</p>
+  <p class="lead">Your own Pocket Code in the toolbar: what is waiting for you, the page you are on sent to it, and Chrome lent to a conversation when you say so. This browser talks to the address you enter, and nowhere else.</p>
 
   <section class="panel" aria-labelledby="pair-h">
     <h2 id="pair-h">Pocket Code</h2>
@@ -32,42 +32,46 @@
     </div>
   </section>
 
-  <section class="panel" aria-labelledby="tabs-h">
-    <h2 id="tabs-h">Tabs</h2>
-    <p>A conversation can use a tab only after you click Let it use this tab and allow the site in Chrome. It stops when you take it back, finish the conversation, close the tab, or the tab goes to another site.</p>
-    <label class="check"><input type="checkbox" id="tabs-list">Let Pocket list my open tabs</label>
-    <p class="help note">Chrome calls this “Read your browsing history.” Pocket sees your tabs’ titles and sites only while its Chrome tabs list is open, and keeps none of them.</p>
-    <p class="line-state" id="tabs-state" role="status"></p>
+  <section class="panel" aria-labelledby="lent-h">
+    <h2 id="lent-h">Lent right now</h2>
+    <p id="lent-none">Nothing. A conversation uses Chrome only after you lend it something from the Pocket button, and only until you take it back, complete the conversation, pause Pocket or quit Chrome. There is no timer.</p>
+    <ul class="set" id="lent-list" aria-labelledby="lent-h" hidden></ul>
+    <div class="acts" id="lent-acts" hidden><button class="chip danger" type="button" id="lent-all">Take everything back</button></div>
   </section>
 
-  <section class="panel" aria-labelledby="wide-h">
-    <h2 id="wide-h">All of Chrome and the agent browser</h2>
-    <p>From the Pocket button you can lend a conversation all of Chrome (every tab in your ordinary windows), or start an agent browser for it: a private window on this computer with none of your logins. Either one runs until you take it back, finish the conversation in Pocket, pause Pocket, or quit Chrome. There is no timer.</p>
-    <p id="wide-now"></p>
-    <div class="acts">
-      <button class="chip" type="button" id="wide-allow" hidden>Allow all sites</button>
-      <button class="chip danger" type="button" id="wide-off" hidden>Turn it off</button>
-      <button class="primary" type="button" id="wide-reconnect" hidden>Reconnect</button>
-      <span class="line-state" id="wide-state" role="status"></span>
-    </div>
-    <p class="help note">Turning it off ends anything lent, and Chrome may ask again for your Pocket’s own site.</p>
-    <p id="incognito-now"></p>
-    <div class="acts"><button class="chip" type="button" id="incognito-open">Open Chrome’s settings for this extension</button></div>
-    <p id="shortcut-now"></p>
-    <div class="acts"><button class="chip" type="button" id="shortcut-open">Change the shortcut</button></div>
+  <section class="panel" aria-labelledby="may-h">
+    <h2 id="may-h">What Chrome lets Pocket do</h2>
+    <p>None of these lends anything. They are what the extension is able to do once you lend a tab, all of Chrome or an agent browser from the Pocket button.</p>
+    <ul class="set" aria-labelledby="may-h">
+      <li>
+        <span class="what"><span class="t" id="tabs-h">List my open tabs</span><span class="d">Lets you pick a tab from Pocket instead of from the toolbar. Chrome calls this “Read your browsing history.” Pocket sees titles and sites only while its list is open, and keeps none of them.</span></span>
+        <span class="ctl"><span class="now" id="tabs-now"></span><button class="chip" type="button" id="tabs-allow" aria-describedby="tabs-h" hidden>Allow</button><button class="chip" type="button" id="tabs-off" aria-describedby="tabs-h" hidden>Turn off</button></span>
+      </li>
+      <li>
+        <span class="what"><span class="t" id="wide-h">Reach all sites</span><span class="d">For all of Chrome and the agent browser. Used only inside something you lent with a click, and never on your block list. A single lent tab needs only its own site. Turning it off ends anything lent.</span></span>
+        <span class="ctl"><span class="now" id="wide-now"></span><button class="chip" type="button" id="wide-allow" aria-describedby="wide-h" hidden>Allow</button><button class="chip" type="button" id="wide-off" aria-describedby="wide-h" hidden>Turn off</button><button class="primary" type="button" id="wide-reconnect" hidden>Reconnect</button></span>
+      </li>
+      <li>
+        <span class="what"><span class="t" id="incognito-h">Use private windows</span><span class="d">For the agent browser: a private window with none of your logins. Chrome keeps this switch on its own page, as Allow in Incognito.</span></span>
+        <span class="ctl"><span class="now" id="incognito-now"></span><button class="chip" type="button" id="incognito-open" aria-describedby="incognito-h">Chrome’s settings</button></span>
+      </li>
+      <li>
+        <span class="what"><span class="t" id="shortcut-h">Shortcut to take everything back</span><span class="d">Works from any window, whatever is lent.</span></span>
+        <span class="ctl"><span class="now" id="shortcut-now"></span><button class="chip" type="button" id="shortcut-open" aria-describedby="shortcut-h">Change</button></span>
+      </li>
+    </ul>
+    <p class="line-state" id="may-state" role="status"></p>
   </section>
 
-  <section class="panel" aria-labelledby="never-h">
-    <h2 id="never-h">Block list</h2>
-    <p>Sites and pages Pocket never uses: a conversation can’t read, click in or attach a copy of these, even with all of Chrome and even if you ask it to. One per line. <code>bank.com</code> is that site, <code>*.bank.com</code> is it and every subdomain, <code>example.com/billing</code> is that page and everything under it.</p>
+  <section class="panel" aria-labelledby="limits-h">
+    <h2 id="limits-h">Sites with limits</h2>
+    <p>One per line. <code>bank.com</code> is that site, <code>*.bank.com</code> is it and every subdomain, <code>example.com/billing</code> is that page and everything under it.</p>
+    <h3 id="never-h">Block list</h3>
+    <p class="help">Never read, clicked in or copied, even with all of Chrome and even if you ask it to. Pocket’s own site and its sign-in page are always blocked.</p>
     <textarea id="never" rows="5" aria-labelledby="never-h" spellcheck="false" placeholder="secure.chase.com&#10;*.bankofamerica.com&#10;example.com/billing"></textarea>
-    <p class="help note">Pocket’s own site and its sign-in page are always blocked.</p>
     <div class="acts"><button class="chip" type="button" id="never-save">Save</button><span class="line-state" id="never-state" role="status"></span></div>
-  </section>
-
-  <section class="panel" aria-labelledby="look-h">
-    <h2 id="look-h">Look, don’t touch</h2>
-    <p>Sites and pages Pocket may read but never click or type in. Same form as the block list.</p>
+    <h3 id="look-h">Look, don’t touch</h3>
+    <p class="help">Read, but never clicked or typed in.</p>
     <textarea id="look" rows="4" aria-labelledby="look-h" spellcheck="false" placeholder="mail.google.com&#10;books.zoho.com/app"></textarea>
     <div class="acts"><button class="chip" type="button" id="look-save">Save</button><span class="line-state" id="look-state" role="status"></span></div>
   </section>

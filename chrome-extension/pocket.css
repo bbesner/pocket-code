@@ -110,19 +110,44 @@ a.row:hover, button.row:hover { background: var(--surface); }
 :is(#send-state, #note-state):empty { display: none; }
 #send-state { margin-top: 8px; }
 
-/* This tab (0.3.0): lend it to a conversation */
-#tab .page-line { margin-top: 4px; }
-#tab .help { margin-top: 6px; }
-#tab .help b { color: var(--text); font-weight: 600; }
-#tab .acts-row { margin-top: 12px; flex-wrap: wrap; }
-#tab .who-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; min-width: 0; }
-#tab .who-line a, #tab .who-line span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; text-decoration: none; }
-#tab .who-line a:hover { color: var(--clay); }
-#tab .mark.on { border-color: var(--clay); background: var(--clay); }
-#tab .facts { margin: 2px 0 0 16px; font-size: 12.5px; color: var(--faint); }
-#tab .last { margin: 2px 0 0 16px; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tab .line-state { margin-top: 8px; }
-#tab .acts-row .line-state { margin-top: 0; }
+/* Lending Chrome (0.3.0 a tab, 0.4.0 all of Chrome and the agent browser): in use, asking, what can be lent */
+:is(#live, #ask, #lend) .page-line { margin-top: 4px; }
+:is(#live, #ask, #lend) .help { margin-top: 6px; }
+:is(#live, #ask, #lend) b { color: var(--text); font-weight: 600; }
+:is(#live, #ask, #lend) .acts-row { margin-top: 12px; flex-wrap: wrap; }
+:is(#live, #ask, #lend) > .line-state { margin-top: 8px; }
+.mark.on { border-color: var(--clay); background: var(--clay); }
+
+/* In use: the one tinted block, so it is seen first. Its text is tinted from the same hue, never grey. */
+.live { background: var(--clay-deep); --dim: color-mix(in srgb, var(--text) 72%, var(--clay-deep)); --line: color-mix(in srgb, var(--text) 22%, var(--clay-deep)); }
+.live-item + .live-item { margin-top: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
+.live-item + .acts-row { padding-top: 12px; border-top: 1px solid var(--line); }
+.live h2 { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); font-size: 14px; }
+.live h2 .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live .block-head .chip { flex: none; }
+.live :is(.who-line, .facts, .log, .help, .acts-row) { margin-left: 16px; }
+.who-line { display: flex; min-width: 0; font-size: 13.5px; }
+.who-line a { display: inline-flex; align-items: center; gap: 2px; min-width: 0; min-height: 24px; color: var(--text); font-weight: 600; text-decoration: none; }
+.who-line a:hover { color: var(--clay); }
+.who-line .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-line svg.i { width: 14px; height: 14px; color: var(--dim); }
+.facts { font-size: 12.5px; color: var(--dim); }
+.log { list-style: none; display: grid; gap: 3px; margin-top: 8px; padding: 0; font-size: 12.5px; }
+.log li { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) auto; column-gap: 8px; align-items: baseline; }
+.log .at { color: var(--dim); font-variant-numeric: tabular-nums; }
+.log .did { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log .on { max-width: 104px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Asking: the conversation's name carries the line */
+.block h2.say { min-height: 28px; padding-top: 4px; color: var(--dim); font-size: 14px; font-weight: 400; text-wrap: balance; }
+
+/* What can be lent: one row each, what it is on the left and the click on the right */
+.lend-h { min-height: 28px; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lend-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.lend-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lend-what .t { font-size: 14px; color: var(--text); }
+.lend-what .d { font-size: 12.5px; color: var(--dim); text-wrap: pretty; overflow-wrap: anywhere; }
+.lend-row .chip { flex: none; min-width: 68px; }
 
 /* Quick note */
 .note-form { display: grid; gap: 10px; margin-top: 6px; }
@@ -151,4 +176,20 @@ body.options { min-height: 100vh; }
 .panel .check { margin-top: 12px; font-size: 14px; color: var(--text); }
 .panel textarea { margin-top: 12px; background: var(--bg); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .panel .note { margin-top: 10px; }
+.panel h3 { margin-top: 20px; font-size: 14px; font-weight: 600; }
+.panel h3 + .help { margin-top: 2px; max-width: 65ch; }
+.panel h3 ~ textarea { margin-top: 8px; }
+.panel h3 ~ .acts { margin-top: 10px; }
+/* A settings list: what it is on the left, what it is now and the one button that changes it on the right */
+.panel ul.set { list-style: none; margin: 14px 0 0; padding: 0; max-width: none; color: var(--text); }
+.set li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 12px 0; border-top: 1px solid var(--line); }
+.panel .set li + li { margin-top: 0; }
+.set li:last-child { padding-bottom: 0; }
+.set .what { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.set .t { font-size: 14px; font-weight: 600; }
+.set .d { font-size: 13px; color: var(--dim); max-width: 58ch; text-wrap: pretty; }
+.set .ctl { flex: none; display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.set .now { font-size: 13px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.set .now.ok { color: var(--ok); }
+.panel #may-state:empty { display: none; }
 code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
