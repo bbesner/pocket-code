@@ -51,8 +51,9 @@ export function sitePattern(url) {
 const HOST_RE = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
 // A list of sites and pages as typed in Options (the block list, the look-only list): one per line, blank lines and "#"
-// notes ignored. "bank.com" is that site; "*.bank.com" is it and every subdomain; "bank.com/transfers" is that page and
-// everything under it (an address pasted whole works: its scheme, port, query and anything after "#" are dropped).
+// notes ignored. "bank.com" is that site and every subdomain ("*.bank.com", how that was written until 0.4.0, still
+// reads and means the same); "bank.com/transfers" is that page and everything under it, there and on the subdomains
+// (an address pasted whole works: its scheme, port, query and anything after "#" are dropped).
 // Answers { rules, bad }: rules in lower case as "[*.]host[/path]", bad the lines that are not a site.
 export function parseSites(text) {
   const rules = [], bad = [];
@@ -76,9 +77,10 @@ export function onSiteList(url, rules) {
   if (!/^https?:$/.test(u.protocol)) return false;
   const h = u.hostname.toLowerCase(), p = u.pathname.toLowerCase();
   return (rules || []).some(rule => {
-    const wild = rule.startsWith('*.'), body = wild ? rule.slice(2) : rule, cut = body.indexOf('/');
+    const body = rule.startsWith('*.') ? rule.slice(2) : rule, cut = body.indexOf('/');
     const host = cut < 0 ? body : body.slice(0, cut), path = cut < 0 ? '' : body.slice(cut);
-    if (!(wild ? h === host || h.endsWith('.' + host) : h === host)) return false;
+    // A name covers its subdomains, at a dot only: "bank.com" is online.bank.com and never notbank.com.
+    if (h !== host && !h.endsWith('.' + host)) return false;
     return !path || p === path || p.startsWith(path + '/');
   });
 }

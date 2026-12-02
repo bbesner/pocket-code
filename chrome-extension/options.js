@@ -93,7 +93,7 @@ function listBox(key, box, state, save, saved) {
   $(save).addEventListener('click', async () => {
     const text = $(box).value;
     const { rules, bad } = parseSites(text);
-    if (bad.length) return say(`Not a site or a page: ${bad.slice(0, 3).join(', ')}. Write one per line, like secure.chase.com or example.com/billing.`, 'err');
+    if (bad.length) return say(`Not a site or a page: ${bad.slice(0, 3).join(', ')}. Write one per line, like chase.com or example.com/billing.`, 'err');
     await chrome.storage.local.set({ [key]: text.trim() });
     say(rules.length ? `Saved. ${saved(rules.length)}` : 'Saved. The list is empty.', 'ok');
   });

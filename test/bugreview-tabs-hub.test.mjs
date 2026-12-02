@@ -790,7 +790,9 @@ describe('extension lib/tabs.js', () => {
     assert.equal(at('example.com', ['*.example.com']), true);
     assert.equal(at('badexample.com', ['*.example.com']), false);
     assert.equal(at('EXAMPLE.com', ['example.com']), true);
-    assert.equal(at('sub.example.com', ['example.com']), false);
+    // Changed on purpose (Brad, 2026-12-02): a plain name covers its subdomains, as *.name does.
+    assert.equal(at('sub.example.com', ['example.com']), true);
+    assert.equal(at('subexample.com', ['example.com']), false);
     // page rules
     const page = ['bank.com/transfers'];
     assert.equal(TL.onSiteList('https://bank.com/transfers', page), true);
@@ -798,7 +800,9 @@ describe('extension lib/tabs.js', () => {
     assert.equal(TL.onSiteList('https://bank.com/transfersx', page), false, 'a path is a prefix on a / boundary');
     assert.equal(TL.onSiteList('https://bank.com/', page), false);
     assert.equal(TL.onSiteList('https://bank.com/TRANSFERS', page), true, 'compared in lower case');
-    assert.equal(TL.onSiteList('https://login.bank.com/transfers', page), false);
+    assert.equal(TL.onSiteList('https://login.bank.com/transfers', page), true, 'the same page on a subdomain (changed with the rule above)');
+    assert.equal(TL.onSiteList('https://login.bank.com/', page), false);
+    assert.equal(TL.onSiteList('https://mybank.com/transfers', page), false);
   });
   it('blockedFor', () => {
     assert.equal(TL.blockedFor('chrome://settings'), 'page');

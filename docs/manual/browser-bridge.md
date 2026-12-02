@@ -145,9 +145,10 @@ Chrome keeps one private session for all private windows. So Pocket for Chrome w
 
 Both are in the extension's **Options**, under **Sites with limits**, one entry per line (choose **Save** under each list):
 
-- `bank.com` is that site.
-- `*.bank.com` is that site and every subdomain.
+- `bank.com` is that site and every subdomain of it, such as `online.bank.com` and `www.bank.com`.
+- `online.bank.com` is only that part of the site (and anything under it, such as `app.online.bank.com`), not the rest of `bank.com`.
 - `example.com/billing` is that page and everything under it. You can paste a whole address.
+- A line written `*.bank.com`, as older versions needed for subdomains, still works and means the same as `bank.com`.
 
 **Block list.** Pocket never reads, clicks, types in, lists or goes to these, in any mode, even if you ask it to. Pocket's own site and its sign-in page are always blocked.
 

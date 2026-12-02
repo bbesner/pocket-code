@@ -146,7 +146,7 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
   so the prompt appears every time.
 - **Never controllable**, checked in the extension before every command and in Pocket for its own host: Pocket's own
   site, the Cloudflare Access sign-in page (`*.cloudflareaccess.com`), the block list (the never-touch list until 0.4.0) the owner edits in Options
-  (one host per line, `*.` for subdomains), and pages that are not http(s).
+  (one site per line; a site covers its subdomains), and pages that are not http(s).
 - **Pause all** stops running replies (so their runner tokens end), then blocks every command (409 `paused`) and every
   new ask until the owner resumes; an attach stays listed until taken back. Each poll answer tells the popup it is paused.
 - **Page content.** `read` returns the visible text (`innerText`, capped at 60,000 characters) and a numbered list of the
@@ -288,8 +288,9 @@ all sites would also remove the permission for the paired Pocket's own site and 
 
 ### The block list and the look-only list
 
-Both live in the extension's Options (local storage), one entry per line: `bank.com` (that site), `*.bank.com` (and
-every subdomain), `example.com/billing` (that page and everything under it). A pasted address works: scheme, port,
+Both live in the extension's Options (local storage), one entry per line: `bank.com` (that site and every subdomain;
+Brad, 2026-12-02: a name he blocks should not leave `online.` open; `*.bank.com` still reads and means the same),
+`example.com/billing` (that page and everything under it). A pasted address works: scheme, port,
 query and fragment are dropped, and matching is in lower case.
 
 - **Block list** (was the never-touch list): never read, clicked, typed in, copied, listed or navigated to, in any mode.

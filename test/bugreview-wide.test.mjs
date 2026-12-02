@@ -710,6 +710,9 @@ describe('extension rule contracts (#37-50)', () => {
     assert.equal(T.onSiteList('https://bank.com/PAY?x=1#y', rules), true);
     assert.equal(T.onSiteList('https://bank.com/payment', rules), false);
     assert.equal(T.onSiteList('https://bank.com/', rules), false);
+    assert.equal(T.onSiteList('https://online.bank.com/pay/next', rules), true, 'a plain name covers its subdomains');
+    assert.equal(T.onSiteList('https://online.bank.com/', rules), false);
+    assert.equal(T.onSiteList('https://mybank.com/pay', rules), false);
     assert.equal(T.onSiteList('https://corp.com/', rules), true, 'wildcard covers the apex');
     assert.equal(T.onSiteList('https://a.b.corp.com/x', rules), true);
     assert.equal(T.onSiteList('https://notcorp.com/', rules), false);

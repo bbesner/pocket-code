@@ -554,7 +554,7 @@ test('tabs: a site and its Chrome permission pattern; only web pages, http only 
 });
 
 // 0.4.0: parseNever/onNeverList became parseSites/onSiteList. A line is a site, *.site, or (new) a page and what is under it.
-test('tabs: the block list as typed; subdomains only with *.; a path is that page and below', () => {
+test('tabs: the block list as typed; a site covers its subdomains; a path is that page and below', () => {
   const text = 'secure.chase.com\n\n*.BankOfAmerica.com  # every branch\nhttps://www.paypal.com/signin\nexample.com:8443/x\nnot a site\n*.\nsecure.chase.com';
   const { rules, bad } = parseSites(text);
   // An address pasted whole keeps its path now (scheme, port, query and #… dropped): it names that page.
@@ -565,7 +565,10 @@ test('tabs: the block list as typed; subdomains only with *.; a path is that pag
   assert.equal(on('login.bankofamerica.com'), true);
   assert.equal(on('evilbankofamerica.com'), false);
   assert.equal(on('chase.com'), false, 'a listed host does not cover its parent');
-  assert.equal(on('x.secure.chase.com'), false, 'nor its subdomains without *.');
+  assert.equal(on('x.secure.chase.com'), true, 'it covers its subdomains, with or without *. (Brad, 2026-12-02)');
+  assert.equal(on('a.b.secure.chase.com'), true);
+  assert.equal(on('notsecure.chase.com'), false, 'at a dot only');
+  assert.equal(on('secure.chase.com.evil.test'), false, 'and only from the end');
   assert.equal(on('SECURE.Chase.com'), true, 'host in any case');
   assert.equal(onSiteList('', rules), false);
   for (const notWeb of ['chrome://settings', 'file:///secure.chase.com', 'ftp://secure.chase.com/', 'javascript:alert(1)']) assert.equal(onSiteList(notWeb, ['secure.chase.com']), false, notWeb);
@@ -579,6 +582,8 @@ test('tabs: the block list as typed; subdomains only with *.; a path is that pag
   assert.equal(onSiteList('https://www.paypal.com/signinx', rules), false, 'a prefix only at a / boundary');
   assert.equal(onSiteList('https://www.paypal.com/', rules), false, 'the rest of the site is not on the list');
   assert.equal(onSiteList('https://paypal.com/signin', rules), false, 'nor another host');
+  assert.equal(onSiteList('https://m.www.paypal.com/signin/step2', rules), true, 'the same page on a subdomain');
+  assert.equal(onSiteList('https://m.www.paypal.com/', rules), false);
   assert.equal(onSiteList('https://example.com:8443/x/y', rules), true);
   assert.equal(onSiteList('https://example.com/', rules), false);
   // a wildcard with a page
