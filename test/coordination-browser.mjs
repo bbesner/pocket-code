@@ -24,6 +24,8 @@ export async function runCoordinationRegressions({p,base,out,repo,rows,settings,
   await p.goto(base+'/#/chat/'+rows[0].id);
   await p.waitForFunction(()=>document.querySelector('#run-confirmed-state')?.textContent==='Polling for shop-staging');
   await p.waitForFunction(()=>document.querySelector('#work-label')?.textContent==='Polling for shop-staging');
+  await p.evaluate(()=>refreshApprovals(chatId));
+  assert.equal(await p.$eval('#work-label',e=>e.textContent),'Polling for shop-staging');
   await p.screenshot({path:path.join(out,'session-wait-390.png')});await scan('session-wait-390');
   await p.evaluate(()=>{sessionsStale=true;paintSessionPanels();});
   assert.doesNotMatch(await p.$eval('#run-confirmed-state',e=>e.textContent), /Polling/);
