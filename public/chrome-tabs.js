@@ -13,7 +13,8 @@
    first time Chrome is asked for something (`session` below is that key; the ask also names the box's `engine`). A page
    attached there joins the box's attachments like any other. Control given there is held: the strip says When you send,
    and the first message makes it the conversation's (POST /api/new carries the key as `chromeDraft`). Held control ends
-   on Take back control, when the box is started over, or after an hour without a message.
+   on Take back control, when the box is started over, or after the time set in Settings → Connected browsers (an hour
+   unless changed) without a message.
    Server contract (all owner routes, Pocket's own sign-in cookie):
      GET  /api/chrome/state?session=<id>  -> { on, paused, devices:[{id,name,reachable,wide,incognito}],
           attach: {id, mode:'tab'|'chrome'|'agent', device, deviceName, tabId, title, site, since, actions, last} | null,
@@ -41,7 +42,7 @@ const ChromeTabs = (() => {
   };
   const ENDED = { owner: 'you took back control', completed: 'the conversation was completed', paused: 'Pocket was paused', closed: 'it was closed', moved: 'the tab went to another site',
     blocked: 'Chrome stopped allowing it', restart: 'Chrome or Pocket restarted', replaced: 'control of something else was given instead', removed: 'the browser was disconnected', bridge_off: 'Connected browsers was switched off', agent: 'the conversation gave back control',
-    unstarted: 'no message was sent within an hour', engine: 'that kind of conversation can’t control Chrome' };
+    unstarted: 'no message was sent in the time set in Settings', engine: 'that kind of conversation can’t control Chrome' };
   // Control given in the New conversation box: what the strip and the toast say until the first message is sent.
   const HELD = {
     tab: { strip: 'Chrome tab', done: 'Control of the Chrome tab starts when you send' },

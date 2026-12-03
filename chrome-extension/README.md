@@ -136,7 +136,8 @@ text says the same. Nothing can use it until then: Pocket files it under a key n
 When the first message is sent, Pocket sends `bound` with the conversation's id. The worker rewrites its record (and
 an ask still open, and the conversation the popup is "for" when that was the key), and the popup then names the
 conversation. The link on **A new conversation** opens `#/chat/<key>` in Pocket, which goes to the box that holds the
-key or to the conversation it became. Pocket takes waiting control back after an hour without a message, and when the
+key or to the conversation it became. Pocket takes waiting control back after an hour without a message (the owner
+can choose 15 minutes, 4 hours or no limit in Pocket's Settings), and when the
 box is started over.
 
 If `bound` does not arrive or cannot be saved (Chrome's storage refused, the message queue overflowed, the allow was

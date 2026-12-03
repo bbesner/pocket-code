@@ -6,7 +6,9 @@
    /api/bridge/devices → { devices, limit }, POST /api/bridge/devices { name } → 201 { ok, device, token, note }, POST
    /api/bridge/devices/:id/delete → { ok, device }. While the switch is off the device routes answer 404 bridge_off.
    GET /api/chrome/lent → { ok, paused, devices: [{ id, name, reachable, version, wide, incognito, lent: [{ session,
-   conversation, mode, site, since, actions, held? }] }] }; POST /api/chrome/release { session } takes one back.
+   conversation, mode, site, since, actions, held? }] }], heldMinutes }; POST /api/chrome/release { session } takes one back.
+   1.143: the setting `bridgeHeldMinutes` (15, 60, 240, or 0 for no limit) is shown from heldMinutes and saved with
+   POST /api/settings.
    Loaded before app.js: everything here runs only when called, so app.js's helpers (api, esc, toast, mountSheet, IC,
    assistantMode, vaultCopy, onSheetGone) are there by then.
    The token lives only in the read-only field that shows it: never in a variable that outlives the answer, localStorage,
@@ -16,6 +18,9 @@ const Bridge = (() => {
   const on = () => Boolean(window.pocketFeatures?.bridge);
   const LEAD = 'Connecting lets the Pocket for Chrome browser extension show what is waiting in Pocket on its toolbar button, attach a page here or make a start card or a task of it, and give a conversation control of Chrome: one tab, all of Chrome, or a private agent browser. A connected browser cannot start or read a conversation. Nothing runs until you tap Start.';
   const LENDING = 'Giving control takes your click in Chrome each time, and lasts until you take back control or complete the conversation. Blocked sites and View-only sites are in Pocket for Chrome’s Options on each computer.';
+  // 1.143: how long control given in the New conversation box waits for its first message (minutes; 0 = no limit)
+  const HELD_CHOICES = [[15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [0, 'No limit']];
+  let heldMinutes = null; // from /api/chrome/lent; null until it is known
   let host = null, devices = null, live = null, limit = 10, loading = null, after = null; // live: /api/chrome/lent's devices by id, or null when it could not be read; after: what to say (and focus) once Settings reopens after a remove
 
   /* ---------- words ---------- */
@@ -57,6 +62,11 @@ const Bridge = (() => {
       <h3 class="vault-set-head" id="s-bridge-lent-h">Under Pocket’s control now</h3>
       <ul class="trusted-list" id="s-bridge-lent" aria-labelledby="s-bridge-lent-h" hidden></ul>
       <p class="trusted-empty" id="s-bridge-lent-empty">Loading…</p>
+     </div>
+     <div class="title-settings model-offer" id="s-bridge-held-group" role="group" aria-labelledby="s-bridge-held-h"${v ? '' : ' hidden'}>
+      <h3 class="vault-set-head" id="s-bridge-held-h">Control that waits for a first message</h3>
+      <label class="voice-field">Take back control after<select id="s-bridge-held" aria-describedby="s-bridge-held-note" disabled>${HELD_CHOICES.map(([m, l]) => `<option value="${m}">${l}</option>`).join('')}</select></label>
+      <p class="title-note" id="s-bridge-held-note">Control you give in the New conversation box waits for that conversation’s first message, and nothing can use it until then. It also ends when you choose Take back control, start the box over or pause Pocket, and when Chrome or Pocket restarts.</p>
      </div>
      <div class="title-settings model-offer" id="s-bridge-pair-group" role="group" aria-labelledby="s-bridge-pair-h">
       <h3 class="vault-set-head" id="s-bridge-pair-h">Connect a browser</h3>
@@ -119,6 +129,13 @@ const Bridge = (() => {
       lentList.hidden = !lent.length; lentEmpty.hidden = lent.length > 0;
       lentEmpty.textContent = !devices ? 'Loading…' : !live ? 'Could not check what Pocket controls. Reopen this page to try again.' : 'Pocket controls nothing in your browsers right now.';
     }
+    const heldGroup = $h('#s-bridge-held-group'), held = $h('#s-bridge-held');
+    if (heldGroup && held) {
+      heldGroup.hidden = !v;
+      const known = HELD_CHOICES.some(([m]) => m === heldMinutes);
+      if (known) held.value = String(heldMinutes);
+      if (!held.dataset.saving) held.disabled = !v || !known;
+    }
     const list = $h('#s-bridge-list'), empty = $h('#s-bridge-empty');
     const rows = v && devices ? devices : [];
     list.innerHTML = rows.map(rowHTML).join('');
@@ -140,7 +157,10 @@ const Bridge = (() => {
     if (loading) return loading;
     $h('#s-bridge-list')?.setAttribute('aria-busy', 'true');
     // What is lent and which browsers are connected is a second answer: the list still shows without it.
-    const lent = api('/chrome/lent', { cache: 'no-store' }).then(r => new Map((Array.isArray(r.devices) ? r.devices : []).map(x => [x.id, x])), () => null);
+    const lent = api('/chrome/lent', { cache: 'no-store' }).then(r => {
+      if (HELD_CHOICES.some(([m]) => m === r.heldMinutes)) heldMinutes = r.heldMinutes;
+      return new Map((Array.isArray(r.devices) ? r.devices : []).map(x => [x.id, x]));
+    }, () => null);
     loading = Promise.all([api('/bridge/devices', { cache: 'no-store' }), lent]).then(([d, l]) => {
       devices = Array.isArray(d.devices) ? d.devices : []; limit = d.limit > 0 ? d.limit : limit; live = l;
       alertLine(''); paintPage();
@@ -163,6 +183,18 @@ const Bridge = (() => {
       toast(srv.bridge ? 'Connected browsers is on' : 'Connected browsers is off');
     } catch (err) { if (err.message !== 'login') toast('Could not save: ' + (err.message || 'error')); }
     finally { if (b.isConnected) b.disabled = false; }
+  }
+  async function saveHeld(sel) {
+    const minutes = Number(sel.value), was = heldMinutes;
+    sel.disabled = true; sel.dataset.saving = '1';
+    try {
+      const srv = await api('/settings', { method: 'POST', body: JSON.stringify({ bridgeHeldMinutes: minutes }), signal: AbortSignal.timeout(8000) });
+      heldMinutes = HELD_CHOICES.some(([m]) => m === srv.bridgeHeldMinutes) ? srv.bridgeHeldMinutes : minutes;
+      toast(heldMinutes ? 'Control that waits is taken back after ' + HELD_CHOICES.find(([m]) => m === heldMinutes)[1].replace(/^1 hour$/, 'an hour') : 'Control that waits has no time limit');
+    } catch (err) {
+      if (was != null) sel.value = String(was);
+      if (err.message !== 'login') toast('Could not save: ' + (err.message || 'error'));
+    } finally { delete sel.dataset.saving; if (sel.isConnected) sel.disabled = !on(); }
   }
   async function pair(ev) {
     ev.preventDefault();
@@ -241,6 +273,7 @@ const Bridge = (() => {
     host = sh; devices = null; live = null; loading = null;
     sw.onclick = () => toggle(sw);
     page.querySelector('#s-bridge-form').onsubmit = pair;
+    page.querySelector('#s-bridge-held').onchange = e => saveHeld(e.currentTarget);
     page.querySelector('#s-bridge-name').addEventListener('input', e => { e.target.removeAttribute('aria-invalid'); });
     page.querySelector('#s-bridge-copy').onclick = e => copy(page.querySelector('#s-bridge-token').value, e.currentTarget, 'Token');
     page.querySelector('#s-bridge-copy-origin').onclick = e => copy(page.querySelector('#s-bridge-origin').value, e.currentTarget, 'Address');

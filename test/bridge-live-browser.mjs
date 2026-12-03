@@ -342,6 +342,35 @@ try {
   await p.evaluate(() => { window.api = window.__realApi; delete window.__realApi; });
   await closeSheet();
 
+  console.log('Connected browsers: Control that waits for a first message shows the owner\'s choice and saves a new one');
+  await openPage();
+  await p.waitForFunction(() => { const x = document.querySelector('#s-bridge-held'); return x && !x.disabled; });
+  assert.equal(await text('#s-bridge-held-h'), 'Control that waits for a first message');
+  assert.deepEqual(await p.$$eval('#s-bridge-held option', o => o.map(x => [x.value, x.textContent])), [['15', '15 minutes'], ['60', '1 hour'], ['240', '4 hours'], ['0', 'No limit']]);
+  assert.equal(await p.$eval('#s-bridge-held', x => x.value), '60', 'an hour unless changed');
+  assert.equal(await p.$eval('#s-bridge-held', x => x.closest('label').textContent.replace(/\s+/g, ' ').trim().startsWith('Take back control after')), true);
+  assert.match(await text('#s-bridge-held-note'), /^Control you give in the New conversation box waits for that conversation’s first message, and nothing can use it until then\./);
+  await fourWays('held-setting', () => p.$eval('#s-bridge-held-group', x => x.scrollIntoView({ block: 'center' })));
+  await scan('held-setting', '#s-bridge-held-group');
+  await p.select('#s-bridge-held', '0');
+  await p.waitForFunction(() => /no time limit/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.equal((await call('/settings')).body.bridgeHeldMinutes, 0);
+  await p.select('#s-bridge-held', '240');
+  await p.waitForFunction(() => /after 4 hours/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.equal((await call('/settings')).body.bridgeHeldMinutes, 240);
+  // A save that fails puts the choice back and says so.
+  await p.evaluate(() => { window.__realApi = window.api; window.api = (u, o) => /\/settings$/.test(u) && o?.method === 'POST' ? Promise.reject(new Error('Pocket could not save the change')) : window.__realApi(u, o); });
+  await p.select('#s-bridge-held', '15');
+  await p.waitForFunction(() => /Could not save/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.equal(await p.$eval('#s-bridge-held', x => x.value), '240');
+  await p.evaluate(() => { window.api = window.__realApi; delete window.__realApi; });
+  await closeSheet();
+  await openPage(); // reopened, it reads the saved choice
+  await p.waitForFunction(() => { const x = document.querySelector('#s-bridge-held'); return x && !x.disabled && x.value === '240'; });
+  await p.select('#s-bridge-held', '60');
+  await p.waitForFunction(() => /after an hour/.test(document.querySelector('#toast')?.textContent || ''));
+  await closeSheet();
+
   console.log('Connected browsers: switched off, the page is inactive and the browser stays connected');
   await features();
   await p.click(SWITCH);
@@ -352,6 +381,7 @@ try {
   assert.equal(await p.$eval('#s-bridge-off', x => x.hidden), false);
   assert.equal(await p.$eval('#s-bridge-list', x => x.hidden), true);
   assert.equal(await text('#s-bridge-empty'), 'Connected browsers are kept while this is off. Turn it on to see them.');
+  assert.equal(await p.$eval('#s-bridge-held-group', x => x.hidden), true, 'the waiting-control choice is hidden while off');
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'bridge.json'), 'utf8')).devices.length, 1);
   await closeSheet();
 

@@ -536,7 +536,9 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     cancelled, and the answer says so.
   - *It ends by itself.* Control that waits is released after one hour without a first message (reason `unstarted`),
     checked every minute and again before a bind. Active control still has no timer; this limit covers only control
-    no conversation owns. Starting the box over releases it, cancels an open request, forgets the key and discards
+    no conversation owns. The owner can make it 15 minutes, 4 hours or no limit (`bridgeHeldMinutes`, owner's
+    settings route only; any other value is refused). With no limit, control that waits ends only by the other ways
+    listed here; it is still usable by nothing until the first message. Starting the box over releases it, cancels an open request, forgets the key and discards
     pages attached for it that the box never took (`/api/chrome/release` with `forget`).
   - *Pages.* A page attached for a key is stored as files under the key and handed only to the owner's page, which
     asks for it by that key. It reaches an agent only as attachments of a message the owner sends.

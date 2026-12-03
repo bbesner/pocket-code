@@ -379,6 +379,16 @@ test('hub 1.143: held control nobody started ends after an hour; a started one d
   hub.sweepHeld();
   assert.ok(hub.draft(W));
 });
+test('hub 1.143: the limit on waiting control is read at each sweep: no limit ends nothing; a shorter one ends what already waited longer', () => {
+  let now = 5_000_000;
+  const hub = new TabHub({ now: () => now, limits: { ...TABS, heldMs: Infinity } }); // Settings: No limit
+  const K = draftOf('5'); hub.noteDraft(K);
+  const waits = hub.addAttach({ session: K, device: 'bd-1', mode: 'chrome' }).attach;
+  now += 30 * 24 * 3600_000;
+  assert.deepEqual(hub.sweepHeld(), [], 'no limit: still waiting after thirty days');
+  hub.limits = { ...hub.limits, heldMs: 15 * 60_000 }; // the owner picks 15 minutes
+  assert.deepEqual(hub.sweepHeld().map(x => [x.id, x.reason]), [[waits.id, 'unstarted']]);
+});
 
 test('hub 1.143: fifty keys at most: one that became a conversation goes first, then an idle one, never one that holds control or an open ask', () => {
   let now = 1;
@@ -554,7 +564,7 @@ test('routes: /api/chrome/lent lists what is lent by browser, for the owner only
   assert.equal((await s.raw('GET', '/chrome/lent', undefined, { authorization: 'Bearer ' + token })).status, 401, 'not a browser\'s token');
   let r = await s.owner('/chrome/lent');
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.body, { ok: true, paused: false, devices: [{ id: device.id, name: 'Office desktop', reachable: false, version: '', wide: false, incognito: false, lent: [] }] });
+  assert.deepEqual(r.body, { ok: true, paused: false, heldMinutes: 60, devices: [{ id: device.id, name: 'Office desktop', reachable: false, version: '', wide: false, incognito: false, lent: [] }] });
 
   assert.equal((await s.ext(token, '/bridge/poll?wait=0&v=0.4.0&inc=1')).status, 200);
   const d = (await s.owner('/chrome/lent')).body.devices[0];
@@ -972,6 +982,22 @@ test('routes 1.143: every way held control ends before a message: Take back cont
   assert.deepEqual(await released(), [a, 'unstarted']);
   assert.equal((await stateOf(s, r.body.id)).attach, null);
   assert.equal((await stateOf(s, K2)).became, r.body.id, 'the key still followed the conversation');
+
+  // The owner's choice (Settings → Connected browsers): only the four choices are taken, and the words follow it.
+  assert.equal((await s.owner('/chrome/lent')).body.heldMinutes, 60, 'an hour unless changed');
+  for (const bad of [30, '15', null, -1, 1.5]) {
+    r = await s.owner('/settings', { bridgeHeldMinutes: bad });
+    assert.deepEqual([r.status, r.body.code], [400, 'bad_held_minutes'], JSON.stringify(bad));
+  }
+  for (const m of [0, 240, 15]) assert.equal((await s.owner('/settings', { bridgeHeldMinutes: m })).body.bridgeHeldMinutes, m);
+  assert.equal((await s.owner('/chrome/lent')).body.heldMinutes, 15);
+  const K4 = draftOf('4');
+  a = await give(K4);
+  await sleep(1700); // POCKET_TEST_HELD_MS still shortens it to 1.5 s
+  r = await s.owner('/new', { provider: 'claude', cwd: repo, text: 'too late again', approvalMode: 'full', chromeDraft: K4 });
+  assert.deepEqual(r.body.chrome, { refused: 'Control of Chrome waited over 15 minutes for this message, so it was taken back.' });
+  assert.deepEqual(await released(), [a, 'unstarted']);
+  assert.equal((await s.owner('/settings', { bridgeHeldMinutes: 60 })).status, 200);
 
   // Pause all ends held control of all of Chrome like any other, and no ask goes out while paused.
   const K3 = draftOf('3');
