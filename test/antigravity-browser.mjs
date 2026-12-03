@@ -183,12 +183,21 @@ try {
     await other.goto(base + '/#/chat/' + id);
     try { await other.waitForSelector('[data-reply-at] [data-choice]', { visible: true, timeout: 12000 }); }
     catch (err) { console.error('Second browser', await other.evaluate(() => [location.hash, document.body.innerText.slice(-1000), document.querySelector('[data-choices]')?.outerHTML])); throw err; }
+    await page.bringToFront();
     await page.goto(base + '/#/');
-    await page.locator('[data-filter="attention"]').click();
+    // Each viewport has its own filter bar. Select the visible button after the list binds its handler.
+    await page.waitForFunction(() => {
+      const button = [...document.querySelectorAll('[data-filter="attention"]')].find(b => b.offsetWidth && b.onclick);
+      if (!button) return false;
+      button.click();
+      return true;
+    });
     await page.waitForFunction(id => [...document.querySelectorAll('.row')].some(r =>
       r.dataset.id === id && r.textContent.includes('Needs your answer')), {}, id);
+    await other.bringToFront();
     await other.locator('[data-reply-at] .choice-x').click();
     await other.waitForFunction(() => !document.querySelector('[data-reply-at] [data-choice]'));
+    await page.bringToFront();
     await page.waitForFunction(id => ![...document.querySelectorAll('.row')].some(r => r.dataset.id === id), { timeout: 20000 }, id);
   } finally { await desktop.close(); }
   await page.goto(base + '/#/chat/' + id);
