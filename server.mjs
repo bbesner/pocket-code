@@ -756,7 +756,7 @@ function noteStart(id, o, mode) { // null: the agent started it, or the owner di
   // 1.124.2: the record is best-effort (a full disk). Thrown into startTurn it left a registered reply whose prompt was
   // never sent; thrown into the log reader it dropped the rest of the CLI's lines, the reply's result among them.
   const note = patch => { try { setSmeta(id, patch); } catch (e) { log(`conversation record not saved session=${id}: ${e.message}`); } };
-  if (specialistStore && mode && smeta[id]?.replyApprovalMode !== mode) note({ replyApprovalMode: mode });
+  if (mode && smeta[id]?.replyApprovalMode !== mode) note({ replyApprovalMode: mode });
   // 1.124.2: lastRoot, what the work the agent carries on by itself here belongs to (carriedRoot): set by a job's or a
   // check-back's start (its queue drains, retries and wakes included), cleared by any other start, the owner's own first.
   // A reply the agent starts by itself (o null) leaves it as it is.
@@ -5626,7 +5626,7 @@ app.post('/api/session/:id/cold-handoff', requireAuth, async (req, res) => {
     const fromTitle = titleOf(id) || '';
     const handoff = { from: id, fromTitle, approvalMode: access, ...(pm && { project: pm.project.id, projectStart: pm.start }) };
     const entry = starts.add({ text, title: fromTitle || 'Cold handoff', provider, directory }, { handoff, actor: 'ui' });
-    res.set('Cache-Control', 'private, no-store').json({ id: entry.id, text: entry.text });
+    res.set('Cache-Control', 'private, no-store').json({ id: entry.id, text: entry.text, approvalMode: entry.approvalMode });
   } catch (e) { res.status(e.status || 503).json({ error: e.status ? e.message : 'The saved conversation could not be read. Try again.' }); }
 });
 app.post('/api/start', requireBoardAuth, (req, res) => {

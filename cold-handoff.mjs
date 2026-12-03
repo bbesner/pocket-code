@@ -27,7 +27,7 @@ function visibleMessage(row, provider) {
   const p = row.payload;
   if (p?.type === 'user_message' || p?.type === 'agent_message') {
     const text = p.message || (p.type === 'user_message' && p.images?.length ? '[Image in the previous request]' : '');
-    return typeof text === 'string' ? { role: p.type === 'user_message' ? 'user' : 'assistant', text } : null;
+    return typeof text === 'string' ? { role: p.type === 'user_message' ? 'user' : 'assistant', text, phase: p.phase } : null;
   }
   const item = p?.item;
   if (p?.type !== 'item_completed' || !['UserMessage', 'AgentMessage'].includes(item?.type)) return null;

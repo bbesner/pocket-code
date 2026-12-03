@@ -422,6 +422,8 @@ const Handoff = (() => {
       const entry = await api('/session/' + encodeURIComponent(id) + '/cold-handoff', { method: 'POST' });
       if (chatId !== id) return;
       const slot = newSlotKey(entry.id), draft = document.getElementById('box')?.value || '';
+      const prefs = getPrefs(id);
+      setPrefs(slot, { ...prefs, approvalMode: entry.approvalMode === 'review' ? 'review' : nextApprovalMode(prefs) });
       if (draft.trim()) {
         saveDraft(slot, entry.text + '\n\nNew request:\n' + draft);
         writeLocal('pc-new-briefing-' + slot, entry.text);
