@@ -55,6 +55,7 @@ auth-state.json*
 router-key
 router-key.tmp
 coordination.json*
+conversation-notes.json*
 claude-models.json*
 worktrees-removed.jsonl
 /artifact-thumbs/

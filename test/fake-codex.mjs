@@ -50,6 +50,7 @@ const reply=(id,result)=>send({jsonrpc:'2.0',id,result});
 const fail=(id,message)=>send({jsonrpc:'2.0',id,error:{code:-32600,message}});
 // 1.86: this fake's own requests to Pocket (a question), answered by id
 const asked=new Map();let askSeq=0;
+const steerFixtures = new Map();
 const interrupted=new Set(); // turn ids Pocket interrupted (an __AUTOTURN__ turn then never completes on its own)
 // 1.87 parity markers: __PLAN__ (a plan update), __EDIT__ (a file change with its diff, saved to the thread),
 // __LIMIT__ (a usage limit with its plan window full until 2 s from now), __CMDAPPROVAL__ (asks to run `echo CX_OK`);
@@ -86,6 +87,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       fs.appendFileSync(calls+'.codex',JSON.stringify({threadId:p.threadId,pid:process.pid,text,model:p.model,effort:p.effort??null,collaborationModel:p.collaborationMode?.settings?.model,runnerToken:process.env.POCKET_RUNNER_TOKEN})+'\n');
       reply(m.id,{turn:{id:turnId}});
       notify('turn/started',{turnId});
+      if (text.includes('__PEER_STEER__')) steerFixtures.set(p.threadId, turnId);
       // __NULLFRAME__: lines that parse as JSON but are not objects (a real app-server once wrote a bare `null`).
       if(text.includes('__NULLFRAME__'))for(const raw of ['null','1','"str"','[]','true'])process.stdout.write(raw+'\n');
       // __LATEUSER__: like Pocket's reader process, the history has the user message only a moment after turn/start
@@ -158,6 +160,12 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       const id=randomUUID();
       if(!p.ephemeral){takeLock(id);let items=[];try{items=JSON.parse(fs.readFileSync(path.join(root,p.threadId+'.items.json'),'utf8'));}catch{}fs.writeFileSync(path.join(root,id+'.items.json'),JSON.stringify(items));}
       return reply(m.id,{thread:{id,ephemeral:Boolean(p.ephemeral)},model:'gpt-test',reasoningEffort:null,cwd:p.cwd||process.cwd()});
+    }
+    case 'turn/steer': {
+      if (!steerFixtures.has(p.threadId) || steerFixtures.get(p.threadId) !== p.expectedTurnId) return fail(m.id, 'no matching steering fixture');
+      const text = p.input[0].text;
+      fs.appendFileSync(calls + '.codex', JSON.stringify({ threadId: p.threadId, text, steered: true }) + '\n');
+      return reply(m.id, {});
     }
     case 'turn/interrupt':interrupted.add(p.turnId);reply(m.id,{});return notify('turn/completed',{turn:{id:p.turnId,status:'interrupted'}});
     case 'thread/items/list':{

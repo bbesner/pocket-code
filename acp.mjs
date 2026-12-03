@@ -155,13 +155,13 @@ export class AcpClient {
   }
   // Answer a server->client request (the deferred half of an approval/elicitation).
   respond(id, result) { this._write({ jsonrpc: '2.0', id, result }); }
-  request(method, params = {}, timeoutMs = 120_000) {
+  request(method, params = {}, timeoutMs = 120_000, onWrite) {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error('acp client closed'));
       const id = ++this.seq;
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`${method} timed out`)); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this._write({ jsonrpc: '2.0', id, method, params }, e => { if (e && this.pending.has(id)) { this.pending.delete(id); clearTimeout(timer); reject(e); } });
+      this._write({ jsonrpc: '2.0', id, method, params }, e => { if (!e) onWrite?.(); if (e && this.pending.has(id)) { this.pending.delete(id); clearTimeout(timer); reject(e); } });
     });
   }
   notify(method, params = {}) { this._write({ jsonrpc: '2.0', method, params }); }
@@ -169,7 +169,7 @@ export class AcpClient {
   newSession(params) { return this.request('session/new', params); }
   loadSession(params) { return this.request('session/load', params); }
   listSessions(params = {}, timeoutMs) { return this.request('session/list', params, timeoutMs); }
-  prompt(params, timeoutMs) { return this.request('session/prompt', params, timeoutMs); }
+  prompt(params, timeoutMs, onWrite) { return this.request('session/prompt', params, timeoutMs, onWrite); }
   // OpenCode takes the model and its reasoning effort as session config options, not as prompt fields
   // (a `model` on session/prompt is ignored, and the turn runs on OpenCode's own default model).
   setConfigOption(sessionId, configId, value) { return this.request('session/set_config_option', { sessionId, configId, value }); }
@@ -515,10 +515,10 @@ function settleOrFinish(turn) {
   finishAcpTurn(turn, { stopReason: turn.lastStop || 'end_turn', ...(turn.lastError ? { error: turn.lastError } : {}) });
 }
 // One session/prompt of a turn: the message that started it, or one steered into it. A turn ends after its last one.
-function runPrompt(turn, blocks) {
+function runPrompt(turn, blocks, onWrite) {
   const session = turn.session;
   turn.openPrompts++; turn.promptStarted = true; turn.settling = false; turn.afterStep = false; clearTimeout(turn.settleTimer);
-  return session.client.prompt({ sessionId: session.sessionId, prompt: blocks }, PROMPT_TIMEOUT_MS).then(r => {
+  return session.client.prompt({ sessionId: session.sessionId, prompt: blocks }, PROMPT_TIMEOUT_MS, onWrite).then(r => {
     turn.openPrompts--;
     if (r?.usage) turn.usage = r.usage;
     turn.lastStop = r?.stopReason || 'end_turn'; turn.lastError = null;
@@ -751,7 +751,7 @@ export async function probeAcpModels({ cmd, args, env, cwd, runtime }) {
 
 // Start (or continue/resume) a turn. hooks mirror startCodexTurn: {emit, onFinish, onApproval,
 // auditApproval}. Returns the turn; the reply streams through turn.emit / turn.approvals.
-export async function startAcpTurn({ sessionId, cwd, text, prompt = null, images = [], model, effort, approvalMode, executionMode, costBaseline = null, cmd, args = [], env, runtime = null, mcpServers = [], instructionsFile = null, askKey = null, resume = false, hooks = {}, origin, originRef, rootOrigin, mayStart = null }) {
+export async function startAcpTurn({ sessionId, cwd, text, prompt = null, images = [], model, effort, approvalMode, executionMode, costBaseline = null, cmd, args = [], env, runtime = null, mcpServers = [], instructionsFile = null, askKey = null, resume = false, hooks = {}, origin, originRef, rootOrigin, mayStart = null, prepareNotes = null }) {
   const bare = sessionId ? bareAcpId(sessionId) : null;
   const rt = runtime ? runtimeOf(runtime) : runtimeForId(sessionId) || RUNTIMES.opencode;
   let session = bare && acpSessions.get(bare);
@@ -788,7 +788,8 @@ export async function startAcpTurn({ sessionId, cwd, text, prompt = null, images
       // instruction files when it builds each request, verified live), so they carry the session id and today's settings.
       if (session.instructionsFile && hooks.instructions) fs.writeFileSync(session.instructionsFile, hooks.instructions(session.fullId) || '', { mode: 0o600 });
       if (turn.stopped) return finishAcpTurn(turn, { stopReason: 'cancelled' }); // stopped before the message went out
-      await runPrompt(turn, promptBlocks(prompt ?? text, images));
+      const notes = prepareNotes?.();
+      await runPrompt(turn, promptBlocks((prompt ?? text) + (notes?.text || ''), images), notes?.delivered);
     } catch (e) {
       finishAcpTurn(turn, { stopReason: 'error', error: runtimeError(session.runtime, e).message });
     }
@@ -825,13 +826,14 @@ function finishAcpTurn(turn, result) {
 // A message sent during a reply. Where the runtime takes one (Antigravity: a second session/prompt ends the first and
 // the reply goes on with the new instruction, verified live), it goes into the running reply and true is returned.
 // False: this runtime has no mid-reply input (OpenCode), or the reply cannot take it now; the caller queues it or says so.
-export function steerAcpTurn(sessionId, text, { prompt = null, images = [] } = {}) {
+export function steerAcpTurn(sessionId, text, { prompt = null, images = [], prepareNotes = null } = {}) {
   const turn = acpTurns.get(bareAcpId(sessionId));
   if (!turn || turn.done || turn.stopped || !turn.session.runtime.steer || !turn.promptStarted) return false;
   turn.flush(); // what the reply said so far stays above the new message
   turn.emit({ type: 'user', msg: { role: 'user', text, ts: new Date().toISOString() } });
   turn.lastActivityAt = Date.now();
-  runPrompt(turn, promptBlocks(prompt ?? text, images));
+  const notes = prepareNotes?.();
+  runPrompt(turn, promptBlocks((prompt ?? text) + (notes?.text || ''), images), notes?.delivered);
   return true;
 }
 

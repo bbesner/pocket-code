@@ -127,6 +127,7 @@ All of these talk to the running Pocket daemon over loopback. Each reads the dae
 | `pocket-board` | `scripts/pocket-board.mjs` | **Projects** is on | [Projects](projects.md) |
 | `pocket-docs` | `scripts/pocket-docs.mjs` | **Files** is on | [Files](files.md) |
 | `pocket-tasks` | `scripts/pocket-tasks.mjs` | **Tasks** is on | [Tasks](tasks.md) |
+| `pocket-note` | `scripts/pocket-note.mjs` | **Coordination** is on; send from an active conversation | [Conversation notes](conversation-notes.md) |
 | `pocket-coord` | `scripts/pocket-coord.mjs` | **Coordination** is on and Assistant mode is off | [Coordination](coordination.md) |
 | `pocket-inbox` | `scripts/pocket-inbox.mjs` | **Inbox Watch** is on | [Inbox Watch](inbox-watch.md) |
 | `pocket-checkback` | `scripts/pocket-checkback.mjs` | **Check-backs** is on, inside a Pocket conversation | [Check back later](#check-back-later) |

@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.149.0] — Unreleased · build 267
+
+- Linked conversations can exchange notes across agents. Idle notes wait for the next turn, and Antigravity lets you select notes to include with your message.
+
 ## [1.148.0] — 2026-12-03 · build 266
 
 - Conversation status shows active polls and timed waits. A conversation in line for a shared hold says when it is queued for a wake. The polling label clears when the reply ends or its progress goes stale.

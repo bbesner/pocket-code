@@ -8,6 +8,8 @@ Coordination shows which conversation holds a shared thing such as staging or a 
 
 A hold is a named claim such as `shop-staging`: one holder, a reason and an expiry. **A hold is advice.** Agents check it because their instructions tell them to, and nothing in Pocket stops a deploy. If you have a real deploy lock, keep it. A hold is still useful because it covers the whole job (build, verify, wait for you), where a lock usually covers only the rollout step.
 
+With Coordination enabled, [conversation notes](conversation-notes.md) let related sessions send each other updates.
+
 ## Turn it on
 
 Coordination is off until you switch it on for the whole instance:

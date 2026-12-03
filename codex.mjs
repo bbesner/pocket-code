@@ -1209,7 +1209,7 @@ async function openCodexSession({ threadId, forkFrom, cwd, model, approvalMode, 
 
 // `mayStart` (1.117): called just before the turn exists, after any wait to open the process; it throws to refuse (Pocket
 // was paused meanwhile). The process opened for it stays, idle, as after a finished reply.
-export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, effort, executionMode = 'work', approvalMode='review', attachments, action = null, emit, onFinish, onQuestion, onApproval, auditApproval, onApprovalGone, onAutonomous, onForked, launch = null, origin, originRef, rootOrigin, mayStart = null }) {
+export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, effort, executionMode = 'work', approvalMode='review', attachments, action = null, emit, onFinish, onQuestion, onApproval, auditApproval, onApprovalGone, onAutonomous, onForked, launch = null, origin, originRef, rootOrigin, mayStart = null, prepareNotes = null }) {
   const existing = threadId && codexTurns.get(threadId);
   if (existing) throw Object.assign(new Error('busy'), { code: 409 });
   const hooks = { emit, onFinish, onQuestion, onApproval, auditApproval, onApprovalGone, onAutonomous };
@@ -1239,8 +1239,9 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
   }
   turn.emit({ type: 'user', msg: { role: 'user', text, ts: new Date().toISOString() } });
 
-  const input = [{ type: 'text', text: promptWithAttachments(text, attachments) }];
   try {
+    const notes = prepareNotes?.();
+    const input = [{ type: 'text', text: promptWithAttachments(text, attachments) + (notes?.text || '') }];
     // 1.87: /compact and /review are Codex's own turns on the thread (thread/compact/start, review/start), streamed like any turn
     const r = action?.kind === 'compact' ? await s.conn.request('thread/compact/start', { threadId: turn.threadId }, 120_000)
       : action?.kind === 'review' ? await s.conn.request('review/start', { threadId: turn.threadId, target: action.target, delivery: 'inline' }, 120_000)
@@ -1249,6 +1250,7 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
       collaborationMode:{mode:executionMode==='plan'?'plan':'default',settings:{model:turn.effectiveModel,reasoning_effort:turn.effectiveEffort,developer_instructions:null}},
       ...(model?{model}:{}),...(effort?{effort}:{}),
     },120_000);
+    notes?.delivered();
     turn.turnId=r?.turn?.id || turn.turnId;
     writeSessionMeta(s);
   }catch(e){

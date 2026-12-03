@@ -469,7 +469,7 @@ a few seconds after the agent's last words, the time Pocket gives it to start an
 
 #### What Pocket will not do with it
 
-Antigravity is attended only: every message is one a person sent.
+Antigravity is attended only: every message is one a person sent. Pending [conversation notes](conversation-notes.md) appear beside the composer for inclusion with that message.
 
 - No queue. There is no **After this reply** and no **Queue** panel on its conversations.
 - No automatic retry after a usage limit. The reply ends with the reason and you send again later.
