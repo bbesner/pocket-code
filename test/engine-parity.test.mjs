@@ -488,6 +488,12 @@ test('addressed notes reach agent input once across engines without waking idle 
   const view = engine => s.call('/conversation-notes/' + s.e(ids[engine])).then(r => r.body);
   const send = (engine, text, extra) => s.call('/session/' + s.e(ids[engine]) + '/message', { text, approvalMode: 'full', ...extra });
   assert.match(cli('claude', ['send', ids.codex, 'idle-attempt', 'Idle note'], 1), /active conversation/);
+  assert.equal((await s.call('/settings', { projects: true })).status, 200);
+  const made = await s.call('/board/act', { action: 'track', name: 'Peer project', session: ids.antigravity });
+  assert.ok(made.body.project?.id, JSON.stringify(made.body));
+  const joined = await s.call('/board/act', { action: 'link-session', project: made.body.project.id, session: ids.acp });
+  assert.equal(joined.status, 200);
+  assert.ok((await view('antigravity')).peers.some(p => p.id === ids.acp));
   const senders = {};
   for (const engine of ENGINES) {
     const prompt = 'Sender ' + engine + ' __HANG__';

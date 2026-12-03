@@ -29,7 +29,7 @@ const ConversationNotesUI = (() => {
       const n = view.latest, incoming = n.to === id;
       const peer = incoming ? n.source : n.recipient;
       area.innerHTML = '<button type="button" class="chip" data-open></button><span class="peer-preview"></span>';
-      area.querySelector('button').textContent = (incoming ? 'From ' : 'To ') + label(peer) + ' · ' + statuses[n.status];
+      area.querySelector('button').textContent = (n.author === 'owner' ? 'Your note · ' : '') + (incoming ? 'From ' : 'To ') + label(peer) + ' · ' + statuses[n.status];
       area.querySelector('button').onclick = () => open(id, incoming ? n : null);
       area.querySelector('span').textContent = n.text;
       for (const note of view.attended || []) {

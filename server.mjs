@@ -29,6 +29,7 @@ import { FollowupQueue } from './queue.mjs';
 import {workspaceStatus,workspaceDiff,gitAvailable} from './workspace.mjs';
 import { FolderReader } from './folders.mjs';
 import { Worktrees } from './worktrees.mjs';
+import { SESSION_UUID as UUID_RE, validConversationId as anyId } from './engines.mjs';
 import { ConversationNotes, noteContext } from './conversation-notes.mjs';
 import { conversationNoteRoutes } from './conversation-note-routes.mjs';
 import { CoordStore, coordinationInstructions } from './coordination.mjs';
@@ -173,7 +174,7 @@ const BOOT = Date.now().toString(36);
 // A turn is stopped only after this long with no output, no background job, nothing
 // waiting on the user and no CPU use by programs it started (replaces the 2h hard kill).
 const STALL_MS = msSetting('POCKET_STALL_MS', 30 * 60_000);
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 // Codex threads live behind a `cx:` prefix (see codex.mjs) — their ids are UUID-shaped
 // too, so every id check below has to ask the prefix, not the regex.
 const CODEX_ON = process.env.POCKET_CODEX !== '0' && codex.codexAvailable();
@@ -219,7 +220,7 @@ function acpTurnLaunch(which = 'opencode') {
 const isCx = codex.isCodexId;
 // ACP session ids have the shape their runtime mints (acp.mjs RUNTIMES idRe): OpenCode's are `ses_<token>`, not a
 // bare UUID; Antigravity's are UUIDs behind their own prefix.
-const anyId = id => acp.isAcpId(id) ? acp.validAcpId(id) : isCx(id) ? UUID_RE.test(codex.bareId(id)) : UUID_RE.test(id);
+
 const UPLOAD_DIR = path.join(HOME, 'pocket-uploads');
 // Claude model picker. The catalog (models.mjs CLAUDE_MODELS) is every model Pocket knows; the picker
 // offers the ones the owner chose (Settings → Agents, else POCKET_CLAUDE_MODELS, else all)

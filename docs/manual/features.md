@@ -287,6 +287,8 @@ The list can be searched and sorted (due first, newest or oldest added, A–Z, w
 
 ### Coordination
 
+**Conversation notes.** Conversations linked directly or through a project can [send notes across agents](conversation-notes.md). An idle recipient waits for its next turn.
+
 **What it is.** A list of holds: named claims such as `shop-staging` that say which conversation is using a shared thing, who is waiting, and what ended lately. **A hold is advice**: agents check it because their instructions say to, and nothing in Pocket enforces it.
 
 **How it works.** Holds live in `coordination.json`. A hold lasts 60 minutes unless the agent sets a time (1 minute to 8 hours) and renews while its conversation runs. A second agent that wants the same name gets an error naming the holder, and may ask to wait; the first in line is woken once, with a labelled message, when the name is free, and has 10 minutes to claim it. A sweep every 30 seconds (`POCKET_COORD_SWEEP_MS`) renews, expires and wakes. **Release** is one tap, and the holder is told when it next runs.

@@ -215,6 +215,7 @@ try {
   }, cwd);
   await page.goto(base + '/#/chat/' + sender);
   await page.reload(); // pick up the Coordination feature switch
+  await page.waitForFunction(() => window.pocketFeatures?.coordination && typeof document.querySelector('#chatmore')?.onclick === 'function');
   await page.locator('#chatmore').click();
   await page.locator('#so-peer-notes').click();
   await page.locator('.peer-notes-sheet summary').click();

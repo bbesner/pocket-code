@@ -17,6 +17,7 @@
 // goes into it, and a reply that started a background command ends when that command does. Pocket only ever starts
 // `agy acp`: never `agy -p`, never a flag that skips approvals or names another program, and it never reads the
 // sign-in token (antigravityArgs, runtimeEnv).
+import { SESSION_UUID, OPENCODE_SESSION_ID } from './engines.mjs';
 import { commandWait, startWait, waitProgress } from './session-waits.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -50,11 +51,11 @@ const POCKET_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.joi
 //   signIn             the message shown when the program says nobody is signed in (it has no API key to check)
 //   dropEnv            variables removed from the program's environment
 //   hiddenCommands     commands of its own that Pocket does not list
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export const RUNTIMES = {
   opencode: {
     id: 'opencode', engine: 'acp', prefix: 'acp:', name: 'OpenCode', label: 'OpenRouter',
-    idRe: /^ses_[0-9a-zA-Z-]{1,64}$/,
+    idRe: OPENCODE_SESSION_ID,
     options: { model: 'model', effort: 'effort', mode: 'mode', plan: 'plan', work: 'build' },
     clientCapabilities: {}, clientInfo: null,
     questions: 'tool', instructions: 'file', steer: false, settle: false, cost: true, signIn: null, dropEnv: [], hiddenCommands: [],
@@ -66,7 +67,7 @@ export const RUNTIMES = {
   // keys that would bill another way are removed, and the flags in AGY_FORBIDDEN_ARGS are never passed.
   antigravity: {
     id: 'antigravity', engine: 'antigravity', prefix: 'agy:', name: 'Antigravity', label: 'Antigravity',
-    idRe: UUID_RE,
+    idRe: SESSION_UUID,
     options: { model: 'model', effort: 'thought_level', mode: 'mode', plan: 'plan', work: 'default' },
     clientCapabilities: { elicitation: { form: {} } }, clientInfo: { name: 'pocket-code', title: 'Pocket Code', version: POCKET_VERSION },
     questions: 'elicitation', instructions: 'meta', steer: true, settle: true, cost: false,
