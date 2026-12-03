@@ -91,6 +91,19 @@ switch (cmd) {
     out(d, `Changed ${d.agent.avatar} ${d.agent.name} (${d.agent.id}).`);
     break;
   }
+  case 'propose-change': {
+    if (!arg) die('Name the agent to change: pocket-agent propose-change <id> [--assignment <aid>] [--access review|full|default] [--paused true|false] ...');
+    const body = { id: arg, ...fields() };
+    if ('assignment' in opts) body.assignment = String(opts.assignment);
+    if ('task' in opts) body.task = String(opts.task);
+    if ('paused' in opts) {
+      if (opts.paused !== 'true' && opts.paused !== 'false') die('--paused must be true or false.');
+      body.paused = opts.paused === 'true';
+    }
+    const d = await call('/api/specialists/agent/propose-change', body);
+    out(d, `Proposed change (${d.proposal.id}) for ${d.proposal.agentName}. An approval card is now waiting in this conversation and a push notification was sent.`);
+    break;
+  }
   case 'list': {
     const d = await call('/api/specialists/agent/list');
     if (opts.json) { console.log(JSON.stringify(d, null, 1)); break; }

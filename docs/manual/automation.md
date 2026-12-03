@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.144.0
+checked: 1.149.0
 sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
@@ -358,7 +358,7 @@ Without a file, copy the key into whatever your script reads it from, with the s
 
 You don't have to make the key yourself. In a Claude Code or Codex conversation, ask for something that should run by itself: *Check the disk every night and tell me what grew.* The agent writes the script and the instruction, then asks Pocket for a job key with the `pocket-jobkey` command. **The agent can't make a key. It can only ask, and nothing exists until you allow it.**
 
-**The push.** You get a push, *Allow a job key?*, that names the conversation and the job. It has no **Allow** or **Deny** buttons, on purpose: a notification can't show the whole instruction, and an allowed key starts work without asking you from then on. Tap it to open the request. The push follows each device's **Vault requests** switch ([Notifications](settings.md#notifications)); a device with that switch off gets no push, and the request still waits for you in Settings.
+**The push.** You get a push, *Allow a job key?*, that names the conversation and the job. It has no **Allow** or **Deny** buttons, on purpose: a notification can't show the whole instruction, and an allowed key starts work without asking you from then on. Tap it to open the conversation that asked, where an approval card shows the whole instruction with **Allow**, **Deny** and **Edit first** (since 1.149.0; before, it opened Settings). The push follows each device's **Vault requests** switch ([Notifications](settings.md#notifications)); a device with that switch off gets no push, and the request still waits for you in Settings.
 
 **The request.** Under **Settings → Features → Job keys**, **Waiting for you** holds one card for each request. The card shows everything the key would be, with nothing hidden behind a tap:
 

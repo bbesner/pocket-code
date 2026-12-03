@@ -177,6 +177,54 @@ test('Never from a conversation a job ran in, even in the owner\'s own reply the
   await s.stopTurn(id);
 });
 
+test('1.149: a conversation a job ran in may propose a change; only the owner applies it, after reading all of it', { timeout: 120_000 }, async t => {
+  const s = await boot(t, 19805, { POCKET_SPECIALISTS: '1' });
+  assert.equal((await s.call('/automation/settings', { group: 'jobs', values: { jobs: true } })).status, 200);
+  const agent = await s.call('/specialists', { name: 'Ava', duty: 'Receivables', avatar: '🤖', instructions: 'Line one.\nLine two.\nLine three.' });
+  assert.equal(agent.status, 201, JSON.stringify(agent.body));
+  const made = await s.call('/jobs/keys', { name: 'feed-job', workspace: s.cwd, engine: 'claude', model: 'default', access: 'ask', instruction: 'Read the feed.' });
+  const run = await s.call('/jobs/run', { data: 'the feed', wait: 20 }, { authorization: 'Bearer ' + made.body.secret });
+  assert.equal(run.body.status, 'done', JSON.stringify(run.body));
+  const id = run.body.conversation;
+  assert.equal((await s.call(`/session/${encodeURIComponent(id)}/message`, { text: 'update Ava __HANG__' })).status, 202);
+  const token = await s.until(() => s.claudeCalls().filter(c => c.id === id && (c.text || '').startsWith('update Ava')).at(-1)?.runnerToken, 15000, 'the owner reply');
+  const as = { ...s.bearer(), 'x-pocket-runner': token };
+  // update is still refused here ...
+  let r = await s.call('/specialists/agent/update', { id: agent.body.id, instructions: 'x' }, as);
+  assert.deepEqual([r.status, r.body.code], [403, 'job_conversation']);
+  // ... but a proposal goes to the owner, with the whole new text and a line diff on the card
+  const next = 'Line one.\nLine two.\nA new paragraph about remittances.\nLine three.';
+  fs.writeFileSync(path.join(s.dir, 'next.md'), next);
+  const out = await s.cli(['propose-change', agent.body.id, '--instructions-file', path.join(s.dir, 'next.md'), '--json'], token);
+  assert.equal(out.code, 0, out.err);
+  const shown = JSON.parse(out.out).proposal;
+  assert.ok(!('patch' in shown) && !('before' in shown) && !shown.changes[0].full, 'the CLI answer does not echo the text back');
+  const items = (await s.call(`/session/${encodeURIComponent(id)}/pending-approvals`)).body.items;
+  const card = items.find(i => i.kind === 'agent-change');
+  assert.equal(card.origin, 'job');
+  const c = card.changes[0];
+  assert.equal(c.full, next);
+  assert.deepEqual(c.diff.filter(([op]) => op !== ' '), [['+', 'A new paragraph about remittances.']]);
+  // nothing applied yet; the CLI can't approve it
+  assert.equal((await s.call(`/specialists/${encodeURIComponent(agent.body.id)}`)).body.profile.instructions, 'Line one.\nLine two.\nLine three.');
+  r = await s.call(`/specialists/changes/${encodeURIComponent(card.id)}/answer`, { decision: 'allow' }, as);
+  assert.equal(r.status, 401);
+  // a second proposal goes stale when the owner edits the field first
+  r = await s.call('/specialists/agent/propose-change', { id: agent.body.id, duty: 'Collections' }, as);
+  assert.equal(r.status, 202);
+  const staleId = r.body.proposal.id;
+  assert.equal((await s.call(`/specialists/${encodeURIComponent(agent.body.id)}/profile`, { duty: 'Billing' })).status, 200);
+  r = await s.call(`/specialists/changes/${encodeURIComponent(staleId)}/answer`, { decision: 'allow' });
+  assert.deepEqual([r.status, r.body.code], [409, 'stale'], JSON.stringify(r.body));
+  // the owner approves the first
+  r = await s.call(`/specialists/changes/${encodeURIComponent(card.id)}/answer`, { decision: 'allow' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const detail = await s.call(`/specialists/${encodeURIComponent(agent.body.id)}`);
+  assert.equal(detail.body.profile.instructions, next);
+  assert.equal(detail.body.profile.duty, 'Billing');
+  await s.stopTurn(id);
+});
+
 test('An assignment stays confirmed and receipted after its conversation reply cannot start', {timeout: 30_000}, async t => {
   const s = await boot(t, 19839, { POCKET_SPECIALISTS: '1' });
   const id = await s.start('Review assignment confirmation __HANG__', 'review');

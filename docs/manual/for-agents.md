@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.144.0
+checked: 1.149.0
 sources: scripts/pocket-agent.mjs, scripts/pocket-chrome.mjs, scripts/pocket-status.mjs, skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
@@ -236,6 +236,7 @@ standing instructions say.
 ```text
 pocket-agent create --name <name> --duty "<role>" [--instructions-file <path|->] [--avatar <emoji>] [--engine claude|codex] [--model <id>] [--effort <e>] [--access review|full] [--json]
 pocket-agent update <id> [--name …] [--duty …] [--instructions-file <path|->] [--avatar …] [--engine …] [--model …] [--effort …] [--access review|full|default] [--json]
+pocket-agent propose-change <id> [--assignment <aid>] [--name …] [--duty …] [--instructions-file <path|->] [--engine …] [--model …] [--effort …] [--access review|full|default] [--task …] [--paused true|false] [--json]
 pocket-agent list [--json]
 pocket-agent show <id|name> [--json]
 ```
@@ -247,7 +248,14 @@ pocket-agent show <id|name> [--json]
   conversation.
 - **Access.** A Review actions reply saves Review actions even when access is omitted or set to `default`. It cannot edit an agent whose profile or assignments use Full access (403 `access_above_reply`). In a Full access reply, omitting access at creation uses the installation default, and `--access default` on update restores that default.
 - **Limits:** three agents per reply (409 `reply_limit`); a name already used by an active agent is refused (409
-  `name_taken`); instructions up to 10,000 characters; refused where `POCKET_LOCK_CWD` pins conversations to one folder.
+  `name_taken`); instructions up to 20,000 characters; refused where `POCKET_LOCK_CWD` pins conversations to one folder.
+- **Propose a change instead** (1.149.0) when you may not make it: a Full access agent from a Review actions reply, more
+  access, an assignment's task, access or pause state (`--assignment <aid>`, ids from `show --json`), or any change in a
+  conversation a job or an assignment ran in. `propose-change` needs only a running reply in this conversation (409
+  `no_reply` otherwise). It answers 202 with the proposal id and puts an approval card in this conversation; nothing
+  changes until the owner approves it there. Five may wait per conversation (429 `too_many_pending`); a change that
+  matches the current values is refused (400 `nothing_to_change`). Tell the user the card is waiting, not that the
+  change is made.
 - **Defaults:** avatar 🤖, and Pocket's default engine, model and reasoning level.
 - **After creating it,** prepare the assignments with `pocket-agent prepare --file` and show the conversation reply Pocket returns. The owner can activate them from chat.
 - Exit codes: 0 done, 1 refused or failed, 2 no reply running or a limit, 4 not authorized, 5 Agents is off.
