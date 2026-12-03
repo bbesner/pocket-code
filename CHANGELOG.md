@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.144.0] — Unreleased · build 262
+## [1.144.0] — 2026-12-02 · build 262
 
 - Pocket for Chrome updates appear in Updates when a paired browser checks in. Choose its unpacked extension folder to update on that computer, or download the extension ZIP. Reload Pocket for Chrome to confirm its running version.
 
