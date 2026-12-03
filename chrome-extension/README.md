@@ -161,6 +161,10 @@ extension's job, which has no Pocket code.
 The `tools/` folder is for development only; leave it out of any packaged copy (`zip -r pocket-for-chrome.zip .
 -x 'tools/*'` from inside this folder). Chrome 116 or later.
 
+## Updating an unpacked install
+
+Open **Updates** in Pocket on the connected computer. Choose the extension folder or download and extract the ZIP into the same folder. In `chrome://extensions`, click **Reload** on Pocket for Chrome. [Step-by-step directions](../docs/manual/browser-bridge.md#update-the-chrome-extension).
+
 ## Connecting
 
 1. In Pocket Code: **Settings → Features → Connected browsers**. Turn it on, name the browser under **Connect a
