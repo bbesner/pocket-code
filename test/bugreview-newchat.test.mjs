@@ -595,7 +595,7 @@ describe('routes (server A)', () => {
     await ask(A, d1, k, 'list');
     const c1 = await call(A, 'POST', '/api/chrome/cancel', { body: { session: k } });
     assert.equal(c1.json.request.state, 'cancelled');
-    // Ruled 2026-12-03 (docs/bug-review-decisions.md): a second cancel answers the ask just cancelled, which stays
+    // Ruled 2026-12-02 (docs/bug-review-decisions.md): a second cancel answers the ask just cancelled, which stays
     // readable for a minute like every finished ask, and does nothing more.
     const c2 = await call(A, 'POST', '/api/chrome/cancel', { body: { session: k } });
     assert.equal(c2.status, 200); assert.equal(c2.json.request.state, 'cancelled');
@@ -731,7 +731,7 @@ describe('routes (server A)', () => {
   });
 
   test('agent route: a connected browser\'s token is not a sign-in there at all (401)', async () => {
-    // Ruled 2026-12-03: the device token works only on /api/bridge/*, so it is refused before the actor check.
+    // Ruled 2026-12-02: the device token works only on /api/bridge/*, so it is refused before the actor check.
     const dv = await call(A, 'POST', '/api/chrome/agent', { owner: false, token: d1.token, body: { action: 'status' } });
     assert.equal(dv.status, 401);
   });

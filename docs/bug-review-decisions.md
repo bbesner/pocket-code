@@ -298,7 +298,7 @@ used last before control is given, is covered by `s6c` in `test/bugreview-wide.t
 | `site` sent as `host:port` is refused as not a web page, not as Pocket's own site | Test bug | A site is a bare host name, as the extension sends it. With `127.0.0.1` the answer is 403 `blocked_site` "Pocket can’t use its own site or its sign-in page." on both routes. |
 | `#49` in `test/bugreview-wide.test.mjs` pinned a list read failure as an empty list | Deliberate | Changed with this review: it now pins every site. |
 
-## Chrome on a new conversation (2026-12-03, 1.143.0 before release)
+## Chrome on a new conversation (2026-12-02, 1.143.0 before release)
 
 Blind bug review in diff mode over `345ed74..6a9c3d0`: draft keys and held control in `bridge-tabs.mjs` (`noteDraft`,
 `bindDraft`, `sweepHeld`, the fifty-key limit), `bindChromeDraft`, `bridgeConversation` and the `/api/chrome/*` and
