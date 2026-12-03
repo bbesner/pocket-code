@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.150.0] — Unreleased · build 268
+## [1.150.0] — 2026-12-03 · build 268
 
 - Agents can find another conversation by title, engine or workspace and send it a note on their own or when you ask. Messaging is available without enabling Coordination or linking conversations.
 - Active Claude Code and Codex sessions can receive notes during a reply. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.
