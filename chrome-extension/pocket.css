@@ -1,6 +1,7 @@
 /* Pocket for Chrome: the popup and Options. Pocket Code's warm ink workbench (DESIGN.md), copied rather than
    linked so the extension loads nothing from anywhere: the token values are public/app.css's, dark by default and
-   its light theme when the device asks for light. System fonts only. The only motion is the focus ring. */
+   its light theme when the device asks for light. System fonts only. The only motion is the focus ring.
+   The popup (0.6.0) is laid out to fit Chrome's 600px popup height without scrolling. */
 :root {
   color-scheme: dark;
   --bg: #131110; --surface: #1D1A18; --raised: #272322; --line: #2E2A27;
@@ -8,6 +9,7 @@
   --clay: #D97757; --clay-deep: #3A241C; --ok: #7FB069; --err: #E87568; --warn: #D9A94E;
   --on-accent: #1A0F09;
   --accent-hover: color-mix(in srgb, var(--clay) 86%, white);
+  --lift: 0 8px 24px rgb(0 0 0 / .5);
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -17,6 +19,7 @@
     --clay: #9B3F23; --clay-deep: #F4E3DA; --ok: #37622A; --err: #A52F26; --warn: #805B13;
     --on-accent: #FFFFFF;
     --accent-hover: color-mix(in srgb, var(--clay) 90%, black);
+    --lift: 0 8px 24px rgb(40 34 30 / .18);
   }
 }
 * { box-sizing: border-box; margin: 0; }
@@ -25,7 +28,7 @@ body { background: var(--bg); color: var(--text); font: 400 14px/1.45 system-ui,
 ::selection { background: var(--clay-deep); color: var(--text); }
 [hidden] { display: none !important; }
 a { color: var(--clay); text-underline-offset: 3px; }
-a:is(.primary, .chip, .row, .paused-strip, .brand) { text-decoration: none; }
+a:is(.primary, .chip, .row, .paused-strip, .brand, .stat, .out) { text-decoration: none; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; }
 :is(button, a, input, textarea):focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; border-radius: 6px; }
@@ -64,23 +67,23 @@ body.popup { width: 360px; }
 .block:last-of-type { border-bottom: 0; }
 .block h2 { font-size: 13px; font-weight: 600; color: var(--dim); }
 .block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+/* A block that has folded to its heading, to leave the room to what is above it: the heading is the button that opens it. */
+.block.folded { padding-block: 5px; }
+.fold { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 30px; padding: 0; color: inherit; font-weight: inherit; text-align: left; }
+.fold:hover { color: var(--text); }
+.fold svg.i { width: 16px; height: 16px; }
+.fold[aria-expanded=true] svg.i { transform: rotate(180deg); }
+.block:not(.folded) .fold { min-height: 0; }
 
-/* Status: one row per thing, each a link into Pocket. */
+/* The top says only what stops the popup working (not connected, a problem, paused); the counts are at the foot. */
 .status { padding: 6px 6px 8px; }
-.status ul { list-style: none; padding: 0; }
+.status:has(> .paused-strip) { padding-block: 6px; }
 .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 6px 8px; border-radius: 10px;
   color: var(--text); font-size: 14.5px; text-decoration: none; text-align: left; }
 a.row:hover, button.row:hover { background: var(--surface); }
 .row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row.strong .label { font-weight: 600; }
-.row .go { color: var(--faint); width: 16px; height: 16px; }
 .mark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); }
-.row.strong .mark { border-color: var(--warn); background: var(--warn); }
-.status.quiet .mark { border-color: var(--ok); background: var(--ok); }
-.status .sub { padding-left: 18px; }
-.sub .row { min-height: 32px; padding-block: 4px; color: var(--dim); font-size: 13px; }
-.sub .row:hover { color: var(--text); }
-.paused-strip { display: flex; text-decoration: none; align-items: center; gap: 10px; margin: 2px 0 4px; padding: 8px; border-radius: 10px; background: var(--raised); color: var(--text); font-size: 14.5px; }
+.paused-strip { display: flex; text-decoration: none; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: var(--raised); color: var(--text); font-size: 14.5px; }
 .paused-strip svg.i { color: var(--dim); width: 16px; height: 16px; }
 .paused-strip .label { flex: 1; }
 .paused-strip:hover { background: color-mix(in srgb, var(--raised) 80%, var(--text)); }
@@ -97,21 +100,24 @@ a.row:hover, button.row:hover { background: var(--surface); }
 .page-line .t { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-line .h { font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Pocket's own checkbox: the system control in the accent colour (public/app.css .specialist-checkbox). */
-.check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 6px; font-size: 13px; color: var(--dim); cursor: pointer; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 30px; margin-top: 4px; font-size: 13px; color: var(--dim); cursor: pointer; }
 .check input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--clay); cursor: pointer; }
 .attach { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; min-width: 0; }
 /* The quieter way out of a block: a line of text that is a button. */
-.linkish { display: inline-flex; align-items: center; min-height: 28px; margin-top: 6px; padding: 0; color: var(--clay); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.linkish { display: inline-flex; align-items: center; min-height: 28px; padding: 0; color: var(--clay); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .linkish:hover { color: var(--accent-hover); }
 .linkish:disabled { cursor: default; color: var(--faint); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #attach-none { margin-top: 6px; }
-.send-form { display: grid; gap: 10px; margin-top: 12px; }
+/* Under the page: the two things it can start, named on one line. */
+.start-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 28px; margin-top: 6px; font-size: 13px; color: var(--dim); }
+.start-line .sep { color: var(--faint); }
+.send-form { display: grid; gap: 10px; margin-top: 8px; }
 .acts-row { display: flex; align-items: center; gap: 10px; }
 .acts-row .line-state { flex: 1; min-width: 0; }
 .send-form .help { margin-top: 2px; }
 
-:is(#send-state, #note-state):empty { display: none; }
+#send-state:empty { display: none; }
 #send-state { margin-top: 8px; }
 
 /* Control of Chrome (0.3.0 a tab, 0.4.0 all of Chrome and the agent browser): under control, asking, what can be given */
@@ -121,12 +127,10 @@ a.row:hover, button.row:hover { background: var(--surface); }
 :is(#live, #ask, #for, #lend) b { color: var(--text); font-weight: 600; }
 :is(#live, #ask, #for, #lend) .acts-row { margin-top: 12px; flex-wrap: wrap; }
 :is(#live, #ask, #for, #lend) > .line-state { margin-top: 8px; }
-/* The conversation: one line with its Change, close to the block it heads. */
-#for:has(> .block-head:only-child) { padding-block: 6px; }
 .mark.on { border-color: var(--clay); background: var(--clay); }
 
 /* Under control: the one tinted block, so it is seen first. Its text is tinted from the same hue, never grey. */
-.live { background: var(--clay-deep); --dim: color-mix(in srgb, var(--text) 72%, var(--clay-deep)); --line: color-mix(in srgb, var(--text) 22%, var(--clay-deep)); }
+.live { padding-block: 8px 10px; background: var(--clay-deep); --dim: color-mix(in srgb, var(--text) 72%, var(--clay-deep)); --line: color-mix(in srgb, var(--text) 22%, var(--clay-deep)); }
 .live-item + .live-item { margin-top: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
 .live-item + .acts-row { padding-top: 12px; border-top: 1px solid var(--line); }
 .live h2 { display: flex; align-items: flex-start; gap: 8px; min-width: 0; color: var(--text); font-size: 14px; line-height: 1.3; }
@@ -140,8 +144,11 @@ a.row:hover, button.row:hover { background: var(--surface); }
 .who-line a:hover { color: var(--clay); }
 .who-line .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-line svg.i { width: 14px; height: 14px; color: var(--dim); }
-.facts { font-size: 12.5px; color: var(--dim); }
-.log { list-style: none; display: grid; gap: 3px; margin-top: 8px; padding: 0; font-size: 12.5px; }
+/* One line: since when, how much, where. What does not fit is in its hover text, and the list under it has the sites. */
+.facts { font-size: 12.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log { list-style: none; display: grid; gap: 2px; margin-top: 6px; padding: 0; font-size: 12.5px; }
+/* While a note is being written under it, the banner keeps to who and since when. */
+body:has(#send-form:not([hidden])) .live .log { display: none; }
 .log li { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) auto; column-gap: 8px; align-items: baseline; }
 .log .at { color: var(--dim); font-variant-numeric: tabular-nums; }
 .log .did { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -150,23 +157,74 @@ a.row:hover, button.row:hover { background: var(--surface); }
 /* Asking: the conversation's name carries the line */
 .block h2.say { min-height: 28px; padding-top: 4px; color: var(--dim); font-size: 14px; font-weight: 400; text-wrap: balance; }
 
-/* The conversation it is for, and what it can be given control of: one row each, what it is on the left and the click
-   on the right */
-.lend-h { flex: 1; min-width: 0; min-height: 28px; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Choosing the conversation: Pocket's newest few, one row each. The rows reach the block's edge so their text lines up
-   with the heading. */
-.pick { list-style: none; margin: 0 -8px; padding: 0; }
+/* The conversation it is for: one dropdown, first under the header, since it decides where Attach and Give control go. */
+#for { padding-block: 8px; }
+.conv-wrap { position: relative; }
+.conv { position: relative; z-index: 5; display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 0 10px 0 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 14px; text-align: left; }
+.conv:hover, .conv[aria-expanded=true] { background: var(--raised); }
+.conv .pre { flex: none; color: var(--dim); font-size: 13px; }
+.conv .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.conv.none .label { color: var(--dim); font-weight: 400; }
+.conv svg.i { width: 16px; height: 16px; color: var(--dim); }
+:is(.conv, .ctl, .stat):focus-visible { border-radius: 10px; }
+/* Open: the list lies over what is below, and the scrim under it takes the click that closes it. */
+.scrim { position: fixed; inset: 0; z-index: 4; }
+.menu { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); padding: 4px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--raised); box-shadow: var(--lift); }
+.menu > :is(.line-state, .help, .acts-row) { margin: 6px 8px; }
+.pick { list-style: none; margin: 0; padding: 0; }
 .pick .row { min-height: 34px; padding-block: 5px; font-size: 14px; }
+.pick .row:hover { background: var(--surface); }
 .pick .row[aria-current] .label { font-weight: 600; }
+.pick .row svg.i { width: 16px; height: 16px; color: var(--clay); }
+.pick .gap { flex: none; width: 16px; }
 .pick .tag { flex: none; font-size: 12.5px; color: var(--dim); }
-.lend-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
-.lend-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.lend-what .t { font-size: 14px; color: var(--text); }
-.lend-what .d { font-size: 12.5px; color: var(--dim); text-wrap: pretty; overflow-wrap: anywhere; }
-.lend-row .chip { flex: none; min-width: 68px; }
+.menu .foot { margin-top: 4px; padding: 6px 8px 4px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--dim); text-wrap: pretty; }
 
-/* Add a task */
-.note-form { display: grid; gap: 10px; margin-top: 6px; }
+/* Give control: one button each for a tab, all of Chrome and an agent browser. The click gives control; what it means
+   is in the description, shown for a pointer over the button and for the keyboard on it. */
+#lend:not(.folded) { padding-block: 10px 12px; }
+#send:not(.folded) { padding-block: 10px 12px; }
+.ctl-row { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 6px; }
+.ctl { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 62px; padding: 0 2px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 12.5px; }
+.ctl svg.i { width: 24px; height: 24px; stroke-width: 1.6; }
+.ctl .n { color: var(--dim); white-space: nowrap; }
+.ctl:not([aria-disabled]):hover { background: var(--surface); }
+.ctl:not([aria-disabled]):hover .n { color: var(--text); }
+/* Can't be given now: still reachable, so its description can say why. */
+.ctl[aria-disabled] { cursor: default; border-style: dashed; }
+.ctl[aria-disabled] :is(svg.i, .n) { opacity: .5; }
+.tip { display: none; position: absolute; z-index: 3; left: 0; right: 0; top: calc(100% + 7px); padding: 9px 12px 10px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--raised); box-shadow: var(--lift); font-size: 12.5px; color: var(--dim); text-wrap: pretty; pointer-events: none; }
+.tip b { display: block; margin-bottom: 2px; color: var(--text); font-size: 13px; font-weight: 600; }
+.tip .do { display: block; margin-top: 6px; color: var(--text); }
+.tip::before { content: ""; position: absolute; top: -6px; left: var(--at, 50%); width: 10px; height: 10px; margin-left: -5px;
+  border-left: 1px solid var(--line); border-top: 1px solid var(--line); background: var(--raised); transform: rotate(45deg); }
+.ctl:is(:hover, :focus-visible) + .tip { display: block; }
+/* popup.js measures them once, unseen, to keep the page tall enough for the tallest. */
+.ctl-row.measure .tip { display: block; visibility: hidden; }
+/* One at a time: the pointer's, when the keyboard is on another. Escape puts it away (popup.js). */
+.ctl-row:has(.ctl:hover) .ctl:focus-visible:not(:hover) + .tip, .ctl-row.quiet .tip { display: none; }
+#lend-unblocked { margin-top: 8px; font-size: 12.5px; }
+
+/* In Pocket: the counts on one line at the foot. Each opens that place in Pocket, and the heading says so. */
+.counts { padding: 8px 14px 6px; }
+/* Chrome shows 600px of a popup and scrolls the rest. A state that still runs taller (popup.js measures it) gives up what
+   matters least here first: the line about blocked sites, then these counts, then what the conversation last did. */
+body[data-tight] #lend-unblocked, body[data-tight="2"] .counts, body[data-tight="3"] .counts, body[data-tight="3"] .live .log { display: none; }
+.strip-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.strip-head .out { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; color: var(--dim); font-size: 12.5px; }
+.strip-head .out:hover { color: var(--text); }
+.strip-head .out svg.i { width: 14px; height: 14px; }
+.stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 2px -6px 0; padding: 0; list-style: none; }
+.stat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 5px; border-radius: 10px; color: var(--text); }
+.stat:hover { background: var(--surface); }
+.stat .n { display: inline-flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stat .l { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.stat.zero .n { color: var(--faint); font-weight: 400; }
+.stat.strong .mark { border-color: var(--warn); background: var(--warn); }
 
 
 /* ---------- Options ---------- */

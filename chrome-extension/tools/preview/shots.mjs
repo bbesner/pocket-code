@@ -27,26 +27,29 @@ const SHOTS = [
   ['popup-unpaired', 'popup.html', '?pocket=unpaired', ['dark']],
   ['popup-unreachable', 'popup.html', '?pocket=unreachable', ['dark']],
   ['popup-not-a-web-page', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark']],
-  ['popup-send-open', 'popup.html', '?pocket=attention', ['dark', 'light'], async p => { await p.click('#send-toggle'); await p.type('#send-note', 'Check the PoE budget against the quote'); }],
-  ['popup-send-task-added', 'popup.html', '?pocket=attention', ['dark', 'light'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=task]'); await p.waitForFunction(() => /Added/.test(document.querySelector('#send-state').textContent)); }],
-  ['popup-send-refused', 'popup.html', '?pocket=quiet&tasks=off', ['dark'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=task]'); await p.waitForFunction(() => /Tasks is off/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-send-open', 'popup.html', '?pocket=attention&chat=open', ['dark', 'light'], async p => { await p.click('#start-chat'); await p.type('#send-note', 'Check the PoE budget against the quote'); }],
+  ['popup-send-task-open', 'popup.html', '?pocket=attention&chat=open', ['dark'], async p => { await p.click('#start-task'); }],
+  ['popup-send-task-added', 'popup.html', '?pocket=attention&chat=open', ['dark', 'light'], async p => { await p.click('#start-task'); await p.click('#send-go'); await p.waitForFunction(() => /Added/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-send-refused', 'popup.html', '?pocket=quiet&chat=open&tasks=refused', ['dark'], async p => { await p.click('#start-task'); await p.click('#send-go'); await p.waitForFunction(() => /Tasks is off/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-tasks-off', 'popup.html', '?pocket=quiet&chat=open&tasks=off', ['dark']],
   // 0.5.0: the conversation Attach and Give control go to
   ['popup-choose', 'popup.html', '?pocket=quiet', ['dark', 'light']],
+  ['popup-choose-open', 'popup.html', '?pocket=attention', ['dark', 'light'], async p => { await p.click('#conv'); await p.waitForSelector('#conv-menu .row'); }],
   ['popup-choose-none', 'popup.html', '?pocket=quiet&pick=empty', ['dark']],
   ['popup-choose-failed', 'popup.html', '?pocket=quiet&pick=fail', ['dark']],
   ['popup-choose-older-pocket', 'popup.html', '?pocket=quiet&pick=old', ['dark', 'light']],
   ['popup-engine-cannot-control', 'popup.html', '?pocket=quiet&chosen=1&engine=other&lists=1', ['dark', 'light']],
   ['popup-page-changed', 'popup.html', '?pocket=quiet&chosen=1&moved=1&lists=1', ['dark'], async p => { await p.click('#attach-shot'); await p.waitForFunction(() => /page changed/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-chosen', 'popup.html', '?pocket=quiet&chosen=1&lists=1&inc=on', ['dark', 'light']],
-  ['popup-change', 'popup.html', '?pocket=quiet&chat=open', ['dark'], async p => { await p.click('#pick-change'); await p.waitForSelector('#for .pick .row'); }],
+  ['popup-change', 'popup.html', '?pocket=attention&chat=open', ['dark', 'light'], async p => { await p.click('#conv'); await p.waitForSelector('#conv-menu .row'); }],
   ['popup-attached-here', 'popup.html', '?pocket=quiet&chosen=1&lists=1', ['dark', 'light'], async p => { await p.click('#attach-add'); await p.waitForFunction(() => /Attached to/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-screenshot-attached', 'popup.html', '?pocket=quiet&chosen=1&lists=1', ['dark'], async p => { await p.click('#attach-shot'); await p.waitForFunction(() => /Attached to/.test(document.querySelector('#send-state').textContent)); }],
   // 0.2.0: what is on the page, and the conversation open in Pocket
   ['popup-chat-open', 'popup.html', '?pocket=quiet&chat=open', ['dark', 'light']],
   ['popup-chat-long-title', 'popup.html', '?pocket=quiet&chat=long', ['dark']],
   ['popup-include-off', 'popup.html', '?pocket=quiet&include=off&chat=open', ['dark', 'light']],
-  ['popup-send-unreadable', 'popup.html', '?pocket=quiet&read=none', ['dark', 'light'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=task]'); await p.waitForFunction(() => /only its address went/.test(document.querySelector('#send-state').textContent)); }],
-  ['popup-send-reading', 'popup.html', '?pocket=quiet&slow=read', ['dark'], async p => { await p.click('#send-toggle'); await p.click('#send-form button[value=start]'); await p.waitForFunction(() => /Reading the page/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-send-unreadable', 'popup.html', '?pocket=quiet&chat=open&read=none', ['dark', 'light'], async p => { await p.click('#start-task'); await p.click('#send-go'); await p.waitForFunction(() => /only its address went/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-send-reading', 'popup.html', '?pocket=quiet&chat=open&slow=read', ['dark'], async p => { await p.click('#start-chat'); await p.click('#send-go'); await p.waitForFunction(() => /Reading the page/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-attach-adding', 'popup.html', '?pocket=quiet&chat=open&slow=1', ['dark', 'light'], async p => { await p.click('#attach-add'); await p.waitForFunction(() => /Attaching/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-attach-failed', 'popup.html', '?pocket=quiet&chat=open&attach=fail', ['dark', 'light'], async p => { await p.click('#attach-add'); await p.waitForFunction(() => /not on this Pocket/.test(document.querySelector('#send-state').textContent)); }],
   // After a good attach the popup closes; the shot is only the check that the Pocket tab came forward untouched.
@@ -56,14 +59,25 @@ const SHOTS = [
     const calls = JSON.stringify(await p.evaluate(() => window.__calls.filter(c => /^(tabs|windows)\.update$/.test(c[0]))));
     if (calls !== JSON.stringify([['tabs.update', 7, { active: true }], ['windows.update', 3, { focused: true }]])) throw new Error('attach: ' + calls);
   }],
-  ['popup-quick-note', 'popup.html', '?pocket=quiet', ['dark', 'light'],async p => { await p.type('#note-text', 'Call Dana about the Oaks quote\nBefore Friday, she needs the revised camera count.'); }],
-  ['popup-quick-note-added', 'popup.html', '?pocket=quiet', ['dark', 'light'], async p => { await p.type('#note-text', 'Call Dana about the Oaks quote'); await p.click('#note-add'); await p.waitForFunction(() => /Added/.test(document.querySelector('#note-state').textContent)); }],
-  ['popup-quick-note-empty', 'popup.html', '?pocket=quiet', ['dark'], async p => { await p.click('#note-add'); }],
+  ['popup-plain-task', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark', 'light'], async p => { await p.click('#start-task'); await p.type('#send-note', 'Call Dana about the Oaks quote\nBefore Friday, she needs the revised camera count.'); }],
+  ['popup-plain-task-added', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark'], async p => { await p.click('#start-task'); await p.type('#send-note', 'Call Dana about the Oaks quote'); await p.click('#send-go'); await p.waitForFunction(() => /Added/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-plain-task-empty', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark'], async p => { await p.click('#start-task'); await p.click('#send-go'); }],
   // 0.3.0 and 0.4.0: control of a tab, all of Chrome, the agent browser
-  ['popup-offer', 'popup.html', '?pocket=quiet&chat=open', ['dark', 'light']],
+  ['popup-offer', 'popup.html', '?pocket=attention&chat=open', ['dark', 'light']],
+  // 0.6.0: what each Give control button means shows for the pointer or the keyboard
+  ['popup-tip-tab', 'popup.html', '?pocket=attention&chat=open&lists=1', ['dark', 'light'], async p => { await p.hover('#lend-tab'); }],
+  ['popup-tip-chrome', 'popup.html', '?pocket=attention&chat=open&lists=1', ['dark', 'light'], async p => { await p.hover('#lend-chrome'); }],
+  ['popup-tip-agent', 'popup.html', '?pocket=attention&chat=open&lists=1&inc=on', ['dark', 'light'], async p => { await p.hover('#lend-agent'); }],
+  ['popup-tip-agent-set-up', 'popup.html', '?pocket=attention&chat=open&lists=1', ['dark'], async p => { await p.hover('#lend-agent'); }],
+  ['popup-tip-blocked-site', 'popup.html', '?pocket=quiet&chat=open&site=blocked', ['dark'], async p => { await p.hover('#lend-tab'); }],
   ['popup-offer-all-allowed', 'popup.html', '?pocket=quiet&chat=open&all=on&inc=on', ['dark', 'light']],
   ['popup-tab-lent', 'popup.html', '?pocket=quiet&chat=open&lent=tab', ['dark', 'light']],
-  ['popup-chrome-lent', 'popup.html', '?pocket=quiet&chat=open&lent=chrome', ['dark', 'light']],
+  ['popup-chrome-lent', 'popup.html', '?pocket=attention&chat=open&lent=chrome', ['dark', 'light']],
+  // 0.6.0: another conversation in control folds Give control to its heading; a conversation asking folds Attach this page
+  ['popup-other-in-control', 'popup.html', '?pocket=attention&chat=open&lent=chrome&holder=other&lists=1', ['dark', 'light']],
+  ['popup-other-in-control-give', 'popup.html', '?pocket=attention&chat=open&lent=chrome&holder=other&lists=1', ['dark', 'light'], async p => { await p.click('#lend-fold'); await p.waitForSelector('#lend .ctl'); }],
+  ['popup-ask-chrome-chosen', 'popup.html', '?pocket=attention&ask=chrome&chat=open', ['dark', 'light']],
+  ['popup-ask-chrome-attach', 'popup.html', '?pocket=attention&ask=chrome&chat=open', ['dark'], async p => { await p.click('#send-fold'); await p.waitForSelector('#attach-add'); }],
   ['popup-agent-lent', 'popup.html', '?pocket=quiet&chat=open&lent=agent', ['dark', 'light']],
   ['popup-ask-tab', 'popup.html', '?pocket=quiet&ask=use', ['dark', 'light']],
   ['popup-ask-chrome', 'popup.html', '?pocket=quiet&ask=chrome', ['dark', 'light']],
@@ -102,7 +116,10 @@ try {
       if (errors.length) throw new Error(`${name} (${theme}): ${errors.join('; ')}`);
       const dest = path.join(out, `${name}-${theme}.png`);
       if (popup) {
-        const h = await p.evaluate(() => Math.ceil(document.body.getBoundingClientRect().height));
+        // As tall as Chrome would make it: the page, and whatever lies over it (the open list, a description).
+        const h = await p.evaluate(() => Math.max(Math.ceil(document.body.getBoundingClientRect().height),
+          ...[...document.querySelectorAll('.menu, .tip')].filter(x => getComputedStyle(x).display !== 'none').map(x => Math.ceil(x.getBoundingClientRect().bottom + 6))));
+        if (h > 600) console.error(`${name} (${theme}): ${h}px, taller than Chrome's popup`);
         await p.screenshot({ path: dest, clip: { x: 0, y: 0, width: 360, height: Math.min(h, 600) } });
       } else {
         await p.screenshot({ path: dest, fullPage: true });

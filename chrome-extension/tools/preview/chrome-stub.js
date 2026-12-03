@@ -4,11 +4,13 @@
 //                                                                https://pocket.example that answers that way;
 //                                                                without it the pages are not connected
 //   ?page=none                                                   the active tab is not a web page (chrome://newtab)
-//   ?tasks=off                                                   Pocket refuses tasks (Tasks is off there)
+//   ?tasks=off | ?tasks=refused                                  Tasks is off on that Pocket (its status says so, and New task
+//                                                                is not offered); or it was switched off after the popup read
+//                                                                the status, so a task is refused
 //   ?chat=open|long|url                                          a conversation is open in a Pocket tab ("Lox Club camera
 //                                                                outage", a title too long for the popup, or one with
-//                                                                no spaces in it); without it none is, and the popup
-//                                                                lists Pocket's newest conversations to choose from
+//                                                                no spaces in it); without it none is, and the popup's
+//                                                                dropdown says Choose a conversation
 //   ?chosen=1                                                    that conversation was chosen from the list earlier (no
 //                                                                Pocket tab shows it)
 //   ?engine=other                                                the conversation is on an engine that can't control Chrome
@@ -91,7 +93,7 @@
   if (params.get('chosen')) sessionSeed.pocketTarget = { session: chatId, title: chatTitle, at: now };
   const pocketTab = { id: 7, windowId: 3, index: 0, lastAccessed: Date.now() - 60_000, title: 'Pocket', url: base + (params.get('chat') ? '/#/chat/' + chatId : '/#/') };
   const statuses = {
-    attention: { counts: { running: 2, waiting: 2, approvals: 1, questions: 0 }, waiting: [{ title: 'Yamato quote QT-011204: confirm the camera count', path: '/#/chat/abc' }, { title: 'Oaks NVR firmware check', path: '/#/chat/def' }], tasks: { open: 12, due: 3 }, inbox: { new: 4 }, paused: false },
+    attention: { counts: { running: 2, waiting: 2, approvals: 1, questions: 0 }, waiting: [{ title: 'Yamato quote QT-011204: confirm the camera count', path: '/#/chat/1c7e5b2a-93f4-4d08-b6a1-7e2f9c4d5a10' }, { title: 'Oaks NVR firmware check', path: '/#/chat/6a0f3d9c-2b71-4e85-9c3d-41b8e7f2a6c3' }], tasks: { open: 12, due: 3 }, inbox: { new: 4 }, paused: false },
     quiet: { counts: { running: 0, waiting: 0, approvals: 0, questions: 0 }, waiting: [], tasks: { open: 12, due: 0 }, inbox: { new: 0 }, paused: false },
     paused: { counts: { running: 0, waiting: 1, approvals: 0, questions: 1 }, waiting: [{ title: 'Which folder for the March invoices?', path: '/#/chat/ghi' }], tasks: { open: 12, due: 0 }, inbox: { new: 0 }, paused: true },
   };
@@ -108,7 +110,7 @@
     if (state === 'signin') return { type: 'opaqueredirect', status: 0, json: async () => { throw new Error('redirect'); } };
     if (state === 'unpaired') return json(401, { error: 'This browser is not connected to this Pocket, or it was disconnected in Pocket.', code: 'bad_token' });
     const where = new URL(String(url)).pathname;
-    if (where === '/api/bridge/status') return json(200, { ok: true, version: params.get('pick') === 'old' ? '1.137.0' : '1.142.0', device: { id: 'bd-00000001', name: 'Office desktop' }, checkedAt: Date.now(), ...(statuses[state] || statuses.attention) });
+    if (where === '/api/bridge/status') return json(200, { ok: true, version: params.get('pick') === 'old' ? '1.137.0' : '1.142.0', device: { id: 'bd-00000001', name: 'Office desktop' }, checkedAt: Date.now(), ...(statuses[state] || statuses.attention), ...(params.get('tasks') === 'off' ? { tasks: null } : {}) });
     if (where.startsWith('/api/bridge/tab/') && (init.method || 'GET') === 'GET') {
       if (!lent) return json(404, { error: 'Pocket no longer controls that tab.', code: 'no_tab' });
       const wide = lent !== 'tab';
@@ -134,7 +136,7 @@
       if (params.get('attach') === 'fail') return json(404, { error: 'That conversation is not on this Pocket, or it is too old to attach to. Open it in Pocket and try again.', code: 'no_conversation' });
       return json(201, { ok: true, session: sent.session, title: recent.find(c => c.session === sent.session)?.title || chatTitle, path: '/#/chat/' + sent.session, files: [{ name: 'page-www.example.com.md' }, ...(sent.page?.shot ? [{ name: 'page-www.example.com.jpg' }] : [])] });
     }
-    if (sent.kind === 'task' && params.get('tasks') === 'off') return json(409, { error: 'Tasks is off on this Pocket. Turn it on in Settings → Features, or make this a new conversation.', code: 'tasks_off' });
+    if (sent.kind === 'task' && params.get('tasks')) return json(409, { error: 'Tasks is off on this Pocket. Turn it on in Settings → Features, or make this a new conversation.', code: 'tasks_off' });
     return json(201, sent.kind === 'task' ? { ok: true, kind: 'task', id: 't1', path: '/#/tasks', carried } : { ok: true, kind: 'start', id: 'abcdef012345', path: '/#/start/abcdef012345', carried });
   };
   // A small picture of "the tab", as captureVisibleTab would give it.

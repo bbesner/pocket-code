@@ -3,6 +3,17 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.151.0] — 2026-12-03 · build 268
+
+- **Pocket for Chrome 0.6.0: the popup fits Chrome's window without scrolling.** Chrome shows at most 600 pixels of a popup, and the 0.5.1 popup ran to about 930, so the lower half was a scroll away. The same parts are now laid out to fit, in every state, with the same colours. Proposed by a colleague. Reload the extension to update; Pocket itself has no change you can see.
+- **The conversation comes first, as a dropdown.** The top line reads **For** and the conversation's name; click it for your newest six, with **Running** and **Waiting for you** marked and the chosen one ticked. The **Change** button is gone. With nothing chosen it reads **Choose a conversation**. Arrow keys, Home, End and Escape work in the list.
+- **Give control is three buttons in one row:** **This tab**, **All of Chrome** and **Agent browser**. One click gives control, as before. What each one gives shows when you point at it or tab to it, and a screen reader reads it with the button. A button that can't be used now is dimmed and says why. With no blocked sites saved, a line under the buttons links to Options to add them.
+- **Give control is offered while the named conversation controls nothing.** In 0.5.1 a conversation that controlled a tab could be given all of Chrome in one click, which ended the first. Now the banner's **Take back control** comes first, then give it something else. A request from the conversation itself still shows its own button.
+- **Attach this page: New conversation and New task are separate links** under **Attach** and **Screenshot only**, each opening the note box with its own button. **New task** is not shown when Tasks is off on that Pocket. On a tab that is not a web page the line reads **Without a page: New task**.
+- **In Pocket: one line of counts at the foot.** **Waiting**, **Running**, **Tasks due** and **Inbox**, each opening that place in Pocket; one waiting conversation opens that conversation. The top of the popup now says only what stops it working: not connected, a problem, or paused.
+- **The Add a task box is gone from the popup.** A task still comes from **New task**, from right-click → Pocket, and from Pocket itself.
+- **While something is under control or asked for, the rest folds.** A conversation asking for control folds **Attach this page** to its heading; another conversation in control folds **Give control** to its heading. Click a heading to open it. The banner lists the last two things the conversation did (it was three).
+
 ## [1.150.0] — 2026-12-03 · build 268
 
 - Agents can find another conversation by title, engine or workspace and send it a note on their own or when you ask. Messaging is available without enabling Coordination or linking conversations.

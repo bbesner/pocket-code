@@ -1,6 +1,8 @@
 # Documentation image provenance
 
-The **Pocket Agents** (`agents-desktop.png`) and **Pocket for Chrome** (`chrome-popup-attach.png`, `chrome-popup-controlling.png`) screenshots were captured on 2026-12-03 for **1.144.0 / build 262** against an isolated fake-CLI Pocket Code server and the extension's synthetic preview stub (`chrome-extension/tools/preview/`), using invented agent rosters, schedules and conversation titles with no production data or model calls.
+The **Pocket for Chrome** screenshots (`chrome-popup-attach.png`, `chrome-popup-controlling.png`) were recaptured on 2026-12-03 for **1.151.0 / build 268** (Pocket for Chrome 0.6.0) from the extension's synthetic preview stub (`chrome-extension/tools/preview/`, `?pocket=attention&chat=open&lists=1&inc=on`, with `&lent=chrome` for the second), dark theme, 360 pixels wide at 2x, with invented conversation and page titles substituted for the stub's and no production data or model calls.
+
+The **Pocket Agents** screenshot (`agents-desktop.png`) was captured on 2026-12-03 for **1.144.0 / build 262** against an isolated fake-CLI Pocket Code server, using invented agent rosters, schedules and conversation titles with no production data or model calls.
 
 The **desktop split** and **desktop Assistant home** screenshots were recaptured with the docs-only browser fixture on 2026-12-01 for **1.134.0 / build 252**. Both show the linked project names in the conversation rail. The split view also shows the project link below the running conversation title.
 
@@ -28,8 +30,8 @@ content area because the hero already shows the session rail); phone captures ar
 | `inbox-watch-models-mobile.png` | The same sheet further down: the first pass and seven days of cost |
 | `vault-desktop.png` | The Vault: an agent's waiting request with Deny, Always allow and Allow once, above five items with their kind, site and Agent access |
 | `agents-desktop.png` | Pocket Agents: the Agents rail with five specialists beside one agent's email-triggered and weekday scheduled assignments (1440×900, dark mode) |
-| `chrome-popup-attach.png` | Pocket for Chrome popup: waiting/running counts, active conversation picker, Attach this page, and Give control for This tab, All of Chrome, and Agent browser |
-| `chrome-popup-controlling.png` | Pocket for Chrome popup while Controlling all of Chrome: live action log and Take back control |
+| `chrome-popup-attach.png` | Pocket for Chrome popup: the conversation dropdown, Give control for This tab, All of Chrome and Agent browser, Attach this page, and the In Pocket counts |
+| `chrome-popup-controlling.png` | Pocket for Chrome popup while Controlling all of Chrome: Take back control and the last two things it did |
 
 Projects, Files, Tasks and the Vault are switched on in the fixture for the capture only. Reproduce the
 set from the repository root:

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanBase, readAnswer, statusModel, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, getTarget, setTarget, targetOrder, targetConversation, findTarget, noControlOf, recentConversations, olderThan, LIST_SINCE, TARGET_KEY, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
+import { cleanBase, readAnswer, countsOf, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, getTarget, setTarget, targetOrder, targetConversation, findTarget, noControlOf, recentConversations, olderThan, LIST_SINCE, TARGET_KEY, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
 import { visibleText, shotSize, fitShot, pageWith, missedAfter, missedNote, capturePage, SHOT_LADDER, SHOT_MAX, TEXT_MAX } from '../chrome-extension/lib/capture.js';
 import { badgeFor, sendFlash, countWords, COLORS, FLASH_MS } from '../chrome-extension/lib/badge.js';
 import { hostOf, sitePattern, parseSites, onSiteList, EVERY_SITE, sitesOnly, isWide, blockedFor, tabRows, patternInUse, getNever, getLook, attachOfTab, wideAttaches, sessionGet, ATTACH_KEY, NEVER_KEY, LOOK_KEY, LISTS_KEY, ALL } from '../chrome-extension/lib/tabs.js';
@@ -52,32 +52,40 @@ test('readAnswer turns every answer into one shape', () => {
   assert.equal(readAnswer({ type: 'basic', status: 200, json: null }).reason, 'unreachable', 'a page that is not Pocket');
 });
 
-test('statusModel: nothing when not connected, the counts that matter when connected', () => {
-  assert.equal(statusModel(null), null);
-  assert.deepEqual(statusModel(status({})), { tone: 'quiet', items: [{ text: 'All quiet', path: '/' }] });
-  const busy = statusModel(status({ counts: { running: 2, waiting: 1 }, waiting: [{ title: 'Yamato quote', path: '/#/chat/abc' }], tasks: { open: 9, due: 1 }, inbox: { new: 4 } }));
-  assert.equal(busy.tone, 'attention');
-  assert.deepEqual(busy.items, [
-    { text: '1 waiting for you', path: '/#/chat/abc', strong: true, hint: 'Yamato quote', list: [{ title: 'Yamato quote', path: '/#/chat/abc' }] }, // one waiting: straight to it
-    { text: '2 running', path: '/' },
-    { text: '1 task due', path: '/#/tasks', strong: true },
-    { text: '4 new in Inbox', path: '/#/inbox' },
+test('countsOf: nothing unless connected and answered, else the four counts, each a place in Pocket', () => {
+  assert.equal(countsOf(null), null);
+  assert.equal(countsOf(undefined), null);
+  for (const reason of ['signin', 'unpaired', 'access', 'unreachable']) assert.equal(countsOf({ ok: false, reason }), null, reason);
+  // Waiting and Running always; Tasks due and Inbox only when Pocket sent them (it sends null for a feature that is off).
+  assert.deepEqual(countsOf(status({})), [
+    { key: 'waiting', n: 0, label: 'Waiting', path: '/', strong: false },
+    { key: 'running', n: 0, label: 'Running', path: '/', strong: false },
   ]);
-  const two = statusModel(status({ counts: { running: 0, waiting: 2 }, waiting: [{ title: 'A', path: '/#/chat/a' }, { title: 'B', path: '/#/chat/b' }], tasks: { open: 3, due: 0 } }));
-  assert.deepEqual(two.items, [{ text: '2 waiting for you', path: '/', strong: true, hint: 'A · B', list: [{ title: 'A', path: '/#/chat/a' }, { title: 'B', path: '/#/chat/b' }] }]);
-  assert.equal(statusModel(status({ counts: { running: 1, waiting: 0 } })).tone, 'quiet');
-  assert.deepEqual(statusModel(status({ tasks: { open: 5, due: 3 } })).items, [{ text: '3 tasks due', path: '/#/tasks', strong: true }]);
-  const paused = statusModel(status({ paused: true }));
-  assert.deepEqual([paused.tone, paused.items[0].text, paused.items[0].paused], ['paused', 'Paused', true]);
-  assert.deepEqual(statusModel({ ok: false, reason: 'signin' }), { tone: 'problem', items: [{ text: 'Sign in to Pocket', path: '/' }] });
-  assert.deepEqual(statusModel({ ok: false, reason: 'unpaired' }), { tone: 'problem', items: [{ text: 'This browser is no longer connected', settings: true }] });
-  assert.deepEqual(statusModel({ ok: false, reason: 'access' }).items[0].settings, true);
-  assert.equal(statusModel({ ok: false, reason: 'unreachable' }).items[0].text, 'Pocket is not answering');
+  assert.deepEqual(countsOf(status({ tasks: null, inbox: null })).map(c => c.key), ['waiting', 'running']);
+  const busy = countsOf(status({ counts: { running: 2, waiting: 1 }, waiting: [{ title: 'Yamato quote', path: '/#/chat/abc' }], tasks: { open: 9, due: 1 }, inbox: { new: 4 } }));
+  assert.deepEqual(busy, [
+    { key: 'waiting', n: 1, label: 'Waiting', path: '/#/chat/abc', strong: true, hint: 'Yamato quote', list: [{ title: 'Yamato quote', path: '/#/chat/abc' }] }, // one waiting: straight to it
+    { key: 'running', n: 2, label: 'Running', path: '/', strong: false },
+    { key: 'tasks', n: 1, label: 'Task due', path: '/#/tasks', strong: true },
+    { key: 'inbox', n: 4, label: 'Inbox', path: '/#/inbox', strong: false },
+  ]);
+  const two = countsOf(status({ counts: { running: 0, waiting: 2 }, waiting: [{ title: 'A', path: '/#/chat/a' }, { title: 'B', path: '/#/chat/b' }], tasks: { open: 3, due: 0 }, inbox: { new: 0 } }));
+  assert.deepEqual(two[0], { key: 'waiting', n: 2, label: 'Waiting', path: '/', strong: true, hint: 'A · B', list: [{ title: 'A', path: '/#/chat/a' }, { title: 'B', path: '/#/chat/b' }] });
+  // A zero is still shown (dimmed in the popup), and is not marked.
+  assert.deepEqual(two.slice(2), [{ key: 'tasks', n: 0, label: 'Tasks due', path: '/#/tasks', strong: false }, { key: 'inbox', n: 0, label: 'Inbox', path: '/#/inbox', strong: false }]);
+  assert.deepEqual(countsOf(status({ tasks: { open: 5, due: 3 } }))[2], { key: 'tasks', n: 3, label: 'Tasks due', path: '/#/tasks', strong: true });
+  // Paused is the strip at the top of the popup, not a count.
+  assert.deepEqual(countsOf(status({ paused: true })).map(c => c.n), [0, 0]);
+  // A count that is not a whole number above zero reads as none.
+  assert.deepEqual(countsOf(status({ counts: { running: -1, waiting: '3' }, tasks: { due: 1.5 }, inbox: { new: NaN } })).map(c => [c.n, c.strong]), [[0, false], [0, false], [0, false], [0, false]]);
 });
 
 test('a waiting conversation whose link would leave Pocket is not linked', () => {
-  const m = statusModel(status({ counts: { waiting: 3 }, waiting: [{ title: 'ok', path: '/#/chat/a' }, { title: 'x', path: '//evil.example/' }, { title: 'y', path: '@evil.example/' }] }));
-  assert.deepEqual(m.items[0].list, [{ title: 'ok', path: '/#/chat/a' }]);
+  const m = countsOf(status({ counts: { waiting: 3 }, waiting: [{ title: 'ok', path: '/#/chat/a' }, { title: 'x', path: '//evil.example/' }, { title: 'y', path: '@evil.example/' }] }));
+  assert.deepEqual(m[0].list, [{ title: 'ok', path: '/#/chat/a' }]);
+  assert.equal(m[0].path, '/', 'three waiting: Pocket’s home');
+  // One waiting whose only link is unsafe: Pocket's home, never the link.
+  assert.equal(countsOf(status({ counts: { waiting: 1 }, waiting: [{ title: 'x', path: '//evil.example/' }] }))[0].path, '/');
   assert.equal(pocketUrl('https://p.example', '/#/tasks'), 'https://p.example/#/tasks');
   for (const bad of ['//evil.example/x', '@evil.example', 'javascript:alert(1)', '', null]) assert.equal(pocketUrl('https://p.example', bad), 'https://p.example/', String(bad));
 });
@@ -246,7 +254,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.5.1');
+  assert.equal(m.version, '0.6.0');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
@@ -893,7 +901,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.5.1');
+  assert.equal(m.version, '0.6.0');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));

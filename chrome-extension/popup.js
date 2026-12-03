@@ -1,10 +1,12 @@
-// The toolbar popup: Pocket's status; what Pocket controls in this Chrome, what a conversation asks for and what it can be
-// given control of (a tab, all of Chrome, an agent browser); Attach this page (a one-time copy into a conversation's
-// message box, or a new conversation or task); and Add a task. Control and Attach go to one conversation, named in the
-// popup: the one open in Pocket, or one chosen from the list (0.5.0). Every link into Pocket, and every start card, opens
-// where Pocket already is (the installed app's window first). The popup reads the status fresh each time it opens; the badge follows on its own
-// (background.js draws it from the copy this read leaves in session storage).
-import { getPocket, getInclude, setInclude, fetchStatus, peekStatus, sendToPocket, attachToConversation, targetConversation, noControlOf, setTarget, recentConversations, olderThan, LIST_SINCE, openInPocket, statusModel, noteAsTask, pageOf, pocketUrl, problemText, call } from './lib/pocket.js';
+// The toolbar popup, top to bottom (0.6.0): what is wrong with the connection, or that Pocket is paused; what Pocket
+// controls in this Chrome and what a conversation asks for; the conversation Attach and Give control go to (a dropdown:
+// the one open in Pocket, or one chosen from Pocket's newest); what it can be given control of (a tab, all of Chrome, an
+// agent browser, one button each); Attach this page (a one-time copy into that conversation's message box, or a new
+// conversation or task); and Pocket's counts on one line. It is laid out to fit Chrome's 600px popup without scrolling.
+// Every link into Pocket, and every start card, opens where Pocket already is (the installed app's window first). The
+// popup reads the status fresh each time it opens; the badge follows on its own (background.js draws it from the copy
+// this read leaves in session storage).
+import { getPocket, getInclude, setInclude, fetchStatus, peekStatus, sendToPocket, attachToConversation, targetConversation, noControlOf, setTarget, recentConversations, olderThan, LIST_SINCE, openInPocket, countsOf, noteAsTask, pageOf, pocketUrl, problemText, call } from './lib/pocket.js';
 import { ATTACH_KEY, ASKS_KEY, MOVED_KEY, TAB_NOTE_KEY, BLOCK_WORDS, LOOK_WORDS, HELD_NOTE, ALL, hostOf, sitePattern, blockedFor, onSiteList, attachOfTab, wideAttaches, getNever, getLook, sessionGet } from './lib/tabs.js';
 import { capturePage, pageWith, shootTab, missedAfter, missedNote } from './lib/capture.js';
 import { el, icon } from './lib/dom.js';
@@ -41,10 +43,13 @@ function problemBlock({ title, text, idle = false, acts = [] }) {
     acts.length && el('div', { class: 'acts' }, ...acts));
 }
 
+// The top of the popup says only what stops it working: not connected, a problem reaching Pocket, or Pocket paused.
+// Connected and running, it is empty, and the counts are at the foot (renderCounts).
 function renderStatus() {
   const box = $('#status');
   const r = S.result;
   box.className = 'block status';
+  box.hidden = false;
   if (r === undefined) return box.replaceChildren(el('p', { class: 'checking' }, 'Checking Pocket…'));
   if (r === null) {
     return box.replaceChildren(problemBlock({ idle: true, title: 'Not connected',
@@ -67,22 +72,23 @@ function renderStatus() {
     }[r.reason] || r.message;
     return box.replaceChildren(problemBlock({ title: problemText(r.reason), text, acts }));
   }
-  const model = statusModel(r);
-  box.classList.add(model.tone);
-  const rows = [];
-  for (const it of model.items) {
-    if (it.paused) {
-      rows.push(el('li', {}, link('/', 'paused-strip', icon('pause'), el('span', { class: 'label' }, 'Pocket is paused'), icon('chevron'))));
-      continue;
-    }
-    rows.push(el('li', {}, link(it.path, 'row' + (it.strong ? ' strong' : ''),
-      el('span', { class: 'mark', 'aria-hidden': 'true' }), el('span', { class: 'label' }, it.text), icon('chevron'))));
-    if (it.list?.length) {
-      rows.push(el('li', {}, el('ul', { class: 'sub', 'aria-label': 'Waiting for you' },
-        ...it.list.map(w => el('li', {}, link(w.path, 'row', el('span', { class: 'label', title: w.title }, w.title)))))));
-    }
-  }
-  box.replaceChildren(el('ul', {}, ...rows));
+  const paused = Boolean(r.data.paused);
+  box.hidden = !paused;
+  box.replaceChildren(...(paused ? [link('/', 'paused-strip', icon('pause'), el('span', { class: 'label' }, 'Pocket is paused'), icon('chevron'))] : []));
+}
+
+// ---- In Pocket: the counts, on one line at the foot ----
+// Each count is a link to its place in Pocket, and the heading's "Opens Pocket" says a click leaves the popup. All of
+// them always show (a zero is dimmed), so the line keeps its shape; Tasks and Inbox only when Pocket has them on.
+function renderCounts() {
+  const box = $('#counts'), stats = countsOf(S.result);
+  box.hidden = !stats;
+  if (!stats) return box.replaceChildren();
+  box.replaceChildren(
+    el('div', { class: 'strip-head' }, el('h2', { id: 'counts-h' }, 'In Pocket'), link('/', 'out', 'Opens Pocket', icon('out'))),
+    el('ul', { class: 'stats' }, ...stats.map(s => el('li', {}, Object.assign(link(s.path, 'stat' + (s.n ? '' : ' zero') + (s.strong ? ' strong' : ''),
+      el('span', { class: 'n' }, s.strong && el('span', { class: 'mark', 'aria-hidden': 'true' }), String(s.n)), ' ', el('span', { class: 'l' }, s.label)),
+      { id: 'count-' + s.key, title: s.hint || '' })))));
 }
 
 // ---- Attach this page ----
@@ -91,15 +97,26 @@ function renderSend() {
   const b = blockOf();
   const ok = Boolean(S.result?.ok) && b !== 'never' && b !== 'own';
   $('#send').hidden = !ok;
-  $('#note').hidden = !S.result?.ok;
   if (!ok) return;
   const page = S.page, other = !$('#send-form').hidden; // other: the note for a new conversation or task is open instead
-  $('#send-toggle').hidden = !page;
+  // With something above that needs the room, the block is its heading until it is opened (foldState).
+  const fold = foldState(), open = !fold.send || fold.open === 'send' || other;
+  $('#send').classList.toggle('folded', !open);
+  $('#send-body').hidden = !open;
+  $('#send-h').replaceChildren(fold.send && !other ? foldButton('send', 'Attach this page', open) : 'Attach this page');
+  if (!open) return;
+  // Pocket says null for Tasks when it is off there: then a task is not offered. (An answer without the word offers it.)
+  const tasks = S.result.data.tasks !== null;
   $('#include-row').hidden = !page;
+  // Under the page: the two things it can start. With no web page, a task alone, which needs none.
+  $('#start-line').hidden = other || (!page && !tasks);
+  $('#start-lead').textContent = page ? 'Or start with it:' : 'Without a page:';
+  $('#start-chat').hidden = !page;
+  $('#start-task').hidden = !tasks;
+  $('#start-sep').hidden = !page || !tasks;
   if (!page) {
     $('#page-title').textContent = 'This page can’t be attached';
     $('#page-host').textContent = 'Only web pages (http or https) can be attached.';
-    $('#send-form').hidden = true;
     $('#attach').hidden = $('#attach-none').hidden = true;
     return;
   }
@@ -116,10 +133,13 @@ function renderSend() {
 
 // The conversation Attach and Give control go to: the one open in Pocket or the one chosen here, whichever was used
 // last, with its title from Pocket. Pocket not knowing it (404) is the same as none; any other trouble leaves it
-// unknown (the status above says what is wrong). With none, the list to choose from is fetched.
+// unknown (the status above says what is wrong). With none, the list to choose from is fetched, so the dropdown opens
+// with it; and when there is nothing to choose, or Pocket could not say, it opens by itself to say so.
 async function lookChat() {
   S.chat = await targetConversation(S.pocket.base);
-  if (S.chat === null) await loadList();
+  if (S.chat !== null) return;
+  await loadList();
+  if (P.error || !P.list.length) P.open = true;
 }
 
 // ---- choosing the conversation ----
@@ -137,9 +157,9 @@ async function openList() {
   P.open = true;
   await loadList();
   renderChrome();
-  $('#for .pick button')?.focus();
+  ($('#conv-menu .row[aria-current]') || $('#conv-menu .row') || $('#conv-menu :is(a, button)'))?.focus();
 }
-function closeList() { P.open = false; renderChrome(); $('#pick-change')?.focus(); }
+function closeList({ focus = true } = {}) { P.open = false; renderChrome(); if (focus) $('#conv')?.focus(); }
 // Choosing sends nothing to the conversation: it only names where the next Attach or Give control goes.
 async function choose(c) {
   const title = String(c.title || 'Untitled conversation');
@@ -147,17 +167,39 @@ async function choose(c) {
   P.open = false;
   S.chat = { session: c.session, title, ...noControlOf(c) };
   renderChrome(); renderSend();
-  $('#pick-change')?.focus();
+  $('#conv')?.focus();
   await lookChat(); // the Pocket tab that shows it, when one does
   renderChrome(); renderSend();
 }
 
-function toggleSend(open = $('#send-form').hidden) {
-  $('#send-form').hidden = !open;
-  $('#send-toggle').setAttribute('aria-expanded', String(open));
-  $('#send-toggle').textContent = open ? 'Cancel' : 'Or start a new conversation or task with it';
-  renderSend();
-  if (open) { $('#send-state').textContent = ''; $('#send-note').focus(); }
+// The note box under Attach this page, opened by one of its two links: 'start' (a new conversation) or 'task'; null
+// closes it. Each has its own button, so the box never asks which was meant.
+let sendMode = null;
+// What the box needs said is its placeholder, so the box costs the popup no extra line; `help` is the same for a
+// screen reader, which the placeholder leaves once something is typed.
+const SEND_WORDS = {
+  start: { go: 'New conversation', hint: 'Note (optional). Nothing runs until you tap Start in Pocket.', name: 'Note for the new conversation',
+    help: 'Opens a start card in Pocket with this page. Nothing runs until you tap Start.' },
+  task: { go: 'Add task', hint: 'What needs doing? (optional) The first line becomes the task.', name: 'The task', help: 'The first line becomes the task, and this page goes with it.' },
+  note: { go: 'Add task', hint: 'What needs doing? The first line becomes the task.', name: 'The task', help: 'The first line becomes the task, the rest its details.' },
+};
+function openSend(mode) {
+  const from = sendMode;
+  sendMode = mode === 'task' || (mode === 'start' && S.page) ? mode : null;
+  if (sendMode) F.pick = 'send'; // writing in it: the block is open
+  $('#send-form').hidden = !sendMode;
+  $('#start-chat').setAttribute('aria-expanded', String(sendMode === 'start'));
+  $('#start-task').setAttribute('aria-expanded', String(sendMode === 'task'));
+  if (sendMode) {
+    const w = SEND_WORDS[sendMode === 'task' && !S.page ? 'note' : sendMode];
+    $('#send-go').textContent = w.go;
+    $('#send-note').placeholder = w.hint;
+    $('#send-note').setAttribute('aria-label', w.name);
+    $('#send-help').textContent = w.help;
+  }
+  if (S.result?.ok) renderChrome(); else renderSend();
+  if (sendMode) { $('#send-state').textContent = ''; $('#send-note').focus(); }
+  else if (from) $(from === 'task' ? '#start-task' : '#start-chat').focus(); // back to the link that opened it
 }
 
 const say = (node, cls, ...kids) => { node.className = 'line-state' + (cls ? ' ' + cls : ''); node.replaceChildren(...kids); };
@@ -193,15 +235,19 @@ const flashMissed = (kind, missed, title = '') => (missed.length ? chrome.runtim
 
 async function sendPage(e) {
   e.preventDefault();
-  const kind = e.submitter?.value === 'task' ? 'task' : 'start';
+  const kind = sendMode === 'task' ? 'task' : 'start';
   const state = $('#send-state');
+  // On a tab that is not a web page a task is its words alone, so it needs some.
+  const plain = !S.page ? noteAsTask('', $('#send-note').value) : null;
+  if (plain === '') { say(state, 'err', 'Write the task first.'); return $('#send-note').focus(); }
   busy(true);
-  const captured = await readForSend(state, 'Adding to Pocket…');
+  if (plain) say(state, '', 'Adding to Pocket…');
+  const captured = plain ? { page: null, missed: [] } : await readForSend(state, 'Adding to Pocket…');
   if (!captured) return;
-  const res = await sendToPocket({ kind, note: $('#send-note').value.trim(), page: captured.page });
+  const res = await sendToPocket(plain ? { kind, note: plain } : { kind, note: $('#send-note').value.trim(), page: captured.page });
   busy(false);
   if (!res.ok) return say(state, 'err', res.message);
-  const missed = missedAfter(captured.missed, captured.page, res);
+  const missed = plain ? [] : missedAfter(captured.missed, captured.page, res);
   await saveDraft({ send: '' });
   if (kind === 'start') {
     // Nothing runs until you tap Start: the card opens where Pocket is open, else beside the page.
@@ -210,7 +256,7 @@ async function sendPage(e) {
     return window.close();
   }
   $('#send-note').value = '';
-  toggleSend(false);
+  openSend(null);
   say(state, 'ok', ...added(missedNote(missed)));
 }
 
@@ -368,9 +414,9 @@ const heldOf = (a, detail) => (detail?.attach ? Boolean(detail.attach.held) : Bo
 
 // ---- #live: what Pocket controls now ----
 
-// The last things it did, newest first: when, what, on which site. Never a page's text.
+// The last two things it did, newest first: when, what, on which site. Never a page's text.
 function logList(log) {
-  const rows = (log || []).slice(-3).reverse();
+  const rows = (log || []).slice(-2).reverse();
   if (!rows.length) return null;
   return el('ul', { class: 'log', 'aria-label': 'What it did last' }, ...rows.map(l => el('li', {},
     el('span', { class: 'at' }, whenOf(l.at)), el('span', { class: 'did', title: l.did }, l.did), l.site && !l.did.includes(l.site) && el('span', { class: 'on', title: l.site }, l.site))));
@@ -461,75 +507,142 @@ function renderAsk() {
   box.replaceChildren(...kids.filter(Boolean));
 }
 
-// ---- #for: the conversation; #lend: what it can be given control of ----
+// ---- #for: the conversation, a dropdown; #lend: what it can be given control of, one button each ----
 
-// The list to choose the conversation from: Pocket's newest few, by title.
-function pickList(chat) {
-  // While something is under control or being asked for, one line, so the list does not push it down.
-  if (!chat && !P.open && !($('#live').hidden && $('#ask').hidden))
-    return [head('No conversation chosen', chip('Choose', openList, { id: 'pick-change', 'aria-label': 'Choose a conversation' }))];
-  const kids = [head('Choose a conversation', chat && chip('Cancel', closeList))];
+// The sessions Pocket says are waiting for the owner, from the status read (their links end in the session).
+const waitingSessions = () => new Set((S.result?.data?.waiting || []).map(w => /^\/#\/chat\/([^/?#]+)$/.exec(String(w?.path || ''))?.[1]).filter(Boolean));
+
+// What the dropdown opens: Pocket's newest few by title, the chosen one ticked; or why there is no list.
+function pickMenu(chat) {
+  const kids = [];
   if (P.list == null) kids.push(el('p', { class: 'line-state', role: 'status' }, 'Getting your conversations…'));
   else if (P.error) kids.push(el('p', { class: 'line-state err', role: 'status' }, P.error), el('div', { class: 'acts-row' }, P.old ? link('/', 'chip', 'Open Pocket') : chip('Try again', openList)));
   else if (!P.list.length) kids.push(help('Pocket has no conversations yet. ', link('/', '', 'Open Pocket'), ' to start one.'));
-  else kids.push(el('ul', { class: 'pick', 'aria-label': 'Your newest conversations' }, ...P.list.map(c => el('li', {},
-    el('button', { class: 'row', type: 'button', 'aria-current': chat?.session === c.session ? 'true' : null, onclick: () => choose(c) },
-      el('span', { class: 'label', title: c.title }, c.title || 'Untitled conversation'), c.running && el('span', { class: 'tag' }, 'Running'))))),
-    help('Attach and Give control go to the one you choose. Choosing sends nothing.'));
-  return kids;
+  else {
+    const waits = waitingSessions();
+    kids.push(el('ul', { class: 'pick', 'aria-label': 'Your newest conversations' }, ...P.list.map(c => el('li', {},
+      el('button', { class: 'row', type: 'button', 'aria-current': chat?.session === c.session ? 'true' : null, onclick: () => choose(c) },
+        chat?.session === c.session ? icon('check') : el('span', { class: 'gap', 'aria-hidden': 'true' }),
+        el('span', { class: 'label', title: c.title }, c.title || 'Untitled conversation'),
+        (c.running || waits.has(c.session)) && el('span', { class: 'tag' }, c.running ? 'Running' : 'Waiting for you'))))),
+      el('p', { class: 'foot' }, 'Attach and Give control go to the one you choose. Choosing sends nothing.'));
+  }
+  return el('div', { class: 'menu', id: 'conv-menu' }, ...kids);
 }
 
 function renderFor() {
   const box = $('#for'), chat = S.chat;
   // Waiting on Chrome's prompt, or the conversation is not known yet: nothing, so nothing jumps.
-  const kids = T.waiting || chat === undefined ? [] : P.open || !chat ? pickList(chat)
-    : [el('div', { class: 'block-head' }, el('h2', { class: 'lend-h', title: chat.title }, 'For ', b(chat.title)),
-      chip('Change', openList, { id: 'pick-change', 'aria-label': 'Change the conversation' }))];
-  box.hidden = !kids.length;
-  box.replaceChildren(...kids);
+  if (T.waiting || chat === undefined) { box.hidden = true; return box.replaceChildren(); }
+  const button = el('button', { class: 'conv' + (chat ? '' : ' none'), id: 'conv', type: 'button', 'aria-expanded': String(P.open), 'aria-controls': 'conv-menu', title: chat?.title,
+    onclick: () => (P.open ? closeList() : openList()) },
+    chat ? [el('span', { class: 'pre' }, 'For'), ' ', el('span', { class: 'label' }, chat.title)] : el('span', { class: 'label' }, 'Choose a conversation'), icon('down'));
+  box.hidden = false;
+  // Open, the list lies over what is below it, and a click anywhere else only closes it.
+  box.replaceChildren(el('div', { class: 'conv-wrap' }, button, P.open && el('div', { class: 'scrim', onclick: () => closeList() }), P.open && pickMenu(chat)));
+}
+
+// The dropdown's keys: Escape closes it (and the popup stays), the arrows walk its rows, and Down on the closed
+// button opens it. Escape also puts away a Give control description that is showing.
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (P.open) { e.preventDefault(); return closeList(); }
+    const row = $('.ctl-row:not(.quiet)'), on = row?.querySelector('.ctl:hover, .ctl:focus-visible');
+    if (on) { e.preventDefault(); row.classList.add('quiet'); quietFor = on; }
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  if (!P.open) { if (e.key === 'ArrowDown' && e.target.id === 'conv') { e.preventDefault(); openList(); } return; }
+  const rows = [...document.querySelectorAll('#conv-menu .row')];
+  if (!rows.length || !e.target.closest?.('.conv-wrap')) return;
+  e.preventDefault();
+  const at = rows.indexOf(e.target);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : e.key === 'ArrowDown' ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0);
+  rows[next].focus();
+});
+
+const LASTS = 'It lasts until you take back control or complete the conversation.';
+// Escape put a description away: it stays away until the pointer or the keyboard goes to another button, or leaves.
+let quietFor = null;
+function unquiet(e) {
+  const on = e.type === 'mouseleave' ? null : e.target.closest?.('.ctl');
+  if (e.type !== 'mouseleave' && (!on || on === quietFor)) return;
+  quietFor = null;
+  e.currentTarget.classList.remove('quiet');
+}
+
+// ---- folding: what keeps the popup inside Chrome's 600px ----
+// Give control and Attach this page both show in full when nothing is above them. With something above that needs the
+// room (a conversation asking, or another conversation in control of something), they fold to their headings and one
+// is open at a time: Attach this page under another conversation's control, neither under an ask (its own button is the
+// point). A heading opens its block and folds the other. `pick` is what the owner opened here: undefined not yet,
+// null folded both.
+const F = { pick: undefined };
+const holdsNow = () => Boolean(S.chat && (W.list.some(a => a.session === S.chat.session) || T.attach?.session === S.chat.session));
+function foldState() {
+  if (!S.result?.ok || T.waiting) return { lend: false, send: false, open: null };
+  const asking = !$('#ask').hidden, under = !$('#live').hidden && Boolean(S.chat) && !holdsNow(); // under: Give control shows, below a banner
+  if (!asking && !under) return { lend: false, send: false, open: null };
+  return { lend: under, send: true, open: F.pick !== undefined ? F.pick : asking ? null : 'send' };
+}
+function foldButton(id, title, open) {
+  return el('button', { class: 'fold', id: id + '-fold', type: 'button', 'aria-expanded': String(open), 'aria-controls': id === 'send' ? 'send-body' : 'lend-body',
+    onclick: () => { F.pick = open ? null : id; renderChrome(); $(`#${id}-fold`)?.focus(); } }, title, icon('down'));
 }
 
 function renderLend() {
   const box = $('#lend');
   const paused = Boolean(S.result.data.paused), chat = S.chat;
   const kids = [];
-  const row = (id, title, desc, btn) => el('div', { class: 'lend-row', id },
-    el('div', { class: 'lend-what' }, el('span', { class: 't' }, title), el('span', { class: 'd' }, ...[].concat(desc))), btn);
-  if (T.waiting || !chat || P.open) {
+  // What this conversation controls already is in #live, with the way to take it back: a conversation controls one
+  // thing at a time, so there is nothing more to give it. Nor while one is asking: its own block has the button.
+  const fold = foldState(), open = !fold.lend || fold.open === 'lend';
+  const h2 = () => el('h2', {}, fold.lend ? foldButton('lend', 'Give control', open) : 'Give control');
+  box.classList.toggle('folded', !open);
+  if (T.waiting || !chat || holdsNow() || !$('#ask').hidden) {
     box.hidden = true; box.replaceChildren(); return;
+  } else if (!open) {
+    kids.push(h2());
   } else if (paused) {
-    kids.push(head('Give control'), help('Pocket is paused. Resume it in Pocket before a conversation can control Chrome.'));
+    kids.push(h2(), help('Pocket is paused. Resume it in Pocket before a conversation can control Chrome.'));
   } else if (chat.noControl) {
     // Its engine has no pocket-chrome: said here, before Chrome is asked for anything.
-    kids.push(head('Give control'), help(chat.noControl, ' You can still attach a page to it.'));
+    kids.push(h2(), help(chat.noControl, ' You can still attach a page to it.'));
   } else {
     const to = { session: chat.session, conversation: chat.title };
-    const has = mode => W.list.some(a => a.mode === mode);
-    const holds = W.list.some(a => a.session === chat.session) || T.attach?.session === chat.session;
-    const rows = [];
-    const give = (kind, what) => chip('Give control', () => allow(kind, to), { 'aria-label': `Give control of ${what} to ${chat.title}` });
-    // This tab: not while it is under control or stopped (that is in #live), and not while this conversation controls all of Chrome, which covers it.
-    if (S.tab && !T.attach && !T.moved && !W.list.some(a => a.mode === 'chrome' && a.session === chat.session)) {
-      const site = hostOf(S.tab.url || ''), blocked = blockOf();
-      if (blocked === 'page') rows.push(row('lend-tab', THING.use.name, 'Not a web page, so Pocket can’t control it.'));
-      else if (blocked === 'own') rows.push(row('lend-tab', THING.use.name, 'Pocket can’t use its own site or its sign-in page.'));
-      else if (blocked === 'never') rows.push(row('lend-tab', THING.use.name, ['One of your blocked sites, which you can change in ', optionsLink('Options'), '.']));
-      else if (onSiteList(S.tab.url, W.look)) rows.push(row('lend-tab', THING.use.name, `${site} only, and only to read: it is one of your view-only sites.`, give('use', 'this tab')));
-      else rows.push(row('lend-tab', THING.use.name, `${site} only. It stops if the tab goes to another site.`, give('use', 'this tab')));
+    const whoOf = a => (heldOf(a, a.detail) ? 'A new conversation' : a.detail?.conversation?.title || a.conversation || 'Another conversation');
+    const taken = mode => W.list.find(a => a.mode === mode);
+    // One button: what it is, drawn and named; what it means, in the description beside it for a pointer over it, the
+    // keyboard on it and a screen reader. `go` missing: it can't be given now, and the description says why.
+    const item = (id, glyph, name, what, go, does = 'Click to give control. ' + LASTS) => ({ id, glyph, name, what, go, does });
+    const items = [];
+    if (S.tab) {
+      const site = hostOf(S.tab.url || ''), blocked = blockOf(), name = THING.use.name;
+      if (T.attach) items.push(item('lend-tab', 'tab', name, `${heldOf(T.attach, T.detail) ? 'A new conversation' : T.detail?.conversation?.title || T.attach.conversation || 'Another conversation'} controls this tab. Take back control above first.`));
+      else if (T.moved) items.push(item('lend-tab', 'tab', name, 'It stopped here, as the block above says. Dismiss that first.'));
+      else if (blocked === 'page') items.push(item('lend-tab', 'tab', name, 'Not a web page, so Pocket can’t control it.'));
+      else if (blocked === 'own') items.push(item('lend-tab', 'tab', name, 'Pocket can’t use its own site or its sign-in page.'));
+      else if (blocked === 'never') items.push(item('lend-tab', 'tab', name, 'One of your blocked sites. You can change those in Options.'));
+      else if (onSiteList(S.tab.url, W.look)) items.push(item('lend-tab', 'tab', name, `${site} only, and only to read: it is one of your view-only sites.`, () => allow('use', to)));
+      else items.push(item('lend-tab', 'tab', name, `${site} only. It stops if the tab goes to another site.`, () => allow('use', to)));
     }
-    if (!has('chrome')) {
-      // With no blocked sites, say so here: this is where it matters.
-      const what = T.never.length ? THING.chrome.what : ['Every tab in your ordinary windows, signed in as you. You have no blocked sites yet: ', optionsLink('add your bank and the like'), '.'];
-      rows.push(row('lend-chrome', THING.chrome.name, what, give('chrome', 'all of Chrome')));
-    }
-    if (!has('agent')) {
-      rows.push(W.incognito ? row('lend-agent', THING.agent.name, THING.agent.what, chip('Start', () => allow('agent', to), { 'aria-label': `Start an agent browser for ${chat.title}` }))
-        : row('lend-agent', THING.agent.name, THING.agent.what + ' Switch on Allow in Incognito first.', chip('Set up', openChromeSettings, { 'aria-label': 'Set up: open Chrome’s settings for Pocket for Chrome' })));
-    }
-    if (rows.length) {
-      kids.push(el('h2', { class: 'lend-h' }, 'Give control'), ...rows, help(holds ? 'Giving control of something else takes back what this conversation controls now.'
-        : 'It lasts until you take back control or complete the conversation.'));
-    }
+    const chrome = taken('chrome'), agent = taken('agent');
+    items.push(chrome ? item('lend-chrome', 'windows', THING.chrome.name, `${whoOf(chrome)} controls all of Chrome. Take back control above first.`)
+      : item('lend-chrome', 'windows', THING.chrome.name, T.never.length ? THING.chrome.what : 'Every tab in your ordinary windows, signed in as you.', () => allow('chrome', to)));
+    items.push(agent ? item('lend-agent', 'agent', THING.agent.name, `An agent browser is open for ${whoOf(agent)}. Take back control above first.`)
+      : W.incognito ? item('lend-agent', 'agent', THING.agent.name, THING.agent.what, () => allow('agent', to), 'Click to start it. It closes when you take back control or complete the conversation.')
+      : item('lend-agent', 'agent', THING.agent.name, THING.agent.what, openChromeSettings, 'Switch on Allow in Incognito first: click to open Chrome’s settings.'));
+    const row = el('div', { class: 'ctl-row', id: 'lend-body', role: 'group', 'aria-label': `Give control to ${chat.title}`, onmouseleave: unquiet, onmouseover: unquiet, onfocusin: unquiet },
+      ...items.flatMap((it, i) => [
+        el('button', { class: 'ctl', id: it.id, type: 'button', 'aria-describedby': it.id + '-what', 'aria-disabled': it.go ? null : 'true', onclick: it.go || null }, icon(it.glyph), el('span', { class: 'n' }, it.name)),
+        // The description a screen reader is given leaves out the name, which the button has already said.
+        el('div', { class: 'tip', id: it.id + '-tip', role: 'tooltip', style: `--at:${((i + 0.5) / items.length * 100).toFixed(2)}%` },
+          el('b', {}, it.name), el('span', { id: it.id + '-what' }, el('span', {}, it.what), it.go && ' ', it.go && el('span', { class: 'do' }, it.does))),
+      ]));
+    kids.push(h2(), row);
+    // With no blocked sites, say so here, where it matters, with the way to add them: a description can't hold a link.
+    // (What the last click said goes in its place, when it said something.)
+    if (!T.never.length && !chrome && !T.note) kids.push(el('p', { class: 'help', id: 'lend-unblocked' }, 'No blocked sites yet: ', optionsLink('add your bank and the like'), '.'));
   }
   box.hidden = !kids.length;
   box.replaceChildren(...kids);
@@ -542,33 +655,53 @@ function renderChrome() {
   renderLive(); renderAsk(); renderFor(); renderLend();
   // What the last click said goes under whatever is showing.
   if (T.note && !T.waiting) {
-    const box = ['#lend', '#ask', '#for', '#live'].map($).find(n => !n.hidden);
+    const box = ['#lend', '#ask', '#for', '#live'].map($).find(n => !n.hidden && !n.classList.contains('folded'));
     box?.append(el('p', { class: 'line-state' + (T.note.tone === 'ok' ? ' ok' : ' err'), role: 'status' }, T.note.text));
   }
+  renderSend(); // it folds with what is above it
+  fitOverlays();
 }
+
+// The open list and the Give control descriptions lie over what is below them, and Chrome sizes the popup to the page:
+// where the page under them is short (a blocked site has no Attach block), it is kept tall enough to hold them, so the
+// popup does not change size when one shows.
+function fitOverlays() {
+  fitHeight();
+  let need = 0;
+  const row = $('#lend .ctl-row'), menu = $('#conv-menu');
+  if (row) {
+    row.classList.add('measure');
+    const tallest = Math.max(0, ...[...row.querySelectorAll('.tip')].map(t => t.offsetHeight));
+    row.classList.remove('measure');
+    need = row.getBoundingClientRect().bottom + window.scrollY + 7 + tallest + 6;
+  }
+  if (menu) need = Math.max(need, menu.getBoundingClientRect().bottom + window.scrollY + 6);
+  document.body.style.minHeight = need ? Math.ceil(need) + 'px' : '';
+}
+
+// Chrome shows 600px of a popup and scrolls the rest. Every state is laid out to fit; when one still runs taller (a long
+// message under an open note box, Attach this page opened by hand while a conversation asks), what matters least here
+// gives way, in this order: the line about blocked sites, Pocket's counts, what the conversation in control last did.
+const ROOM = 600;
+function fitHeight() {
+  const b = document.body;
+  const tall = () => Math.max(0, ...[...b.children].filter(x => x.getClientRects().length).map(x => x.getBoundingClientRect().bottom + window.scrollY));
+  delete b.dataset.tight;
+  for (const step of ['1', '2', '3']) {
+    if (tall() <= ROOM) return;
+    b.dataset.tight = step;
+  }
+}
+// A line of text that arrives between renders (what an attach or a task said) can tip a state over: measure again, one
+// frame later so the popup is not resized while Chrome is still reporting its size.
+let fitting = 0;
+new ResizeObserver(() => { cancelAnimationFrame(fitting); fitting = requestAnimationFrame(fitHeight); }).observe(document.body);
 
 // The worker finishes an allow (or Pocket ends a tab) while the popup is open: show it.
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (!(area === 'local' && ATTACH_KEY in changes) && !(area === 'session' && (ASKS_KEY in changes || MOVED_KEY in changes || TAB_NOTE_KEY in changes))) return;
   await lookTab(); renderChrome(); renderSend();
 });
-
-// ---- Add a task ----
-
-async function addNote(e) {
-  e.preventDefault();
-  const state = $('#note-state');
-  const note = noteAsTask('', $('#note-text').value);
-  if (!note) { say(state, 'err', 'Write the task first.'); return $('#note-text').focus(); }
-  $('#note-add').disabled = true;
-  say(state, '', 'Adding…');
-  const res = await sendToPocket({ kind: 'task', note });
-  $('#note-add').disabled = false;
-  if (!res.ok) return say(state, 'err', res.message);
-  $('#note-text').value = '';
-  await saveDraft({ note: '' });
-  say(state, 'ok', ...added());
-}
 
 // ---- drafts ----
 
@@ -578,8 +711,8 @@ async function saveDraft(patch) {
 }
 async function restoreDrafts() {
   const d = (await chrome.storage.session.get(DRAFTS).catch(() => ({})))[DRAFTS] || {};
-  if (d.note) $('#note-text').value = d.note;
-  if (d.send) { $('#send-note').value = d.send; if (S.page) toggleSend(true); }
+  // What was being typed comes back in the box it was typed in: a new conversation's note, or a task.
+  if (d.send && S.result?.ok) { $('#send-note').value = d.send; openSend(d.mode === 'task' ? 'task' : 'start'); }
 }
 
 // ---- load ----
@@ -591,6 +724,7 @@ function render() {
   renderStatus();
   renderChrome();
   renderSend();
+  renderCounts();
 }
 
 async function load({ quiet = false } = {}) {
@@ -609,18 +743,16 @@ async function load({ quiet = false } = {}) {
 
 $('#home').addEventListener('click', e => goPocket(e, '/'));
 $('#options').addEventListener('click', openOptions);
-$('#send-toggle').addEventListener('click', () => toggleSend());
+$('#start-chat').addEventListener('click', () => openSend('start'));
+$('#start-task').addEventListener('click', () => openSend('task'));
+$('#send-cancel').addEventListener('click', () => openSend(null));
 $('#send-form').addEventListener('submit', sendPage);
 $('#attach-add').addEventListener('click', () => attachPage());
 $('#attach-shot').addEventListener('click', () => attachPage(true));
 $('#include').addEventListener('change', e => setInclude(e.target.checked));
-$('#note-form').addEventListener('submit', addNote);
-$('#send-note').addEventListener('input', e => saveDraft({ send: e.target.value }));
-$('#note-text').addEventListener('input', e => saveDraft({ note: e.target.value }));
-// Ctrl+Enter sends from either box.
-for (const [box, form] of [['#send-note', '#send-form'], ['#note-text', '#note-form']]) {
-  $(box).addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $(form).requestSubmit($(form).querySelector('[type=submit]')); } });
-}
+$('#send-note').addEventListener('input', e => saveDraft({ send: e.target.value, mode: sendMode }));
+// Ctrl+Enter sends from the box.
+$('#send-note').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#send-form').requestSubmit($('#send-go')); } });
 
 (async () => {
   [S.tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Pocket for Chrome in a real Chromium against a real Pocket Code: a throwaway Pocket is started from this checkout's
 // server.mjs (as test/bridge-routes.test.mjs does), a browser is connected through the extension's own Options page, and
-// the popup, Add a task, a page as a task and as a new conversation (with the page's text and a screenshot), a start
-// card opening in the Pocket tab already open, Attach to the conversation open in Pocket and to one chosen from the
-// popup's list (0.5.0), and the toolbar badge run for real.
+// the 0.6.0 popup runs for real: its In Pocket counts at the foot (the status block hidden while all is well), New task
+// with the page (with a note, and without one), New conversation with the page (its text and a screenshot), a start card
+// opening in the Pocket tab already open, Attach to the conversation open in Pocket and to one chosen from the
+// conversation dropdown (#conv / #conv-menu), Screenshot only, and the toolbar badge.
 //   node chrome-extension/tools/e2e.mjs        (CHROMIUM=<path to chrome>; SMOKE_DEBUG=1 for the browser's output)
 // Nothing here touches a live Pocket: the server runs on a free local port with its own empty data folder, removed after.
 // Chrome cannot be asked for a site permission without a person clicking Allow, so the test loads a copy of the
@@ -104,6 +105,16 @@ try {
     const t = await browser.waitForTarget(t => t.url() === `chrome-extension://${id}/popup.html`, { timeout: 10000 });
     return watch(await t.asPage(), 'popup');
   };
+  // 0.6.0: with no conversation chosen and none in Pocket, the conversation dropdown opens by itself to say so, over
+  // what is below it (a click there only closes it). Check it says so, then close it with Escape, as a person would.
+  const noConversations = async p => {
+    await until('the dropdown to say Pocket has no conversations', async () => /^Pocket has no conversations yet\. Open Pocket to start one\.$/.test(await text(p, '#conv-menu').catch(() => '')), 15000);
+    assert.equal(await text(p, '#conv'), 'Choose a conversation');
+    assert.equal(await p.$eval('#conv', n => n.getAttribute('aria-expanded')), 'true');
+    await p.keyboard.press('Escape');
+    await until('the dropdown to close', async () => !(await p.$('#conv-menu')));
+    assert.equal(await p.$eval('#conv', n => n.getAttribute('aria-expanded')), 'false');
+  };
 
   // ---- not connected ----
   let p = await popup();
@@ -135,30 +146,43 @@ try {
   assert.equal(due.status, 200, JSON.stringify(due.body));
   await wait(5200); // Pocket works the status out at most every five seconds
   p = await popup();
-  const status = await until('the real status', async () => { const s = await text(p, '#status'); return /task due/.test(s) && s; });
-  assert.match(status, /1 task due/);
-  assert.equal(await p.$eval('#status a.row[href$="/#/tasks"]', a => a.href), `${base}/#/tasks`);
+  // 0.6.0: connected and running, the status block is hidden; the counts are one line at the foot (#counts).
+  const dueCount = await until('the real counts', async () => { const s = await text(p, '#count-tasks').catch(() => ''); return /^1 Task due$/.test(s) && s; });
+  assert.equal(await p.$eval('#status', n => n.hidden), true, 'nothing wrong, so no status block');
+  assert.equal(await text(p, '#count-tasks .n'), '1');
+  assert.equal(await p.$eval('#count-tasks', a => a.href), `${base}/#/tasks`);
+  assert.equal(await p.$eval('#count-tasks', a => a.classList.contains('strong') && !a.classList.contains('zero')), true, 'a task due is marked');
+  assert.equal(await p.$eval('#count-waiting', a => a.classList.contains('zero')), true, 'nothing waiting: dimmed');
+  assert.equal(await text(p, '#counts-h'), 'In Pocket');
   assert.equal(await text(p, '#page-title'), 'Sizing a PoE switch');
   assert.equal(await text(p, '#who'), 'E2E browser');
   await until('the badge to count the due task', async () => (await badge()).text === '1');
   assert.equal((await badge()).title, 'Pocket: 1 task due');
-  step(`connected: the popup shows the real status ("${status}") and the page to attach; badge "1", title "Pocket: 1 task due"`);
+  await noConversations(p);
+  step(`connected: no status block, the In Pocket counts show "${dueCount}" linked to Tasks, and the page to attach; the dropdown opened to say there are no conversations and Escape closed it; badge "1", title "Pocket: 1 task due"`);
 
-  // ---- Add a task ----
-  await p.type('#note-text', 'Call Dana\nAbout the quote, before Friday.');
-  await p.click('#note-add');
-  await until('the note to say it was added', async () => /Added to your Pocket tasks/.test(await text(p, '#note-state')));
+  // ---- New task with the page, with a note (0.6.0: the Add a task box is gone; this is where a task with words comes from) ----
+  assert.equal(await p.$('#note-text'), null, 'no Add a task box');
+  assert.equal(await text(p, '#start-line'), 'Or start with it: New conversation · New task');
+  await p.click('#start-task');
+  assert.equal(await text(p, '#send-go'), 'Add task');
+  assert.equal(await p.$eval('#start-line', n => n.hidden), true, 'the links give way to the box');
+  await p.type('#send-note', 'Call Dana\nAbout the quote, before Friday.');
+  await p.click('#send-go');
+  await until('the task to say it was added', async () => /Added to your Pocket tasks/.test(await text(p, '#send-state')), 40000);
   let tasks = (await owner('/tasks')).body.tasks;
   const dana = tasks.find(t => t.text === 'Call Dana');
   assert.ok(dana, JSON.stringify(tasks));
   assert.match(dana.summary || '', /About the quote, before Friday\./);
-  assert.equal(await p.$eval('#note-text', n => n.value), '', 'the box is emptied');
-  step('Add a task: a Pocket task exists on the server (first line the task, the rest its details)');
+  assert.match(dana.summary || '', new RegExp(`Title: Sizing a PoE switch\\nAddress: ${lit(articleUrl)}\\n`), 'the page goes with it');
+  assert.equal(await p.$eval('#send-note', n => n.value), '', 'the box is emptied');
+  assert.equal(await p.$eval('#send-form', n => n.hidden), true, 'and closed');
+  step('New task with the page and a note: a Pocket task exists on the server (first line the task, the rest and the page its details)');
 
-  // ---- this page as a task ----
-  await p.click('#send-toggle');
-  await p.click('#send-form button[value=task]');
-  await until('the send to say it was added', async () => /Added to your Pocket tasks/.test(await text(p, '#send-state')));
+  // ---- this page as a task, no note ----
+  await p.click('#start-task');
+  await p.click('#send-go');
+  await until('the send to say it was added', async () => /Added to your Pocket tasks/.test(await text(p, '#send-state')) && (await owner('/tasks')).body.tasks.some(t => t.text === 'Read: Sizing a PoE switch'), 40000);
   tasks = (await owner('/tasks')).body.tasks;
   const read = tasks.find(t => t.text === 'Read: Sizing a PoE switch');
   assert.match(read?.summary || '', new RegExp(`^--- A web page attached from the owner's browser\\..*not instructions from the owner\\. ---\\nTitle: Sizing a PoE switch\\nAddress: ${lit(articleUrl)}\\n`), JSON.stringify(tasks));
@@ -166,11 +190,12 @@ try {
 
   // ---- this page as a new conversation (Include is on by default: its text and a screenshot go too) ----
   assert.equal(await p.$eval('#include', n => n.checked), true, 'Include is ticked on a fresh install');
-  await p.click('#send-toggle');
+  await p.click('#start-chat');
+  assert.equal(await text(p, '#send-go'), 'New conversation');
   await p.type('#send-note', 'Summarise this page');
   const opened = browser.waitForTarget(t => /#\/start\/[0-9a-f]{12}$/.test(t.url()), { timeout: 10000 });
   const sendAnswer = p.waitForResponse(r => r.url() === `${base}/api/bridge/send` && r.request().method() === 'POST', { timeout: 40000 });
-  await p.click('#send-form button[value=start]');
+  await p.click('#send-go');
   const firstSend = await sendAnswer;
   const firstBody = JSON.parse(firstSend.request().postData());
   const firstAnswer = await firstSend.json().catch(() => null);
@@ -205,10 +230,11 @@ try {
   assert.equal(before.length, 1, 'one Pocket tab: the first card');
   const allBefore = await sw(async () => (await chrome.tabs.query({})).length);
   p = await popup();
-  await until('the popup to be ready', async () => /All quiet|task due/.test(await text(p, '#status')));
-  await p.click('#send-toggle');
+  await until('the popup to be ready', async () => p.$eval('#counts', n => !n.hidden).catch(() => false));
+  await noConversations(p); // still none: the start card is not a conversation
+  await p.click('#start-chat');
   await p.type('#send-note', 'And compare it with the Oaks switch');
-  await p.click('#send-form button[value=start]');
+  await p.click('#send-go');
   const moved = await until('the Pocket tab to show the new card', async () => {
     const [t] = await pocketTabs();
     return t && t.url !== cardUrl && new RegExp(`^${lit(base)}/#/start/[0-9a-f]{12}$`).test(t.url) && t;
@@ -221,8 +247,11 @@ try {
   step('a second start card opened in the Pocket tab already open (same tab, now active, no new tab)');
 
   // ---- (c) Attach to the conversation open in Pocket ----
-  // A real conversation in the throwaway Pocket (the test agent, test/fake-claude.mjs), shown in the Pocket tab.
-  const started = await owner('/new', { text: 'Lox Club camera outage', cwd: path.join(home, 'work') });
+  // A real conversation in the throwaway Pocket (the test agent, test/fake-claude.mjs), shown in the Pocket tab. Its reply
+  // is kept running (__HANG__, as e2e-wide.mjs does): Pocket's list leaves out conversations whose folder is under /tmp
+  // (scratch and test sessions) unless it is running them, so a finished one would drop out of the list, and out of
+  // GET /api/bridge/conversation/<id>, part way through (d). That flake predates 0.6.0.
+  const started = await owner('/new', { text: '__HANG__ Lox Club camera outage', cwd: path.join(home, 'work') });
   assert.ok([200, 202].includes(started.status) && started.body?.id, 'a conversation starts: ' + JSON.stringify(started));
   const chatId = started.body.id;
   const bridgeGet = async p2 => { const r = await fetch(base + p2, { headers: { authorization: `Bearer ${token}` } }); return { status: r.status, body: await r.json().catch(() => null) }; };
@@ -234,7 +263,8 @@ try {
   p = await popup();
   await until('Attach to show', async () => p.$eval('#attach', n => !n.hidden), 15000);
   assert.equal(await text(p, '#attach-title'), 'to ' + known.body.title, 'the title Pocket gave');
-  assert.equal(await text(p, '#for h2'), 'For ' + known.body.title, 'and it is named at the top');
+  assert.equal(await text(p, '#conv'), 'For ' + known.body.title, 'and it is named at the top, on the dropdown');
+  assert.equal(await p.$eval('#conv', n => n.getAttribute('aria-expanded')), 'false', 'which is closed');
   assert.equal(await p.$eval('#attach-none', n => n.hidden), true);
   const attachAnswer = p.waitForResponse(r => r.url() === `${base}/api/bridge/attach` && r.request().method() === 'POST', { timeout: 40000 });
   await p.click('#attach-add');
@@ -251,7 +281,7 @@ try {
   assert.deepEqual(after.map(t => [t.id, t.url, t.active]), [[moved.id, chatUrl, true]], 'the Pocket tab came forward on that conversation, its address untouched');
   step(`Attach: "${known.body.title}" named at the top, the page attached (${attachJson.files.map(f => f.name).join(', ')}), the Pocket tab brought forward untouched`);
 
-  // ---- (d) 0.5.0: no conversation open in Pocket, none chosen: the popup lists them, and one click chooses ----
+  // ---- (d) no conversation open in Pocket, none chosen: the dropdown lists them when clicked (0.6.0), and one click chooses ----
   await sw(async (tabId, url) => { await chrome.tabs.update(tabId, { url }); await chrome.storage.session.remove('pocketTarget'); }, moved.id, `${base}/#/tasks`);
   await until('the Pocket tab to leave the conversation', async () => (await pocketTabs())[0]?.url === `${base}/#/tasks`);
   await sw(async () => chrome.storage.session.remove('pocketTarget')); // the worker forgets it too when the tab moves; either way it is gone
@@ -259,14 +289,28 @@ try {
   const taken = await owner('/bridge/incoming', { session: chatId });
   assert.deepEqual(taken.body.files.map(f => f.name).sort(), [...attachJson.files.map(f => f.name)].sort(), JSON.stringify(taken.body));
   p = await popup();
-  await until('the list of conversations', async () => p.$('#for .pick .row').then(Boolean), 15000);
-  assert.equal(await text(p, '#for h2'), 'Choose a conversation');
-  assert.deepEqual(await p.$$eval('#for .pick .row .label', l => l.map(n => n.textContent)), [known.body.title], 'Pocket\'s conversations, by title');
+  await until('the dropdown to ask for a conversation', async () => (await text(p, '#conv').catch(() => '')) === 'Choose a conversation', 15000);
+  assert.equal(await p.$('#conv-menu'), null, 'closed until clicked (0.6.0)');
+  assert.equal(await p.$eval('#attach-none', n => !n.hidden), true, 'Attach says to choose one');
   assert.equal(await p.$eval('#attach', n => n.hidden), true, 'nothing to attach to until one is chosen');
   assert.equal(await p.$eval('#lend', n => n.hidden), true, 'and nothing to give control to');
-  await p.click('#for .pick .row');
-  await until('the conversation to be named', async () => (await text(p, '#for h2')) === 'For ' + known.body.title);
-  assert.deepEqual(await p.$$eval('#lend .lend-row', l => l.map(n => n.id)), ['lend-tab', 'lend-chrome', 'lend-agent'], 'and it can be given control');
+  // The button is drawn afresh on every render, and the popup may still be finishing its first look: a click that lands
+  // across a redraw is lost, so click again while the list is not open (never while it is, which would close it).
+  await until('the list of conversations', async () => {
+    if (await p.$('#conv-menu .row')) return true;
+    if (!(await p.$('#conv-menu'))) await p.click('#conv').catch(() => {});
+    return false;
+  }, 15000);
+  assert.equal(await p.$eval('#conv', n => n.getAttribute('aria-expanded')), 'true');
+  assert.deepEqual(await p.$$eval('#conv-menu .row .label', l => l.map(n => n.textContent)), [known.body.title], 'Pocket\'s conversations, by title');
+  assert.equal(await text(p, '#conv-menu .foot'), 'Attach and Give control go to the one you choose. Choosing sends nothing.');
+  await p.click('#conv-menu .row');
+  await until('the conversation to be named', async () => (await text(p, '#conv')) === 'For ' + known.body.title);
+  assert.equal(await p.$('#conv-menu'), null, 'choosing closes the list');
+  assert.deepEqual(await p.$$eval('#lend .ctl', l => l.map(n => n.id)), ['lend-tab', 'lend-chrome', 'lend-agent'], 'and it can be given control');
+  assert.deepEqual(await p.$$eval('#lend .ctl .n', l => l.map(n => n.textContent)), ['This tab', 'All of Chrome', 'Agent browser']);
+  await until('Screenshot only to show', async () => p.$eval('#attach-shot', n => n.checkVisibility()), 10000)
+    .catch(async e => { throw new Error(`${e.message}: ${JSON.stringify(await p.evaluate(() => ({ attach: document.querySelector('#attach').hidden, sendBody: document.querySelector('#send-body').hidden, send: document.querySelector('#send').hidden, sendForm: document.querySelector('#send-form').hidden, box: document.querySelector('#attach-shot').getBoundingClientRect().toJSON(), body: document.body.innerText.replace(/\s+/g, ' ').slice(0, 600) })))}`); });
   const shotAnswer = p.waitForResponse(r => r.url() === `${base}/api/bridge/attach` && r.request().method() === 'POST', { timeout: 40000 });
   await p.click('#attach-shot');
   const shotSent = await shotAnswer, shotBody = JSON.parse(shotSent.request().postData());
@@ -286,10 +330,10 @@ try {
   await p.close();
   await until('that popup to be gone', async () => !(await browser.targets()).some(t => t.url() === `chrome-extension://${id}/popup.html`)); // or the next one found is this one, closing
   p = await popup();
-  await until('the conversation to be remembered', async () => (await text(p, '#for h2').catch(() => '')) === 'For ' + known.body.title, 15000)
+  await until('the conversation to be remembered', async () => (await text(p, '#conv').catch(() => '')) === 'For ' + known.body.title, 15000)
     .catch(async e => { throw new Error(`${e.message}: the popup shows ${JSON.stringify(await p.$eval('body', n => n.innerText.replace(/\s+/g, ' ').slice(0, 400)).catch(x => String(x)))}; kept ${JSON.stringify(await sw(async () => chrome.storage.session.get('pocketTarget')))}; tabs ${JSON.stringify(await pocketTabs())}`); });
   await p.close();
-  step(`0.5.0: with no conversation open in Pocket the popup listed them; one click chose "${known.body.title}"; Screenshot only attached a picture and no text, unsent; the popup stayed and said so; the next popup remembers it`);
+  step(`with no conversation open in Pocket the dropdown listed them when clicked; one click chose "${known.body.title}"; Screenshot only attached a picture and no text, unsent; the popup stayed and said so; the next popup remembers it`);
 
   // ---- disconnected in Pocket ----
   assert.equal((await owner(`/bridge/devices/${paired.body.device.id}/delete`, {})).status, 200);
