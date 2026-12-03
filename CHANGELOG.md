@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.145.0] — Unreleased · build 263
+## [1.145.0] — 2026-12-02 · build 263
 
 - Select an agent in the roster to see its dashboard. Upcoming work shows schedules and event triggers, active runs link to their conversations, and recent activity sits beside the agent’s model, reasoning and permissions. Ask an agent still opens chat directly.
 
