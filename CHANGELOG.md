@@ -5,7 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.151.1] — 2026-12-03 · build 269
 
-- **The working row stays readable on a phone.** Since 1.148.0, a running conversation on a narrow screen squeezed **Working on server** into a column one letter wide, so the status took most of the screen and the conversation shrank to a thin strip. The label now keeps its width and the buttons beside it (notifications, voice, project, task, Chrome) move to the next line when they don't fit. A long wait label wraps between words beside the lamp. Reported by a colleague.
+- **The working row stays readable on a phone.** Since 1.148.0, a running conversation on a narrow screen squeezed **Working on server** into a column one letter wide, so the status took most of the screen and the conversation shrank to a thin strip. The label now keeps its width and the buttons beside it (notifications, voice, project, task, Chrome) move to the next line when they don't fit. Reported by a colleague.
+- **A long wait label wraps between words**, such as one naming the checks it is waiting for. It stays beside the lamp.
+- **The same applies in a narrow column on a wide screen.** The buttons wrap when a split view leaves the conversation too little room, not only on phones.
 
 ## [1.151.0] — 2026-12-03 · build 268
 
