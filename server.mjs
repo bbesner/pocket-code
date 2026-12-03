@@ -6,7 +6,7 @@
 
 import { activeWait, commandWait, startWait, waitProgress } from './session-waits.mjs';
 import express from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import webpush from 'web-push';
 import { spawn, execSync, execFileSync } from 'node:child_process';
 import { createHmac, createHash, timingSafeEqual, randomUUID, randomBytes } from 'node:crypto';
@@ -6192,7 +6192,12 @@ function noteAuth(req, res, next) {
   return res.status(401).json({ error: 'Conversation runner unavailable.' });
 }
 const noteCaller = req => req.noteIdentity || vaultRouteCaller(req);
-app.use('/api/conversation-notes', noteAuth, conversationNoteRoutes({
+const noteAuthLimit = rateLimit({
+  windowMs: 60_000, limit: 120, skipSuccessfulRequests: true,
+  keyGenerator: async req => ipKeyGenerator(await clientAddress(req)),
+  message: { error: 'Too many unsuccessful messaging requests. Try again in a minute.' },
+});
+app.use('/api/conversation-notes', noteAuthLimit, noteAuth, conversationNoteRoutes({
   notes: conversationNotes, caller: noteCaller, sameOrigin, validId: anyId,
   exists: async id => Boolean(ownedTurn(id)) || engineOf(id).exists(id), directory: noteDirectory, describe: describeNoteSession,
   maySend: id => {
