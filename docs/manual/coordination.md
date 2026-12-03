@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.124.9
+checked: 1.148.0
 sources: coordination.mjs, public/coordination.js, scripts/pocket-coord.mjs, skills/pocket-coord/SKILL.md
 -->
 # Coordination
@@ -20,6 +20,10 @@ While it is on, Pocket installs the `pocket-coord` skill for Claude Code and Cod
 Assistant mode has no Coordination: its switch in **Features**, the view and the line above the conversation list are all hidden, and `pocket-coord` answers that it is off.
 
 ## Use it
+
+### Read a conversation’s wait status
+
+A conversation that ends its reply after asking Pocket to wake it can show **Queued for shop-staging**. Pocket holds its place until the name is offered or the entry expires. A reply that stays open and checks the hold itself shows **Polling for shop-staging**. That label requires a running reply and a poll within the last 30 seconds. The next session refresh removes it when the reply stops or the poll goes stale. Requests for your answer or approval still take priority.
 
 ### See what is held
 

@@ -17,6 +17,7 @@
 // goes into it, and a reply that started a background command ends when that command does. Pocket only ever starts
 // `agy acp`: never `agy -p`, never a flag that skips approvals or names another program, and it never reads the
 // sign-in token (antigravityArgs, runtimeEnv).
+import { commandWait, startWait, waitProgress } from './session-waits.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -561,6 +562,11 @@ function wireTurnHandlers(turn) {
       if (ev.type === 'tool') {
         const t = turn.tools.get(ev.id) || { info: {}, shown: false };
         t.info = mergeTool(t.info, ev); turn.tools.set(ev.id, t);
+        if (TOOL_OVER.has(t.info.status)) turn.liveWaits?.delete(ev.id);
+        else if (t.info.status === 'in_progress' && t.info.kind === 'execute') {
+          if (turn.liveWaits?.has(ev.id)) waitProgress(turn, ev.id);
+          else startWait(turn, ev.id, commandWait(t.info.input?.command ?? t.info.input?.CommandLine));
+        }
         if (!t.shown && (toolDetail(t.info) || (t.info.status && t.info.status !== 'pending'))) { t.shown = true; turn.showTool(t.info); }
         if (turn.settling) armSettle(turn); // the wait is shorter once the last tool has finished
         return;

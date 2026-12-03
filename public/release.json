@@ -1,7 +1,8 @@
 {
- "version": "1.146.0",
- "assetV": 264,
+ "version": "1.148.0",
+ "assetV": 266,
  "notes": [
+  "Conversation status shows active polls and timed waits. A conversation in line for a shared hold says when it is queued for a wake. The polling label clears when the reply ends or its progress goes stale.",
   "Cold handoff saves tokens when a conversation’s cache is cold. Open a fresh draft with the last request and reply, then search the earlier conversation for details when needed.",
   "Files keeps its thumbnails when a second Pocket shares the folder. A Pocket started with its own data folder but the same Files folder (a test copy, for example) found none of its own records among the thumbnails and deleted them all a minute after it started; the pictures came back as you opened Files, slowly. Now deleting a file takes its own thumbnails and nothing else.",
   "Select an agent in the roster to see its dashboard. Upcoming work shows schedules and event triggers, active runs link to their conversations, and recent activity sits beside the agent’s model, reasoning and permissions. Ask an agent still opens chat directly.",

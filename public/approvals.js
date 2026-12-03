@@ -57,7 +57,8 @@ async function refreshApprovals(id){
    if(one.canAllow)actions.push({label:allowLabel(one),primary:true,run:()=>decideFromBanner(id,one,'allow',b)});
    paintWaitBanner(b,{title:words.title,agent:one.agent||'',note,mono:Boolean(where.mono),cta:'Details',mark:IC.info,actions});
   } else paintWaitBanner(b,{title:d.interrupted?'Approval connection interrupted':!plain?'Approval delivery uncertain':n+' requests waiting for your OK',note:plain?'The reply is paused until you allow or deny them.':'',agent:plain&&d.requests.every(r=>r.agent)?[...new Set(d.requests.map(r=>r.agent))].join(', '):'',cta:'Review',mark:IC.info});
-  const label=$('#work-label');if(label)label.textContent=!b.hidden?'Waiting for your OK':'Working';
+  if (b.hidden) paintRunConfirmation();
+  else if ($('#work-label')) $('#work-label').textContent='Waiting for your OK';
  }catch{if(chatId===id&&$('#approvals-open')){$('#approvals-open').hidden=false;paintWaitBanner($('#approvals-open'),{title:'Approval status unavailable',cta:'Retry',mark:IC.info});}}
 }
 const allowLabel=r=>r.kind==='permissions'?'Allow for this reply':r.kind==='network'?'Allow network access':'Allow';

@@ -65,9 +65,26 @@ export class CoordStore {
     const cutoff = this.now() - LIMITS.recentMs;
     s.recent = s.recent.filter(r => r.endedAt > cutoff).slice(0, LIMITS.recent);
   }
+  freshWait(w, now) {
+    return now - w.at < LIMITS.waitMs && (!w.block || now - (w.seenAt || w.at) <= LIMITS.blockStaleMs);
+  }
+  // A saved wake stays queued between replies. A shell poll belongs only to
+  // the reply that entered the line, and goes quiet if its heartbeats stop.
+  sessionWait(session, turn) {
+    const now = this.now();
+    let wake = null;
+    for (const [name, rows] of Object.entries(this.state.waits)) {
+      for (const w of rows) {
+        if (w.session !== session || !this.freshWait(w, now)) continue;
+        if (!w.block) wake ||= { name, polling: false };
+        else if (turn && w.at >= turn.startedAt && !turn.stopped && !turn.stalled && !turn.done) return { name, polling: true };
+      }
+    }
+    return wake;
+  }
   queue(s, name) {
     const t = this.now();
-    const rows = (s.waits[name] || []).filter(w => t - w.at < LIMITS.waitMs && !(w.block && t - (w.seenAt || w.at) > LIMITS.blockStaleMs));
+    const rows = (s.waits[name] || []).filter(w => this.freshWait(w, t));
     if (rows.length) s.waits[name] = rows; else delete s.waits[name];
     return rows;
   }
@@ -201,7 +218,7 @@ export class CoordStore {
   snapshot() {
     const { holds, waits, recent, offeredTo = {} } = this.state, t = this.now();
     const shown = rows => rows.map(({ run, ...w }) => w); // eslint-disable-line no-unused-vars
-    const line = name => shown((waits[name] || []).filter(w => t - w.at < LIMITS.waitMs && !(w.block && t - (w.seenAt || w.at) > LIMITS.blockStaleMs)));
+    const line = name => shown((waits[name] || []).filter(w => this.freshWait(w, t)));
     // 1.124.5: a free name that still has a line or was offered lately, so the line is not invisible while nobody holds it.
     const free = [...new Set([...Object.keys(waits), ...Object.keys(offeredTo)])].filter(name => !this.live(name)).map(name => {
       const o = offeredTo[name] && t - offeredTo[name].at < LIMITS.offerMs ? offeredTo[name] : null;
@@ -209,7 +226,7 @@ export class CoordStore {
     }).filter(f => f.waiters.length || f.offer);
     return {
       now: t, seeds: SEEDS,
-      holds: holds.map(h => ({ ...h, waiters: shown(waits[h.name] || []) })),
+      holds: holds.map(h => ({ ...h, waiters: line(h.name) })),
       free, recent,
     };
   }

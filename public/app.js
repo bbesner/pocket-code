@@ -2146,7 +2146,7 @@ function bindAssistantIntro() {
 }
 function homeRowHTML(s) {
   const st = listState(s), kind = st.kind === 'input' ? 'input' : st.kind === 'running' || st.kind === 'observed' ? 'running' : st.kind === 'failed' ? 'failed' : st.kind === 'news' ? 'news' : isUnread(s) ? 'ready' : 'idle';
-  const label = { input: 'Needs you', running: 'Working', failed: 'Didn’t finish', news: 'New mail', ready: 'Ready', idle: '' }[kind];
+  const label = st.activeWait && !sessionsStale ? st.label : { input: 'Needs you', running: 'Working', failed: 'Didn’t finish', news: 'New mail', ready: 'Ready', idle: '' }[kind];
   return `<a class="home-row state-${kind}${s.agent ? ' agent-session' : ''}" href="#/chat/${esc(s.id)}"><span class="home-dot" aria-hidden="true"></span>${s.agent ? `<span class="home-agent" role="img" aria-label="Agent: ${esc(s.agent.name)}">${IC.agents}</span>` : ''}<span class="home-title">${esc(s.title || 'Untitled conversation')}</span><span class="home-when">${label ? `<span class="home-state">${esc(label)}</span> · ` : ''}${esc(rel(s.mtimeMs))}</span></a>`;
 }
 function paintAssistantHome() {
@@ -2327,7 +2327,7 @@ function paintRunConfirmation(){
   if(!fresh&&sessionProofReceivedAt)label='Status unconfirmed. Reconnecting…';
   else if(!fresh&&sessionsStale)label='Status unavailable';
   else if(fresh){
-   if(state?.kind==='running'&&state.confirmed===true){label='Running on server';kind='running';}
+   if(state?.kind==='running'&&state.confirmed===true){label=state.activeWait?state.label:'Running on server';kind='running';}
    else if(state?.kind==='running'||state?.kind==='observed'){label='Activity seen. Run unconfirmed';}
    else if(state?.confirmed===true){label=state.label;kind=state.kind;
     if(state.kind==='finished'&&state.done&&typeof inboxBehindFor==='function'&&inboxBehindFor(chatId)){label='New mail';kind='news';}} // 1.115: not Complete while its Inbox story has mail it has not had
@@ -2347,7 +2347,7 @@ function paintRunConfirmation(){
   if(!composerWorking){const dim=headerLamp.querySelector('.ember.dim');if(inBackground&&!dim)headerLamp.innerHTML='<span class="ember dim" aria-hidden="true"></span>';else if(!inBackground&&dim)headerLamp.innerHTML='';}}
  const workingLabel=document.getElementById('work-label');
  if(workingLabel){
-  const label=!fresh?'Run status unconfirmed':state?.kind==='running'&&state.confirmed===true?'Working on server':state?.label||'No active run confirmed';
+  const label=!fresh?'Run status unconfirmed':state?.kind==='running'&&state.confirmed===true?(state.activeWait?state.label:'Working on server'):state?.label||'No active run confirmed';
   if(workingLabel.textContent!==label)workingLabel.textContent=label;
   const lamp=workingLabel.parentElement.querySelector('.ember');if(lamp)lamp.hidden=!(fresh&&state?.kind==='running'&&state.confirmed===true);
  }
@@ -4219,6 +4219,7 @@ function setComposer(working) {
   SideChat.paintButton();
   if (working && typeof ChromeTabs !== 'undefined') ChromeTabs.paint(); // the Chrome tab button and the tab in use stay in reach while a reply runs
   if (working) {
+    paintRunConfirmation();
     $('#stopb').onclick = async () => {
       try { await api(`/session/${chatId}/stop`, { method: 'POST', body: '{}' }); }
       catch (e) { toast(e.message); if (chatId) renderChat(chatId); } // stale "Working" → resync

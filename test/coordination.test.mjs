@@ -259,3 +259,24 @@ test('1.124.5: a free name with a line or an offer shows in the snapshot; a held
   s.hold('shop-staging',{reason:'z',holder:B});
   assert.deepEqual(s.snapshot().free,[],'claiming ends it');assert.deepEqual(s.state.offeredTo,{});
 });
+
+test('session status separates queue registration from a live poll and expires without a sweep', t => {
+  const {s, clock} = store(t);
+  const turn = { startedAt: clock.t };
+  s.hold('site', { reason:'Merging', holder:A });
+  s.wait('site', {waiter:B});
+  const {id} = s.wait('site', {waiter:C, block:true});
+  assert.deepEqual(s.sessionWait('b', null), {name:'site', polling:false});
+  assert.deepEqual(s.sessionWait('c', turn), {name:'site', polling:true});
+  for (const inactive of [null, {...turn, stopped:true}, {startedAt:clock.t + 1}])
+    assert.equal(s.sessionWait('c', inactive), null);
+  clock.t += 20_000;
+  s.wait('site', {waiter:C, block:true, id});
+  clock.t += 20_000;
+  assert.equal(s.sessionWait('c', turn).polling, true);
+  clock.t += 11_000;
+  assert.equal(s.sessionWait('c', turn), null);
+  assert.deepEqual(s.snapshot().holds[0].waiters.map(w => w.session), ['b']);
+  s.release('site', {by:A});
+  assert.equal(s.sessionWait('b', null), null);
+});
