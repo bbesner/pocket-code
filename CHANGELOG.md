@@ -5,7 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.150.0] — Unreleased · build 268
 
-- Agents can find and message other conversations on this Pocket automatically. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.
+- Agents can find another conversation by title, engine or workspace and send it a note on their own or when you ask. Messaging is available without enabling Coordination or linking conversations.
+- Active Claude Code and Codex sessions can receive notes during a reply. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.
+- Open **Conversation options → Message a conversation** to read the exchange. Each note shows who sent it, whether it reached the other agent, and whether that agent acknowledged it.
 
 ## [1.149.0] — 2026-12-03 · build 267
 
