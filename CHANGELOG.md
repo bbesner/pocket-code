@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.149.0] — Unreleased · build 267
+## [1.149.0] — 2026-12-03 · build 267
 
 - **Versioned What's new in Settings.** Settings → Help & updates → What's new now groups releases by version number and date (parsed from the changelog), highlights versions added since you last looked, and includes a live search box. After an upgrade, the update notice shows the version number with a **What's new** button that opens it directly.
 - **Inline approval cards right in the session.** Pending approvals for Vault secrets, File share/publish requests, Job key proposals, and Pocket Agent assignments or profile/assignment changes now appear as interactive approval cards directly inside the conversation that requested them, with **Allow / Approve** and **Deny** in place so you do not have to navigate to Agents, Files, Vault, or Settings.
