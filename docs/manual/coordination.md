@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.148.0
+checked: 1.150.0
 sources: coordination.mjs, public/coordination.js, scripts/pocket-coord.mjs, skills/pocket-coord/SKILL.md
 -->
 # Coordination

@@ -1030,7 +1030,7 @@ function featuresLockedNote(f) {
   const say = (names, state) => !names.length ? '' : (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) + ' are ' : names[0] + ' is ') + (names.length === all.length ? 'all ' : '') + state + '.';
   return [say(all.filter(x => x[1]).map(x => x[0]), 'on'), say(all.filter(x => !x[1]).map(x => x[0]), 'off'), 'To change them, ask the person who runs this install.'].filter(Boolean).join(' ');
 }
-async function settingsSheet({about = false, category = '', scrollTop = 0, approvalTest = false} = {}) {
+async function settingsSheet({about = false, category = '', scrollTop = 0, approvalTest = false, whatsNew = false} = {}) {
   const scrim = document.createElement('div'); scrim.className = 'scrim';
   const sh = document.createElement('div'); sh.className = 'sheet settings-sheet';
   const chimeOn = localStorage.getItem('pc-chime') !== 'off';
@@ -1110,7 +1110,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     <div class="title-settings push-kinds" id="s-push-kinds" role="group" aria-label="Which notifications this device gets">
       <button class="opt" id="s-push-turns" disabled aria-pressed="false"><span class="dot"></span><span>Finished replies<span class="sub">A conversation finished a reply. Muted conversations never push</span></span></button>
       <button class="opt" id="s-push-reminders" disabled aria-pressed="false"><span class="dot"></span><span>Due tasks and reminders<span class="sub">A task or reminder came due. Done and Tomorrow on the notification answer it without opening Pocket</span></span></button>
-      <button class="opt" id="s-push-vault" disabled aria-pressed="false"><span class="dot"></span><span>Vault requests<span class="sub">An agent is waiting for you to allow a stored password or key, or to share or publish a file</span></span></button>
+      <button class="opt" id="s-push-vault" disabled aria-pressed="false"><span class="dot"></span><span>Approvals &amp; Vault requests<span class="sub">An agent is waiting for you to allow a stored secret, share or publish a file, approve a job key, or approve a Pocket Agent assignment or change</span></span></button>
       <button class="opt" id="s-push-alerts" disabled aria-pressed="false"><span class="dot"></span><span>Inbox alerts<span class="sub">Inbox Watch, or another program on this server, flagged something that needs you. Which emails count is set in Features › Inbox Watch</span></span></button>
       <button class="opt" id="s-push-automation" disabled aria-pressed="false"><span class="dot"></span><span>Check-backs and job results<span class="sub">A check-back ran or was missed, a job finished, or a limit held back unattended work. Muting and per-job choices are in Features › Check-backs and Features › Job keys</span></span></button>
       <button class="opt" id="s-push-approvals" disabled aria-pressed="false"><span class="dot"></span><span>Action approvals<span class="sub">An agent is waiting for you to allow a command or other action. Sent at once, only while Answer approvals from notifications is on in Features; otherwise these come with Finished replies</span></span></button>
@@ -1171,7 +1171,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       <div class="about" id="s-version-info"></div><p id="s-version-state" role="status">Checking for updates…</p>
       <button class="chip" id="s-cli-updates">Updates</button><button class="chip" id="s-check">Check again</button><button class="primary" id="s-refresh" hidden></button>
     </details>
-    <details class="settings-details" id="s-notes"><summary>What's new</summary><div class="whatsnew" id="s-notes-body">Loading release notes…</div></details>
+    <details class="settings-details" id="s-notes"${whatsNew ? ' open' : ''}><summary>What's new<span class="summary-meta" id="s-notes-meta"></span></summary><div class="whatsnew" id="s-notes-body">Loading release notes…</div></details>
     <details class="settings-details" id="s-feedback"><summary>Bugs & feature requests</summary>
       <div class="feedback">
         <p>Pocket Code is developed in the open. Reports go to GitHub Issues, with your version filled in.</p>
@@ -1182,11 +1182,12 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
         <p>Found a security problem? <a href="${REPO_URL}/security/advisories/new" target="_blank" rel="noopener noreferrer">Report it privately</a>, not as a public issue.</p>
       </div>
     </details>`;
-  organizeSettings(sh, {category: about ? 'help' : category, scrollTop});
+  organizeSettings(sh, {category: about || whatsNew ? 'help' : category, scrollTop});
   const paintFeaturesNote = () => { const n = sh.querySelector('#s-features-note'); if (n && featuresLocked()) n.textContent = featuresLockedNote(srv || window.pocketFeatures); };
   paintFeaturesNote();
   mountSheet(scrim, sh);
-  if (about) sh.querySelector('#s-about').scrollIntoView({block:'start'});
+  if (whatsNew) sh.querySelector('#s-notes')?.scrollIntoView({block:'start'});
+  else if (about) sh.querySelector('#s-about').scrollIntoView({block:'start'});
   bindChatTextControls(sh);
   bindAccentControls(sh);
   sh.querySelector('#s-theme').onchange = e => PocketTheme.setPreference(e.target.value);
@@ -1832,12 +1833,71 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     } catch (err) { toast('Could not save: ' + err.message); }
     finally { btn.disabled = false; }
   };
+  const cmpSemver = (a, b) => {
+    const pa = String(a || '').split('-')[0].split('.').map(n => Number(n) || 0);
+    const pb = String(b || '').split('-')[0].split('.').map(n => Number(n) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+    return 0;
+  };
+  const fmtChangelogDate = d => {
+    if (!d) return '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    const [y, m, day] = d.split('-').map(Number);
+    return new Date(y, m - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+  const paintVersionedNotes = (body, meta, releases, currentVer) => {
+    const prevSeen = (() => { try { return localStorage.getItem('pc-seen-version') || ''; } catch { return ''; } })();
+    const isNew = ver => Boolean(prevSeen && ver && cmpSemver(ver, prevSeen) > 0);
+    const newCount = releases.filter(r => isNew(r.version)).length;
+    if (meta) meta.textContent = newCount ? `${newCount} new` : currentVer ? 'v' + currentVer : '';
+    let expanded = false, query = '';
+    const initialLimit = Math.min(20, Math.max(6, newCount));
+    const itemHTML = it => {
+      if (it.title && it.text) return it.sentenceStart ? `<li><strong>${esc(it.title)}</strong> ${esc(it.text)}</li>` : `<li><strong>${esc(it.title)}</strong> — ${esc(it.text)}</li>`;
+      return `<li>${esc(it.title || it.text)}</li>`;
+    };
+    const render = () => {
+      const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const filtered = words.length ? releases.filter(r => {
+        const hay = [r.version, r.date, ...r.items.flatMap(i => [i.title, i.text])].join(' ').toLowerCase();
+        return words.every(w => hay.includes(w));
+      }) : releases;
+      const shown = words.length || expanded ? filtered : filtered.slice(0, initialLimit);
+      const more = !words.length && !expanded ? Math.max(0, filtered.length - shown.length) : 0;
+      const list = body.querySelector('.wn-list');
+      const moreBtn = body.querySelector('.wn-more');
+      const empty = body.querySelector('.wn-empty');
+      if (!shown.length) {
+        list.innerHTML = ''; empty.hidden = false; moreBtn.hidden = true; return;
+      }
+      empty.hidden = true;
+      list.innerHTML = shown.map(r => `<article class="wn-release" data-version="${esc(r.version)}">
+        <div class="wn-head"><span class="wn-ver">v${esc(r.version)}</span>${r.date ? `<span class="wn-date">${esc(fmtChangelogDate(r.date))}</span>` : ''}${isNew(r.version) ? '<span class="wn-new">New</span>' : ''}</div>
+        <ul class="wn-items">${r.items.map(itemHTML).join('')}</ul>
+      </article>`).join('');
+      moreBtn.hidden = !more;
+      if (more) moreBtn.textContent = `Show older versions (${more} more)`;
+    };
+    body.innerHTML = `<input type="search" class="wn-search" aria-label="Search versions or features" placeholder="Search versions or features…">
+      <div class="wn-list"></div>
+      <p class="wn-empty" hidden>No matching releases.</p>
+      <button type="button" class="chip wn-more" hidden></button>`;
+    const input = body.querySelector('.wn-search');
+    input.oninput = () => { query = input.value; render(); };
+    body.querySelector('.wn-more').onclick = () => { expanded = true; render(); };
+    render();
+    const markSeen = () => { if (currentVer) try { localStorage.setItem('pc-seen-version', currentVer); } catch {} };
+    const det = sh.querySelector('#s-notes');
+    if (det?.open) markSeen();
+    det?.addEventListener('toggle', () => { if (det.open) markSeen(); });
+  };
   const checkVersion = async () => {
     const check = sh.querySelector('#s-check'), status = sh.querySelector('#s-version-state'), refresh = sh.querySelector('#s-refresh');
     check.disabled = true; status.textContent = 'Checking for updates…'; refresh.hidden = true;
-    const [about, release] = await Promise.allSettled([
+    const [about, release, changelog] = await Promise.allSettled([
       api('/about', {signal:AbortSignal.timeout(8000)}),
       fetch('/release.json?v=' + APP_V, {signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r => {if (!r.ok) throw Error('release unavailable');return r.json();}),
+      api('/changelog?limit=60', {signal:AbortSignal.timeout(8000)}),
     ]);
     if (!sh.isConnected) return;
     const a = about.status === 'fulfilled' && about.value && typeof about.value === 'object' ? about.value : {};
@@ -1860,7 +1920,10 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     const versionLabel = `${client?.version || 'Pocket Code'} / build ${APP_V ?? '?'}${serverBuild}`;
     sh.querySelector('#s-report-bug').href = issueUrl('bug_report', versionLabel);
     sh.querySelector('#s-request-feature').href = issueUrl('feature_request', versionLabel);
-    sh.querySelector('#s-notes-body').innerHTML = Array.isArray(notes) && notes.length ? '<ul>' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '<p>Release notes are unavailable. Check again to retry.</p>';
+    const notesBody = sh.querySelector('#s-notes-body'), notesMeta = sh.querySelector('#s-notes-meta');
+    const cl = changelog.status === 'fulfilled' && Array.isArray(changelog.value?.releases) && changelog.value.releases.length ? changelog.value : null;
+    if (cl) paintVersionedNotes(notesBody, notesMeta, cl.releases, client?.version || cl.current || a.version || '');
+    else notesBody.innerHTML = Array.isArray(notes) && notes.length ? '<ul>' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '<p>Release notes are unavailable. Check again to retry.</p>';
     check.disabled = false;
   };
   sh.querySelector('#s-cli-updates').onclick = () => openCliUpdates();
@@ -1921,7 +1984,7 @@ function syncSeen(askedAt = performance.now()) {
   }
   flushSeen();
 }
-const needsAttention = s => s.state?.kind === 'input' || s.state?.kind === 'failed' && (s.state.at || 0) > seenAt(s.id);
+const needsAttention = s => s.state?.kind === 'input' || Boolean(s.pendingApprovals) || s.state?.kind === 'failed' && (s.state.at || 0) > seenAt(s.id);
 const isUnread = s => (s.state?.kind === 'finished' || s.state?.kind === 'input' && s.state.card) && (s.state.at || 0) > seenAt(s.id);
 // The Attention filter and count: anything waiting on you, including a finished reply (Response ready) you
 // have not opened yet. Grouping and voice keep needsAttention, which means a question, approval or failure.
@@ -2005,7 +2068,7 @@ function sessionRowHTML(s) {
       <span class="body"><span class="title">${esc(s.title)}</span>
       ${s.agent ? `<span class="session-agent" title="Managed by agent ${esc(s.agent.name)}">${IC.agents}<span>Agent · ${esc(s.agent.name)}</span></span>` : ''}
       ${project ? `<span class="session-project" title="Project: ${esc(project.name)}">${IC.railProjects}<span>Project · ${esc(project.name)}</span></span>` : ''}
-      <span class="meta">${metaCwd ? esc(metaCwd) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : ''}
+      <span class="meta">${metaCwd ? esc(metaCwd) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : s.pendingApprovals ? `<span class="origin-label job-request-label">Waiting for your approval (${s.pendingApprovals})</span>` : ''}
       <span class="session-status state-${sessionsStale ? 'unknown' : state.kind}">${running && !sessionsStale ? '<span class="ember" aria-hidden="true"></span>' : background && !sessionsStale ? '<span class="ember dim" aria-hidden="true"></span>' : ''}${sessionsStale ? 'Status unavailable' : esc(state.label)}${isUnread(s) ? '<span class="unread">New</span>' : ''}${running && state.queued ? ` · ${state.queued} queued` : ''}${typeof CheckBacks !== 'undefined' ? CheckBacks.rowClock(s) : ''}</span>
       <span class="activity-detail">${esc(detail)}${running?' · <span data-run-age></span>':''}</span></span>
     </button>${rowCloseHTML(s)}<button class="pin-toggle" type="button" data-pin-toggle="${esc(s.id)}" aria-pressed="${s.pinned ? 'true' : 'false'}" aria-label="${s.pinned ? 'Unpin' : 'Pin'} ${esc(s.title)}" title="${s.pinned ? 'Unpin' : 'Pin to the top'}">${IC.pin}</button>${s.pinned ? `<button class="pin-grip" type="button" data-grip="${esc(s.id)}" aria-label="Reorder pinned conversation ${esc(s.title)}: drag it, or press the up and down arrow keys">${IC.grip}</button>` : ''}<button class="session-more icon" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.title)}">${IC.more}</button>
@@ -2214,6 +2277,7 @@ function paintSessionPanels() {
   // The banner shown again asks for its questions: one drawn earlier with none read "has 0 questions for you".
   const qb=$('#questions-open');if(qb){const wasHidden=qb.hidden;qb.hidden=!current?.state?.questions;if(wasHidden&&!qb.hidden&&!startedElsewhere&&typeof refreshQuestions==='function')refreshQuestions(chatId);if(!qb.hidden&&!qb.querySelector('.wb-cta'))paintWaitBanner(qb,{title:(ENGINE_LABELS[providerOf(chatId)])+' is waiting for your answer',note:current.state.label==='Needs your answer'?'The reply is paused until you answer.':'',cta:'Answer'});} // refreshQuestions fills in the count
   const ab=$('#approvals-open');if(ab){ab.hidden=!current?.state?.approvals;if(current?.state?.approvals&&!ab.querySelector('.wb-cta'))paintWaitBanner(ab,{title:current.state.label||'Action needs approval',note:current.state.label==='Needs approval'?'The reply is paused until you allow or deny it.':'',cta:'Review',mark:IC.info});} // refreshApprovals paints the request itself
+  if(chatId&&typeof SessionApprovals!=='undefined'&&(current?.pendingApprovals||$('#session-approvals')?.childElementCount))SessionApprovals.refresh(chatId);
   if(typeof paintAgents==='function')paintAgents(); // 1.82: the row under the controls also reports background jobs
   if (current && $('#chat-statebar') && !sessionsStale) markRead(chatId, current.state); // 1.35: the header's run status names the state; no second copy
   const queueButton=$('#queue-open');if(queueButton)queueButton.textContent='Queue'+(current?.state?.queued?' ('+current.state.queued+')':'');
@@ -3524,6 +3588,7 @@ async function renderChat(id, { away = false } = {}) {
     <button id="agents-open" class="agents-open" aria-haspopup="dialog" hidden></button>
     <div class="question-banner" id="questions-open" hidden>${ENGINE_LABELS[providerOf(id)]} has a question</div>
     <div class="question-banner" id="approvals-open" hidden>Waiting for your OK · Review</div>
+    <section class="session-approvals" id="session-approvals" aria-label="Pending approvals" hidden></section>
     <p id="connection-state" class="connection-state" role="status" hidden></p>
     <div class="findbar" id="findbar" hidden>
       <input type="search" id="fq" placeholder="Find in conversation" autocomplete="off" enterkeyhint="search">
@@ -3615,6 +3680,7 @@ async function renderChat(id, { away = false } = {}) {
   paintDelivery(id); refreshSessions();
   refreshQuestions(id);
   refreshApprovals(id);
+  if (typeof SessionApprovals !== 'undefined') SessionApprovals.refresh(id, true);
   takeApprovalFocus(id); // 1.126: opened from an approval notification: its card, and why an answer didn't go through
   restoreDock();
   refreshAgents(id);
@@ -3669,6 +3735,7 @@ async function resyncChat(id) {
   paintDelivery(id); refreshSessions();
   refreshQuestions(id);
   refreshApprovals(id);
+  if (typeof SessionApprovals !== 'undefined') SessionApprovals.refresh(id, true);
   refreshAgents(id);
   paintContextMeter(id);
   refreshAgentActivity().catch(() => {});
@@ -4463,7 +4530,7 @@ function openES() {
     if (d.offset) chatOffset = d.offset; // watch mode: where a reopen should continue from
     if (d.itemId) chatLastItem = d.itemId;
     if(d.type==='questions'){refreshQuestions(streamId);refreshSessions();Voice.onAttention(streamId,'questions');return;}
-    if(d.type==='approvals'){refreshApprovals(streamId);refreshSessions();Voice.onAttention(streamId,'approvals');return;}
+    if(d.type==='approvals'){refreshApprovals(streamId);if(typeof SessionApprovals!=='undefined')SessionApprovals.refresh(streamId,true);refreshSessions();Voice.onAttention(streamId,'approvals');return;}
     if(d.type==='usage'){paintContextMeter(streamId);return;}
     if (d.type === 'watch') { watching = true; if (composerWorking) setComposer(false); }
     else if (d.type === 'user') { // mirror: a message sent from another surface
@@ -5137,5 +5204,13 @@ if (!PANE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.
   if (prev === String(APP_V)) return;
   localStorage.setItem('pc-seenv', String(APP_V));
   const existing = prev || ['pc-chime', 'pc-rail', 'pc-agent', 'pc-draft'].some(k => localStorage.getItem(k) != null);
-  if (existing) setTimeout(() => toast(`Updated to v${APP_V} — see What's new in Settings`), 1500);
+  if (!existing) {
+    loadAppRelease().then(r => { if (r?.version) try { localStorage.setItem('pc-seen-version', r.version); } catch {} });
+    return;
+  }
+  setTimeout(async () => {
+    const r = await loadAppRelease();
+    const label = r?.version ? `Updated to Pocket Code ${r.version}` : `Updated to build ${APP_V}`;
+    toast(label, { action: "What's new", onAction: () => settingsSheet({ category: 'help', whatsNew: true }) });
+  }, 1500);
 })();

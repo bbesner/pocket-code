@@ -1,0 +1,229 @@
+/* Pocket Code — Unified inline session approval cards (1.149).
+   Renders any pending Vault, File share/publish, Job key, Pocket Agent assignment, or
+   Pocket Agent change approval right inside the active conversation so the owner never has
+   to leave the session to approve it. */
+const SessionApprovals = (() => {
+  const KIND_LABEL = {
+    vault: 'Vault',
+    document: 'Files',
+    jobkey: 'Job key',
+    'agent-assignment': 'Pocket Agent',
+    'agent-change': 'Pocket Agent',
+  };
+  let lastSession = '', lastSig = '', inFlight = null;
+  const localOutcomes = new Map(); // key ("kind:id") -> { text, ok, at }
+
+  const keyOf = item => `${item.kind}:${item.id}`;
+  const hostEl = () => document.querySelector('#session-approvals');
+
+  function whenText(iso) {
+    if (!iso) return '';
+    try {
+      const ms = Date.parse(iso) - Date.now();
+      if (!Number.isFinite(ms)) return '';
+      if (ms <= 0) return 'expiring soon';
+      const mins = Math.round(ms / 60000);
+      if (mins < 60) return `expires in ${mins}m`;
+      const hrs = Math.round(mins / 60);
+      if (hrs < 48) return `expires in ${hrs}h`;
+      return `expires in ${Math.round(hrs / 24)}d`;
+    } catch { return ''; }
+  }
+
+  // A one-time assignment's time in this device's zone, not the server's ISO string.
+  const whenOf = s => {
+    if (s?.repeat !== 'once' || !s.next) return s?.when || '';
+    const d = new Date(s.next);
+    return Number.isFinite(d.getTime()) ? `Once, ${d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : s.when || '';
+  };
+
+  function bodyHTML(item) {
+    if (item.kind === 'vault') {
+      const changed = item.changed ? '<p class="sa-warn">Changed since you allowed it before. Check before allowing.</p>' : '';
+      const cmd = item.mono
+        ? `<pre class="sa-mono" tabindex="0">${esc(item.summary || '')}</pre>`
+        : `<p class="sa-summary">${esc(item.summary || '')}</p>`;
+      const cwd = item.details?.cwd ? `<p class="sa-meta-line">Folder: <code>${esc(typeof projShort === 'function' ? projShort(item.details.cwd) : item.details.cwd)}</code></p>` : '';
+      return changed + cmd + cwd;
+    }
+    if (item.kind === 'document') {
+      return `<p class="sa-summary">${esc(item.summary || '')}</p>`;
+    }
+    if (item.kind === 'jobkey') {
+      const f = item.details?.fields || {};
+      const access = f.access === 'full' ? 'Full access (acts without asking)' : 'Ask first (every action waits for your OK)';
+      const folder = typeof projShort === 'function' ? projShort(f.workspace || '') : (f.workspace || '');
+      return `<p class="sa-summary">${esc([folder, f.engine, access].filter(Boolean).join(' · '))}</p>
+        ${item.instruction ? `<div class="sa-instruction" role="region" aria-label="Job instruction">${esc(item.instruction)}</div>` : ''}
+        ${item.error ? `<p class="sa-warn">${esc(item.error)}</p>` : ''}`;
+    }
+    if (item.kind === 'agent-assignment') {
+      const specs = item.details?.specs || [];
+      if (specs.length <= 1) {
+        const s = specs[0];
+        return `<p class="sa-summary">${esc(s ? `${whenOf(s)} — ${s.task}` : item.summary || '')}</p>
+          ${s?.vaultName ? `<p class="sa-meta-line">Stores webhook URL in Vault as <code>${esc(s.vaultName)}</code></p>` : ''}`;
+      }
+      return `<ul class="sa-list">${specs.map(s => `<li><strong>${esc(s.agentName)}</strong> (${esc(whenOf(s))}) — ${esc(s.task)}${s.vaultName ? ` · Vault: <code>${esc(s.vaultName)}</code>` : ''}</li>`).join('')}</ul>`;
+    }
+    if (item.kind === 'agent-change') {
+      // Long text (instructions, a task) arrives whole: a line diff of what changes, then the full new text.
+      const diffHTML = c => {
+        if (!Array.isArray(c.diff)) return '';
+        const lines = c.diff.map(([op, s]) => op === '…'
+          ? '<span class="sa-diff-gap">…</span>'
+          : `<span class="sa-diff-${op === '+' ? 'add' : op === '-' ? 'del' : 'same'}"><span class="sa-diff-op" aria-hidden="true">${op === ' ' ? '&nbsp;' : op === '-' ? '&minus;' : '+'}</span>${op === '+' ? '<span class="vh">Added: </span>' : op === '-' ? '<span class="vh">Removed: </span>' : ''}${esc(s) || '&nbsp;'}</span>`).join('');
+        return `<pre class="sa-diff" tabindex="0" aria-label="${esc(c.label)} changes">${lines}</pre>`;
+      };
+      const fullHTML = c => typeof c.full === 'string' && c.full
+        ? `<details class="sa-full"><summary>Full new ${esc(c.label.toLowerCase())}</summary><pre class="sa-mono" tabindex="0">${esc(c.full)}</pre></details>` : '';
+      const rows = (item.changes || []).map(c =>
+        `<li><strong>${esc(c.label)}:</strong> <span class="sa-from">${esc(c.from || '(default)')}</span> &rarr; <span class="sa-to">${esc(c.to || '(default)')}</span>${diffHTML(c)}${fullHTML(c)}</li>`
+      ).join('');
+      const origin = item.origin === 'job'
+        ? '<p class="sa-warn">Proposed in a conversation an assignment or job ran in, not in a reply you started. Read the change before approving.</p>' : '';
+      return origin + (rows ? `<ul class="sa-list">${rows}</ul>` : `<p class="sa-summary">${esc(item.summary || '')}</p>`);
+    }
+    return `<p class="sa-summary">${esc(item.summary || '')}</p>`;
+  }
+
+  function actionsHTML(item) {
+    const deny = `<button type="button" class="chip sa-deny" data-sa-action="deny">Deny</button>`;
+    if (item.kind === 'vault') {
+      const always = item.allowAlways ? `<button type="button" class="chip" data-sa-action="always">Always allow</button>` : '';
+      return `${deny}${always}<button type="button" class="sa-allow" data-sa-action="allow">Allow once</button>`;
+    }
+    if (item.kind === 'jobkey') {
+      const edit = `<a class="chip" href="#/settings/jobs/request/${esc(encodeURIComponent(item.id))}">Edit first</a>`;
+      return `${deny}${edit}<button type="button" class="sa-allow" data-sa-action="allow">Allow</button>`;
+    }
+    if (item.kind === 'agent-assignment') {
+      return `${deny}<button type="button" class="sa-allow" data-sa-action="allow">Approve &amp; assign</button>`;
+    }
+    if (item.kind === 'agent-change') {
+      return `${deny}<button type="button" class="sa-allow" data-sa-action="allow">Approve change</button>`;
+    }
+    return `${deny}<button type="button" class="sa-allow" data-sa-action="allow">Allow</button>`;
+  }
+
+  function cardHTML(item) {
+    const k = keyOf(item);
+    const meta = [KIND_LABEL[item.kind] || 'Approval', whenText(item.expiresAt)].filter(Boolean).join(' · ');
+    return `<article class="sa-card" data-sa-key="${esc(k)}" data-sa-kind="${esc(item.kind)}" data-sa-id="${esc(item.id)}">
+      <div class="sa-head"><h2>${esc(item.title || 'Approval needed')}</h2><span class="sa-kind">${esc(meta)}</span></div>
+      ${bodyHTML(item)}
+      <p class="sa-error" role="alert" hidden></p>
+      <p class="sa-outcome" role="status" hidden></p>
+      <div class="sa-actions">${actionsHTML(item)}</div>
+    </article>`;
+  }
+
+  async function submitDecision(sessionId, item, action, card) {
+    const errEl = card.querySelector('.sa-error');
+    const outEl = card.querySelector('.sa-outcome');
+    const btns = [...card.querySelectorAll('button')];
+    btns.forEach(b => { b.disabled = true; });
+    if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+    try {
+      let msg = '';
+      if (item.kind === 'vault') {
+        const decision = action === 'always' ? 'always' : action === 'allow' ? 'once' : 'deny';
+        await api('/vault/act', { method: 'POST', body: JSON.stringify({ action: 'answer', request: item.id, decision }) });
+        msg = decision === 'deny' ? 'Denied.' : decision === 'always' ? 'Allowed and remembered for this command.' : 'Allowed once.';
+      } else if (item.kind === 'document') {
+        const decision = action === 'allow' ? 'allow' : 'deny';
+        await api('/documents/requests/' + encodeURIComponent(item.id) + '/answer', { method: 'POST', body: JSON.stringify({ decision }) });
+        msg = decision === 'allow' ? 'Allowed. File visibility updated.' : 'Denied.';
+      } else if (item.kind === 'jobkey') {
+        const answer = action === 'allow' ? 'allow' : 'deny';
+        const res = await api('/jobs/requests/' + encodeURIComponent(item.id) + '/answer', { method: 'POST', body: JSON.stringify({ answer }) });
+        msg = answer === 'allow' ? `Allowed. Key saved to ${res.file || 'job key folder'}.` : 'Denied.';
+      } else if (item.kind === 'agent-assignment') {
+        const decision = action === 'allow' ? 'allow' : 'deny';
+        await api('/specialists/proposals/' + encodeURIComponent(item.id) + '/answer', { method: 'POST', body: JSON.stringify({ session: sessionId, decision }) });
+        msg = decision === 'allow' ? 'Approved and assigned.' : 'Declined.';
+        if (typeof clearSpecialistRoster === 'function') clearSpecialistRoster();
+      } else if (item.kind === 'agent-change') {
+        const decision = action === 'allow' ? 'allow' : 'deny';
+        await api('/specialists/changes/' + encodeURIComponent(item.id) + '/answer', { method: 'POST', body: JSON.stringify({ decision }) });
+        msg = decision === 'allow' ? 'Change approved and applied.' : 'Change declined.';
+        if (typeof clearSpecialistRoster === 'function') clearSpecialistRoster();
+      }
+      localOutcomes.set(keyOf(item), { text: msg, ok: action !== 'deny', at: Date.now() });
+      if (outEl) { outEl.textContent = msg; outEl.hidden = false; }
+      card.querySelector('.sa-actions')?.setAttribute('hidden', '');
+      card.dataset.saDone = '1';
+      if (typeof toast === 'function') toast(msg);
+      if (typeof refreshSessions === 'function') refreshSessions();
+      setTimeout(() => {
+        localOutcomes.delete(keyOf(item));
+        if (typeof chatId !== 'undefined' && chatId === sessionId) refresh(sessionId, true);
+      }, 2200);
+    } catch (e) {
+      if (errEl) { errEl.textContent = e.message || 'Could not record your decision.'; errEl.hidden = false; }
+      btns.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  function paint(sessionId, items) {
+    const host = hostEl();
+    if (!host) return;
+    // Prune stale local outcomes older than 8s
+    const now = Date.now();
+    for (const [k, v] of localOutcomes) if (now - v.at > 8000) localOutcomes.delete(k);
+    const activeItems = (items || []).filter(i => !localOutcomes.has(keyOf(i)));
+    const activeKeys = new Set(activeItems.map(keyOf));
+    // Remove cards that are no longer pending (keep freshly answered outcome cards until their timeout clears)
+    for (const el of [...host.querySelectorAll(':scope > .sa-card')]) {
+      const k = el.dataset.saKey;
+      if (el.dataset.saDone === '1') {
+        if (!localOutcomes.has(k)) el.remove();
+        continue;
+      }
+      if (!activeKeys.has(k)) el.remove();
+    }
+    // Insert or update active cards without detaching unchanged sibling cards
+    for (const item of activeItems) {
+      const k = keyOf(item);
+      const itemSig = JSON.stringify([item.kind, item.id, item.title, item.summary, item.error || '']);
+      const existing = host.querySelector(`:scope > .sa-card[data-sa-key="${CSS.escape(k)}"]`);
+      if (existing && existing.dataset.saSig === itemSig) continue;
+      const tpl = document.createElement('template');
+      tpl.innerHTML = cardHTML(item);
+      const card = tpl.content.firstElementChild;
+      card.dataset.saSig = itemSig;
+      card.querySelectorAll('[data-sa-action]').forEach(btn => {
+        btn.onclick = () => submitDecision(sessionId, item, btn.dataset.saAction, card);
+      });
+      if (existing) existing.replaceWith(card);
+      else host.append(card);
+    }
+    const anyVisible = host.querySelectorAll(':scope > .sa-card').length > 0;
+    host.hidden = !anyVisible;
+    lastSig = sessionId + '|' + activeItems.map(keyOf).join(',');
+  }
+
+  async function refresh(sessionId, force = false) {
+    if (!sessionId || typeof chatId === 'undefined' || chatId !== sessionId) return;
+    if (!force && inFlight && lastSession === sessionId) return inFlight;
+    lastSession = sessionId;
+    const req = api('/session/' + encodeURIComponent(sessionId) + '/pending-approvals', { signal: AbortSignal.timeout(8000) })
+      .then(d => {
+        if (typeof chatId !== 'undefined' && chatId === sessionId) paint(sessionId, d?.items || []);
+        return d;
+      })
+      .catch(() => null)
+      .finally(() => { if (inFlight === req) inFlight = null; });
+    inFlight = req;
+    return req;
+  }
+
+  function reset() {
+    lastSession = '';
+    lastSig = '';
+    const host = hostEl();
+    if (host) { host.hidden = true; host.innerHTML = ''; }
+  }
+
+  return { refresh, reset };
+})();

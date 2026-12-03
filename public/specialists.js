@@ -115,7 +115,7 @@ function profileFields(p, { engines, defaultEngine }) {
     <label class="voice-field">Avatar (emoji or initials)<input name="avatar" maxlength="16" value="${esc(p.avatar || '')}"></label>
   </div>
   <label class="voice-field">Role<input name="duty" required maxlength="300" value="${esc(p.duty || '')}"></label>
-  <label class="voice-field">Standing instructions<textarea name="instructions" rows="4" maxlength="10000"${p.id === samId ? '' : ' required'}>${esc(p.instructions || '')}</textarea></label>
+  <label class="voice-field">Standing instructions<textarea name="instructions" rows="4" maxlength="20000"${p.id === samId ? '' : ' required'}>${esc(p.instructions || '')}</textarea></label>
   <details class="specialist-details"><summary>Avatar photo</summary>
     <label class="voice-field">Upload an image<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
     ${p.avatarImage ? '<label class="specialist-checkbox"><input type="checkbox" name="resetPhoto"> Remove current photo</label>' : ''}

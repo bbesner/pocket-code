@@ -1,6 +1,6 @@
 /* Pocket Code SW — cache the shell, never the API; handle push notifications */
-const V = 'pc-v267';
-const SHELL = ['/theme.js?v=267', '/', '/release.json?v=267', '/app.css?v=267', '/app.js?v=267', '/specialists.js?v=267', '/chrome-updates.js?v=267', '/cli-updates.js?v=267', '/workspace.js?v=267', '/sidechat.js?v=267', '/projects.js?v=267', '/documents.js?v=267', '/links.js?v=267', '/listtools.js?v=267', '/tasks.js?v=267', '/coordination.js?v=267', '/conversation-notes.js?v=267', '/inbox.js?v=267', '/vault.js?v=267', '/secret-detect.js?v=267', '/phrases.js?v=267', '/approvals.js?v=267', '/automation.js?v=267', '/checkbacks.js?v=267', '/jobs.js?v=267', '/bridge.js?v=267', '/chrome-tabs.js?v=267', '/split.js?v=267', '/tips.js?v=267', '/format.js?v=267', '/voice-text.js?v=267', '/voice.js?v=267', '/voice-worklet.js?v=267', '/vendor/marked.js?v=267', '/vendor/purify.js?v=267', '/manifest.webmanifest', '/icon-192.png'];
+const V = 'pc-v268';
+const SHELL = ['/theme.js?v=268', '/', '/release.json?v=268', '/app.css?v=268', '/app.js?v=268', '/specialists.js?v=268', '/chrome-updates.js?v=268', '/cli-updates.js?v=268', '/workspace.js?v=268', '/sidechat.js?v=268', '/projects.js?v=268', '/documents.js?v=268', '/links.js?v=268', '/listtools.js?v=268', '/tasks.js?v=268', '/coordination.js?v=268', '/conversation-notes.js?v=268', '/inbox.js?v=268', '/vault.js?v=268', '/secret-detect.js?v=268', '/phrases.js?v=268', '/approvals.js?v=268', '/session-approvals.js?v=268', '/automation.js?v=268', '/checkbacks.js?v=268', '/jobs.js?v=268', '/bridge.js?v=268', '/chrome-tabs.js?v=268', '/split.js?v=268', '/tips.js?v=268', '/format.js?v=268', '/voice-text.js?v=268', '/voice.js?v=268', '/voice-worklet.js?v=268', '/vendor/marked.js?v=268', '/vendor/purify.js?v=268', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -32,7 +32,7 @@ self.addEventListener('push', e => {
     tag: d.tag || 'pc',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    data: { url: d.url || '/', ...(d.vaultRequest ? { vaultRequest: String(d.vaultRequest) } : {}), ...(d.docRequest ? { docRequest: String(d.docRequest) } : {}), ...(d.snooze && typeof d.snooze === 'object' ? { snooze: d.snooze } : {}),
+    data: { url: d.url || '/', ...(d.vaultRequest ? { vaultRequest: String(d.vaultRequest) } : {}), ...(d.docRequest ? { docRequest: String(d.docRequest) } : {}), ...(d.agentProposal && typeof d.agentProposal === 'object' ? { agentProposal: d.agentProposal } : {}), ...(d.snooze && typeof d.snooze === 'object' ? { snooze: d.snooze } : {}),
       // 1.126: an action approval names its own conversation, request and the hash of what the server built for this device
       ...(approvalOf(d) && d.silent !== true ? { approval: approvalOf(d) } : {}), ...(d.approvalTest === true ? { approvalTest: true } : {}) },
   };
@@ -71,6 +71,18 @@ const answerDoc = (request, action) => fetch('/api/documents/requests/' + encode
   method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ decision: action === 'allow' ? 'allow' : 'deny' }),
 }).then(r => { if (!r.ok) return openUrl('/#/documents'); }, () => openUrl('/#/documents'));
+// 1.149: Pocket Agent proposals answered from the notification; fallback opens the conversation's inline card.
+// (A job key is never answered here: its push has no buttons, so the owner reads the instruction first.)
+const answerAgentProposal = (p, action, url) => {
+  if (!p || typeof p.id !== 'string' || !p.id) return openUrl(url);
+  const endpoint = p.kind === 'change'
+    ? '/api/specialists/changes/' + encodeURIComponent(p.id) + '/answer'
+    : '/api/specialists/proposals/' + encodeURIComponent(p.id) + '/answer';
+  return fetch(endpoint, {
+    method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session: p.session || undefined, decision: action === 'allow' ? 'allow' : 'deny' }),
+  }).then(r => { if (!r.ok) return openUrl(url); }, () => openUrl(url));
+};
 // 1.50: Tomorrow moves a due task or project reminder to 9 AM tomorrow in this device's zone; Done finishes a task.
 // Both go through the ordinary routes with the signed-in cookie; if the answer does not land, Pocket opens instead.
 const tomorrowNine = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
@@ -126,6 +138,7 @@ self.addEventListener('notificationclick', e => {
   if ((e.action === 'allow' || e.action === 'deny') && data.approval && typeof data.approval === 'object') { e.waitUntil(answerApproval(data.approval, e.action)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.vaultRequest) { e.waitUntil(answerVault(data.vaultRequest, e.action, url)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.docRequest) { e.waitUntil(answerDoc(data.docRequest, e.action)); return; }
+  if ((e.action === 'allow' || e.action === 'deny') && data.agentProposal && typeof data.agentProposal === 'object') { e.waitUntil(answerAgentProposal(data.agentProposal, e.action, url)); return; }
   if ((e.action === 'later' || e.action === 'done') && data.snooze) { e.waitUntil(answerDue(data.snooze, e.action, url)); return; }
   e.waitUntil(openUrl(url));
 });

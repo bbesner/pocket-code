@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.149.0
+checked: 1.150.0
 sources: conversation-notes.mjs, conversation-note-routes.mjs, scripts/pocket-note.mjs, public/conversation-notes.js
 -->
 # Conversation notes
