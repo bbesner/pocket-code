@@ -1,12 +1,15 @@
 const specialistsOn = () => Boolean(window.pocketFeatures?.specialists);
 const agentsHome = '#/agents';
 const samId = 'sam-seo';
-const agentHref = (id, view = 'chat') => agentsHome + '/' + encodeURIComponent(id) +
-  (view === 'chat' ? '' : '?view=' + view);
+const agentHref = (id, view = 'dashboard', source = null) => {
+  const from = linkedAgentId(source);
+  const query = [view !== 'dashboard' && 'view=' + view, from && 'from=' + from].filter(Boolean).join('&');
+  return agentsHome + '/' + encodeURIComponent(id) + (query ? '?' + query : '');
+};
 const agentPath = id => '/specialists/' + encodeURIComponent(id);
 const specialistPost = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
 const agentPost = (id, path, body) => specialistPost(agentPath(id) + path, body);
-const agentSections = { chat: 'Chat', assignments: 'Assignments', history: 'History', settings: 'Settings' };
+const agentSections = { dashboard: 'Dashboard', chat: 'Chat', assignments: 'Assignments', history: 'History', settings: 'Settings' };
 
 let rosterSnapshot, rosterRequest, rosterAt = 0;
 function agentViewTitle(route) {
@@ -179,12 +182,8 @@ function createSpecialist(roster, trigger) {
 }
 // Both entry points use a real destination link. A narrow screen, a solo window or
 // a full split keeps the source intact by using the link's native new-tab action.
-function agentDestination(id, source) {
-  const from = linkedAgentId(source);
-  return 'agents/' + id + (from ? '?from=' + from : '');
-}
-function agentLaunchLink(p, source, content, attributes) {
-  const href = '/?solo=1' + tabHref(agentDestination(p.id, source));
+function agentLaunchLink(p, source, content, attributes, view = 'dashboard') {
+  const href = '/?solo=1' + agentHref(p.id, view, source);
   return `<a ${attributes} href="${esc(href)}" target="_blank" rel="noopener">${content}</a>`;
 }
 function bindAgentLaunches(root, close) {
@@ -200,11 +199,15 @@ function showAgentBeside(link) {
   if (SOLO || (PANE && !window.frameElement?.closest('#panes'))) return false;
   const host = PANE ? parent : window;
   const id = link.dataset.openAgent;
+  const wantsChat = new URLSearchParams(link.hash.split('?')[1]).get('view') === 'chat';
   const panes = host.document.querySelectorAll('#panes .split-pane');
   for (const pane of panes) {
     const frame = pane.querySelector('iframe');
-    if (!pane.hidden && (frame.contentDocument?.querySelector('.chatcol')?.dataset.agentId === id ||
-        frame.contentWindow.location.hash.split('?')[0] === agentHref(id))) {
+    if (pane.hidden || !frame) continue;
+    const openHash = frame.contentWindow.location.hash;
+    const sameAgentChat = wantsChat && openHash.startsWith('#/chat/') &&
+      frame.contentDocument?.querySelector('.chatcol')?.dataset.agentId === id;
+    if (openHash === link.hash || sameAgentChat) {
       frame.focus();
       return true;
     }
@@ -260,11 +263,11 @@ async function paintRailAgents(rail, fresh = false) {
 }
 function agentMenuLinks(p, thread = null, source = null) {
   const active = Number(p.activeRuns) || 0;
-  const links = [['chat', 'Open chat', IC.chat], ...(!p.archived ? [['new', 'New conversation', IC.plus]] : []),
+  const links = [['dashboard', 'Dashboard', IC.list], ['chat', 'Open chat', IC.chat], ...(!p.archived ? [['new', 'New conversation', IC.plus]] : []),
     ['assignments', 'Assignments', IC.list], ['history', 'History', IC.hourglass], ['settings', 'Agent settings', IC.cog]];
-  const tab = `<a class="opt" href="/?solo=1${esc(tabHref(thread || agentDestination(p.id, source)))}" target="_blank" rel="noopener">${IC.external}<span>Open in a new browser tab</span></a>`;
+  const tab = `<a class="opt" href="/?solo=1${esc(thread ? tabHref(thread) : agentHref(p.id, 'dashboard', source))}" target="_blank" rel="noopener">${IC.external}<span>Open in a new browser tab</span></a>`;
   return optGroup(esc(p.name), [tab, ...links.map(([view, label, icon]) =>
-    `<a class="opt" href="${agentHref(p.id, view)}">${icon}<span>${label}${view === 'assignments' && active ? `<span class="sub">${active === 1 ? '1 active run' : active + ' active runs'}</span>` : ''}</span>${view === 'assignments' && active ? `<span class="badge specialist-run-badge" aria-hidden="true">${active}</span>` : ''}</a>`)]);
+    `<a class="opt" href="${agentHref(p.id, view, source)}">${icon}<span>${label}${view === 'assignments' && active ? `<span class="sub">${active === 1 ? '1 active run' : active + ' active runs'}</span>` : ''}</span>${view === 'assignments' && active ? `<span class="badge specialist-run-badge" aria-hidden="true">${active}</span>` : ''}</a>`)]);
 }
 function paintAgentsRoster(main, roster) {
   const active = roster.agents.filter(p => !p.archived);
@@ -336,7 +339,7 @@ function paintAgentIdentity(main, p) {
     const { element, close } = agentSheet(p.name + ' options', agentMenuLinks(p, null, main.dataset.source), menu);
     element.querySelectorAll('a').forEach(link => link.onclick = e => { if (plainClick(e)) close(); });
   };
-  const tab = agentDestination(p.id, main.dataset.source);
+  const tab = agentHref(p.id, main.dataset.view, main.dataset.source).slice(2);
   if (PANE) paneSay('route', { id: tab, title: p.name });
   else if (SOLO) document.title = p.name + ' · ' + appName();
   else rememberOpenView('agents/' + p.id, p.name);
@@ -374,11 +377,12 @@ function paintAgentDetail(main, data, roster, view) {
     bindAgentChat(form, profile, result => openAgentThread(profile.id, result.id), source, draftKey);
     return;
   }
-  if (view === 'assignments') {
+  if (view === 'dashboard' || view === 'assignments') {
     const canAssign = agentCanRun(profile, roster);
     body.innerHTML = `<div class="specialist-actions specialist-manage">
+      ${view === 'dashboard' && !profile.archived ? `<a class="chip" href="${esc(agentHref(profile.id, 'chat', main.dataset.source))}">${IC.chat}Open chat</a>` : ''}
       ${canAssign && !profile.archived ? '<button class="chip primary" type="button" data-agent-assign>Assign work</button>' : ''}
-      ${Automation.on() ? '<button class="chip" type="button" data-agent-unattended>Unattended work</button>' : ''}
+      ${view === 'assignments' && Automation.on() ? '<button class="chip" type="button" data-agent-unattended>Unattended work</button>' : ''}
       </div>${!profile.archived && !canAssign ? '<p class="specialist-note">Choose an engine in Settings that supports background work to add assignments.</p>' : ''}`;
     const assign = body.querySelector('[data-agent-assign]');
     if (assign) assign.onclick = () => openAgentAssignment({ agent: profile.id }, null, assign).catch(error => toast(error.message));
@@ -387,9 +391,16 @@ function paintAgentDetail(main, data, roster, view) {
   }
   const rows = document.createElement('div');
   rows.dataset.agentRows = view;
+  rows.agentRoster = roster;
   body.append(rows);
   paintAgentRows(rows, data, view);
   if (view === 'assignments') bindAgentAssignments(rows, profile);
+  const engine = profile.engine || roster.defaultEngine;
+  if (view === 'dashboard' && roster.engines.includes(engine) && (!profile.model || profile.model === 'default' || !profile.effort)) {
+    loadModelsFor(engine).then(() => {
+      if (rows.isConnected) paintAgentRows(rows, rows.agentData, view);
+    });
+  }
 }
 function openAgentThread(agent, id) {
   if (!PANE && !SOLO) forgetOpenSession('agents/' + agent);
@@ -402,7 +413,7 @@ function agentDraftKey(id, source) {
   if (loadDraft(first)) return first;
   return source ? panel : first;
 }
-async function renderSpecialists(id = '', view = 'chat', { proposal = false, source = null } = {}) {
+async function renderSpecialists(id = '', view = 'dashboard', { proposal = false, source = null } = {}) {
   Voice.onLeave?.();
   const back = id ? agentsHome : '#/';
   const paneButtons = PANE ? `<button class="icon" id="pane-main" aria-label="Make this the main view">${IC.swap}</button>` : '';
@@ -418,6 +429,7 @@ async function renderSpecialists(id = '', view = 'chat', { proposal = false, sou
     $('#pane-close').onclick = () => paneSay('close');
   }
   main.dataset.source = linkedAgentId(source) || '';
+  main.dataset.view = view;
   main.dataset.agentId = id;
   main.closest('.chatcol').dataset.agentId = id;
   try {
@@ -489,7 +501,7 @@ async function openAgentPicker(source, trigger = document.activeElement) {
   const active = roster.agents.filter(profile => !profile.archived);
   const body = active.length
     ? active.map(p => agentLaunchLink(p, source, agentAvatar(p) + `<span>${esc(p.name)}<span class="sub">${esc(p.duty)}</span></span>`,
-        `class="opt" data-open-agent="${esc(p.id)}"`)).join('')
+        `class="opt" data-open-agent="${esc(p.id)}"`, 'chat')).join('')
     : '<p class="sheet-help">Create or restore an agent to start a conversation.</p><a class="opt" href="#/agents">Open Agents</a>';
   const { element, close } = agentSheet('Ask an agent', body, trigger);
   bindAgentLaunches(element, close);
@@ -969,20 +981,67 @@ function agentAssignmentRow(item, profile) {
     </div>
   </li>`;
 }
+function agentHistory(assignments, chats, limit = Infinity, includeActive = true) {
+  const entries = assignments.flatMap(item => item.runs.filter(run => includeActive || !liveAgentRun(run))
+    .map(run => ({ at: run.startedAt, run, item })));
+  entries.push(...chats.map(chat => ({ at: chat.at, chat })));
+  entries.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const rows = entries.slice(0, limit).map(({ run, item, chat }) => run ? agentRunRow(run, agentTaskName(item)) :
+    `<li class="specialist-run"><a href="${esc(tabHref(chat.id))}">${esc(chat.title)}</a><p class="specialist-note">Chat · ${esc(agentWhen(chat.at))}</p></li>`);
+  return rows.length ? `<ul class="specialist-list">${rows.join('')}</ul>` :
+    '<p class="specialist-note">Chats and finished runs will appear here.</p>';
+}
+function agentDashboard({ profile, assignments, chats }, roster) {
+  const engine = profile.engine || roster.defaultEngine;
+  const engineName = engine === 'claude' ? 'Claude Code' : ENGINE_LABELS[engine] || engine || 'Unavailable';
+  const defaultModel = engine && modelsOf(engine).find(([key]) => key === 'default')?.[3];
+  const inherited = value => value && value !== 'Default' && value !== 'CLI default' ? value + ' (default)' : 'Engine default';
+  const defaultEffort = engine === 'antigravity' ? agyEffortDefault.get(profile.model || providerDefaults.antigravity.model)
+    : providerDefaults[engine]?.effort;
+  const facts = [
+    ['Engine', engineName + (profile.engine ? '' : ' (Pocket default)')],
+    ['Model', profile.model && profile.model !== 'default' ? profile.model : inherited(defaultModel)],
+    ['Reasoning', EFFORT_NAMES[profile.effort] || profile.effort || inherited(EFFORT_NAMES[defaultEffort] || defaultEffort)],
+    ['Permissions', permissionLabel(nextApprovalMode(profile)) + (profile.approvalMode ? '' : ' (Pocket default)')],
+  ];
+  const live = assignments.flatMap(item => item.runs.filter(liveAgentRun).map(run => agentRunRow(run, agentTaskName(item))));
+  const upcoming = assignments.filter(a => a.next || a.held || a.paused || ['email', 'webhook', 'inbox', 'after'].includes(a.repeat));
+  const nextTime = a => a.next ? Date.parse(a.next) : Number.MAX_SAFE_INTEGER;
+  upcoming.sort((a, b) => Number(!!a.paused) - Number(!!b.paused) || nextTime(a) - nextTime(b));
+  const work = upcoming.map(a => {
+    const trigger = agentTriggerText(a);
+    const access = a.approvalMode ? ' · ' + permissionLabel(nextApprovalMode(a)) : '';
+    const schedule = (a.paused || a.held) && a.scheduleLabel ? a.scheduleLabel + (a.timeZone ? ' · ' + a.timeZone : '') : '';
+    const detail = [schedule, trigger].filter(Boolean).join(' · ');
+    return `<li class="agent-upcoming"><strong>${esc(agentTaskName(a))}</strong>
+      <p class="specialist-note">${esc(assignmentState(a) + access)}</p>
+      ${detail ? `<p class="specialist-note">${esc(detail)}</p>` : ''}</li>`;
+  });
+  const section = (title, content, view, label) => `<section class="agent-dash-section">
+    <div class="agent-dash-heading"><h3>${title}</h3>${view ? `<a href="${agentHref(profile.id, view)}">${label}</a>` : ''}</div>${content}</section>`;
+  const paused = Automation.isPaused() ? '<p class="specialist-note">Pause all is on. Scheduled runs are held.</p>' : '';
+  return `<p class="agent-duty">${profile.archived ? '<strong>Archived</strong> · ' : ''}${esc(profile.duty)}</p>
+    <div class="agent-dash-columns"><div>
+    ${live.length ? section('Active runs', '<ul class="specialist-list">' + live.join('') + '</ul>') : ''}
+    ${section('Upcoming work', paused + (work.length ? '<ul class="specialist-list">' + work.join('') + '</ul>' :
+      '<p class="specialist-note">No upcoming assignments.</p>'), 'assignments', 'Manage assignments')}
+    </div><div>
+    ${section('Run settings', '<dl class="agent-dash-facts">' + facts.map(([label, value]) =>
+      `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('') + '</dl>', 'settings', 'Edit settings')}
+    ${section('Recent activity', agentHistory(assignments, chats, 5, false), 'history', 'Full history')}
+    </div></div>`;
+}
 function paintAgentRows(element, { profile, assignments, chats }, view, updateFocused = false) {
   let html;
-  if (view === 'assignments') {
+  if (view === 'dashboard') {
+    html = agentDashboard({ profile, assignments, chats }, element.agentRoster);
+  } else if (view === 'assignments') {
     const paused = Automation.isPaused() ? '<p class="specialist-note" role="status">Pause all is on. Scheduled runs are held.</p>' : '';
     html = paused + (assignments.length
       ? `<ul class="specialist-list">${assignments.map(item => agentAssignmentRow(item, profile)).join('')}</ul>`
       : '<p class="specialist-note">No assignments yet.</p>');
   } else if (view === 'history') {
-    const entries = assignments.flatMap(item => item.runs.map(run => [run.startedAt, agentRunRow(run, agentTaskName(item))]));
-    entries.push(...chats.map(chat => [chat.at,
-      `<li class="specialist-run"><a href="${esc(tabHref(chat.id))}">${esc(chat.title)}</a><p class="specialist-note">Chat · ${esc(agentWhen(chat.at))}</p></li>`]));
-    entries.sort(([a], [b]) => Date.parse(b) - Date.parse(a));
-    html = entries.length ? `<ul class="specialist-list">${entries.map(([, row]) => row).join('')}</ul>`
-      : '<p class="specialist-note">Chats and assignment runs will appear here.</p>';
+    html = agentHistory(assignments, chats);
   } else {
     html = chats.length ? `<h3>Recent conversations</h3><ul class="specialist-list">${chats.slice(0, 8)
       .map(chat => `<li><a class="specialist-row" href="${esc(tabHref(chat.id))}">${esc(chat.title)}</a></li>`).join('')}</ul>` : '';
@@ -991,11 +1050,13 @@ function paintAgentRows(element, { profile, assignments, chats }, view, updateFo
   if (html === element.agentHTML) return;
   // A refresh can change a run's status while the owner is using its controls.
   const focused = document.activeElement;
-  if (element.contains(focused) && !updateFocused) return;
+  const dashboardLink = view === 'dashboard' && element.contains(focused) && focused.getAttribute('href');
+  if (element.contains(focused) && !dashboardLink && !updateFocused) return;
   const item = focused.closest('[data-agent-item]')?.dataset.agentItem;
   const action = focused.dataset.agentAction;
   element.agentHTML = html;
   element.innerHTML = html;
+  if (dashboardLink) element.querySelector(`a[href="${CSS.escape(dashboardLink)}"]`)?.focus({ preventScroll: true });
   if (item && action) element.querySelector(`[data-agent-item="${CSS.escape(item)}"] [data-agent-action="${action}"]:not([disabled])`)?.focus({ preventScroll: true });
 }
 function bindAgentAssignments(element, profile) {

@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.145.0] — Unreleased · build 263
+
+- Select an agent in the roster to see its dashboard. Upcoming work shows schedules and event triggers, active runs link to their conversations, and recent activity sits beside the agent’s model, reasoning and permissions. Ask an agent still opens chat directly.
+
 ## [1.144.0] — 2026-12-02 · build 262
 
 - Pocket for Chrome updates appear in Updates when a paired browser checks in. Choose its unpacked extension folder to update on that computer, or download the extension ZIP. Reload Pocket for Chrome to confirm its running version.
