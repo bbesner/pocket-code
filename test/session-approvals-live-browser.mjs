@@ -102,6 +102,7 @@ try {
   }, agentHeaders);
   await call('/specialists/agent/propose-change', {
     id: agent.id, duty: 'Nightly fleet audit', approvalMode: 'review',
+    instructions: 'Run nightly checks\nBefore drafting, check remittances: a payer remittance for an open invoice means it was paid and Books has not recorded it yet, so leave it out of the email and escalate it.',
   }, agentHeaders);
 
   browser = await puppeteer.launch({
@@ -124,6 +125,13 @@ try {
   assert.equal(cardTitles.length, 2, 'both inline cards visible: ' + JSON.stringify(cardTitles));
   assert.ok(cardTitles.some(t => t.includes('Approve assignment for Supervisor')));
   assert.ok(cardTitles.some(t => t.includes('Approve change to Supervisor')));
+  // 1.149: new instructions show whole, as a line diff plus the full text
+  const diff = await page.$$eval('#session-approvals .sa-card[data-sa-kind="agent-change"] .sa-diff > span', els => els.map(e => [e.className, e.textContent]));
+  assert.ok(diff.some(([c, s]) => c === 'sa-diff-add' && s.includes('leave it out of the email and escalate it.')), 'the added line is shown whole: ' + JSON.stringify(diff));
+  assert.ok(diff.some(([c, s]) => c === 'sa-diff-same' && s.includes('Run nightly checks')), 'context line');
+  assert.ok(await page.$('#session-approvals .sa-card[data-sa-kind="agent-change"] details.sa-full'), 'full new text');
+  const shots = process.env.POCKET_SHOTS;
+  if (shots) { fs.mkdirSync(shots, { recursive: true }); await (await page.$('#session-approvals')).screenshot({ path: path.join(shots, 'cards-desktop.png') }); }
 
   // Run axe-core on the inline approval cards (desktop)
   await page.addScriptTag({ path: axePath });
@@ -140,10 +148,14 @@ try {
   assert.equal(mobileOverflow, false, 'no horizontal overflow at 390px');
   const touchHeights = await page.$$eval('#session-approvals .sa-allow', els => els.map(e => Math.round(e.getBoundingClientRect().height)));
   for (const h of touchHeights) assert.ok(h >= 44, `touch target height ${h} >= 44`);
+  if (!(await page.evaluate(() => Boolean(window.axe)))) { await page.waitForSelector('#session-approvals .sa-card'); await page.addScriptTag({ path: axePath }); }
+  const axeMobile = await page.evaluate(async () => (await window.axe.run('#session-approvals')).violations.map(v => `${v.id}: ${v.help}`));
+  assert.deepEqual(axeMobile, [], 'axe violations on inline approval cards (mobile)');
+  if (shots) await (await page.$('#session-approvals')).screenshot({ path: path.join(shots, 'cards-mobile.png') });
 
   // Optional: run impeccable detector against the live rendered URL when requested
   if (process.env.POCKET_RUN_IMPECCABLE === '1') {
-    const det = spawnSync('/home/ubuntu/.gemini/skills/impeccable/scripts/impeccable', ['detect', '--json', base + '/#/chat/' + encodeURIComponent(sid)], { encoding: 'utf8' });
+    const det = spawnSync(process.env.IMPECCABLE_BIN || '/home/ubuntu/.claude/skills/impeccable/scripts/impeccable', ['detect', '--json', base + '/#/chat/' + encodeURIComponent(sid)], { encoding: 'utf8' });
     console.log('IMPECCABLE_SCAN_EXIT=' + det.status);
     console.log(det.stdout.slice(0, 2000));
   }
@@ -162,6 +174,7 @@ try {
   assert.equal(after.assignments.length, 1);
   assert.equal(after.profile.duty, 'Nightly fleet audit');
   assert.equal(after.profile.approvalMode, 'review');
+  assert.match(after.profile.instructions, /check remittances/);
 
   // 2. Verify Versioned What's new in Settings → Help & updates
   await page.evaluate(() => settingsSheet({ category: 'help', whatsNew: true }));

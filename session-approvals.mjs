@@ -230,6 +230,7 @@ export function collectSessionApprovals({
           when: assignmentScheduleLine(spec, describeSchedule),
           vaultName: spec.vaultName || null,
           reconnect: Boolean(spec.reconnect),
+          next: spec.repeat === 'once' && spec.next ? spec.next : null,
         };
       });
       const first = specs[0];

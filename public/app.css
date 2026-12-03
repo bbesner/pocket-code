@@ -626,7 +626,11 @@ header.bar h1.tappable { cursor: pointer; }
 .sa-diff .sa-diff-del .sa-diff-op { color: var(--err); font-weight: 700; text-decoration: none; }
 .sa-diff .sa-diff-gap { color: var(--dim); padding-left: 26px; }
 .sa-full { margin-top: 6px; }
-.sa-full > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text); font-size: 13px; }
+.sa-full > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); font-size: 13px; list-style: none; }
+.sa-full > summary::-webkit-details-marker { display: none; }
+.sa-full > summary::before { content: '›'; display: inline-block; width: 10px; color: var(--dim); transition: transform .15s ease; }
+.sa-full[open] > summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .sa-full > summary::before { transition: none; } }
 @media (pointer: fine) { .sa-full > summary { min-height: 36px; } }
 .sa-full > pre { margin-top: 4px; max-height: 22rem; overflow: auto; }
 .sa-warn { margin: 0; font-size: 13px; color: var(--warn); }

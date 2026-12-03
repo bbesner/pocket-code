@@ -30,6 +30,13 @@ const SessionApprovals = (() => {
     } catch { return ''; }
   }
 
+  // A one-time assignment's time in this device's zone, not the server's ISO string.
+  const whenOf = s => {
+    if (s?.repeat !== 'once' || !s.next) return s?.when || '';
+    const d = new Date(s.next);
+    return Number.isFinite(d.getTime()) ? `Once, ${d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : s.when || '';
+  };
+
   function bodyHTML(item) {
     if (item.kind === 'vault') {
       const changed = item.changed ? '<p class="sa-warn">Changed since you allowed it before. Check before allowing.</p>' : '';
@@ -54,10 +61,10 @@ const SessionApprovals = (() => {
       const specs = item.details?.specs || [];
       if (specs.length <= 1) {
         const s = specs[0];
-        return `<p class="sa-summary">${esc(s ? `${s.when} — ${s.task}` : item.summary || '')}</p>
+        return `<p class="sa-summary">${esc(s ? `${whenOf(s)} — ${s.task}` : item.summary || '')}</p>
           ${s?.vaultName ? `<p class="sa-meta-line">Stores webhook URL in Vault as <code>${esc(s.vaultName)}</code></p>` : ''}`;
       }
-      return `<ul class="sa-list">${specs.map(s => `<li><strong>${esc(s.agentName)}</strong> (${esc(s.when)}) — ${esc(s.task)}${s.vaultName ? ` · Vault: <code>${esc(s.vaultName)}</code>` : ''}</li>`).join('')}</ul>`;
+      return `<ul class="sa-list">${specs.map(s => `<li><strong>${esc(s.agentName)}</strong> (${esc(whenOf(s))}) — ${esc(s.task)}${s.vaultName ? ` · Vault: <code>${esc(s.vaultName)}</code>` : ''}</li>`).join('')}</ul>`;
     }
     if (item.kind === 'agent-change') {
       // Long text (instructions, a task) arrives whole: a line diff of what changes, then the full new text.
