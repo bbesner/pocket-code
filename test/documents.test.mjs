@@ -92,17 +92,52 @@ test('DocumentStore 1.45: bulk trash and restore, Delete forever, Empty trash, a
   assert.throws(()=>s.destroy(c.id),e=>e.status===409,'only a file in the trash can be deleted');
   r=s.bulk('delete',[a.id,c.id]);assert.deepEqual(r.done,[{id:a.id,file:'a.md',deleted:true}]);assert.equal(r.failed[0].id,c.id);
   assert.equal(fs.existsSync(path.join(docsDir,'.trash',a.id+'-a.md')),false,'the file is gone at once');assert.throws(()=>s.get(a.id),/does not exist/);
-  assert.deepEqual(fs.readdirSync(thumbs).sort(),[`${b.id}-9-1.jpg`,`${c.id}-9-1.jpg`,'notes.txt'].sort(),'its thumbnail and the orphan went; others stay');
+  assert.deepEqual(fs.readdirSync(thumbs).sort(),[`${b.id}-9-1.jpg`,`${c.id}-9-1.jpg`,'0123456789ab-1-1.jpg','notes.txt'].sort(),'its thumbnail went; others stay, a leftover too (1.145.1)');
   r=s.bulk('restore',[b.id]);assert.equal(r.done[0].trashedAt,null);assert.ok(fs.existsSync(path.join(docsDir,'b.md')));
   s.bulk('trash',[b.id,c.id]);r=s.emptyTrash();assert.deepEqual(r.done.sort(),[b.id,c.id].sort());assert.deepEqual(r.failed,[]);
-  assert.equal(s.documents.length,0);assert.deepEqual(fs.readdirSync(path.join(docsDir,'.trash')),[]);assert.deepEqual(fs.readdirSync(thumbs),['notes.txt']);
+  assert.equal(s.documents.length,0);assert.deepEqual(fs.readdirSync(path.join(docsDir,'.trash')),[]);assert.deepEqual(fs.readdirSync(thumbs).sort(),['0123456789ab-1-1.jpg','notes.txt']);
   assert.deepEqual(s.emptyTrash(),{done:[],failed:[]});
   assert.equal(s.list().length,0,'deleted files are not adopted back from the folder');
-  // The 30-day purge also takes thumbnails, and clears orphans even when nothing is due.
+  // The 30-day purge also takes thumbnails. 1.145.1: a purge with nothing due removes nothing, leftovers included.
   const d=s.addFromBuffer('d.md',Buffer.from('# d'));fs.writeFileSync(path.join(thumbs,`${d.id}-3-1.jpg`),'x');fs.writeFileSync(path.join(thumbs,'ba9876543210-1-1.png'),'orphan');
-  assert.deepEqual(s.purge(),[]);assert.deepEqual(fs.readdirSync(thumbs).sort(),[`${d.id}-3-1.jpg`,'notes.txt'].sort());
-  s.trash(d.id);assert.deepEqual(s.purge(clock+31*86400000),[d.id]);assert.deepEqual(fs.readdirSync(thumbs),['notes.txt']);
+  assert.deepEqual(s.purge(),[]);assert.deepEqual(fs.readdirSync(thumbs).sort(),[`${d.id}-3-1.jpg`,'0123456789ab-1-1.jpg','ba9876543210-1-1.png','notes.txt'].sort());
+  s.trash(d.id);assert.deepEqual(s.purge(clock+31*86400000),[d.id]);assert.deepEqual(fs.readdirSync(thumbs).sort(),['0123456789ab-1-1.jpg','ba9876543210-1-1.png','notes.txt']);
   fs.rmSync(dir,{recursive:true,force:true});
+});
+
+test('DocumentStore 1.145.1: a deletion takes only its own thumbnails; a second store on the same folder never removes the owner\'s',()=>{
+  const dir=tmp(),docsDir=path.join(dir,'documents'),thumbs=path.join(docsDir,'.thumbs');let clock=Date.parse('2026-12-02T23:00:00Z');
+  try{
+    const pics=()=>fs.readdirSync(thumbs).sort();
+    const owner=new DocumentStore(docsDir,path.join(dir,'live','documents.json'),{now:()=>clock});
+    const [a,b,c]=['a.md','b.md','c.md'].map(n=>owner.addFromBuffer(n,Buffer.from('# '+n)));
+    fs.mkdirSync(thumbs,{recursive:true});for(const d of [a,b,c])fs.writeFileSync(path.join(thumbs,`${d.id}-9-1.jpg`),'x');
+    fs.writeFileSync(path.join(thumbs,`${a.id}-9-2.png`),'x');
+    const mine=[`${a.id}-9-1.jpg`,`${a.id}-9-2.png`,`${b.id}-9-1.jpg`,`${c.id}-9-1.jpg`].sort();
+    // The incident: a server with its own (empty) data folder and the live documents folder, purging a minute after start.
+    const stray=new DocumentStore(docsDir,path.join(dir,'probe','documents.json'),{now:()=>clock});
+    assert.equal(stray.documents.length,0);assert.deepEqual(stray.purge(clock+40*86400000),[]);
+    assert.deepEqual(pics(),mine,'an empty store removes nothing');
+    // A listing adopts the owner's files under new ids, and it makes pictures for them; still nothing of the owner's goes.
+    assert.equal(stray.list().length,3);assert.ok(stray.documents.every(r=>![a.id,b.id,c.id].includes(r.id)));
+    const adopted=stray.documents.map(r=>`${r.id}-9-1.jpg`);for(const n of adopted)fs.writeFileSync(path.join(thumbs,n),'x');
+    assert.deepEqual(stray.purge(),[]);assert.deepEqual(pics(),[...mine,...adopted].sort(),'more pictures of its own than the owner has: still nothing of the owner\'s goes');
+    assert.deepEqual(owner.purge(),[]);assert.deepEqual(pics(),[...mine,...adopted].sort(),'nor does the owner remove the stray\'s');
+    // Each store's deletion takes only that file's pictures.
+    const sd=stray.documents[0];stray.trash(sd.id);stray.destroy(sd.id);assert.deepEqual(pics(),[...mine,...adopted.slice(1)].sort());
+    owner.trash(a.id);owner.destroy(a.id);assert.deepEqual(pics(),[`${b.id}-9-1.jpg`,`${c.id}-9-1.jpg`,...adopted.slice(1)].sort(),'both of a\'s pictures went at once');
+    // Only thumbnail names are touched: other names that start with the id stay.
+    for(const n of [`${b.id}-notes.txt`,`${b.id}-9-1.webp`,`${b.id}-x-1.jpg`,`${b.id.toUpperCase()}-9-1.jpg`])fs.writeFileSync(path.join(thumbs,n),'x');
+    owner.bulk('trash',[b.id]);assert.deepEqual(owner.bulk('delete',[b.id]).done,[{id:b.id,file:'b.md',deleted:true}]);
+    const left=pics();assert.equal(left.includes(`${b.id}-9-1.jpg`),false);
+    for(const n of [`${b.id}-notes.txt`,`${b.id}-9-1.webp`,`${b.id}-x-1.jpg`,`${b.id.toUpperCase()}-9-1.jpg`])assert.ok(left.includes(n),n+' is not a thumbnail name and stays');
+    // Empty trash and the 30-day purge take their files' pictures too; a file that cannot be deleted keeps its record and its pictures.
+    owner.trash(c.id);assert.deepEqual(owner.purge(clock+31*86400000),[c.id]);assert.equal(pics().includes(`${c.id}-9-1.jpg`),false);
+    const e=owner.addFromBuffer('e.md',Buffer.from('# e'));fs.writeFileSync(path.join(thumbs,`${e.id}-4-1.jpg`),'x');owner.trash(e.id);
+    const held=path.join(docsDir,'.trash',e.id+'-e.md');fs.rmSync(held);fs.mkdirSync(held);fs.writeFileSync(path.join(held,'x'),'x'); // unlink fails: EISDIR/EPERM
+    const r=owner.emptyTrash();assert.deepEqual(r.done,[]);assert.equal(r.failed[0].id,e.id);
+    assert.ok(pics().includes(`${e.id}-4-1.jpg`),'its picture stays with its record');assert.ok(owner.get(e.id));
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
 test('HTTP: documents are off until Settings turns them on; raw is sandboxed; public and share paths serve only what they should; keep, import, the agent line and the CLI',async t=>{

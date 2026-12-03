@@ -1,7 +1,8 @@
 {
- "version": "1.145.0",
+ "version": "1.145.1",
  "assetV": 263,
  "notes": [
+  "Files keeps its thumbnails when a second Pocket shares the folder. A Pocket started with its own data folder but the same Files folder (a test copy, for example) found none of its own records among the thumbnails and deleted them all a minute after it started; the pictures came back as you opened Files, slowly. Now deleting a file takes its own thumbnails and nothing else.",
   "Select an agent in the roster to see its dashboard. Upcoming work shows schedules and event triggers, active runs link to their conversations, and recent activity sits beside the agent’s model, reasoning and permissions. Ask an agent still opens chat directly.",
   "Pocket for Chrome updates appear in Updates when a paired browser checks in. Choose its unpacked extension folder to update on that computer, or download the extension ZIP. Reload Pocket for Chrome to confirm its running version.",
   "Chrome on a new conversation. The globe is now in the New conversation message box too, and the paperclip's list has A page from Chrome whenever a connected browser is online. A page you attach there waits in the message box like a file. Control you give there (a tab, all of Chrome or an agent browser) waits: the message box says Starts when you send, and your first message makes it that conversation's. Take back control works before you send, and control that waits an hour without a message ends by itself; Settings → Connected browsers makes that 15 minutes, 4 hours or no limit. Pocket for Chrome 0.5.1 says what is waiting in its popup and on its badge; 0.5.0 keeps working. Reload the extension in Chrome after updating.",

@@ -3,6 +3,21 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.145.1] — 2026-12-03 · build 263
+
+- **Files keeps its thumbnails when a second Pocket shares the folder.** A Pocket started with its own data folder but the
+  same Files folder found none of its records among the thumbnails and deleted them all a minute after it started (this
+  happened on 2026-12-02 during a bug review's test server; no file was touched, and the pictures were made again as Files
+  was opened). The clean-up of leftover thumbnails is gone: deleting a file takes its own thumbnails and nothing
+  else.
+
+Developer note: `DocumentStore.forget` removes only the forgotten records' thumbnails (`dropThumbs`, names
+`<id>-<size>-<mtime>.jpg|png` only); `pruneThumbs`, the sweep of thumbnails with no record that every deletion and purge ran
+since 1.45, is removed. No count of matching ids separates the owner from a second store that made pictures for the files
+it adopted (the bug review's spec writer found that hole in a first version that compared counts). A leftover picture
+from a crash between a deletion and its save stays, unseen. No frontend change; build stays 263. Test:
+`test/documents.test.mjs` "a deletion takes only its own thumbnails; a second store on the same folder never removes the owner's".
+
 ## [1.145.0] — 2026-12-02 · build 263
 
 - Select an agent in the roster to see its dashboard. Upcoming work shows schedules and event triggers, active runs link to their conversations, and recent activity sits beside the agent’s model, reasoning and permissions. Ask an agent still opens chat directly.
