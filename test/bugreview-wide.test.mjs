@@ -226,7 +226,7 @@ globalThis.fetch = async (url, init = {}) => {
     let m;
     if ((m = /^\/api\/bridge\/tab\/(ta_[0-9a-f]{12})$/.exec(p))) {
       const a = w.hub.attach(m[1]); if (!a || a.device !== DEV) return jsonRes(404, { error: 'Pocket no longer controls that tab.', code: 'no_tab' });
-      return jsonRes(200, { ok: true, attach: H.attachView(a), conversation: { id: a.session, session: a.session, title: 'Conv ' + a.session, ...(H.isDraft(a.session) ? { draft: true } : {}) }, paused: w.paused, log: a.log.slice(-8) });
+      return jsonRes(200, { ok: true, attach: H.attachView(a), conversation: w.noConversation ? null : { id: a.session, session: a.session, title: 'Conv ' + a.session, ...(H.isDraft(a.session) ? { draft: true } : {}) }, paused: w.paused, log: a.log.slice(-8) });
     }
     if ((m = /^\/api\/bridge\/request\/(tr_[0-9a-f]{12})\/allow$/.exec(p))) {
       const r = w.hub.request(m[1]); if (!r) return jsonRes(404, { error: 'That ask is no longer open.', code: 'no_request' });
@@ -2108,5 +2108,34 @@ describe('worker: control waiting for a new conversation (0.5.1)', () => {
     await until(() => L(w)[a0.id]?.session === REAL, 4000);
     assert.deepEqual([L(w)[a0.id].held, L(w)[a0.id].conversation], [undefined, 'Conv ' + REAL]);
     await until(() => !titles(w).at(-1).includes('waiting'), 3000);
+  }));
+
+  test('Pocket cannot name the conversation yet when the owner allows: the record is named at a later answer, not left under the box\'s key', () => withWorker('h7', {}, async w => {
+    const r = await asked(w, 'chrome');
+    w.hub.bindDraft(K, REAL, 'Check the lens');
+    w.noConversation = true; // the conversation is not in Pocket's list yet
+    await lend(w, 'chrome', { session: K, conversation: 'A new conversation', held: true, requestId: r.id, tabId: 2, site: 'example.com' }); await settle(60);
+    const [a] = Object.values(L(w));
+    assert.deepEqual([a.session, a.held, a.conversation], [K, undefined, 'The new conversation'], 'never shown as waiting: Pocket did not say held');
+    w.hub.push(DEV, { type: 'noop' }); await settle(200);
+    assert.equal(L(w)[a.id].session, K, 'still unnamed while Pocket cannot say');
+    w.noConversation = false;
+    w.hub.push(DEV, { type: 'noop' });
+    await until(() => L(w)[a.id]?.session === REAL, 4000);
+    assert.equal(L(w)[a.id].conversation, 'Conv ' + REAL);
+    assert.equal(w.session.pocketTarget.session, REAL);
+  }));
+
+  test('the stored ask could not be rewritten when the conversation started: a later answer from Pocket rewrites it', () => withWorker('h8', {}, async w => {
+    const r = await asked(w, 'chrome');
+    w.faults['session.set'] = a => Boolean(a[0]?.pocketAsks); // Chrome will not save the asks while the bound message is handled
+    w.hub.bindDraft(K, REAL, 'Check the lens');
+    await settle(300);
+    assert.equal(w.session.pocketAsks[r.id].held, true, 'the fault held: the stored ask still says waiting');
+    delete w.faults['session.set'];
+    w.hub.push(DEV, { type: 'noop' });
+    await until(() => w.session.pocketAsks?.[r.id]?.session === REAL, 4000);
+    assert.deepEqual([w.session.pocketAsks[r.id].held, w.session.pocketAsks[r.id].conversation], [undefined, 'Check the lens']);
+    await until(() => !titles(w).at(-1).includes('A new conversation'), 3000);
   }));
 });

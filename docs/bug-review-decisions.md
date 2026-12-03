@@ -297,3 +297,30 @@ used last before control is given, is covered by `s6c` in `test/bugreview-wide.t
 | A screenshot that is a string but no data URL answers "The screenshot must be a JPEG or a PNG." | Test bug | The spec's "not an image" is for a value that is not text. Both are 400 `bad_shot`. |
 | `site` sent as `host:port` is refused as not a web page, not as Pocket's own site | Test bug | A site is a bare host name, as the extension sends it. With `127.0.0.1` the answer is 403 `blocked_site` "Pocket can’t use its own site or its sign-in page." on both routes. |
 | `#49` in `test/bugreview-wide.test.mjs` pinned a list read failure as an empty list | Deliberate | Changed with this review: it now pins every site. |
+
+## Chrome on a new conversation (2026-12-03, 1.143.0 before release)
+
+Blind bug review in diff mode over `345ed74..6a9c3d0`: draft keys and held control in `bridge-tabs.mjs` (`noteDraft`,
+`bindDraft`, `sweepHeld`, the fifty-key limit), `bindChromeDraft`, `bridgeConversation` and the `/api/chrome/*` and
+`/api/bridge/*` routes as far as a key is concerned in `server.mjs`, and `onBound` with every use of `held` in the
+extension worker. Spec by GPT-6 Sol, 69 tests by Opus from the spec alone (`test/bugreview-newchat.test.mjs`), verifier
+Opus. Seven tests failed at the reviewed commit. Three were real faults in the extension worker, fixed in the same build
+with tests (`test/bugreview-wide.test.mjs` `h4` to `h6`; the blind file's DIV-1, DIV-2 and DIV-3): each left the
+extension describing control as waiting for "A new conversation" after the conversation had started (an allow clicked
+after the first message was sent; an ask and its `bound` message in one poll answer; a `bound` message that Chrome could
+not save). None let anything use Chrome before the owner's first message or handed a page to another conversation. The
+fix is on both sides: the poll answer lists the attaches that still wait (`held`), and the worker looks up and corrects a
+record that disagrees. The verifier's read of the fixed code found two more of the same kind, both low and fixed with
+tests `h7` and `h8`: Pocket not yet able to name the conversation when the owner allows, and the stored ask's rewrite
+failing to save.
+
+Mutation pass (GPT-6 Sol, 10 single-line bugs planted one at a time): 10 caught.
+
+| Finding | Ruling | Reason |
+|---|---|---|
+| DIV-4: a reply's first Chrome command arrives before the box's control is the conversation's | Not a fault | Did not reproduce. Claude binds in the same tick as the reply starts; Codex binds right after `turn/start` answers. A throw between the launch and the bind leaves control under the key, which nothing can use and the hour ends. |
+| DIV-5: a sent key forgotten at the fifty-key limit while a browser's lookup is reading the session list still answers | Not a fault | The answer names the conversation that key itself started, as it did a moment before; the page never reuses a sent key. Closed anyway with a recheck after the list is read. |
+| A second `POST /api/chrome/cancel` answers the ask just cancelled, not `request: null` | Not a fault | Unchanged since 1.138: the route answers the conversation's newest ask, which stays readable for a minute once finished, and acts only on an open one. The page ignores the body. |
+| A connected browser's token on `/api/chrome/agent` answers 401, not 403 `agent_only` | Test bug | The device token is a sign-in on `/api/bridge/*` only, so it is refused before the actor check. The owner's cookie gets the 403. |
+| The page-attach audit row carries the browser's name | Deliberate | SECURITY.md, the audit file: "A line names the browser (id and name) where one is known." It is the owner's label for the browser, not page text. |
+| A Pocket Code that sends no `held` list leaves a record that missed `bound` as it is | Deliberate | Only unreleased builds made keys without sending the list; the worker concludes nothing from a list it was not given. |

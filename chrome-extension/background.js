@@ -183,6 +183,7 @@ async function pollLoop() {
         const open = Array.isArray(res.data.requests) ? new Set(res.data.requests) : null;
         const cancelled = new Set(msgs.filter(m => m?.type === 'cancel').map(m => m.requestId));
         if (open) await dropClosedAsks(open);
+        await applyBound().catch(() => {});
         for (const msg of msgs) {
           if (msg?.type === 'ask' && (cancelled.has(msg.request?.id) || (open && !open.has(msg.request?.id)))) continue;
           handleMsg(pocket, msg).catch(() => {});
@@ -215,7 +216,28 @@ async function handleMsg(pocket, msg) {
 // 0.5.1: control given in Pocket's New conversation box waits (held) until that conversation's first message. Pocket
 // says when it has started: the record, an ask still open here and the conversation used last name the conversation
 // from then on. Nothing new is given by this message; an attach Pocket does not hold is dropped by the poll as before.
-const boundEarly = new Map(); // request id -> { session, conversation }: a bound message that outran the storing of its ask
+const DRAFT_KEY = /^draft-[0-9a-f]{24}$/; // the key of a New box, as Pocket makes it
+// request id -> { session, conversation }: a bound message that outran the storing of its ask, or whose rewrite of
+// the stored ask could not be saved. onAsk takes the first kind; each answer of the poll retries the second.
+const boundEarly = new Map();
+function keepBound(requestId, now) {
+  boundEarly.set(requestId, now);
+  if (boundEarly.size > 20) boundEarly.delete(boundEarly.keys().next().value);
+}
+async function applyBound() {
+  if (!boundEarly.size) return;
+  const asks = await sessionGet(ASKS_KEY), done = [];
+  for (const [id, now] of boundEarly) {
+    const r = asks[id];
+    if (!r) continue;
+    const { held, ...rest } = r;
+    asks[id] = { ...rest, ...now }; done.push(id);
+  }
+  if (!done.length) return;
+  await chrome.storage.session.set({ [ASKS_KEY]: asks }); // a failure leaves them for the next answer
+  for (const id of done) boundEarly.delete(id);
+  await paint();
+}
 async function onBound(msg) {
   const session = String(msg?.session || ''), title = String(msg?.conversation || '').slice(0, 120) || 'The new conversation';
   if (!SESSION_RE.test(session)) return;
@@ -232,11 +254,11 @@ async function onBound(msg) {
   }
   if (typeof msg.requestId === 'string') {
     const asks = await sessionGet(ASKS_KEY), r = asks[msg.requestId];
-    if (r) { was = was || r.session; const { held, ...rest } = r; asks[r.id] = { ...rest, session, conversation: title }; await sessionSet(ASKS_KEY, asks); }
-    else { // the ask is still being stored (onAsk runs beside this lane): it takes the conversation's name when it is
-      boundEarly.set(msg.requestId, { session, conversation: title });
-      if (boundEarly.size > 20) boundEarly.delete(boundEarly.keys().next().value);
-    }
+    if (r) {
+      was = was || r.session; const { held, ...rest } = r; asks[r.id] = { ...rest, session, conversation: title };
+      // Not sessionSet: that one swallows a failure, and this one has to be tried again (applyBound).
+      await chrome.storage.session.set({ [ASKS_KEY]: asks }).catch(() => keepBound(msg.requestId, { session, conversation: title }));
+    } else keepBound(msg.requestId, { session, conversation: title }); // the ask is still being stored (onAsk runs beside this lane)
   }
   const target = await getTarget();
   if (was && target?.session === was) await setTarget({ session, title });
@@ -358,7 +380,7 @@ async function conversationOf(pocket, attachId) {
 // The ask was for a new conversation, and Pocket's answer no longer says waiting: its first message was sent while
 // Chrome's question was open. The record names the conversation, as a bound message would have made it.
 async function startedSince(pocket, pending, a) {
-  if (!(pending.held || /^draft-[0-9a-f]{24}$/.test(String(pending.session || ''))) || a?.held) return pending;
+  if (!(pending.held || DRAFT_KEY.test(String(pending.session || ''))) || a?.held) return pending;
   const { held, ...rest } = pending;
   return { ...rest, ...(await conversationOf(pocket, a.id) || { conversation: 'The new conversation' }) };
 }
@@ -621,12 +643,13 @@ async function syncLive(pocket, live, asked, held = null) {
   const keep = new Set(live);
   const all = await getAttaches();
   for (const [id, a] of Object.entries(all)) if (!keep.has(id) && !(a.since >= asked)) await dropAttach(id, { tell: false });
-  // 0.5.1: recorded here as waiting, and Pocket no longer lists it as waiting: its conversation started and the bound
-  // message did not arrive or could not be saved. Name the conversation from Pocket; a failure is tried again next time.
+  // 0.5.1: recorded here as waiting (or still under a New box's key), and Pocket no longer lists it as waiting: its
+  // conversation started and the bound message did not arrive, could not be saved, or Pocket could not name the
+  // conversation yet when the owner allowed. Name it from Pocket; a failure is tried again next time.
   if (held) {
     const waits = new Set(held);
     for (const [id, a] of Object.entries(all)) {
-      if (!a.held || !keep.has(id) || waits.has(id) || a.since >= asked) continue;
+      if (!(a.held || DRAFT_KEY.test(String(a.session || ''))) || !keep.has(id) || waits.has(id) || a.since >= asked) continue;
       const now = await conversationOf(pocket, id);
       if (now) await onBound({ attachId: id, ...now });
     }
