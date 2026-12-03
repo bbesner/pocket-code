@@ -5,6 +5,7 @@
 // Transcripts stay in ~/.claude/projects — the same store code-server reads.
 
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import webpush from 'web-push';
 import { spawn, execSync, execFileSync } from 'node:child_process';
 import { createHmac, createHash, timingSafeEqual, randomUUID, randomBytes } from 'node:crypto';
@@ -1572,7 +1573,7 @@ async function findSessionFile(id) {
   if (!UUID_RE.test(id)) return null;
   let dirs; try { dirs = await fsp.readdir(PROJECTS_ROOT); } catch { return null; }
   for (const d of dirs) {
-    const f = path.join(PROJECTS_ROOT, d, id + '.jsonl');
+    const f = path.join(PROJECTS_ROOT, d, path.basename(id) + '.jsonl');
     if (fs.existsSync(f)) return f;
   }
   return null;
@@ -1581,7 +1582,7 @@ function sessionFileSync(id) {
   if (!UUID_RE.test(id)) return null;
   let dirs; try { dirs = fs.readdirSync(PROJECTS_ROOT); } catch { return null; }
   for (const d of dirs) {
-    const f = path.join(PROJECTS_ROOT, d, id + '.jsonl');
+    const f = path.join(PROJECTS_ROOT, d, path.basename(id) + '.jsonl');
     if (fs.existsSync(f)) return f;
   }
   return null;
@@ -5601,7 +5602,11 @@ function handoffFrom(req) {
   return { from, fromTitle: from ? titleOf(from) || '' : '', approvalMode: parent === 'full' && DEFAULT_APPROVAL_MODE === 'full' ? 'full' : 'review', ...(pm ? { project: pm.project.id, projectStart: pm.start } : {}) };
 }
 // The browser asks for an unsent draft. Reading the provider's local history never starts a turn.
-app.post('/api/session/:id/cold-handoff', requireAuth, async (req, res) => {
+const coldHandoffLimit = rateLimit({
+  windowMs: 60_000, limit: 30, keyGenerator: () => 'owner',
+  message: { error: 'Too many handoff requests. Try again in a minute.' },
+});
+app.post('/api/session/:id/cold-handoff', requireAuth, coldHandoffLimit, async (req, res) => {
   const id = req.params.id;
   if (!anyId(id) || isAcpId(id)) return res.status(400).json({ error: 'This conversation has no cache estimate.' });
   const provider = engineForSessionId(id), ops = engineOf(id);
