@@ -1,11 +1,11 @@
 <!-- manual
-checked: 1.133.2
+checked: 1.144.0
 sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs
 -->
 # Operations, upgrades and recovery
 
-Pocket Code is one HTTP daemon plus separate persistent provider processes. This
-guide is current for 1.79.2. Read [SECURITY.md](../SECURITY.md) before exposing an instance.
+Pocket Code is one HTTP daemon plus separate persistent provider processes. Read
+[SECURITY.md](../SECURITY.md) before exposing an instance.
 
 A new installation starts with [docs/install.md](install.md) (`pocket-init`, 1.46); this
 guide covers what happens after that.
@@ -20,9 +20,15 @@ data directory, in `$TMPDIR/pocket-code-pipes-<uid>/<hash of the data directory>
 a recursive search of the install can never open one and swallow what Pocket sends. Keep the daemon, CLI/MCP
 processes and their data on the same host and OS account.
 
-The command-line tools (`pocket-board`, `pocket-docs`, `pocket-tasks`, `pocket-coord`, `pocket-start`, `pocket-inbox`, `pocket-notify`)
-give up after 30 seconds without an answer from the daemon (1.73.8; before, undici's five-minute
-header timeout was the only bound, so a hung daemon held an agent's session start that long).
+The command-line tools (`pocket-agent`, `pocket-board`, `pocket-checkback`, `pocket-chrome`,
+`pocket-coord`, `pocket-docs`, `pocket-inbox`, `pocket-jobkey`, `pocket-notify`, `pocket-start`,
+`pocket-status`, `pocket-tasks`, `pocket-vault`) give up after 30 seconds without an answer from the
+daemon (1.73.8; before, undici's five-minute header timeout was the only bound, so a hung daemon
+held an agent's session start that long).
+
+Short Claude CLI housekeeping calls (`claude auth status` and generated title calls) are allowed to
+run to completion (up to two minutes) even after the caller stops waiting, and overlapping status
+checks share one run (1.135.3), so a slow OAuth sign-in renewal is never killed mid-rotation.
 
 The supplied [PM2 ecosystem file](../ecosystem.config.cjs) sets `treekill: false`.
 Always start/restart from that file. Another supervisor needs equivalent child-process
@@ -281,8 +287,10 @@ Pocket-owned persistent state includes:
   at the next start; after a restore, use **Sign out everywhere**;
 - `automation-state.json` and `automation-audit.jsonl`, the day's counts and limit notices behind
   [Automation](manual/automation.md), and its append-only record (created with mode `0600`) of pauses, resumes, settings
-  changes, check-back events and unattended replies. The audit never holds message text. Whether Pocket is paused, and the saved Unattended work settings, are in
+  changes, check-back events, Pocket Agent changes and unattended replies. The audit never holds message text. Whether Pocket is paused, and the saved Unattended work settings, are in
   `pocket-settings.json`;
+- `specialists.json` and `agents/`, profiles, assignments, webhook hashes and per-agent workspaces behind [Pocket Agents](manual/agents.md);
+- `bridge.json`, connected browsers and hashed `pbt_` device tokens behind [Connected browsers (Pocket for Chrome)](manual/browser-bridge.md) (active browser control state is in memory only);
 - `checkbacks.json` (1.119, mode `0600`, written by tmp file and rename), the check-backs: waiting and running ones
   until they finish, finished ones for 30 days (at most 300). It is created when the first check-back is set and holds
   each one's note, so treat it like `tasks.json`. Back it up with the data directory;

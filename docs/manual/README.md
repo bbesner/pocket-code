@@ -1,14 +1,15 @@
 # Pocket Code manual
 
-Pocket Code puts your Claude Code and Codex conversations in a browser and on your phone, running on
-your own server. This manual explains each feature: what it does, how to turn it on, how to use it,
-how it works underneath and what to do when it misbehaves. It is written for the person using Pocket
-and for the AI agents working beside them, and both read the same pages.
+Pocket Code puts your Claude Code, Codex, OpenRouter and Antigravity conversations in a browser
+and on your phone, running on your own server. This manual is the shared knowledgebase for Pocket
+Code: it explains each feature — what it does, how to turn it on, how to use it, how it works
+underneath and what to do when it misbehaves. It is written for the person using Pocket and for
+the AI agents working beside them, and both read the same pages.
 
 New here? Start with [Getting started](getting-started.md).
 
-A *conversation* is one Claude Code or Codex session that Pocket runs for you; the app and this manual
-say conversation.
+A *conversation* is one agent session that Pocket runs for you; the app and this manual say
+conversation.
 
 ## Pages
 
@@ -25,8 +26,8 @@ say conversation.
 | [Files](files.md) | The Files library, sharing and publishing, and the `pocket-docs` command |
 | [Tasks](tasks.md) | To-dos with due times, reminders and a Start button, and the `pocket-tasks` command |
 | [Coordination](coordination.md) | Which conversation holds staging or a deploy, who is waiting, and the `pocket-coord` command |
-| [Connected browsers (Pocket for Chrome)](browser-bridge.md) | Connect the Pocket for Chrome extension to see what is waiting, attach a page or a screenshot to a conversation, and give a conversation control of a tab, all of Chrome or an agent browser |
-| [Agents](agents.md) | Create specialists, ask them questions and assign scheduled or Inbox Watch work |
+| [Connected browsers (Pocket for Chrome)](browser-bridge.md) | Connect the Pocket for Chrome extension to see what is waiting, attach a page or a screenshot (`Alt+Shift+S`), give a conversation control of a tab, all of Chrome or an agent browser (including on a new conversation), and update the extension |
+| [Agents](agents.md) | Build named specialists with their own instructions, model and workspace; chat beside your work; assign repeating schedules, email triggers, Inbox Watch triggers, webhooks and chained runs |
 | [Automation](automation.md) | Pause all, check-backs (a conversation looks again later), job keys (a script on the server starts a reply, and a conversation can ask you to allow one), who started a reply, and limits on work that runs without you |
 | [Inbox Watch](inbox-watch.md) | Alerts, digests and look-aheads from your mailbox, setup, and the `pocket-inbox` command |
 | [Gmail, Calendar and Drive](google.md) | Using Google through each agent's connectors, and the drafts-first rule |
@@ -56,7 +57,10 @@ Code, and [Operations](../operations.md) covers upgrades, restarts, backups and 
 | How do I ask a conversation to set up a job that runs by itself, and what do I allow? | [Automation](automation.md#let-a-conversation-set-one-up) |
 | How do I set up Inbox Watch? | [Inbox Watch](inbox-watch.md#set-it-up) |
 | How do I connect Gmail, Calendar or Drive? | [Gmail, Calendar and Drive](google.md#connect-gmail-calendar-and-drive) |
-| How do I see what is waiting in Pocket from Chrome, or attach a web page to a conversation? | [Connected browsers](browser-bridge.md#connect-a-browser) |
+| How do I create a Pocket Agent or set up scheduled, email, webhook or chained work? | [Agents](agents.md) |
+| What are good examples of how to use Pocket Agents? | [Agents](agents.md#what-people-use-pocket-agents-for) |
+| How do I see what is waiting in Pocket from Chrome, attach a screenshot or give a conversation control of Chrome? | [Connected browsers](browser-bridge.md#connect-a-browser) |
+| How do I update the Pocket for Chrome extension? | [Connected browsers](browser-bridge.md#update-the-chrome-extension) |
 | How do I give an agent an API key without pasting it? | [Vault](vault.md#store-a-secret-from-a-conversation) |
 | Where is a setting, and is it per device? | [Settings](settings.md) |
 

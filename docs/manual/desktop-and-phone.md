@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.141.0
+checked: 1.145.1
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -25,13 +25,15 @@ The breakpoints, by window width:
 The rail on the left lists your conversations (see [Conversations](sessions.md#find-a-conversation)).
 Its head holds:
 
-- A switch between **Chats** and, when they are turned on, **Projects**, **Files**, **Tasks**,
-  **Vault** and **Inbox**. The pressed entry is what the rail lists; a bar marks the entry the main
-  area is showing, so a file opened in a tab is marked while the rail still lists chats. With five or
-  more entries, each shows its icon over its name while the rail is at least 300 px wide; on a
-  narrower rail only the pressed entry shows its name. **Projects**, **Tasks**, **Vault** and
-  **Inbox** carry a count (due reminders and tasks, Vault requests waiting, unread Inbox items) on
-  every view.
+- A switch between **Chats** and, when they are enabled, **Agents**, **Projects**, **Files**,
+  **Tasks**, **Vault** and **Inbox**. The pressed entry is what the rail lists; a bar marks the
+  entry the main area is showing, so a file opened in a tab is marked while the rail still lists
+  chats. With five or more entries, each shows its icon over its name while the rail is at least
+  300 px wide; on a narrower rail only the pressed entry shows its name. **Agents** carries a live
+  count of running background agent runs (mirrored on each running agent's row), and **Projects**,
+  **Tasks**, **Vault** and **Inbox** carry counts (due reminders and tasks, Vault requests waiting,
+  unread Inbox items) on every view. Selecting an agent opens its dashboard in a side pane when space
+  allows (or a separate browser tab via the arrow beside its name or on a narrow screen).
 - **Filters**, which folds the conversation filters away (the applied ones stay named, with **Clear
   filters**). On **Tasks** and **Vault** it folds their search box and sort button.
 - **More** (**⋯**, labelled *More: Pause all and unattended work*), which opens **Pause all** (it reads **Resume** while Pocket is
@@ -122,7 +124,7 @@ If the window narrows below 1280 px, the open panel turns into a sheet and keeps
 | X on a conversation pane | Closes the view. The conversation continues on the server. |
 | X on an unstarted New conversation pane | Keeps what you typed (1.124.8): the draft, attachments and choices move to **New conversation** in the main window, and the toast's **Open** shows them. If New conversation already holds a different draft, Pocket asks instead: **Keep the pane open**, or **Discard it and close**. A pane with nothing typed just closes. |
 | **Conversation options → Close conversation process** | Ends the main conversation's server process. If a reply or background job is running, choose **Keep it running in the background** or **Stop the reply**. The first pane becomes the main view (bringing a New conversation pane's draft with it), else New conversation opens. A New conversation pane stays beside when the main window's own New conversation still holds a different unsent draft; that one opens instead, so neither is lost. |
-| The **Complete** card under a reply, or the tick on a **Complete** row | Closes a finished conversation: reviewed on every device, its tab or pane closed, its server process ended. **Undo** for ten seconds. See [Close a finished conversation](conversation.md#close-a-finished-conversation-the-complete-card). |
+| The **Complete** card under a reply, or the two-tap **X → Close?** on any at-rest **Attention** row | Closes the conversation: dismisses any waiting reply card, marks it reviewed on every device, closes its tab or pane, releases its server process and hands back any Chrome control. **Undo** for ten seconds. See [Close a finished conversation](conversation.md#close-a-finished-conversation-the-complete-card) and [Find a conversation](sessions.md#find-a-conversation). |
 | **Stop** while a reply runs | Interrupts the reply and pauses the follow-up queue. |
 
 No control deletes a conversation. Closing a browser or a tab leaves the work running.
@@ -169,8 +171,9 @@ These work at every width and are saved on this browser:
   (`POCKET_FRAME_ANCESTORS`), the page around it is told so it can fold its own header too.
 - **The sliders button beside the message box** (**Hide message settings** / **Show message
   settings**). It hides the chip row: agent, model and effort, permissions, Codex mode, **Alerts**, voice,
-  **Side chat**, **Branch**, **Handoff**, the project chip and **Add task**. The paperclip, the context ring and Send
-  stay, and so do attachments, upload problems, Stop, the steering choice and agent requests.
+  **Side chat**, **Branch**, **Handoff**, the project chip and **Add task**. The paperclip, the globe button
+  (when [Connected browsers](browser-bridge.md) has an online browser), the context ring and Send
+  stay, and so do attachments, upload problems, Stop, the steering choice, the Chrome Controlling strip and agent requests.
 - **Filters** on the rail and on the conversation list fold the filters behind a summary line.
 - **Settings → Conversations → Collapse steps** folds each run of agent steps behind a one-line summary.
 
@@ -312,4 +315,4 @@ both are per device and need the user's browser.
 | *Notifications unavailable. Reload the app and try again.* | The app's service worker is not ready. | Reload the page or the installed app. |
 | Tabs or panes are gone on another device | They are kept per browser. | Open the conversations there; pins and names are shared. |
 
-With [Pocket Agents](agents.md) enabled, **Agents** beside **Chats** switches the left list to the roster. Selecting a row opens the chat in a side pane when space allows. The arrow beside the name opens a separate browser tab. On a small screen, selecting the row also opens a browser tab. Choose **Ask an agent** in a conversation to open a separate discussion alongside your draft.
+With [Pocket Agents](agents.md) enabled, **Agents** beside **Chats** switches the left list to the roster. Selecting a row opens that specialist's dashboard in a side pane when space allows. The arrow beside the name opens a separate browser tab. On a small screen, selecting the row also opens a browser tab. Choose **Ask an agent** in a conversation to open a separate discussion alongside your draft.

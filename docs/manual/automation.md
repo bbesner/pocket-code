@@ -1,10 +1,10 @@
 <!-- manual
-checked: 1.133.2
+checked: 1.144.0
 sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
 
-Some replies start without you: a queued message that runs when the last reply ends, a usage-limit retry, a conversation woken by a hold, and, if you turn them on, a check-back you asked for or a job key you made. **Pause all** is one switch that stops every reply and holds everything automatic. **Check-backs** let a conversation look again later, at a time you asked for. **Job keys** let a script on this server start a reply with an instruction you wrote. **Limits on unattended work** keep that work from using up your plan. **Pause all** and the limits are in **Settings → Unattended work**. The **Check-backs** and **Job keys** switches are in **Settings → Features**, and each has its own page there. What ran, and which limits held work back, is on the **Usage** page in Settings.
+Some replies start without you: a queued message that runs when the last reply ends, a usage-limit retry, a conversation woken by a hold, and, if you turn them on, a check-back you asked for, a job key you made, or a [Pocket Agent](agents.md) assignment. **Pause all** is one switch that stops every reply and holds everything automatic. **Check-backs** let a conversation look again later, at a time you asked for. **Job keys** let a script on this server start a reply with an instruction you wrote. **Pocket Agents** add named specialists with their own built-in schedules, email triggers, Inbox Watch triggers, webhooks and chaining. **Limits on unattended work** keep all unattended work from using up your plan. **Pause all** and the limits are in **Settings → Unattended work**. The **Check-backs** and **Job keys** switches are in **Settings → Features**, and each has its own page there. What ran, and which limits held work back, is on the **Usage** page in Settings.
 
 Pause all is always available. Check-backs and job keys are off until you turn them on. Nothing else changes until you set it: with the defaults, 1.122.0 behaves as 1.121.
 
@@ -19,7 +19,8 @@ The Settings page for this was called Automation before 1.124.9. It is now **Una
 - **Stops a reply the agent starts by itself** while paused (Claude after a background job, Codex after a background terminal) as soon as it begins, with no notification. Pocket doesn't stop Codex's background terminals themselves; it doesn't track them.
 - **Holds** every pending usage-limit retry. The retry is kept, not cancelled. A reply that hits a usage limit while paused has its retry held at once, and its notification says *The retry is held until you resume* (or *send a message to carry on* when **On Resume, restart held retries** is off).
 - **Holds every waiting check-back.** A check-back is kept, not cancelled, and does not run while Pocket is paused. One a conversation sets while Pocket is paused starts out held. See [Check-backs](#check-backs).
-- **Stops job replies and refuses new job calls.** A reply a [job key](#job-keys) started is stopped with the other running replies, and its run ends as failed (stopped). While Pocket is paused a call with a job key is refused at once with the reason `paused`. Nothing is queued: the script decides whether to try again after you resume.
+- **Stops job replies and refuses new job calls.** A reply a [job key](#job-keys) or [Pocket Agent assignment](agents.md#assign-work) started is stopped with the other running replies, and its run ends as failed (stopped). While Pocket is paused, new job calls and agent assignment runs are refused or held until you resume.
+- **Ends browser control.** While [Connected browsers](browser-bridge.md) is on, Pause all ends active control of all of Chrome or an agent browser (and waiting control on a new conversation) and refuses `pocket-chrome` tab commands until you resume.
 - **Pauses Inbox Watch** (its checks, digests and look-aheads), unless you turned that off in the settings below.
 - **Keeps the follow-up queue still.** Queued messages stay in their queue and show **Queue paused**.
 - **Lets a coordination wake add its message** to the waiting conversation's queue without starting it.

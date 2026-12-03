@@ -1,14 +1,14 @@
 <!-- manual
-checked: 1.135.1
+checked: 1.144.0
 sources: docs/install.md, scripts/pocket-init.mjs, access.mjs, public/manifest.webmanifest, public/sw.js, public/workspace.js
 -->
 # Getting started
 
-Pocket Code is a browser and phone front end for the Claude Code and Codex sessions on your own
-server. It drives the `claude` and `codex` command-line tools you already have installed and
-signed in, so a conversation keeps running when you close the browser, lock the phone or switch
-devices. A conversation is one Claude Code or Codex session. This page takes you from install to a
-finished first conversation and shows where to switch on the optional features.
+Pocket Code is a browser and phone front end for the Claude Code and Codex sessions (and optional
+OpenRouter and Antigravity sessions) on your own server. It drives the command-line tools you
+already have installed and signed in, so a conversation keeps running when you close the browser,
+lock the phone or switch devices. A conversation is one agent session. This page takes you from
+install to a finished first conversation and shows where to switch on the optional features.
 
 ## Install it
 
@@ -120,6 +120,8 @@ modes, with **Check-backs**, **Job keys** and **Automatic model choice** beside 
 | **Tasks** | To-dos with an optional date, linked to the conversation they came from | [Tasks](tasks.md) |
 | **Inbox Watch** | Reads your Gmail on a schedule and lists only what needs you, through the Gmail connector of Claude Code or Codex | [Inbox Watch](inbox-watch.md) |
 | **Vault** | API keys, tokens and logins, encrypted on the server, that agents use by name, kept out of the conversation in normal use. Turning it on creates the key and shows a recovery key to save once | [Vault](vault.md) |
+| **Connected browsers (Pocket for Chrome)** | Connects desktop Chrome so its toolbar badge shows what is waiting, attaches pages or screenshots (`Alt+Shift+S`) to any conversation unsent, and lets you give a conversation control of a tab, all of Chrome or a private agent browser. Developer mode only | [Connected browsers](browser-bridge.md) |
+| **Pocket Agents** | Named specialists with their own instructions, model, workspace and independent scheduled, email, Inbox Watch, webhook or chained assignments. Enabled with `POCKET_SPECIALISTS=1` in `.env` | [Agents](agents.md) |
 | **Voice** (beta) | Speak to a conversation and hear a short reply. Not a switch: install the speech engine with `bash scripts/voice-setup.sh` from the Pocket Code directory, then restart Pocket; the mic appears beside Send | [Voice](voice.md) |
 
 While a feature is on, Pocket installs its agent skill for Claude Code and Codex, so agents on the

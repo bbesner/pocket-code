@@ -31,7 +31,7 @@ pocket-chrome status                         what is under your control, on whic
 pocket-chrome read                           the page's visible text and its numbered controls
 pocket-chrome click "Specifications"         click a link or button by its visible text
 pocket-chrome click --ref 12                 or by its number from the last read
-pocket-chrome type --ref 3 "Lox Club"        type into a field (add --enter to press Enter)
+pocket-chrome type --ref 3 "Northgate"       type into a field (add --enter to press Enter)
 pocket-chrome type --field "Search" -        the value from stdin
 pocket-chrome screenshot                     save a picture of the tab in use; prints the file path (open it to look)
 ```

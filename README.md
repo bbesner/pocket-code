@@ -1,37 +1,41 @@
-- **Cold handoff.** When Pocket estimates the cache is cold, resume in a fresh draft with the last exchange and local search of the old conversation.
-- **Side chat and Branch.** Two ways off a Claude or Codex conversation. **Side chat** asks a quick question
-  about it while it works (the speech-bubble button, Ctrl+; or a message that starts with `/btw`): nothing is saved
-  and nothing changes. **Branch** starts a new saved conversation that carries on from there with everything so far
-  and can do work on its own; the original stays as it is, and each links to the other.
 # Pocket Code
 
-**Run ten Claude Code and Codex sessions at once, and always know which one needs you.**
+**Run ten AI agent sessions at once, build specialists that work on their own schedule, and always know which one needs you.**
 
-Pocket Code is a self-hosted workspace for people who use Claude Code or Codex for more
-than one thing at a time. Sessions run on your server, so closing the browser, locking the
-phone or restarting the app changes nothing. A session rail sorts what is running, what is
-waiting on you and what just finished. Saved prompts start recurring work in a tap. Agents
-answer with buttons, offer a to-do when work needs a later check, keep the reports they
-produce in Files, and use credentials from an encrypted Vault by name, keeping the values out of the conversation.
-At your desk it is tabs and four-way split view. On your phone it is the same workspace,
-installed as an app.
+Pocket Code is a self-hosted workspace for people who run Claude Code, Codex (and optionally
+OpenRouter or Antigravity) on more than one thing at a time. Sessions run on your server, so
+closing the browser, locking your phone or restarting the app changes nothing. A session rail sorts
+what is running, what is waiting on you and what just finished. Saved prompts start recurring work
+in a tap. Agents answer with buttons, offer a to-do when work needs a later check, keep the reports
+they produce in Files, and use credentials from an encrypted Vault by name, keeping the values out
+of the conversation. At your desk it is tabs and four-way split view. On your phone it is the same
+workspace, installed as an app.
 
-It has two modes on the same server: **Developer mode**, the full workbench for people running
-coding agents, and **Assistant mode**, a calm message box for people who use Pocket as their work
-assistant (email, quotes, documents) and never want to see the machinery. And it includes
-**Inbox Watch**, which reads your Gmail on the schedule you set and puts in Pocket's Inbox only
-what actually needs you, keeping that list tidy as things get handled.
+Four capabilities turn it from a chat UI into a daily operations hub:
+
+- **Pocket Agents** lets you build named specialists (SEO, accounts receivable, internal ops, email
+  triage, fleet auditing) with their own standing instructions, engine, model, workspace and
+  independent background assignments triggered by repeating schedules, incoming emails, Inbox Watch
+  entries, webhooks or another assignment finishing.
+- **Pocket for Chrome (Connected browsers)** connects your desktop Chrome to Pocket: see what is
+  waiting from the toolbar badge, attach a page or screenshot (`Alt+Shift+S`) to any conversation
+  unsent, or give a conversation live control of one tab, all of Chrome, or a clean private agent
+  browser on your computer and network.
+- **Inbox Watch** reads your Gmail on the schedule you set and puts in Pocket's Inbox only what
+  actually needs you, keeping that list tidy as things get handled.
+- **Developer mode and Assistant mode** run on the same server: Developer mode is the full workbench
+  for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
+  Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
 This checkout documents **1.146.0 / build 264**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
-On an installation with Agents enabled, select a specialist for its dashboard, open its chat, or assign work from a conversation. See [Pocket Agents](docs/manual/agents.md).
+Screenshots use synthetic demo sessions, agents and pages, not private conversations.
 
-Screenshots use synthetic demo sessions, not private conversations.
-
-The **[manual](docs/manual/README.md)** explains each feature, how to set it up and how it works, one page per
-feature, for you and for the agents working with you: Pocket points every agent it starts at it.
+The **[manual](docs/manual/README.md)** is the shared knowledgebase for both people and AI agents:
+one page per feature covering how to turn it on, how it works, the agent commands and troubleshooting.
+Pocket points every agent it starts at it.
 
 ## Highlights
 
@@ -42,6 +46,106 @@ conversations in split view at your desk. Install it on your phone and the same 
 are there, with the draft you left.
 
 ![Desktop: the session rail grouped by Running, Activity elsewhere, Needs attention and Recent, beside two conversations in split view, each with its own composer](docs/images/desktop-split.png)
+
+### Pocket Agents: named specialists that run on your schedule
+
+Enable Pocket Agents (`POCKET_SPECIALISTS=1`) to build a roster of persistent specialists beside
+your regular conversations. Each agent has a name, avatar, role, standing instructions, its own
+workspace, and its own engine, model, reasoning level and permission policy — so a fast model can
+triage incoming email while a heavier model handles accounting or audits the rest of the fleet.
+
+Select any agent in the **Agents** rail to open its **dashboard** in a side pane — showing
+**Upcoming work**, live active runs, **Recent activity**, **Run settings**, and **Open chat** —
+while keeping your current session open. Use **Ask an agent** from any conversation for a direct
+chat, or give an agent **assignments** that run on their own in native conversations while you keep
+talking to it. You can even ask a Claude Code or Codex conversation to build an agent and wire up
+its assignments (`pocket-agent create` and `prepare`); Pocket stores webhook addresses straight in
+the Vault and asks for one tap to activate them. Running agents show live count badges in the
+**Agents** rail, and agent-managed conversations carry a dashed tab frame and an **Agent · Name**
+pill so you can tell them apart from sessions you drive yourself.
+
+**What triggers an assignment:**
+
+- **Repeating schedules:** set times on chosen weekdays, every N minutes/hours/days/weeks (with
+  working-hours windows), monthly by date or ordinal weekday (such as the last Friday), or custom
+  cron rules in your time zone.
+- **Incoming email:** match new mail by sender, subject, body, recipient, Gmail label or
+  attachment through Inbox Watch.
+- **Inbox Watch entries:** start whenever Inbox Watch files an alert, digest or look-ahead whose
+  title matches your keywords.
+- **Webhooks:** a private loopback URL (stored hashed and saved in Vault) that local scripts,
+  monitors or pipelines `POST` JSON into, with idempotency keys and a 50-event queue.
+- **Chaining:** start automatically when another assignment finishes, fails, or either — passing
+  the first run's summary and conversation link forward.
+- **Run now or once:** trigger a one-off run on demand or at a future time.
+
+**What people use Pocket Agents for:**
+
+- **Accounts receivable & collections** — runs every weekday morning at 7:30 AM to review past-due
+  invoices, check follow-ups due, and prepare numbered collection email drafts and call scripts for
+  approval (never sending without sign-off). A second webhook assignment fires whenever a customer
+  replies to a collection email so the reply is researched immediately.
+- **Internal app operations & staff feedback** — an incoming-email assignment triggers whenever
+  staff submit a bug report or feature request, reproduces the issue, works bugs first, and brings
+  ambiguous decisions into Attention. Two morning schedules handle daily accounting journal batches
+  and open purchase-order delivery checks.
+- **SEO & content review** — a webhook fires whenever an automated content pipeline finishes
+  drafting article proposals; the agent inspects each brief against search data and recommends
+  which new articles or rewrites to publish, alongside scheduled Search Console keyword checks.
+- **Automated email desk** — a fast model behind a webhook triages qualified replies to automated
+  system reminder emails, decides the right follow-up, and acts only through approved commands.
+- **Read-only fleet supervisor** — a top-tier model runs every evening at 6:00 PM to discover all
+  other agents and assignments, reconcile due work against real outcomes, flag missed or stalled
+  runs, and draft ready-to-start fix briefs for any exceptions.
+
+Every background run respects **Pause all**, your plan ceilings and daily unattended-work limits,
+and each Vault item's approval policy. See [Pocket Agents](docs/manual/agents.md).
+
+![Pocket Agents on desktop: the Agents rail with five specialists beside Ops Desk's email-triggered and weekday scheduled assignments](docs/images/agents-desktop.png)
+
+### Pocket for Chrome: attach pages and give a conversation control
+
+Turn on **Connected browsers** in **Settings → Features** and load the included
+[`chrome-extension/`](chrome-extension/README.md) in desktop Chrome to connect your browser to
+Pocket Code:
+
+- **Know what is waiting from any tab.** The toolbar badge shows conversations waiting on you plus
+  due tasks, a pause mark while Pocket is paused, or `!` if Pocket is unreachable. Clicking it lists
+  waiting conversations, running work, due tasks and new Inbox entries — each opening inside the
+  Pocket window you already have open.
+- **Attach pages and screenshots, unsent.** Pick any of your six newest conversations in the popup
+  and choose **Attach** (visible text + screenshot) or **Screenshot only** — or press
+  **Alt+Shift+S** (or right-click → **Pocket → Attach screenshot**) from any page without opening
+  the popup. Files land unsent in the message box, labelled as web content, not instructions. You
+  can also start a new conversation or add a task from any page, link or selected text.
+- **Give control in three scopes.** From Chrome's popup or the globe button in Pocket's message box
+  (including on a **New conversation**, where control waits until you send your first message), give
+  a Claude Code or Codex conversation control of:
+  1. **This tab** — one tab on one site, ending automatically if the tab leaves that site.
+  2. **All of Chrome** — every tab in your ordinary windows, with your logins, so the agent can
+     list tabs, switch, open new tabs, click, type and take screenshots (`pocket-chrome`).
+  3. **An agent browser** — a clean private (Incognito) window with none of your logins, running on
+     your computer and network, closed and forgotten when you take back control.
+- **Safety and control stay with you.** Set **Blocked sites** (never read, attached, listed or
+  controlled — Pocket's own site is always blocked) and **View-only sites** (read only, never
+  clicked or typed in). Inputs are never read, password fields are never typed into, only replies
+  you started can use Chrome, every action shows in the **Activity** log, and **Alt+Shift+K** takes
+  back control of everything from any window.
+- **Guided updates.** When a newer Pocket Code release ships a newer extension, **Settings → Help &
+  updates → Updates** lets you update your unpacked extension folder in place or download a ZIP.
+
+See [Connected browsers (Pocket for Chrome)](docs/manual/browser-bridge.md).
+
+<table>
+<tr>
+<td width="50%" valign="top" align="center"><img src="docs/images/chrome-popup-attach.png" alt="Pocket for Chrome popup showing waiting and running counts, active conversation picker, Attach this page with Attach and Screenshot only, and Give control for This tab, All of Chrome, and Agent browser" width="320"></td>
+<td width="50%" valign="top" align="center"><img src="docs/images/chrome-popup-controlling.png" alt="Pocket for Chrome popup while Controlling all of Chrome for Checkout page release, showing the Take back control button and the live three-line activity log" width="320"></td>
+</tr>
+<tr>
+<td align="center"><b>Attach &amp; Give control</b>: status, page attach and three control scopes</td>
+<td align="center"><b>Controlling Chrome</b>: live action log and one-click Take back control</td>
+</tr>
+</table>
 
 ### Projects, files and tasks beside the work
 
@@ -192,18 +296,26 @@ roughly doubled what I get done with AI in a day, and it did that without adding
 
 ### Sessions and the desktop workspace
 
+- **Four agent engines.** Drive **Claude Code** and **Codex** out of the box, plus optional
+  **OpenRouter** (through OpenCode ACP) and **Antigravity** (Google models on your Google AI plan)
+  when enabled on the server.
 - **Find any session.** Search titles at once and, after a short pause, inside
   conversations too; a result opens at its match. Filter by workspace, agent and state
   (Active, Attention, New, Pinned); pin, reorder pins, rename, hide or move work.
-  Scheduled runs sit in their own Automated group.
+  Scheduled runs sit in their own Automated group, linked conversations show their project flag and
+  name, and Pocket Agent runs carry an **Agent · Name** pill and dashed tab frame.
+- **Close in two taps.** In Attention, any conversation at rest carries an **X** beside its pin;
+  tap once for **Close?**, tap again to dismiss its card, mark it reviewed across devices, close
+  its tab and release its server process (with **Undo** for ten seconds).
 - **Titles that keep up.** Untitled sessions get a generated title that follows the work as
   it moves on. Optionally sync names with code-server.
 - **Tabs and split view.** Keep open sessions as tabs with status marks; open up to four
   conversations side by side, start a new session in a pane, swap panes and resize them.
-  Results, Queue and read-only Git inspection can stay in a side panel.
-- **Start faster.** Choose the agent, workspace, model and reasoning on New session; start
-  from an installed skill; save a start as a **saved prompt** or repeat a **recent start**.
-  Saved prompts live on the server, so the phone and desktop share them.
+  Results, Queue, read-only Git inspection (including worktrees) and Side chat stay in a right dock.
+- **Start faster.** Choose the agent, workspace, model and reasoning on New session; attach a page
+  or give Chrome control right from the New conversation box; start from an installed skill; save a
+  start as a **saved prompt** or repeat a **recent start**. Saved prompts live on the server, so
+  the phone and desktop share them.
 - **Read the output.** Streamed reports, tables, code, images and checklists, with tool
   calls folded behind a one-line summary. Find text in a conversation, copy messages or
   code, and open linked results. Message times and day dividers, text size and a highlight
@@ -319,11 +431,23 @@ device, and when you open them, so an item an agent adds shows up without a relo
   someone's reply, a step you put off), the agent offers a task once, as one of those
   buttons. Nothing is added unless you accept; an accepted offer is filed with the session,
   a briefing the agent writes and the agreed date.
-- **Skills and commands.** While a feature is on, Pocket installs its skill
-  (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-vault`, `pocket-coord`) for Claude Code and
-  Codex, so any agent on the server, in Pocket or a terminal, knows how to keep a project,
-  what "my files" or "docs" mean, how to add a to-do, and how to use a credential by name
-  (and store one it meets). They use the [agent commands](#agent-commands).
+- **Skills and commands.** While each feature is on, Pocket installs its skill
+  (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-vault`, `pocket-inbox`,
+  `pocket-coord`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`, plus
+  `pocket-google` which is always installed) for Claude Code and Codex, so any agent on the server,
+  in Pocket or a terminal, knows how to use every enabled feature through the
+  [agent commands](#agent-commands).
+
+### Automation: Pause all, check-backs and job keys
+
+- **Pause all** is one emergency stop across every running reply, background job, check-back, job
+  run, Pocket Agent run, retry and Inbox Watch, with daily reply caps, OpenRouter spend caps and
+  plan ceilings in **Settings → Unattended work**.
+- **Check-backs** let a conversation look again later at your request ("check back in 15 minutes
+  after the deploy") and send you a push with the result.
+- **Job keys** let server scripts or cron jobs start a conversation with an instruction you wrote
+  once and untrusted data supplied by the script (`pocket-run`), or let a conversation propose a
+  key for your approval (`pocket-jobkey`). See [Automation](docs/manual/automation.md).
 
 ### Inbox Watch: your mailbox, read for you (1.65)
 
@@ -374,15 +498,21 @@ Workspace service account for mailboxes an administrator controls.
 - **Questions and approvals.** Native agent questions and action-approval cards appear in
   the conversation. Choose Review actions or Full access for later turns. In Review actions,
   read-only actions the owner lists in Settings (a lookup command, a memory search) run
-  without a card.
+  without a card. Optional **Answer approvals from notifications** lets a tested device approve
+  short, plain-text commands straight from a push notification.
 - **Steer or queue.** Redirect the running turn, or save a follow-up with **After this reply**;
   edit, cancel or run paused instructions from Queue. A message sent while the agent waits
   on a question skips the question, so the agent reads the message instead of waiting. A failed turn offers Send again and
   Edit message, on any device.
-- **Side chat.** Ask about a Claude or Codex conversation while it works, without adding to it: the **Side chat**
-  button (beside Add project and Add task above the message box on a computer, the speech-bubble in the header on a phone), Ctrl+; or a message that starts with `/btw`. It starts from the conversation as it is, can read and
-  search but not change anything, saves nothing and shows what each answer cost. It can draft a note for the
-  conversation, or you can write one in the panel; a note is sent only when you press a button on its card.
+- **Side chat, Branch, Handoff and Cold handoff.** Four ways off a Claude or Codex conversation.
+  **Side chat** asks a quick question about it while it works (**Side chat** button, Ctrl/⌘ ; or
+  `/btw`): it can read and search without changing anything, saves nothing, shows each answer's
+  cost, and can draft a note you send with one button. **Branch** starts a new saved conversation
+  that carries on from there with everything so far while leaving the original untouched.
+  **Handoff** asks the agent for a fresh-start briefing when a conversation grows large, and
+  **Cold handoff** (when Pocket estimates the prompt cache has expired) opens a zero-model-call
+  fresh draft carrying the last exchange plus a local search command (`pocket-history`) for the
+  earlier transcript.
 - **Choose how it runs.** Model and reasoning effort per turn, and Codex's Plan first mode.
   New session names the agent, model and reasoning it will use.
 
@@ -470,26 +600,31 @@ an input connection that cannot be recovered is shown as interrupted.
 
 ## Agent commands
 
-Agents (and you, from a terminal on the server) keep projects, files and tasks, and use the
-Vault, with five commands that talk to the running server over loopback. The daemon writes its
-address to `<data dir>/cli-url` and a token to `<data dir>/cli-token` (both mode `0600`) at
-every start, and the commands read those first, so an inherited `PORT` cannot point them at
-another program (1.43.1). Each works only while its feature is on. Run them as
-`node scripts/<name>.mjs` from the Pocket directory (`npx <name>` also works for all but `pocket-start` and
-`pocket-notify`). The full usage is in the header of each script in `scripts/` and in each feature's
-[manual](docs/manual/README.md) page; the shipped skills explain when to use them.
+Agents (and you, from a terminal on the server) interact with Pocket's features through loopback
+commands that talk to the running daemon. The daemon writes its address to `<data dir>/cli-url` and
+a token to `<data dir>/cli-token` (both mode `0600`) at every start, and the commands read those
+first, so an inherited `PORT` cannot point them at another program. Feature commands work only while
+their feature is on. Run them as `node scripts/<name>.mjs` from the Pocket directory (`npx <name>`
+also works for packaged commands). The full usage is in the header of each script in `scripts/` and
+in each feature's [manual](docs/manual/README.md) page; the shipped skills explain when to use them.
 
 | Command | Common use |
 |---|---|
-| `pocket-board` | `track --requested --name "…" --summary "…" --next "…"`, `update` (with `--mode conductor\|off`, `--done-when "…"`, `--works-in "a,b"` for Conductor mode, 1.106), `task add\|done` (`--check "…"` gives a step its pass/fail check), `remind --at "YYYY-MM-DDTHH:MM"`, `dismiss`, `note`, `status [--all]`, `scheduled`, `context`, `import`, `link-session <id>`, `unlink-session <id>`, `task edit\|reopen` |
+| `pocket-agent` | `create --name … --duty "…" --instructions-file <path\|-> [--avatar] [--engine] [--model] [--effort] [--access]`, `update <id>`, `list`, `show <id>`, `prepare --file <json>` (prepare up to 3 assignments for one-tap chat activation). Owner-started replies only. |
+| `pocket-chrome` | `status`, `read`, `click`, `type`, `screenshot`, plus (with all of Chrome or an agent browser) `tabs`, `switch`, `open`, `go`, `back`, `close`. Works only in what the owner gave this conversation control of, in owner-started replies. |
+| `pocket-board` | `track --requested --name "…" --summary "…" --next "…"`, `update` (with `--mode conductor\|off`, `--done-when "…"`, `--works-in "a,b"` for Conductor mode), `task add\|done` (`--check "…"` gives a step its pass/fail check), `remind --at "YYYY-MM-DDTHH:MM"`, `dismiss`, `note`, `status [--all]`, `scheduled`, `context`, `import`, `link-session <id>`, `unlink-session <id>`, `task edit\|reopen` |
 | `pocket-docs` | `add <path> [--title] [--project] [--session] [--visibility]`, `list [--q]`, `show <id>`, `share <id> [--expires 7d\|30d\|none]`, `set <id> --visibility private\|link\|public`, `wait <request id>`, `trash <id>`, `restore <id>`. Sharing or publishing waits for your Allow; exits 6 while it waits and 7 when it is denied |
 | `pocket-coord` | `hold <name> --reason "…" [--ttl] [--new]`, `wait <name> [--block --timeout]`, `release <name> [--note]`, `list [--json]` |
 | `pocket-tasks` | `add "…" [--due] [--session <id>] [--summary "…"] [--dir]`, `list [--all]`, `show <id>`, `done <id>`, `reopen <id>`, `edit <id> [--clear-due]`, `remove <id>` |
-| `pocket-notify` | `--title "…" --body "…" [--url /#/start/<id> or another Pocket path] [--tag <key>] [--email]` (1.65.0): a push to every device that wants alerts, and an email to the notification address with `--email`; pair it with `pocket-start` so the alert opens a briefed New session |
-| `pocket-inbox` | `add --title "…" (--text "…" \| --file -) [--kind alert\|digest\|lookahead] [--priority] [--story] [--url] [--gmail] [--doc] [--dedupe] [--email]` (1.69): an Inbox entry plus the push; `list [--state new\|all\|dismissed]`, `act <id> open\|dismiss\|resolve\|not_useful\|restore`, `feedback`, `ack <ids>`, `seen [--profile -]` for a watcher applying what the owner decided; `watch`, `watch set (--every\|--pause\|--resume\|--file -)`, `watch reset` (1.70) for its schedule and models |
-| `pocket-vault` | `run --env VAR=name[.field] [--cwd] [--timeout] -- <command…>`, `wait <request id>`, `put <name> --kind api_key\|token\|login\|credentials\|note (--from-env VAR\|--from-file path\|--stdin)`, `list`, `show <name>`, `history`. Never prints a value; exits 4 while a request waits for you and 5 when it is refused |
+| `pocket-checkback` | `add --at "+15m"\|"YYYY-MM-DD HH:MM" --note "…"`, `list [--all]`, `cancel <id>`: schedule a later check-back turn in the current conversation, only on the owner's request |
+| `pocket-start` | `add --text "…"\|--file <path\|-> [--handoff] [--dir <path>] [--provider claude\|codex\|acp\|antigravity] [--title "…"] [--ttl-days N]`, `show <id>`: create a briefed start link (`/#/start/<id>`) that waits for the owner to press Start |
+| `pocket-notify` | `--title "…" --body "…" [--url /#/start/<id> or another Pocket path] [--tag <key>] [--email]`: a push to every device that wants alerts, and an email to the notification address with `--email`; pair it with `pocket-start` so the alert opens a briefed New session |
+| `pocket-inbox` | `add --title "…" (--text "…" \| --file -) [--kind alert\|digest\|lookahead] [--priority] [--story] [--url] [--gmail] [--doc] [--dedupe] [--email]`: an Inbox entry plus the push; `list [--state new\|all\|dismissed]`, `show <id>`, `act <id> open\|dismiss\|resolve\|not_useful\|restore`, `merge`, `split`, `watch`, `watch set`, `watch reset`, `check` |
+| `pocket-vault` | `run --env VAR=name[.field] [--cwd] [--timeout] -- <command…>`, `wait <request id>`, `put <name> --kind api_key\|token\|login\|credentials\|note (--from-env VAR\|--from-file path\|--stdin)`, `request <name> --kind login --for "…"`, `list`, `show <name>`, `history`. Never prints a value; exits 4 while a request waits for you and 5 when it is refused |
 | `pocket-jobkey` | `propose --name <name> --instruction-file <path\|-> [--workspace] [--engine claude\|codex\|openrouter] [--model] [--effort] [--access ask\|full] [--per-hour n\|off] [--per-day n\|off] [--at-once n] [--may-add-instructions] [--no-push] [--wait <s>] [--json]`, `wait <request id>`, `status <request id>`: an agent asks for a job key and the owner allows it in Settings → Features → Job keys. Only from a reply the owner started. Exits 6 while it waits and 7 when it is denied or expires; on Allow it prints the key file's path, never the key |
 | `pocket-run` | `--key-file <file> [--data-file <path> \| --data -] [--id <run id>] [--instructions-file <path>] [--conversation <id>] [--wait <s>] [--json]`, `--run <run id>`: a script on the server starts a reply with a job key. It takes a job key, not the command token. Exits 0 done, 3 needs you, 4 still working, 5 refused, 1 anything else |
+| `pocket-status` | `[summary]`, `active`, `waiting`, `list [--query "…"]`, `show <id> [--messages N]` (all support `--json`): read-only live status of running and waiting conversations, pending approvals/questions and recent readable messages over loopback, without exposing tool arguments or secrets |
+| `pocket-history` | `<claude\|codex> <transcript file> <words…>`: read-only local transcript search included in a Cold handoff so a fresh conversation can inspect earlier messages without model calls |
 
 For browser logins, `scripts/pocket-mcp-proxy.mjs` (**Typed by Pocket**, 1.43) sits between an
 agent and a browser tool such as Playwright MCP and fills `{{vault:name.field}}` placeholders
@@ -581,7 +716,11 @@ Variables that have a matching control in Settings (Assistant mode, automatic mo
 | `POCKET_SMTP_URL`, `POCKET_SMTP_FROM` | no | Email for due tasks and reminders (1.50): an SMTP address such as `smtps://user:app-password@smtp.gmail.com:465` (or `smtp://…:587` with STARTTLS) and the address to send from (defaults to the URL's user when it is an address). The address to send *to* is set in **Settings → Notifications**, with a test button. Nothing else is emailed. |
 | `POCKET_PUBLIC_URL` | no | Pocket's public address (`https://pocket.example.com`), used for links in reminder emails and Inbox Watch alerts, and to make the share addresses `pocket-docs` prints absolute. Without it, Pocket uses the address the owner last signed in from through the tunnel or proxy. |
 | `POCKET_DOCUMENTS_DIR` | no | Where Files (1.30; Documents before 1.34) keeps files. Default `<data dir>/documents`. Files placed there appear as private files; removed files wait in its `.trash` for 30 days. |
-| `POCKET_SKILLS` | no | `0` stops Pocket installing its `pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-vault`, `pocket-inbox` and `pocket-coord` agent skills into `~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) and `$CODEX_HOME/skills` (1.34, tasks 1.36, vault 1.39), and its `pocket-google` skill into both (1.64, always on; Claude Code gets the claude.ai-connector version, Codex the ChatGPT-apps version). Only folders carrying Pocket's `.pocket-managed` marker are touched. On by default while the matching feature is on. |
+| `POCKET_SPECIALISTS` | no | Set to `1` to enable [Pocket Agents](docs/manual/agents.md) (named specialists, assignments, schedules, email triggers, webhooks and chaining). |
+| `POCKET_SPECIALIST_INSTALL_SLOTS` | no | Install-wide concurrent background slot limit across all Pocket Agents. Default `4`. |
+| `POCKET_ACP_ENABLE`, `OPENROUTER_API_KEY` | no | Enable the OpenRouter engine (via OpenCode ACP) with your OpenRouter API key. |
+| `POCKET_AGY_ENABLE` | no | Set to `1` to enable the Antigravity engine (`agy` CLI on your Google AI plan). |
+| `POCKET_SKILLS` | no | `0` stops Pocket installing its `pocket-*` agent skills (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-vault`, `pocket-inbox`, `pocket-coord`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`, plus `pocket-google` which is always on) into `~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) and `$CODEX_HOME/skills`. Only folders carrying Pocket's `.pocket-managed` marker are touched. On by default while the matching feature is on. |
 | `POCKET_VAULT_KEY` | no | The Vault's encryption key (1.39). Since 1.44 you don't set it: switching the Vault on creates it, saves it to this install's `.env` (mode `0600`) and shows a recovery key to keep; **Rotate key** and **Restore key** in Settings write it there too. Set it by hand (`openssl rand -base64 32`) only when there is no `.env` to write (`POCKET_ENV_FILE` empty). Pocket reads it at start and removes it, and `POCKET_VAULT_KEY_PREVIOUS` (present only for the moment of a rotation), from its environment, so no agent or other process it starts sees them. Keep the recovery key apart from your data backups: without it `vault.enc` cannot be opened. |
 | `POCKET_CHROME`, `POCKET_PDFTOPPM`, `POCKET_CONVERT` | no | The tools that make the library's preview pictures (1.32): a Chrome or Chromium binary for HTML reports (and images when ImageMagick is absent), `pdftoppm` from poppler for PDFs, ImageMagick's `convert` for images. Found automatically in the usual places and on `PATH`; set one to a path to choose it, or to an empty value to turn it off. Pictures are cached in `<documents dir>/.thumbs`. A kind without a tool shows its name on the card instead. |
 | `POCKET_TZ` | no | The owner's time zone until their browser reports one, e.g. `America/New_York`. Default: the server's zone. Times Pocket shows (reminder emails, the usage-limit notice, the commands' listings) and `pocket-board`/`pocket-tasks` times given without an offset use the zone the owner's browser reports, then this, then the server's. |

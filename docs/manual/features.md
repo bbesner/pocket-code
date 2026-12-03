@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.134.0
-sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
+checked: 1.145.1
+sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
 -->
 # Feature reference
 
@@ -33,9 +33,9 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 
 **Developer mode and Assistant mode.** Two faces over the same conversations, files, tasks and vault. Developer mode (the default) shows every tool and setting. Assistant mode, set with **Layout** at the top of Settings, opens on a message box ("What would you like done?"), hides the model chips, the workbench, the Agents page and Conductor mode, uses [Automatic model choice](#automatic-model-choice) and **Try harder**, and calls the installed app **Pocket Assistant**. `POCKET_ASSISTANT_MODE` sets the starting mode (`on`, `1` or `true`), or keeps Assistant mode on and out of Settings (`locked`). A setting hidden in Assistant mode keeps its value and still applies. See [Developer mode or Assistant mode](getting-started.md#developer-mode-or-assistant-mode).
 
-**What agents are told.** When Pocket starts an agent it appends plain-language lines to the agent's instructions (suggested replies, the Complete card, and one line for each feature that is on, plus a pointer to this manual). It also installs agent skills (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-coord`, `pocket-inbox`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-vault` and `pocket-google`) while the matching feature is on, and the agents run `pocket-*` commands that call the daemon over loopback with a token in `cli-token`. Pocket's own secrets are removed from the agent's environment. See [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends), [The skills Pocket installs](for-agents.md#the-skills-pocket-installs) and [The commands](for-agents.md#the-commands).
+**What agents are told.** When Pocket starts an agent it appends plain-language lines to the agent's instructions (suggested replies, the Complete card, and one line for each feature that is on, plus a pointer to this manual). It also installs agent skills (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-coord`, `pocket-inbox`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`, `pocket-vault` and `pocket-google`) while the matching feature is on, and the agents run `pocket-*` commands that call the daemon over loopback with a token in `cli-token`. Pocket's own secrets are removed from the agent's environment. See [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends), [The skills Pocket installs](for-agents.md#the-skills-pocket-installs) and [The commands](for-agents.md#the-commands).
 
-**Optional features.** Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Coordination and Automatic model choice are all off on a new install and are switched on in **Settings → Features** for the whole install. Voice is installed on the server instead of switched on.
+**Optional features.** Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Coordination, Connected browsers and Automatic model choice are all off on a new install and are switched on in **Settings → Features** for the whole install. Pocket Agents is enabled with `POCKET_SPECIALISTS=1`. Voice is installed on the server instead of switched on.
 
 ## Features at a glance
 
@@ -58,7 +58,8 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Files](#files) | Library of reports and documents, with sharing | Off | Both | **Features → Files** | [files.md](files.md) |
 | [Tasks](#tasks) | To-dos with due times and a Start button | Off | Both | **Features → Tasks** | [tasks.md](tasks.md) |
 | [Coordination](#coordination) | Holds on shared things such as staging | Off | Developer | **Features → Coordination** | [coordination.md](coordination.md) |
-| [Connected browsers](browser-bridge.md) | A connected browser's toolbar button shows what is waiting; it attaches pages to a conversation and gives a conversation control of Chrome | Off | Developer | **Features → Connected browsers** | [browser-bridge.md](browser-bridge.md) |
+| [Pocket Agents](#pocket-agents) | Named specialists with standing instructions, per-agent dashboards, side-pane chat and scheduled, email, Inbox Watch, webhook or chained assignments | Off (`POCKET_SPECIALISTS=1`) | Developer (chat pills in Both) | **Agents** rail; **Settings → Agents** (open agents) | [agents.md](agents.md) |
+| [Connected browsers (Pocket for Chrome)](#connected-browsers-pocket-for-chrome) | Toolbar status badge, page/screenshot attach (`Alt+Shift+S`), live control of a tab, all of Chrome or an agent browser, and guided updates | Off | Developer | **Features → Connected browsers** | [browser-bridge.md](browser-bridge.md) |
 | [Pause all and unattended-work limits](#pause-all-and-unattended-work-limits) | Emergency stop, and caps on automatic work | Always available; limits preset | Both | **Unattended work** | [automation.md](automation.md#pause-all) |
 | [Check-backs](#check-backs) | A conversation looks again later and reports | Off | Both | **Features → Check-backs** | [automation.md](automation.md#check-backs) |
 | [Job keys](#job-keys) | A script on the server starts a conversation | Off | Both | **Features → Job keys** | [automation.md](automation.md#job-keys) |
@@ -172,6 +173,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 - **Side chat** (`/btw`, Ctrl/⌘ ;, the chip or **Conversation options → Side chat**) asks a quick question about the conversation from a copy of it; nothing is added to the conversation unless you send it a note. It can read and search but not edit or run commands, and one side chat exists per conversation. It can draft a **Note for the conversation**, or you can write one (**Write a note**); the note goes only when you press **Send now**, **After this reply** or **Send and start a reply** on its card ([Send a note from the side chat](conversation.md#send-a-note-from-the-side-chat)). A Claude side chat has a spend cap of $5 (`POCKET_SIDE_CHAT_BUDGET_USD`); it closes after 30 quiet minutes (`POCKET_SIDE_CHAT_IDLE_MS`); at most four are open at once (`POCKET_SIDE_CHAT_MAX`). `POCKET_SIDE_CHAT=0` turns it off.
 - **Branch** starts a new saved conversation that carries on from this one with everything said so far; the original stays as it is.
 - **Handoff** asks the agent to write a briefing and starts a new conversation that knows only that briefing. Past 200K tokens (150K in a Conductor conversation) Pocket suggests it under the latest reply; Pocket never hands off by itself. A handoff never has more permission than the conversation that wrote it.
+- **Cold handoff** (1.146.0) appears when Pocket estimates an idle Claude or Codex conversation's prompt cache has expired: it opens an unsent fresh draft with the last request and reply plus a local `pocket-history` search command for earlier messages, making no model calls.
 
 **Where to control it.** The chip row above the box, **Conversation options**, or the slash commands. **Settings → Agents → Long conversations and helpers → Offer a handoff** sets the size; **Compact conversations** sets when old context is summarized.
 
@@ -296,6 +298,34 @@ The list can be searched and sorted (due first, newest or oldest added, A–Z, w
 **Limits and gotchas.** Up to 20 waiters per name; Recent keeps 30 holds for 7 days. A terminal session can hold but cannot be woken.
 
 **More.** [See what is held](coordination.md#see-what-is-held), [Release a hold](coordination.md#release-a-hold), [Expiry](coordination.md#expiry).
+
+### Pocket Agents
+
+**What it is.** Named specialists (such as SEO, accounts receivable, operations, email triage or a read-only fleet supervisor), each with its own avatar, role, standing instructions, workspace, engine, model, reasoning level, permissions and independent background assignments.
+
+**How it works.** Profiles and assignments live in `specialists.json`, with each agent's workspace under `<data dir>/agents/<id>/`. Selecting an agent opens its **dashboard** (Upcoming work, active runs, Recent activity, Run settings, Open chat) in a side pane or a separate browser tab, while **Ask an agent** opens a direct chat; assignments run in their own native conversations. Assignments can run now, once, on any repeating schedule (set times on weekdays, every N minutes/hours/days/weeks with working-hours windows, monthly by date or ordinal weekday, custom cron), when a matching email arrives via Inbox Watch, when an Inbox Watch entry matches, when another assignment finishes or fails (up to 5 chained steps), or when a local script `POST`s JSON to a private loopback webhook (up to 50 queued events). Running agents display live active-run count badges in the rail and roster, and agent-managed conversations carry a dashed tab frame and an **Agent · Name** pill. Claude Code and Codex conversations can create/update agents and prepare up to three assignments for one-tap chat activation (`pocket-agent create|update|prepare`), storing webhooks straight in Vault.
+
+**Where to control it.** Enabled by `POCKET_SPECIALISTS=1` (install slot limit `POCKET_SPECIALIST_INSTALL_SLOTS`, default 4; 2 slots per agent). Per-agent profile and permissions under **Agents → ⋯ → Agent settings**; default opening behavior under **Settings → Agents → Open agents**. Governed by **Pause all** and **Settings → Unattended work**.
+
+**Agents' interface.** `pocket-agent` (`create`, `update`, `list`, `show`, `prepare`); skill `pocket-agents`. Only an owner-started reply in a conversation no job or assignment has run in can create or change an agent.
+
+**Limits and gotchas.** Up to 3 agents created per reply; active names must be unique; Antigravity supports owner chat only (not background assignments).
+
+**More.** [Pocket Agents](agents.md), [What people use Pocket Agents for](agents.md#what-people-use-pocket-agents-for), [Assign work](agents.md#assign-work).
+
+### Connected browsers (Pocket for Chrome)
+
+**What it is.** Connects desktop Chrome via the [`chrome-extension/`](../../chrome-extension/README.md) extension so its toolbar badge shows what is waiting in Pocket, you can attach pages or screenshots (`Alt+Shift+S`) to any conversation unsent, and you can give a Claude Code or Codex conversation live control of one tab, all of Chrome, or a private agent browser.
+
+**How it works.** Each connected browser holds a one-time `pbt_` device token (stored hashed in `bridge.json`, up to 10 browsers). The token can read status and your six newest conversation titles, make start cards and tasks, attach page text and screenshots unsent into a conversation's message box (including on a **New conversation**, where control waits until you send your first message), and run commands only inside what you gave control of — never starting a reply or changing settings. Three control scopes: **This tab** (one site; stops if the tab leaves that site), **All of Chrome** (every ordinary window with your logins; `tabs`, `switch`, `open`, `go`, `back`, `close`) and **An agent browser** (a clean Incognito window with none of your logins, closed when control ends). **Blocked sites** are never read, attached, listed or controlled (Pocket's own site is always blocked); **View-only sites** are read-only; inputs are never read and passwords are never typed into; **Alt+Shift+K** takes back control of everything; every action is logged in **Activity**. When a newer Pocket Code release includes a newer extension, **Settings → Help & updates → Updates** offers in-place folder updates or a ZIP download.
+
+**Where to control it.** **Settings → Features → Connected browsers** (Developer mode only: Under Pocket's control now, Control that waits for a first message timeout, Connect a browser, Connected browsers). Per-browser lists and permissions in the extension's **Options**.
+
+**Agents' interface.** `pocket-chrome` (`status`, `read`, `click`, `type`, `screenshot`, plus `tabs`, `switch`, `open`, `go`, `back`, `close` for all of Chrome or an agent browser); skill `pocket-chrome`. Only owner-started Claude Code and Codex replies can control Chrome.
+
+**Limits and gotchas.** OpenRouter and Antigravity conversations can receive attached pages but cannot control Chrome. Control ends on **Take back control**, completing/closing the conversation, **Pause all** (all of Chrome / agent browser), or a Chrome/Pocket restart.
+
+**More.** [Connected browsers (Pocket for Chrome)](browser-bridge.md), [Give a conversation control of all of Chrome](browser-bridge.md#give-a-conversation-control-of-all-of-chrome), [Update the Chrome extension](browser-bridge.md#update-the-chrome-extension).
 
 ## Unattended work
 
@@ -524,7 +554,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Notifications** | Completion chime, Push to this device, the six push kinds, Allow button on this device, Count on the app icon (this device); Notice a day before, Email due tasks and reminders to (all devices) |
 | **Voice (beta)** | Mute voice on this device, Speak replies, Spoken reply length, Review before sending, Announce conversations, Hands-free: wait for my reply, Voice, Names and terms to recognize, Play a sample |
 | **Accounts & sign-in** | Claude and Codex accounts, Connectors, Sign in with Cloudflare Access (Developer mode), Sign out |
-| **Agents** (Developer mode) | Models offered in the picker, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
+| **Agents** (Developer mode) | Open agents (when Pocket Agents is enabled), Models offered in the picker, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
 | **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Connected browsers (Developer mode) and Automatic model choice, each with a **›** |
 | **Features → Projects** | Open projects (this device) |
 | **Features → Files** | Keep files from replies, Files button, Open files and links |
@@ -534,6 +564,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Features → Check-backs** | Permissions for a check-back, per-agent switches, Push the result even when muted, Advanced limits |
 | **Features → Job keys** | Waiting for you, the key list, New job key, defaults and Advanced limits |
 | **Features → Answers from notifications** | What approval notifications show, Allow works for, Allow on a check-back's actions, Allow on a job's actions; Advanced: Allow per engine, Longest action with an Allow button, Notifications with buttons per conversation, Update other devices after an answer |
+| **Features → Connected browsers** | Under Pocket's control now, Control that waits for a first message (15 min / 1 h / 4 h / No limit), Connect a browser, Connected browsers (Developer mode) |
 | **Features → Automatic model choice** | Decision model, Key, the four levels, Use the server's settings (Developer mode) |
 | **Unattended work** | Pause all, Your own messages while paused, Also pause Inbox Watch, Also stop background commands, On Resume options, Ask before pausing, the Limits and their Advanced settings |
 | **Usage** | Plan usage, Unattended replies, Limits reached today, Answered away from the app, Inbox Watch cost (Developer mode) |
@@ -593,6 +624,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `POCKET_INTAKE_ORG`, `POCKET_INTAKE_ACCENT`, `POCKET_INTAKE_LOGO` | Branding of the Vault intake page | [Ask someone outside for a secret](vault.md#ask-someone-outside-for-a-secret) |
 | `POCKET_VOICE`, `POCKET_VOICE_HOME`, `POCKET_VOICE_IDLE_MS`, `POCKET_VOICE_COMMAND` | Voice engine on or off, install folder, idle unload (15 minutes), custom command | [Server settings](voice.md#server-settings) |
 | `POCKET_MEMSTEM_URL`, `POCKET_MEMSTEM` | MemStem address for searching inside conversations; `0` turns it off | [How search works](sessions.md#how-search-works) |
+| `POCKET_SPECIALISTS`, `POCKET_SPECIALIST_INSTALL_SLOTS` | Enable Pocket Agents (`1`) and set the install-wide background slot limit (default 4) | [Pocket Agents](agents.md#installation-and-pilot-migration) |
 | `POCKET_SELF_UPDATE` | `1` lets the owner install Pocket releases from Settings | [Updating from Pocket](../operations.md#updating-from-pocket) |
 | `POCKET_UPDATE_CHECK`, `POCKET_CLI_UPDATES`, `POCKET_RELEASES_REPO` | Turn off the release check or the CLI upgrades; point the check at a fork | [Help & updates](settings.md#help--updates) |
 
@@ -600,17 +632,25 @@ Pocket sets two variables for the agents it starts: `POCKET_SESSION_ID` (the con
 
 ## Glossary
 
-**Agent.** The tool that does the work in a conversation: Claude Code, Codex, OpenRouter (through OpenCode) or Antigravity. Also used for the AI itself.
+**Agent.** The tool that does the work in a conversation: Claude Code, Codex, OpenRouter (through OpenCode) or Antigravity. Also used for a named specialist under [Pocket Agents](agents.md).
+
+**Agent browser.** A private (Incognito) Chrome window opened by Pocket for Chrome for one conversation: none of your logins, its own empty cookies, on your computer and network, closed and forgotten when control ends. See [Connected browsers](#connected-browsers-pocket-for-chrome).
+
+**Assignment.** Work assigned to a Pocket Agent to run now, once, on a repeating schedule, when a matching email or Inbox Watch entry arrives, when another assignment finishes, or when a local program calls its private webhook. See [Pocket Agents](agents.md#assign-work).
 
 **Assistant mode.** The plain-words layout, switched in **Settings → Layout** (or fixed with `POCKET_ASSISTANT_MODE=locked`). It opens on a message box and hides the developer controls. See [Developer mode or Assistant mode](getting-started.md#developer-mode-or-assistant-mode).
 
 **Attention.** The filter and list group that collects questions, approvals, failed replies and finished replies you have not opened.
+
+**Blocked sites.** Sites or pages configured in Pocket for Chrome's Options that Pocket never reads, attaches, lists or controls in any mode. Pocket's own site is always blocked.
 
 **Branch.** A new saved conversation that carries on from another with everything said so far.
 
 **Check-back.** One more reply, later, in the conversation that set it, started by Pocket at the time you asked for. See [Check-backs](#check-backs).
 
 **Conductor mode.** A project switch under which the top model leads the project's conversations and hands work to cheaper models. **Solo** is the other start: one cheaper model does the work itself. See [Projects and Conductor mode](#projects-and-conductor-mode).
+
+**Connected browser.** A desktop Chrome browser holding a device token for this Pocket via the Pocket for Chrome extension. See [Connected browsers](#connected-browsers-pocket-for-chrome).
 
 **Conversation.** One agent session run by Pocket. The app says conversation and reply where the CLIs say session and turn.
 
@@ -650,4 +690,4 @@ Pocket sets two variables for the agents it starts: `POCKET_SESSION_ID` (the con
 
 **Vault.** The encrypted store of credentials that agents use by name.
 
-With [Pocket Agents](agents.md) enabled, each specialist has its own workspace, chat, assignments and history. Agents run work independently of an open chat: on any repeating schedule, when a matching email arrives, when another assignment finishes, or when a script on this server calls the assignment's webhook.
+**View-only sites.** Sites or pages configured in Pocket for Chrome's Options that a conversation may read but never click or type in.

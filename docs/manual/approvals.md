@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.2
+checked: 1.144.0
 sources: approvals.mjs, approval-push.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs
 -->
 # Questions and approvals
@@ -427,6 +427,6 @@ Variables go in the Pocket Code directory's `.env`; restart Pocket after changin
 Deeper reference, including restart handling and rollback: [Action approvals](../action-approvals.md) and
 [Operations](../operations.md#restarted-questions-and-approvals).
 
-A [specialist assignment](automation.md#named-seo-agent-pilot) that needs input links to its own conversation. Open the run to answer the request and leave the specialist’s other discussions available.
+A [specialist assignment](agents.md#assign-work) that needs input links to its own conversation. Open the run to answer the request and leave the specialist’s other discussions available.
 
-[Agent assignments and chats](agents.md) resolve the owner’s permission choice through the ordinary session policy. Each Vault item keeps its own approval requirements.
+[Pocket Agent assignments and chats](agents.md) resolve the owner’s permission choice through the ordinary session policy (an assignment's explicit permission overrides the agent profile's). Each Vault item keeps its own approval requirements, and under Review actions each `pocket-chrome` command asks for your approval like any other command ([Connected browsers](browser-bridge.md)).

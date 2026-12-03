@@ -54,8 +54,13 @@ starts in that folder, and a start that names another folder is moved there.
 
 Beside the box:
 
-- The paperclip (**Attach files**) offers **Choose files**, **Paste screenshot** and, when the Vault is
+- The paperclip (**Attach files**) offers **Choose files**, **Paste screenshot**, **A page from Chrome**
+  (while a [connected browser](browser-bridge.md#chrome-on-a-new-conversation) is online) and, when the Vault is
   on, **Store in the Vault**. A reply carries up to 10 attachments.
+- The globe (**Chrome: attach a page or give control**, shown while a connected browser is online) lets you
+  attach a tab or give the new conversation control of one tab, all of Chrome or an agent browser before your
+  first message — control waits until you send (**Starts when you send**, ending automatically after the timeout
+  in **Settings → Features → Connected browsers** if nothing is sent).
 - The spark (**Choose a skill**) lists the skills installed for the chosen agent and workspace. Picking
   one inserts an editable line (`Use the /name skill.` for Claude Code, a `$name` line for Codex); it
   does not start anything.
@@ -190,8 +195,10 @@ dismiss the decision. While the agent writes a reply it started by itself (a job
 (a first message starting `[cron:<id> Job name]`) are titled by the job name and sit in a collapsed
 **Automated** group at the end of All, unless they are pinned, running or need you.
 
-Each row shows the title, the workspace (left out for the default or home folder), the agent, *Branch*
-for a branch, and the state, such as **Response ready**, **Complete**, **Didn't finish**, **Needs your answer**,
+Each row shows the title, the workspace (left out for the default or home folder, and for Pocket Agent
+conversations), the agent, *Branch* for a branch, a project flag and name when linked to a
+[project](projects.md) (also shown below the open conversation title), an **Agent · Name** pill and subtle tint
+when managed by a [Pocket Agent](agents.md), and the state, such as **Response ready**, **Complete**, **Didn't finish**, **Needs your answer**,
 **Needs approval**, **Queue paused** or **Waiting for usage reset**. When the newest reply was started by the queue, a
 usage-limit retry, a coordination wake, a check-back or a job key rather than by you, a dim line under the agent says so (**Queued message**,
 **Continued after a usage limit**, **Woken by a hold**, **Started by a check-back** or **Started by job** and the key's name, for example **Started by job disk-check**); see [Automation](automation.md#who-started-a-reply).
