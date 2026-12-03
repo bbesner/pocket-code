@@ -24,6 +24,7 @@ import { openChecked } from './thumbnails.mjs';
 
 export const KINDS = { '.html': 'html', '.htm': 'html', '.pdf': 'pdf', '.md': 'md', '.txt': 'txt', '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image', '.csv': 'table', '.tsv': 'table', '.json': 'json', '.docx': 'office', '.xlsx': 'office', '.pptx': 'office', '.mp4': 'video' };
 export const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.pdf': 'application/pdf', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.csv': 'text/csv; charset=utf-8', '.tsv': 'text/tab-separated-values; charset=utf-8', '.json': 'application/json; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.mp4': 'video/mp4' };
+const THUMB_RE = /^([0-9a-f]{12})-\d+-\d+\.(?:jpg|png)$/; // thumbnails.mjs's file names
 export const LIMITS = { documents: 5000, title: 200, inlineHtml: 10 * 1024 * 1024, trashDays: 30, name: 120 };
 export const VISIBILITIES = ['private', 'link', 'public'];
 // Only these render inside Pocket; office files and video open in the device's viewer or download.
@@ -383,22 +384,30 @@ export class DocumentStore {
     return gone;
   }
   // Unlink each file (already gone is fine) and drop its record; a file that cannot be unlinked keeps its record and is
-  // reported. Then the thumbnails nobody owns any more go too.
+  // reported. Its thumbnails go with it.
+  // 1.145.1: only its own. Until then every deletion and every purge (six-hourly, and a minute after start) also removed
+  // each thumbnail whose record this store did not have. A second Pocket pointed at the same documents folder with its own
+  // data folder (a bug review's test server, 2026-12-02) has none of the owner's records (ids are random; a listing adopts
+  // the owner's files under new ones), so its purge emptied the owner's .thumbs. No count of matching ids tells the two
+  // apart (a second store that made pictures for the files it adopted matches as many as the owner does), so the sweep is
+  // gone. What it used to catch, a picture left behind by a crash between a deletion and its save, is a few KB that is
+  // never shown, because a thumbnail is found by its record's id.
   forget(rows) {
-    const failed = [];
+    const failed = [], gone = new Set();
     for (const r of rows) {
       try { fs.unlinkSync(this.filePath(r)); } catch (e) { if (e.code !== 'ENOENT') { failed.push({ id: r.id, error: `Could not delete ${r.file}: ${e.code || e.message}` }); continue; } }
-      this.documents = this.documents.filter(x => x !== r);
+      this.documents = this.documents.filter(x => x !== r); gone.add(r.id);
     }
-    this.pruneThumbs();
+    if (gone.size) this.dropThumbs(gone);
     return failed;
   }
-  // Thumbnails (thumbnails.mjs) are <documents dir>/.thumbs/<id>-<size>-<mtime>.<ext>; a picture whose record is gone is removed.
-  pruneThumbs() {
-    const dir = path.join(this.dir, '.thumbs'), ids = new Set(this.documents.map(r => r.id));
+  // Thumbnails (thumbnails.mjs) are <documents dir>/.thumbs/<id>-<size>-<mtime>.jpg|png. Removes those of the given ids;
+  // any other name in the folder is left alone. Returns how many went.
+  dropThumbs(ids) {
+    const dir = path.join(this.dir, '.thumbs');
     let names = []; try { names = fs.readdirSync(dir); } catch { return 0; }
     let n = 0;
-    for (const name of names) { const m = /^([0-9a-f]{12})-/.exec(name); if (m && !ids.has(m[1])) { try { fs.unlinkSync(path.join(dir, name)); n++; } catch { } } }
+    for (const name of names) { const m = THUMB_RE.exec(name); if (m && ids.has(m[1])) { try { fs.unlinkSync(path.join(dir, name)); n++; } catch { } } }
     return n;
   }
   // Unauthenticated lookups: public by exact file name; link (or public) by token, expiry enforced.

@@ -324,3 +324,19 @@ Mutation pass (GPT-6 Sol, 10 single-line bugs planted one at a time): 10 caught.
 | A connected browser's token on `/api/chrome/agent` answers 401, not 403 `agent_only` | Test bug | The device token is a sign-in on `/api/bridge/*` only, so it is refused before the actor check. The owner's cookie gets the 403. |
 | The page-attach audit row carries the browser's name | Deliberate | SECURITY.md, the audit file: "A line names the browser (id and name) where one is known." It is the owner's label for the browser, not page text. |
 | A Pocket Code that sends no `held` list leaves a record that missed `bound` as it is | Deliberate | Only unreleased builds made keys without sending the list; the worker concludes nothing from a list it was not given. |
+
+## Files thumbnails (2026-12-03, 1.145.1 before release)
+
+Diff-mode review of `DocumentStore.forget` / `dropThumbs` (PR #362). Spec Codex GPT-6 Sol (twice: the first spec, on a
+version that compared thumbnail counts, found that a second store which made pictures for the files it adopted matches as
+many ids as the owner, so that version was replaced by removing the sweep); tests Claude Sonnet (90, 78 pass, 12 on the
+two items below); mutation 8 of 8 caught.
+
+- **A thumbnail that cannot be removed does not fail the deletion** (spec DIV-1). DELIBERATE, since 1.45: a thumbnail is a
+  cache found by its record's id, so once the record is gone the picture is never shown; failing Delete forever, Empty
+  trash or the purge over an unremovable cache file would keep the real file the owner asked to delete.
+- **A retry after a failed save** (spec DIV-2). REAL, pre-existing since 1.45, Low, not fixed in 1.145.1: `forget` unlinks
+  the file and drops the record from memory before the caller saves; if that save throws, memory is ahead of disk, a retry
+  on the same process answers 404, and a restart reloads the record (flagged missing by the next listing). Needs a disk
+  write failure on the records file. Open for a later release: put the dropped records back in memory when the save fails.
+
