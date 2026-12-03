@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.144.0
+checked: 1.145.0
 sources: context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
 -->
 # Settings
@@ -206,7 +206,7 @@ is still there with what you typed, and you save again.
 
 ## Agents
 
-When Pocket Agents is enabled, **Open agent chats** chooses where agents open on this device. The default opens a side pane when there is room and a separate browser tab otherwise. Choose **In a new browser tab** to use a tab every time.
+When Pocket Agents is enabled, **Open agents** chooses where agents open on this device. The default opens a side pane when there is room and a separate browser tab otherwise. Choose **In a new browser tab** to use a tab every time.
 
 ### Agents (Developer mode)
 

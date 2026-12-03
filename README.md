@@ -26,7 +26,7 @@ This checkout documents **1.146.0 / build 264**. See the [changelog](CHANGELOG.m
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
-On an installation with Agents enabled, create a specialist, ask it a question alongside your conversation, or assign a scheduled check. See [Pocket Agents](docs/manual/agents.md).
+On an installation with Agents enabled, select a specialist for its dashboard, open its chat, or assign work from a conversation. See [Pocket Agents](docs/manual/agents.md).
 
 Screenshots use synthetic demo sessions, not private conversations.
 

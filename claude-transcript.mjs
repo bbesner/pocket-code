@@ -83,4 +83,3 @@ function normalizeLineInner(o, { sidechain = false } = {}) {
   }
   return null;
 }
-

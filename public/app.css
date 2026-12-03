@@ -2777,6 +2777,21 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .specialist-actions .chip, .specialist-head .chip { min-height: 44px; }
 .specialist-nav { margin-block: 16px 24px; }
 .specialist-nav [aria-current] { background: var(--raised); color: var(--text); border-color: var(--clay); }
+[data-agent-rows="dashboard"] { container-type: inline-size; }
+@container (min-width: 44rem) {
+  .agent-dash-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; }
+}
+.agent-duty { margin-top: 12px; overflow-wrap: anywhere; }
+.agent-dash-section { margin-top: 24px; }
+.agent-dash-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.agent-dash-heading h3 { font-size: 1.08rem; }
+.agent-dash-heading a { display: inline-flex; align-items: center; min-height: 44px; color: var(--clay); font-size: .875rem; }
+.agent-upcoming { padding-block: 10px; overflow-wrap: anywhere; }
+.agent-upcoming strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.agent-upcoming p, .agent-dash-facts dd { margin-top: 3px; }
+.agent-dash-facts { margin: 0; padding-block: 12px; border-block: 1px solid var(--line); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 12px; }
+.agent-dash-facts dt { color: var(--dim); font-size: .875rem; }
+.agent-dash-facts dd { margin-inline: 0; overflow-wrap: anywhere; }
 .specialist-sheet { --sheet-w: 620px; }
 .specialist-sheet .specialist-form { margin-inline: 14px; }
 .specialist-form { display: grid; gap: 12px; max-width: 42rem; }
