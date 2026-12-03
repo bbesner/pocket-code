@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const ASK='Hand this off: write a briefing for a new conversation to pick up from here, and give me the handoff card.';
 const WHAT='Have the agent write a briefing and offer a fresh conversation that picks up from it. This one stays as it is.';
-export async function runHandoffRegressions({browser,base,rows,out,settings,received,side,conversations}) {
+export async function runHandoffRegressions({browser,base,rows,out,settings,received,side,conversations,modes}) {
  const context=await browser.createBrowserContext(),page=await context.newPage();page.setDefaultTimeout(8000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
@@ -18,6 +18,34 @@ export async function runHandoffRegressions({browser,base,rows,out,settings,rece
  const offer=()=>page.$eval('#msgs',m=>{const o=m.querySelector('.handoff-offer');return o?{text:o.querySelector('.handoff-offer-text').textContent,afterReply:o.previousElementSibling?.matches('.m-asst, .try-harder')}:null;});
  const prev=settings.handoffAt;
  try{
+  const savedCache=modes.cache, beforeCold=received.length;
+  try {
+   modes.cache={at:Date.now()-7200000,ttlMs:300000,cached:435000};
+   await open(1440,shown);
+   await page.waitForFunction(()=>document.querySelector('#handoff-open')?.textContent.includes('Cold handoff'));
+   await page.hover('#handoff-open');
+   await page.waitForFunction(()=>!document.querySelector('#tip').hidden && document.querySelector('#tip').textContent.includes('search the old conversation'));
+   await scan('cold-tooltip','#handoff-open');
+   await page.mouse.move(10,10);
+   await page.keyboard.press('Tab');
+   await page.focus('#branch-open');
+   await page.keyboard.press('Tab');
+   await page.waitForFunction(()=>document.activeElement?.id==='handoff-open' && !document.querySelector('#tip').hidden);
+   await page.type('#box','Pick the second option.');
+   await page.click('#handoff-open');
+   await page.waitForFunction(()=>document.querySelector('#first')?.value.includes('New request:'));
+   assert.match(await page.$eval('#first',e=>e.value),/Previous exchange[\s\S]+Pick the second option/);
+   assert.equal(received.length,beforeCold,'opening the draft does not send to the old session');
+   await open(390,shown);
+   await page.click('#chatmore');
+   await page.waitForSelector('#so-cold-handoff');
+   assert.match(await page.$eval('#so-cold-handoff .sub',e=>e.textContent),/Save tokens/);
+   await scan('cold-phone','#so-cold-handoff');
+   await page.click('#so-cold-handoff');
+   await page.waitForSelector('#first');
+   assert.equal(received.length,beforeCold);
+   await page.evaluate(id=>localStorage.removeItem('pc-draft-'+id),shown);
+  } finally { modes.cache=savedCache; }
   console.log('Handoff: off by default in this fixture, so no offer');
   await open(1440,shown);
   assert.equal(await offer(),null,'handoffAt 0: no offer');

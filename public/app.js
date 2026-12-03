@@ -591,6 +591,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
       s.id===chatId?'<button class="opt" id="so-find">'+IC.search+'<span>Find in conversation</span></button><button class="opt" id="so-changes">'+IC.diff+'<span>Changed files</span></button>':'',
       !PANE && chatId && s.id !== chatId && isWide() ? '<button class="opt" id="so-beside">'+IC.columns+'<span>Open beside<span class="sub">Show it next to the current conversation</span></span></button>' : '',
       s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button><button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':'',
+      Handoff.isCold(s.id)?'<button class="opt" id="so-cold-handoff">'+IC.hand+'<span>Cold handoff<span class="sub">'+COLD_HANDOFF_WHAT+'</span></span></button>':'',
       s.id===chatId?'<button class="opt" id="so-handoff">'+IC.hand+'<span>Handoff<span class="sub">'+HANDOFF_WHAT+'</span></span></button>':'',
       `<button class="opt" id="so-agents">${IC.columns}<span>Subagents<span class="sub">What each one is doing, and work in the background</span></span></button>`,
       s.id===chatId?'<button class="opt" id="so-usage">'+IC.gauge+'<span>Plan usage<span class="sub">Usage for this conversation’s agent</span></span></button>':''])}
@@ -628,6 +629,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.querySelector('#so-agents').onclick=()=>openAgentsPanel(s.id);
   sh.querySelector('#so-side')?.addEventListener('click',()=>{close();SideChat.open(s.id);});
   sh.querySelector('#so-branch')?.addEventListener('click',()=>{close();Branch.open(s.id);});
+  sh.querySelector('#so-cold-handoff')?.addEventListener('click',()=>{close();Handoff.openCold(s.id);});
   sh.querySelector('#so-handoff')?.addEventListener('click',()=>{close();Handoff.send(s.id);});
   sh.querySelector('#so-permissions').onclick=()=>{close();chooseApprovalMode(s.id);};
   sh.querySelector('#so-usage')?.addEventListener('click',openContextPanel);
@@ -3866,7 +3868,12 @@ function ctxLine(ctx) { return `${fmtTokens(ctx.used)} of ${fmtTokens(ctx.window
 function paintCtxRing() {
   const el = $('#ctx-ring'); if (!el) return;
   paintRingContext(el);
+  const previous = el.dataset.cache;
   paintRingCache(el);
+  if (previous !== el.dataset.cache && typeof Handoff !== 'undefined') {
+    Handoff.paintButton();
+    Handoff.paintHint();
+  }
 }
 function paintRingContext(el) {
   const ctx = ctxCache.get(chatId);

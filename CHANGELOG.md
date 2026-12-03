@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.146.0] — Unreleased · build 264
+
+- Cold handoff saves tokens when a conversation’s cache is cold. Open a fresh draft with the last request and reply, then search the earlier conversation for details when needed.
+
 ## [1.144.0] — 2026-12-02 · build 262
 
 - Pocket for Chrome updates appear in Updates when a paired browser checks in. Choose its unpacked extension folder to update on that computer, or download the extension ZIP. Reload Pocket for Chrome to confirm its running version.

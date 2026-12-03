@@ -1,7 +1,8 @@
 {
- "version": "1.144.0",
- "assetV": 262,
+ "version": "1.146.0",
+ "assetV": 264,
  "notes": [
+  "Cold handoff saves tokens when a conversation’s cache is cold. Open a fresh draft with the last request and reply, then search the earlier conversation for details when needed.",
   "Pocket for Chrome updates appear in Updates when a paired browser checks in. Choose its unpacked extension folder to update on that computer, or download the extension ZIP. Reload Pocket for Chrome to confirm its running version.",
   "Chrome on a new conversation. The globe is now in the New conversation message box too, and the paperclip's list has A page from Chrome whenever a connected browser is online. A page you attach there waits in the message box like a file. Control you give there (a tab, all of Chrome or an agent browser) waits: the message box says Starts when you send, and your first message makes it that conversation's. Take back control works before you send, and control that waits an hour without a message ends by itself; Settings → Connected browsers makes that 15 minutes, 4 hours or no limit. Pocket for Chrome 0.5.1 says what is waiting in its popup and on its badge; 0.5.0 keeps working. Reload the extension in Chrome after updating.",
   "Inbox Watch reads replies again when it reads Gmail through Claude Code's connector. Since about November 21 the connector's search has named one message of each thread, often an older one, so a reply in a thread the watcher already knew was skipped or found many hours late. Each check now also reads the message ids of the threads with recent mail, and the first check after the update brings in the replies missed in the last three days. A watcher that reads through the Gmail API was not affected. Reported by a colleague.",

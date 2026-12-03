@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.139.0
+checked: 1.146.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -252,7 +252,7 @@ control deletes the conversation; the next message resumes it.
 - After each Claude reply a line shows its cost, duration and either *N% cached* or *cold start*.
   Codex replies show the duration and cache start without a cost.
 - On desktop tabs, a session with at least 100k cached tokens shows an hourglass when its cache is about
-  to expire and a snowflake once it has.
+  to expire and a snowflake once it has. An idle conversation with an expired estimate offers [Cold handoff](conversation.md#hand-off-to-a-fresh-conversation).
 
 Claude and Codex show their last reported readings. Antigravity checks the signed-in Google plan when you open the conversation’s usage panel.
 

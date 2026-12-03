@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.139.0
-sources: checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
+checked: 1.146.0
+sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
 
@@ -455,6 +455,12 @@ conversation.
 branch, not two.
 
 ### Hand off to a fresh conversation
+
+**Cold handoff** appears when Pocket estimates that an idle Claude or Codex conversation’s prompt cache has expired.
+Hover or focus the control on desktop for an explanation. On a phone, open **Conversation options → Cold handoff**.
+It opens an unsent draft with your last message, the last reply, and a local search command for earlier messages.
+Long messages are abbreviated. Add what you want to do next and send when ready. Preparing the draft and searching
+the transcript make no model calls. Ordinary **Handoff** remains in Conversation options for a full briefing.
 
 A handoff starts a new conversation that knows only a briefing the agent wrote, not the whole history. Use it when a
 conversation has grown long or the next step is a separate job. Use [Branch](#branch-into-a-new-conversation) when the new
