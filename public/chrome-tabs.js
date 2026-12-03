@@ -8,22 +8,30 @@
    computer with none of the owner's logins) when that browser's extension is 0.4.0 or later. Neither has a timer: it ends
    on Take it back, when the conversation is completed, on Pause all, or when Chrome restarts. Activity lists what the
    conversation did in Chrome and on which site (never the pages' text).
+   1.143.0: the same button is on the New conversation box, and the paperclip's list has A page from Chrome, which opens
+   this sheet. A conversation that has not started has no id, so Pocket's server knows the box by a key made here the
+   first time Chrome is asked for something (`session` below is that key; the ask also names the box's `engine`). A page
+   attached there joins the box's attachments like any other. Control given there is held: the strip says When you send,
+   and the first message makes it the conversation's (POST /api/new carries the key as `chromeDraft`). Held control ends
+   on Take back control, when the box is started over, or after the time set in Settings → Connected browsers (an hour
+   unless changed) without a message.
    Server contract (all owner routes, Pocket's own sign-in cookie):
      GET  /api/chrome/state?session=<id>  -> { on, paused, devices:[{id,name,reachable,wide,incognito}],
           attach: {id, mode:'tab'|'chrome'|'agent', device, deviceName, tabId, title, site, since, actions, last} | null,
           request: {id, kind:'use'|'copy'|'list'|'chrome'|'agent', device, deviceName, tabId, title, site,
                     state:'asking'|'fallback'|'done'|'declined'|'failed'|'cancelled', message?} | null }
+          (attach.held and request.held: true while the conversation has not started)
      POST /api/chrome/tabs    { device }                                   -> { ok, device:{id,name}, tabs:[{tabId, windowId,
           window, title, site, active, blocked:null|'own'|'never'|'page'}] }; 409 need_tabs_permission; 503 unreachable
      POST /api/chrome/ask     { session, device, kind, tabId?, site?, title? } -> { ok, request }
      POST /api/chrome/cancel  { session }                                  -> { ok }
      POST /api/chrome/release { session }                                  -> { ok }
      GET  /api/chrome/activity?session=<id> -> { ok, attach, log:[{at, did, site}], last: {…attach, log, endedAt, reason} | null }
-   The state is asked for every 5 seconds while a conversation is open and the bridge is on, every 60 seconds while it is
+   The state is asked for every 5 seconds while a conversation (or the New conversation box) is open and the bridge is on, every 60 seconds while it is
    off or the answer failed, every 1.5 seconds while Finish on <browser> is showing, and not at all while no conversation is
    open or the window is hidden. Tab titles and addresses live in this file's variables only: never in localStorage,
-   sessionStorage, the URL or the console. Loaded before app.js: everything here runs only when called, so app.js's helpers
-   (api, esc, toast, mountSheet, IC, refreshSessions, chatId, tb) are there by then. */
+   sessionStorage, the URL or the console (the New box's key is kept in localStorage; it names no page). Loaded before app.js: everything here runs only when called, so app.js's helpers
+   (api, esc, toast, mountSheet, IC, refreshSessions, chatId, tb, NEW_KEY) are there by then. */
 const ChromeTabs = (() => {
   const POLL_ON = 5000, POLL_OFF = 60000, POLL_WAIT = 1500;
   const WHY = { own: 'Pocket can’t use its own site', never: 'One of your blocked sites', page: 'Not a web page' };
@@ -33,7 +41,14 @@ const ChromeTabs = (() => {
     agent: { go: 'Start an agent browser', then: 'Start an agent browser', strip: 'Agent browser', done: 'The agent browser is open', back: 'Took back control. The agent browser closed.', stop: 'Take back control' },
   };
   const ENDED = { owner: 'you took back control', completed: 'the conversation was completed', paused: 'Pocket was paused', closed: 'it was closed', moved: 'the tab went to another site',
-    blocked: 'Chrome stopped allowing it', restart: 'Chrome or Pocket restarted', replaced: 'control of something else was given instead', removed: 'the browser was disconnected', bridge_off: 'Connected browsers was switched off', agent: 'the conversation gave back control' };
+    blocked: 'Chrome stopped allowing it', restart: 'Chrome or Pocket restarted', replaced: 'control of something else was given instead', removed: 'the browser was disconnected', bridge_off: 'Connected browsers was switched off', agent: 'the conversation gave back control',
+    unstarted: 'no message was sent in the time set in Settings', engine: 'that kind of conversation can’t control Chrome' };
+  // Control given in the New conversation box: what the strip and the toast say until the first message is sent.
+  const HELD = {
+    tab: { strip: 'Chrome tab', done: 'Control of the Chrome tab starts when you send' },
+    chrome: { strip: 'all of Chrome', done: 'Control of all of Chrome starts when you send' },
+    agent: { strip: 'agent browser', done: 'The agent browser is open. This conversation gets it when you send' },
+  };
   const OFF = { on: false, paused: false, devices: [], attach: null, request: null };
   let st = null, stSession = null, failed = false;   // the last answer, the conversation it belongs to, whether the last ask failed
   let timer = null, busy = null, lastDevice = null;
@@ -41,13 +56,64 @@ const ChromeTabs = (() => {
   let tracked = null;                                 // the ask this window made: { id, kind, device, deviceName }
   let signature = '';
 
-  const sid = () => (typeof chatId !== 'undefined' && chatId) || null;
+  // The message box this is for. A conversation: its id. The New conversation box: it has no id until its first message,
+  // so the view is named by the box's own key, and Pocket's server by a key made the first time Chrome is asked for
+  // something there (draftKey).
+  const DRAFT_STORE = 'pc-chrome-draft-', DRAFT_RE = /^draft-[0-9a-f]{24}$/;
+  const kept = new Map(); // box key -> draft key, when localStorage would not keep it
+  const openChat = () => (typeof chatId !== 'undefined' && chatId) || null;
+  const draftBox = () => (!openChat() && typeof tb !== 'undefined' && tb && tb.allowAttach && typeof NEW_KEY !== 'undefined' && tb.key === NEW_KEY && document.getElementById('first') ? tb.key : null);
+  const sid = () => openChat() || (draftBox() ? 'new\n' + draftBox() : null);
+  function readDraft(box) {
+    let v = null;
+    try { v = localStorage.getItem(DRAFT_STORE + box); } catch { }
+    v = v || kept.get(box) || null;
+    return DRAFT_RE.test(v || '') ? v : null;
+  }
+  function draftKey(make) {
+    const box = draftBox(); if (!box) return null;
+    let v = readDraft(box);
+    if (!v && make) {
+      v = 'draft-' + [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
+      // kept only when the browser would not store it: a key another window removed (it sent the box) must not live on here
+      try { localStorage.setItem(DRAFT_STORE + box, v); } catch { kept.set(box, v); }
+    }
+    return v;
+  }
+  // What Pocket's server knows this message box by: the conversation's id, or the New box's key (null before the first ask).
+  const ses = make => openChat() || draftKey(make);
+  // The New box was sent (its key is the conversation's now) or started over (what it held goes back).
+  function forget(box, { release = false } = {}) {
+    const v = readDraft(box);
+    kept.delete(box);
+    try { localStorage.removeItem(DRAFT_STORE + box); } catch { }
+    if (!v || !release) return;
+    // One call: what the box held goes back, an ask still open in Chrome ends, and the server forgets the key.
+    api('/chrome/release', { method: 'POST', body: JSON.stringify({ session: v, forget: true }) }).catch(() => { });
+  }
+  // Pocket for Chrome links to a New conversation box by its key (#/chat/draft-…) until the box is sent. Where that is
+  // now: the box, when this browser still holds the key; the conversation it became; or New.
+  async function whereIs(key) {
+    if (!DRAFT_RE.test(key)) return '#/new';
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(DRAFT_STORE) || localStorage.getItem(k) !== key) continue;
+        const box = k.slice(DRAFT_STORE.length);
+        // A split pane's box has no address of its own: say where it is instead of showing another box as if it were that one.
+        if (box.startsWith('new-pane-')) { toast('That new conversation is in a split pane of your Pocket window.'); return '#/new'; }
+        return box.startsWith('new-s-') ? '#/new/' + box.slice(6) : '#/new';
+      }
+    } catch { }
+    try { const s = await api('/chrome/state?session=' + encodeURIComponent(key)); if (s && typeof s.became === 'string' && s.became && !DRAFT_RE.test(s.became)) return '#/chat/' + encodeURIComponent(s.became); } catch { }
+    return '#/new';
+  }
   const visible = () => document.visibilityState === 'visible';
   const reachable = () => (st && Array.isArray(st.devices) ? st.devices.filter(d => d.reachable) : []);
   const pending = r => Boolean(r) && (r.state === 'asking' || r.state === 'fallback');
   const waiting = () => Boolean(sheetEl && sheetEl.isConnected && view && view.kind === 'wait');
   const sign = s => s ? JSON.stringify([s.on, s.paused, (s.devices || []).map(d => [d.id, d.name, d.reachable, d.wide, d.incognito]),
-    s.attach && [s.attach.id, s.attach.mode, s.attach.title, s.attach.site], s.request && [s.request.id, s.request.state, s.request.message, s.request.site]]) : '';
+    s.attach && [s.attach.id, s.attach.mode, s.attach.title, s.attach.site, s.attach.held], s.request && [s.request.id, s.request.state, s.request.message, s.request.site]]) : '';
 
   /* ---------- the state, and when to ask for it ---------- */
   function norm(a) {
@@ -70,7 +136,11 @@ const ChromeTabs = (() => {
     const id = sid(); if (!id) return Promise.resolve();
     if (busy) return busy;
     if (window.pocketFeatures && window.pocketFeatures.bridge === false) { take(id, OFF); return Promise.resolve(); }
-    busy = api('/chrome/state?session=' + encodeURIComponent(id), { cache: 'no-store' }).then(a => take(id, a), e => {
+    const known = ses(false), box = draftBox(); // a New box nothing was asked for yet: only which browsers are online
+    busy = api('/chrome/state' + (known ? '?session=' + encodeURIComponent(known) : ''), { cache: 'no-store' }).then(a => {
+      if (a && a.became && box && readDraft(box) === known) forget(box); // sent from another window: this box starts over with its own key
+      take(id, a);
+    }, e => {
       if (e.message === 'login') return;
       if (e.code === 'bridge_off') { take(id, OFF); return; }
       failed = true;
@@ -104,7 +174,8 @@ const ChromeTabs = (() => {
     const work = stop && stop.parentNode;
     const known = id && stSession === id ? st : null;
     let b = document.getElementById('c-tab');
-    const want = Boolean((actions || work) && typeof tb !== 'undefined' && tb && tb.key === id && known && known.on && reachable().length);
+    const mine = typeof tb !== 'undefined' && tb && (openChat() ? tb.key === id : Boolean(draftBox()));
+    const want = Boolean((actions || work) && mine && known && known.on && reachable().length);
     if (!want) { b?.remove(); }
     else {
       if (!b) {
@@ -130,12 +201,19 @@ const ChromeTabs = (() => {
     const row = document.getElementById('attrow') || document.getElementById('tabrow'); if (!row) return; // tabrow: the same strip under the Working row
     let strip = row.querySelector('.tab-live');
     if (!att) { strip?.remove(); return; }
-    const key = [att.id, att.mode, att.title, att.site].join('\n');
+    const key = [att.id, att.mode, att.title, att.site, att.held ? 'held' : ''].join('\n');
     if (strip && strip.dataset.key === key) return;
     strip?.remove();
     strip = document.createElement('span'); strip.className = 'afile tab-live'; strip.dataset.key = key;
     const name = String(att.title || '').trim(), site = String(att.site || '').trim(), w = WIDE[att.mode];
-    if (w) {
+    if (att.held) {
+      // Given in the New conversation box: nothing controls it until the first message is sent.
+      const h = HELD[att.mode] || HELD.tab;
+      // The words that matter come first: the strip cuts its end off on a narrow screen.
+      const what = w ? `${h.strip} on ${esc(att.deviceName || 'your browser')}` : `${h.strip}: ${esc(name || site)}${name && site ? ` · ${esc(site)}` : ''}`;
+      strip.classList.add('tab-held');
+      strip.innerHTML = `${IC.globe}<span class="n">Starts when you send <span class="h">· ${what}</span></span><button class="chip" type="button" data-act="back" aria-label="${w ? (att.mode === 'agent' ? 'Take back control of the agent browser' : 'Take back control of Chrome') : 'Take back control of the Chrome tab' + (name ? ': ' + esc(name) : '')}">Take back control</button>`;
+    } else if (w) {
       // All of Chrome or the agent browser: on which computer, and the site it is on now.
       strip.innerHTML = `${IC.globe}<span class="n">${w.strip} on ${esc(att.deviceName || 'your browser')}${site ? ` <span class="h">· ${esc(site)}</span>` : ''}</span><button class="chip" type="button" data-act="log">Activity</button><button class="chip" type="button" data-act="back" aria-label="${att.mode === 'agent' ? 'Take back control of the agent browser' : 'Take back control of Chrome'}">${w.stop}</button>`;
       strip.querySelector('[data-act=log]').onclick = () => showActivity();
@@ -146,11 +224,11 @@ const ChromeTabs = (() => {
     row.append(strip);
   }
   async function release(btn) {
-    const id = sid(); if (!id) return;
+    const id = sid(), to = ses(false); if (!id || !to) return;
     btn.disabled = true;
     try {
       const mode = st && stSession === id && st.attach ? st.attach.mode : 'tab';
-      await api('/chrome/release', { method: 'POST', body: JSON.stringify({ session: id }) });
+      await api('/chrome/release', { method: 'POST', body: JSON.stringify({ session: to }) });
       if (st && stSession === id) st.attach = null;
       signature = ''; paint(); toast(WIDE[mode] ? WIDE[mode].back : 'Took back control of the Chrome tab'); kick();
       if (view && view.kind === 'activity') showActivity();
@@ -180,7 +258,7 @@ const ChromeTabs = (() => {
   const $s = sel => (sheetEl && sheetEl.isConnected ? sheetEl.querySelector(sel) : null);
 
   function openFromButton() {
-    if (!st) return;
+    if (!st || !reachable().length) return;
     const r = st.request;
     if (pending(r)) {
       if (!tracked || tracked.id !== r.id) tracked = { id: r.id, kind: r.kind, device: r.device, deviceName: r.deviceName };
@@ -198,9 +276,9 @@ const ChromeTabs = (() => {
         ${row('chrome', 'All of Chrome', 'Every tab in your ordinary windows, signed in as you. Never your blocked sites.', 'Give control')}
         ${row('agent', 'An agent browser', `A private window with none of your logins.${dev.incognito ? '' : ' Needs Allow in Incognito switched on first.'}`, 'Start')}
       </ul>
-      <p class="sheet-help" id="tab-wide-help">Either lasts until you take back control or complete this conversation. You confirm in Chrome on ${esc(dev.name)}.</p>`;
+      <p class="sheet-help" id="tab-wide-help">${draftBox() ? 'Either starts when you send your first message, and lasts' : 'Either lasts'} until you take back control or complete this conversation. You confirm in Chrome on ${esc(dev.name)}.</p>`;
   }
-  const logHTML = '<button class="chip" type="button" data-act="log">Activity</button>';
+  const logHTML = () => (draftBox() ? '' : '<button class="chip" type="button" data-act="log">Activity</button>');
   function bindWide(dev) {
     sheetEl.querySelectorAll('[data-wide]').forEach(b => { b.onclick = () => { if (!(st && st.paused)) ask(b.dataset.wide, dev, null); }; });
     const log = sheetEl.querySelector('.tab-acts [data-act=log]'); if (log) log.onclick = () => showActivity();
@@ -209,13 +287,13 @@ const ChromeTabs = (() => {
   /* what the conversation did in Chrome: time, what, which site. Read when opened and on Refresh; never the pages' text. */
   const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   async function showActivity() {
-    const id = sid(); if (!id) return;
+    const id = sid(), of = ses(false); if (!id || !of) return;
     const seq = ++loadSeq;
     view = { kind: 'activity' };
     fill('<h2>Chrome activity</h2><p class="sheet-help" role="status">Loading…</p>');
     const live = () => seq === loadSeq && sid() === id && sheetEl && sheetEl.isConnected;
     let r;
-    try { r = await api('/chrome/activity?session=' + encodeURIComponent(id), { cache: 'no-store' }); }
+    try { r = await api('/chrome/activity?session=' + encodeURIComponent(of), { cache: 'no-store' }); }
     catch (e) { if (e.message !== 'login' && live()) fill(`<h2>Chrome activity</h2><p class="sheet-help" role="alert">${esc(e.message || 'Could not load the activity')}</p>`); return; }
     if (!live()) return;
     const a = r.attach || r.last, log = (r.attach ? r.log : r.last && r.last.log) || [];
@@ -263,7 +341,7 @@ const ChromeTabs = (() => {
       if (e.code === 'need_tabs_permission') { showFirst(dev); return; }
       if (e.code === 'unreachable' || e.status === 503) { closeSheet(); toast(`Pocket for Chrome on ${dev.name} isn’t answering. Check that the browser is open.`); return; }
       view = { kind: 'loading', device: dev };
-      fill(`<h2>Chrome</h2>${chipsHTML(dev)}${wideHTML(dev)}<p class="sheet-help" role="alert">${esc(e.message || 'Could not load the tabs')}</p><div class="tab-acts">${logHTML}</div>`);
+      fill(`<h2>Chrome</h2>${chipsHTML(dev)}${wideHTML(dev)}<p class="sheet-help" role="alert">${esc(e.message || 'Could not load the tabs')}</p><div class="tab-acts">${logHTML()}</div>`);
       bindChips(); bindWide(dev);
     }
   }
@@ -287,8 +365,8 @@ const ChromeTabs = (() => {
       <h3 class="tab-group tab-one">One tab</h3>
       <div class="sheet-find"><div class="session-search">${IC.search}<input type="search" aria-label="Search tabs" placeholder="Search tabs" autocomplete="off" spellcheck="false" enterkeyhint="go" data-no-autofocus></div><p class="sheet-search-status" role="status"></p></div>
       <div class="tab-list">${list}</div>
-      <div class="tab-acts">${logHTML}<button class="chip" type="button" data-act="copy">Attach this page</button><button class="primary" type="button" data-act="use">Give control of this tab</button></div>
-      <p class="sheet-help" id="tab-help">Attach this page adds the page’s text and a screenshot to your message, once. Give control of this tab lets this conversation read and click in that tab, on that site, until you take back control.${a ? ' Giving control of something else takes back what this conversation controls now.' : ''}</p>`);
+      <div class="tab-acts">${logHTML()}<button class="chip" type="button" data-act="copy">Attach this page</button><button class="primary" type="button" data-act="use">Give control of this tab</button></div>
+      <p class="sheet-help" id="tab-help">Attach this page adds the page’s text and a screenshot to your message, once. Give control of this tab lets this conversation read and click in that tab, on that site, ${draftBox() ? 'from your first message ' : ''}until you take back control.${a ? (a.held ? ' Giving control of something else takes back what is waiting for this conversation now.' : ' Giving control of something else takes back what this conversation controls now.') : ''}</p>`);
     bindChips(); bindWide(device);
     const sh = sheetEl, rows = [...sh.querySelectorAll('.tab-list .opt')], input = sh.querySelector('.sheet-find input'), status = sh.querySelector('.sheet-search-status');
     const choose = t => {
@@ -335,19 +413,20 @@ const ChromeTabs = (() => {
       <p class="sheet-help">Chrome asks on that computer, not here. You can turn it off again in Pocket for Chrome’s Options.</p>
       <button class="primary" type="button" id="tab-ask-list">Ask on ${esc(dev.name)}</button>
       ${wideHTML(dev)}
-      <div class="tab-acts">${logHTML}</div>`);
+      <div class="tab-acts">${logHTML()}</div>`);
     const go = $s('#tab-ask-list'); go.onclick = () => ask('list', dev, null);
     bindWide(dev);
   }
 
   /* ---------- asking, and Finish on <browser> ---------- */
-  async function ask(kind, dev, tab) {
+  async function ask(kind, dev, tab, again) {
     const id = sid(); if (!id) return;
     const buttons = [...sheetEl.querySelectorAll('button[data-act=copy], button[data-act=use], button[data-wide], #tab-ask-list')];
     buttons.forEach(b => { b.disabled = true; b.dataset.busy = '1'; });
     const restore = () => buttons.forEach(b => { delete b.dataset.busy; if (b.isConnected) b.disabled = false; });
     try {
-      const body = { session: id, device: dev.id, kind }; if (tab) Object.assign(body, { tabId: tab.tabId, site: tab.site, title: tab.title });
+      const body = { session: ses(true), device: dev.id, kind }; if (tab) Object.assign(body, { tabId: tab.tabId, site: tab.site, title: tab.title });
+      if (draftBox()) body.engine = String(tb.provider || 'claude'); // the engine chosen for the conversation that will start
       const r = await api('/chrome/ask', { method: 'POST', body: JSON.stringify(body) });
       if (sid() !== id) return;
       const req = r.request && typeof r.request === 'object' ? r.request : {};
@@ -358,6 +437,8 @@ const ChromeTabs = (() => {
     } catch (e) {
       if (e.message === 'login') return;
       restore();
+      // The key was sent from another window: this box is a new one. Forget the key and ask once more with its own.
+      if (e.code === 'draft_used' && !again && draftBox() && sid() === id) { forget(draftBox()); return ask(kind, dev, tab, true); }
       if (e.status === 503 || e.code === 'unreachable') toast(`Pocket for Chrome on ${dev.name} isn’t answering. Check that the browser is open.`);
       else toast(e.message || 'Could not ask Chrome');
       syncSheet();
@@ -383,10 +464,10 @@ const ChromeTabs = (() => {
     $s('#tab-cancel').onclick = cancel;
   }
   async function cancel() {
-    const id = sid(), btn = $s('#tab-cancel'); if (!id) return;
+    const id = sid(), of = ses(false), btn = $s('#tab-cancel'); if (!id || !of) return;
     if (btn) btn.disabled = true;
     try {
-      await api('/chrome/cancel', { method: 'POST', body: JSON.stringify({ session: id }) });
+      await api('/chrome/cancel', { method: 'POST', body: JSON.stringify({ session: of }) });
       tracked = null; if (st && stSession === id) st.request = null;
       signature = ''; closeSheet(); paint(); kick();
     } catch (e) { if (e.message !== 'login') toast(e.message || 'Could not cancel'); if (btn && btn.isConnected) btn.disabled = false; }
@@ -414,6 +495,7 @@ const ChromeTabs = (() => {
       if (t.kind === 'list') { if (open) showPicker(t.device); return; }
       closeSheet();
       if (t.kind === 'copy') { toast('Attached the page from Chrome'); refreshSessions(); }  // the page's files arrive through the browser bridge's incoming flow
+      else if (st.attach && st.attach.held) toast((HELD[t.kind === 'use' ? 'tab' : t.kind] || HELD.tab).done);
       else toast(WIDE[t.kind] ? WIDE[t.kind].done : 'This conversation controls the Chrome tab now');
     } else if (state === 'declined') { closeSheet(); toast('Not allowed in Chrome'); }
     else if (state === 'failed') {
@@ -426,5 +508,7 @@ const ChromeTabs = (() => {
     } else closeSheet(); // cancelled elsewhere, or gone
   }
 
-  return { paint, refresh: kick };
+  // For app.js. open: the paperclip's A page from Chrome. online: the connected browsers that can be asked now (the
+  // paperclip shows that row only then). draftKey: the New box's key, or null. forget: the box was sent or started over.
+  return { paint, refresh: kick, open: openFromButton, online: () => (st && stSession === sid() && st.on ? reachable() : []), draftKey: () => draftKey(false), forget, whereIs };
 })();

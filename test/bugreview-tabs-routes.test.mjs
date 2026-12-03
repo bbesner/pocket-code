@@ -287,7 +287,7 @@ describe('slice C routes', { concurrency: true }, () => {
     it('poll contract and wait parsing', async () => {
       const r = await S.dev(B.token, 'GET', '/api/bridge/poll?wait=0');
       assert.equal(r.status, 200);
-      assert.deepEqual(r.body, { ok: true, msgs: [], live: [], requests: [], paused: false });
+      assert.deepEqual(r.body, { ok: true, msgs: [], live: [], held: [], requests: [], paused: false }); // held: 1.143.0
       let t = Date.now(); await S.dev(B.token, 'GET', '/api/bridge/poll?wait=abc'); assert.ok(Date.now() - t < 1000, 'non-number wait is 0');
       t = Date.now(); await S.dev(B.token, 'GET', '/api/bridge/poll?wait=-5'); assert.ok(Date.now() - t < 1000, 'negative wait is 0');
       t = Date.now(); await S.dev(B.token, 'GET', '/api/bridge/poll?wait=0.4'); const dt = Date.now() - t;

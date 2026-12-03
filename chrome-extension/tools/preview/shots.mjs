@@ -68,6 +68,12 @@ const SHOTS = [
   ['popup-ask-tab', 'popup.html', '?pocket=quiet&ask=use', ['dark', 'light']],
   ['popup-ask-chrome', 'popup.html', '?pocket=quiet&ask=chrome', ['dark', 'light']],
   ['popup-ask-agent', 'popup.html', '?pocket=quiet&ask=agent&all=on', ['dark', 'light']],
+  // 0.5.1: given in Pocket's New conversation box, so it waits for that conversation's first message
+  ['popup-tab-waiting', 'popup.html', '?pocket=quiet&lent=tab&held=1', ['dark', 'light']],
+  ['popup-chrome-waiting', 'popup.html', '?pocket=quiet&lent=chrome&held=1', ['dark', 'light']],
+  ['popup-agent-waiting', 'popup.html', '?pocket=quiet&lent=agent&held=1', ['dark']],
+  ['popup-ask-tab-new', 'popup.html', '?pocket=quiet&ask=use&held=1', ['dark', 'light']],
+  ['popup-ask-chrome-new', 'popup.html', '?pocket=quiet&ask=chrome&held=1', ['dark']],
   ['popup-agent-private-open', 'popup.html', '?pocket=quiet&chat=open&all=on&inc=on&note=private', ['dark']],
   ['popup-site-blocked', 'popup.html', '?pocket=quiet&chat=open&site=blocked', ['dark', 'light']],
   ['popup-site-look-only', 'popup.html', '?pocket=quiet&chat=open&site=look&lent=chrome', ['dark']],

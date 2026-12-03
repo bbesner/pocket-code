@@ -512,6 +512,44 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     conversation's control on its own is never used by a session that controls all of Chrome.
   - *Activity.* The last 100 actions of a session (time, verb, site) are kept in memory for the owner to read, the last
     ended session of a conversation for a day. No page text, typed value or full address.
+- **Control and pages for a conversation that does not exist yet (1.143.0, Pocket for Chrome 0.5.1).** The owner can
+  attach a page or give control from the New conversation box, before its first message.
+  - *The key.* Pocket's page makes one for the box, `draft-` and 24 hex digits from `crypto.getRandomValues`, the first
+    time Chrome is asked for something there, and keeps it in that browser's `localStorage`. Only an owner call
+    (`/api/chrome/ask`) makes the server know a key; a connected browser's token cannot make one, and
+    `/api/bridge/conversation/<id>`, `/api/bridge/attach` and `/api/bridge/tab/attach` answer 404 for a key the server
+    does not know. The server keeps at most 50 keys (one already sent is dropped first, then one that holds nothing;
+    one that holds control or an open request never is, and a 51st is refused with 429) and forgets an idle one after a day. All of it is in
+    memory: a restart drops every key and whatever it held.
+  - *Nothing can use control that waits.* It is filed under the key, and the agent's route (`/api/chrome/agent`) looks
+    control up by the id of the conversation whose reply is calling. No conversation has a key for an id, so no reply
+    can reach it, whatever it sends. The explicit click in Chrome, Chrome's own permission prompt, the blocked and
+    view-only lists and Pause all apply exactly as for a conversation that exists.
+  - *The first message binds it.* `POST /api/new` (the owner's sign-in only; the CLI and device tokens are refused)
+    carries the key as `chromeDraft`. Pocket moves the control and any request still open to the new conversation's
+    id, tells the extension (`bound`), and audits `tab_started`. A key binds once, to one conversation, and afterwards
+    only resolves to it for a connected browser that still holds it. Pocket's page can't ask with a sent key
+    (`/api/chrome/ask` answers 409 `draft_used`), so a second Pocket window still showing that box gives the
+    conversation nothing; the page forgets the key and asks with a new one. A minute after the send, a key whose
+    conversation is not in Pocket's list (deleted, say) resolves to nothing. The engine is checked again at that moment against the conversation as it was really
+    started: for one that can't control Chrome, the control is released (reason `engine`), an open request is
+    cancelled, and the answer says so.
+  - *It ends by itself.* Control that waits is released after one hour without a first message (reason `unstarted`),
+    checked every minute and again before a bind. Active control still has no timer; this limit covers only control
+    no conversation owns. The owner can make it 15 minutes, 4 hours or no limit (`bridgeHeldMinutes`, owner's
+    settings route only; any other value is refused). With no limit, control that waits ends only by the other ways
+    listed here; it is still usable by nothing until the first message. Starting the box over releases it, cancels an open request, forgets the key and discards
+    pages attached for it that the box never took (`/api/chrome/release` with `forget`).
+  - *Pages.* A page attached for a key is stored as files under the key and handed only to the owner's page, which
+    asks for it by that key. It reaches an agent only as attachments of a message the owner sends.
+  - *What the extension shows.* A request and a session for a key carry `held`; 0.5.1 says **A new conversation**,
+    **waiting**, and that control starts with the first message. 0.5.0 ignores `held` and `bound`: its popup words are
+    wrong (it says the conversation can use the tab now) but the server-side rule above is what holds.
+  - *When the `bound` message is missed.* Every answer of the poll lists which of the browser's attaches still wait
+    (`held`). A record the worker holds as waiting that Pocket no longer lists has started: the worker asks Pocket
+    which conversation has it (`GET /api/bridge/tab/<id>`, its own attach only) and corrects the record. The same
+    lookup is made when the owner allows in Chrome after the message was already sent. This changes only what the
+    extension shows; what a conversation may use is decided by Pocket alone.
 - **Rate limits.** 30 sends and attaches together per connected browser in ten minutes, then 429 (audited as
   `send_refused` or `attach_refused`); reading the status and the list of conversations
   still works. More than 20 wrong tokens in 60 seconds, counted across the whole server, get 429 until the minute is out,

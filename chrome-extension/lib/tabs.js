@@ -14,7 +14,9 @@
 // inside the page to read it and click or type in it. Those functions are sent to the page by chrome.scripting, so each
 // one uses nothing outside itself. The pure parts are unit-tested under Node (test/chrome-extension.test.mjs).
 
-export const ATTACH_KEY = 'pocketAttaches';   // local: { [attachId]: { id, mode, tabId, windowId, site, pattern, session, conversation, since, boot, opened } }
+export const ATTACH_KEY = 'pocketAttaches';   // local: { [attachId]: { id, mode, tabId, windowId, site, pattern, session, conversation, since, boot, opened, held? } }
+// 0.5.1: held, given in Pocket's New conversation box. Nothing controls it until that conversation's first message is sent.
+export const HELD_NOTE = 'Control starts when you send the first message of that conversation in Pocket.';
 export const NEVER_KEY = 'pocketNever';       // local: the owner's block list, one site or page per line as typed
 export const LOOK_KEY = 'pocketLook';         // local: the look-only list (read, never click or type), same form
 export const LISTS_KEY = 'pocketListsV';      // local: 2 once a block list from before 0.4.0 was carried over (whole sites)

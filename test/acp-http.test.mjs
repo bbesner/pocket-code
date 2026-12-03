@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
+import { killStrays } from './stray-runners.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -33,7 +34,10 @@ async function server(t, port, extraEnv = {}) {
     },
   });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
-  t.after(() => { try { child.kill('SIGKILL'); } catch { } fs.rmSync(dir, { recursive: true, force: true }); });
+  // Wait for the server to be gone and stop what it left running before the folder goes: an agent still writing its
+  // store made the removal fail (ENOTEMPTY) now and then.
+  const gone = new Promise(r => child.once('exit', r));
+  t.after(async () => { try { child.kill('SIGKILL'); } catch { } await gone; killStrays(path.join(dir, 'data')); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 150) throw new Error('server did not start: ' + logs); await sleep(30); }
   const call = async (p, body, method) => { const r = await fetch(`http://127.0.0.1:${port}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch { } return { status: r.status, body: j }; };
   return { dir, port, headers, call, logs: () => logs };
@@ -259,4 +263,63 @@ test('an OpenRouter conversation can have a page attached and is never given con
   // And Pocket asking for a copy of a tab is still allowed for it.
   const copy = await s.call('/chrome/ask', { session: id, device: paired.device.id, kind: 'copy', tabId: 5, site: 'example.com', title: 'T' });
   assert.equal(copy.status, 200, JSON.stringify(copy.body));
+});
+
+// 1.143: control given in the New conversation box is held for whichever conversation the box becomes. The box said
+// Claude when Chrome allowed it; sent as OpenRouter, the conversation gets none of it and the answer says so.
+test('control of Chrome held for a new conversation is taken back when the conversation starts as OpenRouter', async t => {
+  const s = await server(t, 18809);
+  const EXT = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
+  assert.equal((await s.call('/settings', { bridge: true })).status, 200);
+  const paired = (await s.call('/bridge/devices', { name: 'Office desktop' })).body;
+  const ext = async (p, body) => { const r = await fetch(`http://127.0.0.1:${s.port}/api${p}`, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + paired.token, origin: EXT, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch { } return { status: r.status, body: j }; };
+  const poll = async () => (await ext('/bridge/poll?wait=0&v=0.5.1')).body.msgs;
+  const WHY = 'OpenRouter conversations can\'t control Chrome.';
+  const K = 'draft-' + 'a'.repeat(24), K2 = 'draft-' + 'b'.repeat(24);
+  await poll();
+
+  // All of Chrome held, a page waiting, and an ask for a tab still open in Chrome.
+  let r = await s.call('/chrome/ask', { session: K, device: paired.device.id, kind: 'chrome', engine: 'claude' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await ext(`/bridge/request/${r.body.request.id}/allow`, {});
+  assert.equal(r.body.attach.held, true, JSON.stringify(r.body));
+  const attachId = r.body.attach.id;
+  assert.equal((await ext('/bridge/attach', { session: K, page: { title: 'A page', url: 'https://example.com/a', text: 'words on the page' } })).status, 201);
+  r = await s.call('/chrome/ask', { session: K, device: paired.device.id, kind: 'use', tabId: 5, site: 'example.com', title: 'T', engine: 'claude' });
+  const openAsk = r.body.request.id;
+  await poll();
+
+  r = await s.call('/new', { provider: 'acp', cwd: repo, text: 'do the thing', approvalMode: 'full', chromeDraft: K });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  const id = r.body.id;
+  assert.match(id, /^acp:/);
+  assert.deepEqual(r.body.chrome, { refused: WHY + ' Control of Chrome was taken back.' });
+  const msgs = await poll();
+  assert.deepEqual(msgs.filter(m => m.type === 'release'), [{ type: 'release', attachId, reason: 'engine' }]);
+  assert.ok(msgs.some(m => m.type === 'cancel' && m.requestId === openAsk), JSON.stringify(msgs));
+  assert.deepEqual(msgs.filter(m => m.type === 'bound'), [], 'nothing was bound to it');
+  assert.equal((await ext(`/bridge/request/${openAsk}/allow`, { tabId: 5, site: 'example.com' })).body.code, 'request_ended', 'a click in Chrome after the send gives nothing');
+  const st = (await s.call('/chrome/state?session=' + encodeURIComponent(id))).body;
+  assert.deepEqual([st.attach, (await s.call('/chrome/state?session=' + K)).body.became], [null, id]);
+  // The key is the OpenRouter conversation's now: control by it is refused like any other way in, and the page follows.
+  r = await ext('/bridge/tab/attach', { session: K, mode: 'chrome', tabId: 5, site: 'example.com' });
+  assert.deepEqual([r.status, r.body.code], [409, 'engine_unsupported']);
+  assert.equal((await s.call('/chrome/ask', { session: K, device: paired.device.id, kind: 'chrome', engine: 'claude' })).body.code, 'draft_used', 'Pocket\'s page can\'t ask with a sent key at all');
+  assert.equal((await s.call('/chrome/ask', { session: id, device: paired.device.id, kind: 'chrome', engine: 'claude' })).body.code, 'engine_unsupported', 'and a word for the engine counts for nothing once the conversation exists');
+  assert.ok((await s.call('/bridge/incoming', { session: id })).body.files.length >= 1, 'the page that waited is in its message box');
+
+  // Only an ask was waiting: the answer says it was cancelled.
+  r = await s.call('/chrome/ask', { session: K2, device: paired.device.id, kind: 'agent', engine: 'claude' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const ask2 = r.body.request.id;
+  r = await s.call('/new', { provider: 'acp', cwd: repo, text: 'do another thing', approvalMode: 'full', chromeDraft: K2 });
+  assert.deepEqual(r.body.chrome, { refused: WHY + ' The request waiting in Chrome was cancelled.' });
+  assert.equal((await ext(`/bridge/request/${ask2}/allow`, { tabId: 40 })).body.code, 'request_ended');
+  // A copy of a page asked for in the box is not control: it follows the conversation and can still be allowed.
+  const K3 = 'draft-' + 'c'.repeat(24);
+  r = await s.call('/chrome/ask', { session: K3, device: paired.device.id, kind: 'copy', tabId: 5, site: 'example.com', title: 'T', engine: 'acp' });
+  const copyAsk = r.body.request.id;
+  r = await s.call('/new', { provider: 'acp', cwd: repo, text: 'a third thing', approvalMode: 'full', chromeDraft: K3 });
+  assert.equal(r.body.chrome, undefined, JSON.stringify(r.body));
+  assert.equal((await ext(`/bridge/request/${copyAsk}/allow`, { tabId: 5, site: 'example.com' })).status, 200);
 });

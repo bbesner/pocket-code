@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.142.0
+checked: 1.143.0
 sources: bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -17,7 +17,7 @@ Connected browsers is off until you turn it on, and it is in Developer mode only
 1. Open **Settings → Features**.
 2. Turn on **Connected browsers**, then open its page with **›**.
 
-The page says what connecting does, then has three groups: **Under Pocket’s control now** (see "Under Pocket’s control now" below), **Connect a browser** and **Connected browsers**.
+The page says what connecting does, then has four groups: **Under Pocket’s control now** (see "Under Pocket’s control now" below), **Control that waits for a first message** (see "Chrome on a new conversation" below), **Connect a browser** and **Connected browsers**.
 
 Turning it off keeps the connected browsers. While it is off, a connected browser is told Connected browsers is off, and a caller without a connected browser's token gets the same plain 404 as before the feature existed. Assistant mode has no Connected browsers row and no page.
 
@@ -168,6 +168,27 @@ The conversation can use only that window and the tabs opened from it, never you
 
 Chrome keeps one private session for all private windows. So Pocket for Chrome won't start an agent browser while you have a private window of your own open: close it first. And while an agent browser is open, a private window you open shares its cookies, so don't sign in to anything there.
 
+## Chrome on a new conversation
+
+The globe button is in the **New conversation** message box too, so a conversation can start with a page from Chrome or with control of it. This needs Pocket Code 1.143.0; Pocket for Chrome 0.5.1 says it in the popup's own words (0.5.0 works, and its popup says the new conversation "can use this tab now" where it is in fact waiting).
+
+**A page from Chrome.** Choose the globe button, pick a tab and choose **Attach this page**; or choose the paperclip, then **A page from Chrome**, which opens the same sheet. That row is in the paperclip's list only while a connected browser can be reached. You confirm in Chrome as usual. The page then waits in the message box with your other attachments, unsent, and goes with your first message.
+
+**Control.** Choose the globe button and give control of a tab, of all of Chrome, or start an agent browser, and confirm in Chrome as usual. The popup there says **A new conversation asks to control this tab** and that control starts when you send the first message. Nothing can use it yet. The message box shows **Starts when you send**, with what you gave and **Take back control**, and **Settings → Connected browsers** lists it as **A new conversation**, waiting. In Chrome the popup shows **This tab, waiting** (or **All of Chrome, waiting**, **Agent browser, waiting**) and the Pocket button's hover text says the same.
+
+When you send the first message, control becomes that conversation's: the strip changes to **Controlling …**, and the popup names the conversation. From there it works and ends as described above.
+
+Control that is waiting ends:
+
+- when you choose **Take back control**, in the message box, in the popup or in either **Under Pocket’s control now** list;
+- after an hour with no message sent, or the time you chose in **Settings → Features → Connected browsers → Control that waits for a first message → Take back control after**: **15 minutes**, **1 hour** (the default), **4 hours** or **No limit**. A new choice applies to control already waiting, counted from when it was given. Pocket says **Control of Chrome waited over an hour for this message, so it was taken back.** (with the time you chose) when you send after that; the message still goes, without control. With **No limit** this never happens;
+- when you start the box over with the plus button, which also drops a request still waiting in Chrome;
+- when you turn on **Pause all** (all of Chrome and the agent browser), close the tab or the agent browser's window, or Chrome or Pocket restarts.
+
+An OpenRouter or Antigravity conversation can't control Chrome, new or not. With one of those chosen in the New box, **Give control** is refused before Chrome is asked. If you give control and then change the agent to one of those, sending takes control back and says so; the message still goes.
+
+Each New box has its own: with two New boxes open side by side, what you give one is not the other's. A link in the popup to **A new conversation** opens that box in the browser that holds it, or the conversation it became.
+
 ## Blocked sites and view-only sites
 
 Both are in the extension's **Options**, under **Sites with limits**, one entry per line (choose **Save** under each list):
@@ -224,6 +245,7 @@ The popup names the problem; the toolbar button shows **!** and its hover text s
 | *Choose a conversation above to attach this page to it* | No conversation is chosen, and no Pocket tab in this Chrome shows one. Choose one from the list above it. |
 | *This Pocket Code is 1.137.0, and choosing a conversation here needs 1.142 or later* | The extension is newer than that Pocket Code, which has no list to give. Open a conversation in a Pocket tab in this Chrome: Attach and Give control go to it. Updating Pocket Code brings the list. |
 | *The page changed while it was read, so nothing went* | The tab went to another page between opening the popup and pressing the button, so what was read is not the page the popup named. Open the popup again on the page you want. |
+| *Control of Chrome waited over an hour for this message, so it was taken back* (in Pocket; or 15 minutes, or 4 hours) | Control given in the New conversation box waits for the first message for the time set in **Settings → Features → Connected browsers → Control that waits for a first message** (an hour unless changed). The message was sent without it. Give control again from the conversation, or choose a longer time or **No limit** there. |
 | *OpenRouter conversations can't control Chrome* (or *Antigravity*) | Only Claude and Codex conversations can use `pocket-chrome`. Attach a page to that conversation, or give control to a Claude or Codex one. |
 | *That conversation is not on this Pocket, or it is too old to attach to* | The conversation is no longer among this Pocket's 200 most recent. Send a message in it, or choose another. |
 | *Pages already attached are still waiting* | Ten files are waiting for that conversation. Open it in Pocket so they move into its message box, then attach this one. |

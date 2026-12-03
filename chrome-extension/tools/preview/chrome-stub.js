@@ -25,6 +25,8 @@
 //                                                                ("Woodfield NVR swap"), not the one open in Pocket
 //   ?ask=use|list|chrome|agent                                   Pocket is asking for this tab, the tab list, all of
 //                                                                Chrome or an agent browser
+//   ?held=1                                                      (0.5.1) what is lent, or asked for, is for a New
+//                                                                conversation box in Pocket that has not been sent
 //   ?all=on                                                      Chrome holds the all-sites permission
 //   ?inc=on                                                      Allow in Incognito is on for the extension
 //   ?lists=1                                                     a block list and a look-only list are saved
@@ -44,7 +46,9 @@
   const attachId = 'ta_previewpreview';
   // ?chat=url: the conversation's name is one unbroken run, wherever it is shown.
   const plainName = params.get('chat') === 'url' ? 'https://pocket.example.com/share/3f9c2b7e41d7a9630c1f44e8b7d0c1f445f0c2a9e41d74c1b9a632e8b7d0c1f4477aa01bc' : 'Lox Club camera outage';
-  const heldBy = params.get('holder') === 'other' ? { session: '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71', conversation: 'Woodfield NVR swap' }
+  const waits = params.get('held') === '1'; // given in Pocket's New conversation box: nothing controls it until the first message
+  const heldBy = waits ? { session: 'draft-5f0c2a9e41d74c1b9a632e8b', conversation: 'A new conversation', held: true }
+    : params.get('holder') === 'other' ? { session: '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71', conversation: 'Woodfield NVR swap' }
     : { session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: plainName };
   const seed = {
     ...(state ? { pocket: { base, token: 'pbt_' + 'a'.repeat(43), name: 'Office desktop' } } : {}),
@@ -57,7 +61,7 @@
   };
   const sessionSeed = {
     pocketBoot: 'preview',
-    ...(asking ? { pocketAsks: { tr_preview: { id: 'tr_preview', kind: asking, session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: plainName,
+    ...(asking ? { pocketAsks: { tr_preview: { id: 'tr_preview', kind: asking, ...(waits ? heldBy : { session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: plainName }),
       ...(asking === 'use' ? { tabId: 2, site: 'www.example.com', title: 'How to size a PoE switch for a 16-camera system' } : { tabId: null, site: '', title: '' }), at: now - 20_000 } } } : {}),
     ...(params.get('note') ? { pocketTabNote: { tabId: null, tone: 'err', at: now - 2000, text: params.get('note') === 'private'
       ? 'Close your other private (Incognito) windows first. Chrome keeps one private session for all of them, so an agent browser opened now would be signed in wherever they are.'
@@ -108,12 +112,13 @@
     if (where.startsWith('/api/bridge/tab/') && (init.method || 'GET') === 'GET') {
       if (!lent) return json(404, { error: 'Pocket no longer controls that tab.', code: 'no_tab' });
       const wide = lent !== 'tab';
-      return json(200, { ok: true, paused: state === 'paused', conversation: { session: heldBy.session, title: heldBy.conversation, path: '/#/chat/' + heldBy.session },
-        attach: { id: attachId, mode: lent, session: heldBy.session, deviceName: 'Office desktop', tabId: 2, site: wide ? 'books.zoho.com' : 'www.example.com', title: wide ? 'Invoices · Zoho Books' : 'How to size a PoE switch for a 16-camera system', since: now - 14 * 60_000, actions: wide ? 6 : 2, last: 'read the page' },
-        log: wide ? activity : activity.slice(2, 4).map(l => ({ ...l, site: 'www.example.com' })) });
+      return json(200, { ok: true, paused: state === 'paused', conversation: { session: heldBy.session, title: heldBy.conversation, ...(waits ? { draft: true } : { path: '/#/chat/' + heldBy.session }) },
+        attach: { id: attachId, mode: lent, session: heldBy.session, deviceName: 'Office desktop', tabId: 2, site: wide ? (waits ? '' : 'books.zoho.com') : 'www.example.com', title: wide ? (waits ? '' : 'Invoices · Zoho Books') : 'How to size a PoE switch for a 16-camera system', since: now - (waits ? 2 : 14) * 60_000, actions: waits ? 0 : wide ? 6 : 2, last: waits ? '' : 'read the page', ...(waits ? { held: true } : {}) },
+        log: waits ? [] : wide ? activity : activity.slice(2, 4).map(l => ({ ...l, site: 'www.example.com' })) });
     }
     if (where.startsWith('/api/bridge/conversation/')) {
       const id = decodeURIComponent(where.split('/').pop());
+      if (waits && id === heldBy.session) return json(200, { ok: true, session: id, title: heldBy.conversation, draft: true });
       const known = recent.find(c => c.session === id);
       return known ? json(200, { ok: true, session: id, title: known.title, ...(known.noControl ? { noControl: known.noControl } : {}) }) : json(404, { error: 'There is no such conversation in Pocket.', code: 'no_conversation' });
     }

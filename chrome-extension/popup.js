@@ -5,7 +5,7 @@
 // where Pocket already is (the installed app's window first). The popup reads the status fresh each time it opens; the badge follows on its own
 // (background.js draws it from the copy this read leaves in session storage).
 import { getPocket, getInclude, setInclude, fetchStatus, peekStatus, sendToPocket, attachToConversation, targetConversation, noControlOf, setTarget, recentConversations, olderThan, LIST_SINCE, openInPocket, statusModel, noteAsTask, pageOf, pocketUrl, problemText, call } from './lib/pocket.js';
-import { ATTACH_KEY, ASKS_KEY, MOVED_KEY, TAB_NOTE_KEY, BLOCK_WORDS, LOOK_WORDS, ALL, hostOf, sitePattern, blockedFor, onSiteList, attachOfTab, wideAttaches, getNever, getLook, sessionGet } from './lib/tabs.js';
+import { ATTACH_KEY, ASKS_KEY, MOVED_KEY, TAB_NOTE_KEY, BLOCK_WORDS, LOOK_WORDS, HELD_NOTE, ALL, hostOf, sitePattern, blockedFor, onSiteList, attachOfTab, wideAttaches, getNever, getLook, sessionGet } from './lib/tabs.js';
 import { capturePage, pageWith, shootTab, missedAfter, missedNote } from './lib/capture.js';
 import { el, icon } from './lib/dom.js';
 
@@ -362,6 +362,9 @@ const THING = {
     asked: 'A private window on this computer with none of your logins, for the conversation to work in. It closes when you take back control or complete the conversation.' },
 };
 const NEED_INCOGNITO = 'Switch on Allow in Incognito first, in Chrome’s settings.';
+// 0.5.1: given in Pocket's New conversation box, so nothing controls it until that conversation's first message.
+const WAITING = { use: 'This tab, waiting', chrome: 'All of Chrome, waiting', agent: 'Agent browser, waiting' };
+const heldOf = (a, detail) => (detail?.attach ? Boolean(detail.attach.held) : Boolean(a?.held));
 
 // ---- #live: what Pocket controls now ----
 
@@ -394,16 +397,18 @@ function renderLive() {
       else if (blocked === 'own') kids.push(help('This tab is Pocket’s own site, which it can’t use.'));
       else if (!blocked && onSiteList(S.tab.url, W.look)) kids.push(help(LOOK_WORDS));
     }
+    const held = heldOf(a, a.detail);
+    if (held) kids.unshift(help('Nothing controls it yet. ' + HELD_NOTE));
     if (a.mode === 'agent') kids.push(help('Taking back control closes its window.'));
-    items.push(liveItem({ title: w.using, stop: STOP, onStop: () => takeBack(a), session: a.session, name: a.detail?.conversation?.title || a.conversation || 'A conversation',
-      facts: ['Since ' + whenOf(d?.since || a.since), d && actions(d.actions), d?.site && 'now on ' + d.site], log: a.detail?.log, kids }));
+    items.push(liveItem({ title: held ? WAITING[a.mode] : w.using, stop: STOP, onStop: () => takeBack(a), on: !held, session: a.session, name: held ? 'A new conversation' : a.detail?.conversation?.title || a.conversation || 'A conversation',
+      facts: ['Since ' + whenOf(d?.since || a.since), !held && d && actions(d.actions), d?.site && 'now on ' + d.site], log: a.detail?.log, kids }));
   }
   if (T.attach) {
-    const d = T.detail?.attach;
-    items.push(liveItem({ title: 'Controlling this tab', stop: STOP, onStop: () => takeBack(T.attach), session: T.attach.session,
-      name: T.detail?.conversation?.title || T.attach.conversation || 'A conversation',
-      facts: [T.attach.site, 'since ' + whenOf(d?.since || T.attach.since), d && actions(d.actions)], log: T.detail?.log,
-      kids: paused ? [help('Pocket is paused, so the conversation can’t use it until you resume.')] : [] }));
+    const d = T.detail?.attach, held = heldOf(T.attach, T.detail);
+    items.push(liveItem({ title: held ? WAITING.use : 'Controlling this tab', stop: STOP, onStop: () => takeBack(T.attach), on: !held, session: T.attach.session,
+      name: held ? 'A new conversation' : T.detail?.conversation?.title || T.attach.conversation || 'A conversation',
+      facts: [T.attach.site, 'since ' + whenOf(d?.since || T.attach.since), !held && d && actions(d.actions)], log: T.detail?.log,
+      kids: held ? [help('Nothing controls it yet. ' + HELD_NOTE)] : paused ? [help('Pocket is paused, so the conversation can’t use it until you resume.')] : [] }));
   } else if (T.moved && !T.waiting) {
     const m = T.moved, who = m.conversation || 'The conversation', blocked = blockOf();
     items.push(liveItem({ title: `Stopped: this tab left ${m.site}`, stop: 'Dismiss', onStop: () => takeBack(null), on: false, kids: [
@@ -422,7 +427,7 @@ function renderAsk() {
   const kids = [];
   const say = (who, words) => el('h2', { class: 'say' }, b(who || 'A conversation'), ' ' + words);
   const acts = (r, go, text) => el('div', { class: 'acts-row' }, go && primary(text, go), chip('Not now', () => notNow(r.id)));
-  const from = r => ({ requestId: r.id, session: r.session, conversation: r.conversation });
+  const from = r => ({ requestId: r.id, session: r.session, conversation: r.conversation, ...(r.held ? { held: true } : {}) });
   if (T.waiting) {
     const k = T.waiting.kind;
     kids.push(head(k === 'list' ? 'Your tab list' : k === 'copy' ? 'Attach this page' : THING[k].name), (k === 'use' || k === 'copy') && pageLine(),
@@ -430,7 +435,7 @@ function renderAsk() {
   } else {
     if (W.ask) {
       const r = W.ask, w = THING[r.kind];
-      kids.push(say(r.conversation, w.ask), help(w.asked));
+      kids.push(say(r.conversation, w.ask), help(w.asked), r.held && help(HELD_NOTE));
       if (r.kind === 'agent' && !W.incognito) kids.push(help(NEED_INCOGNITO), el('div', { class: 'acts-row' }, chip('Open Chrome’s settings', openChromeSettings), chip('Not now', () => notNow(r.id))));
       else kids.push(acts(r, () => allow(r.kind, from(r)), w.go));
     }
@@ -447,7 +452,7 @@ function renderAsk() {
         const copy = r.kind === 'copy';
         kids.push(say(r.conversation, copy ? 'asks you to attach this page' : 'asks to control this tab'), pageLine(),
           help(copy ? `Its text and a screenshot go into the message box in Pocket, unsent.${W.all ? '' : ` Chrome asks you to allow ${site} for the moment it takes.`}`
-            : `It can read this page and click in it until you take back control.${W.all ? '' : ` Chrome asks you to allow ${site} next.`}`),
+            : `It can read this page and click in it until you take back control.${W.all ? '' : ` Chrome asks you to allow ${site} next.`}`), !copy && r.held && help(HELD_NOTE),
           acts(r, () => allow(r.kind, from(r)), copy ? 'Attach this page' : THING.use.go));
       }
     }

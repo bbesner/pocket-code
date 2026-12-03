@@ -4,10 +4,10 @@
 // opened for it).
 // Chrome stops this worker when it is idle, so nothing here lives in memory between events: the pairing is in
 // chrome.storage.local, the last status and a send's flash in chrome.storage.session, and the refresh is an alarm.
-import { KEY, CACHE_KEY, TARGET_KEY, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation, findTarget, getTarget, setTarget, chatIdOf, pageOf } from './lib/pocket.js';
+import { KEY, CACHE_KEY, TARGET_KEY, SESSION_RE, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation, findTarget, getTarget, setTarget, chatIdOf, pageOf } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
+import { HELD_NOTE, ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
 const FLASH_END = 'pocket-flash-end';
@@ -18,7 +18,7 @@ async function globalBadge() {
   const pocket = await getPocket();
   // All of Chrome is lent: every tab says so, whatever else is waiting.
   const whole = pocket ? (await wideAttaches().catch(() => [])).find(a => a.mode === 'chrome') : null;
-  if (whole) return { text: 'ON', color: CLAY, textColor: COLORS.ink, title: `Pocket: ${whole.conversation || 'a conversation'} is controlling Chrome. Click to take back control.` };
+  if (whole) return { text: 'ON', color: CLAY, textColor: COLORS.ink, title: whole.held ? `Pocket: all of Chrome is waiting for a new conversation. ${HELD_NOTE} Click to take back control.` : `Pocket: ${whole.conversation || 'a conversation'} is controlling Chrome. Click to take back control.` };
   const result = pocket ? (await peekStatus())?.result : null;
   const flash = (await chrome.storage.session.get(FLASH_KEY).catch(() => ({})))[FLASH_KEY] || null;
   return badgeFor(result, { flash });
@@ -177,12 +177,13 @@ async function pollLoop() {
         // A failed match (a storage read or write) must not lose this answer's messages: a command in it would go
         // unanswered and Pocket would wait out its time. They are handled, then the loop waits before it asks again.
         let unmatched = false;
-        await serial(() => syncLive(pocket, res.data.live || [], asked)).catch(() => { unmatched = true; });
+        await serial(() => syncLive(pocket, res.data.live || [], asked, Array.isArray(res.data.held) ? res.data.held : null)).catch(() => { unmatched = true; });
         // Asks: keep only those Pocket still lists as open (a Pocket restart or a lost cancel ends one silently), and skip an
         // ask cancelled in this same answer, so it never marks the toolbar button or brings Chrome forward.
         const open = Array.isArray(res.data.requests) ? new Set(res.data.requests) : null;
         const cancelled = new Set(msgs.filter(m => m?.type === 'cancel').map(m => m.requestId));
         if (open) await dropClosedAsks(open);
+        await applyBound().catch(() => {});
         for (const msg of msgs) {
           if (msg?.type === 'ask' && (cancelled.has(msg.request?.id) || (open && !open.has(msg.request?.id)))) continue;
           handleMsg(pocket, msg).catch(() => {});
@@ -207,8 +208,61 @@ async function handleMsg(pocket, msg) {
   if (msg?.type === 'ask') return onAsk(pocket, msg.request);
   if (msg?.type === 'cancel') return dropAsk(msg.requestId);
   if (msg?.type === 'release') return dropAttach(msg.attachId, { tell: false });
+  if (msg?.type === 'bound') return serial(() => onBound(msg));
   // Whatever goes wrong, Pocket gets an answer: a command left unanswered waits out its time in Pocket and invites a retry.
   if (msg?.type === 'do') return answer(pocket, msg.id, await runCommand(msg).catch(e => ({ ok: false, error: String(e?.message || e).slice(0, 200), code: 'failed' })));
+}
+
+// 0.5.1: control given in Pocket's New conversation box waits (held) until that conversation's first message. Pocket
+// says when it has started: the record, an ask still open here and the conversation used last name the conversation
+// from then on. Nothing new is given by this message; an attach Pocket does not hold is dropped by the poll as before.
+const DRAFT_KEY = /^draft-[0-9a-f]{24}$/; // the key of a New box, as Pocket makes it
+// request id -> { session, conversation }: a bound message that outran the storing of its ask, or whose rewrite of
+// the stored ask could not be saved. onAsk takes the first kind; each answer of the poll retries the second.
+const boundEarly = new Map();
+function keepBound(requestId, now) {
+  boundEarly.set(requestId, now);
+  if (boundEarly.size > 20) boundEarly.delete(boundEarly.keys().next().value);
+}
+async function applyBound() {
+  if (!boundEarly.size) return;
+  const asks = await sessionGet(ASKS_KEY), done = [];
+  for (const [id, now] of boundEarly) {
+    const r = asks[id];
+    if (!r) continue;
+    const { held, ...rest } = r;
+    asks[id] = { ...rest, ...now }; done.push(id);
+  }
+  if (!done.length) return;
+  await chrome.storage.session.set({ [ASKS_KEY]: asks }); // a failure leaves them for the next answer
+  for (const id of done) boundEarly.delete(id);
+  await paint();
+}
+async function onBound(msg) {
+  const session = String(msg?.session || ''), title = String(msg?.conversation || '').slice(0, 120) || 'The new conversation';
+  if (!SESSION_RE.test(session)) return;
+  let was = '';
+  if (typeof msg.attachId === 'string') {
+    const all = await getAttaches(), a = all[msg.attachId];
+    if (a) {
+      was = a.session;
+      const { held, ...rest } = a;
+      all[a.id] = { ...rest, session, conversation: title };
+      await setAttaches(all).catch(() => {});
+      if (Number.isInteger(a.tabId)) await markTab(a.tabId);
+    }
+  }
+  if (typeof msg.requestId === 'string') {
+    const asks = await sessionGet(ASKS_KEY), r = asks[msg.requestId];
+    if (r) {
+      was = was || r.session; const { held, ...rest } = r; asks[r.id] = { ...rest, session, conversation: title };
+      // Not sessionSet: that one swallows a failure, and this one has to be tried again (applyBound).
+      await chrome.storage.session.set({ [ASKS_KEY]: asks }).catch(() => keepBound(msg.requestId, { session, conversation: title }));
+    } else keepBound(msg.requestId, { session, conversation: title }); // the ask is still being stored (onAsk runs beside this lane)
+  }
+  const target = await getTarget();
+  if (was && target?.session === was) await setTarget({ session, title });
+  await paint();
 }
 
 // ---- the tab list (Pocket's picker) ----
@@ -231,6 +285,8 @@ async function onAsk(pocket, r) {
   if (Number.isInteger(r.tabId)) tab = await chrome.tabs.get(r.tabId).catch(() => null);
   else [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true, windowType: 'normal' }).catch(() => []);
   if (!tab) return reportAsk(pocket, r.id, 'declined');
+  const early = boundEarly.get(r.id); // the conversation started before this ask was stored
+  if (early) { boundEarly.delete(r.id); const { held, ...rest } = r; r = { ...rest, ...early }; }
   asks[r.id] = { ...r, markTab: tab.id, at: Date.now() };
   await sessionSet(ASKS_KEY, asks);
   await markTab(tab.id);
@@ -315,6 +371,20 @@ async function finishOne(matches) {
   }
 }
 
+// The conversation an attach belongs to, in Pocket's words, once it has started: { session, conversation }, or null.
+async function conversationOf(pocket, attachId) {
+  const res = await call(pocket, '/api/bridge/tab/' + encodeURIComponent(attachId)).catch(() => null);
+  const c = res?.ok && res.data.attach && !res.data.attach.held ? res.data.conversation : null;
+  return c && !c.draft && SESSION_RE.test(String(c.session || '')) ? { session: c.session, conversation: String(c.title || '').slice(0, 120) || 'The new conversation' } : null;
+}
+// The ask was for a new conversation, and Pocket's answer no longer says waiting: its first message was sent while
+// Chrome's question was open. The record names the conversation, as a bound message would have made it.
+async function startedSince(pocket, pending, a) {
+  if (!(pending.held || DRAFT_KEY.test(String(pending.session || ''))) || a?.held) return pending;
+  const { held, ...rest } = pending;
+  return { ...rest, ...(await conversationOf(pocket, a.id) || { conversation: 'The new conversation' }) };
+}
+
 async function finishClaimed(pending, note) {
   const pocket = await getPocket();
   if (!pocket) { await giveBack(pending.pattern); return null; } // disconnected while Chrome asked
@@ -345,7 +415,7 @@ async function finishClaimed(pending, note) {
     }
     await giveBack(pending.pattern); // a copy needs the site only for the moment of reading it
     await dropAsk(pending.requestId);
-    await note(sent.ok ? `A copy of the page went to ${pending.conversation || 'the conversation'} in Pocket.` : sent.message, sent.ok ? 'ok' : 'err');
+    await note(sent.ok ? `A copy of the page went to ${pending.held ? 'your new conversation' : pending.conversation || 'the conversation'} in Pocket.` : sent.message, sent.ok ? 'ok' : 'err');
     return sent;
   }
   // use: the ask's own route, or (no ask) the popup's offer for the conversation open in Pocket
@@ -359,13 +429,15 @@ async function finishClaimed(pending, note) {
     return res;
   }
   const a = res.data.attach;
+  pending = await startedSince(pocket, pending, a);
   // Pocket ended this conversation's other attach and this tab's other single lend (replaced). All of Chrome or an agent
   // browser this conversation held ends properly (its window closes, the badge clears). One another conversation holds
   // is not this tab's attach and stays: it just can't use this tab any more (see runWide).
   for (const old of Object.values(await getAttaches())) if (isWide(old) && old.session === pending.session) await dropAttach(old.id, { tell: false }).catch(() => {});
   const all = await getAttaches();
   for (const [id, old] of Object.entries(all)) if (!isWide(old) && (old.tabId === tab.id || old.session === pending.session)) delete all[id];
-  all[a.id] = { id: a.id, tabId: tab.id, windowId: tab.windowId, site: pending.site, pattern: pending.pattern, session: pending.session, conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId() };
+  const waits = Boolean(a.held); // Pocket's word for it: the conversation has not started
+  all[a.id] = { id: a.id, tabId: tab.id, windowId: tab.windowId, site: pending.site, pattern: pending.pattern, session: pending.session, conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId(), ...(waits ? { held: true } : {}) };
   try {
     await setAttaches(all);
   } catch {
@@ -378,7 +450,7 @@ async function finishClaimed(pending, note) {
   const moved = await sessionGet(MOVED_KEY); delete moved[tab.id]; await sessionSet(MOVED_KEY, moved);
   await markTab(tab.id);
   await setTarget({ session: pending.session, title: all[a.id].conversation }); // given control: the conversation used last
-  await note(`${all[a.id].conversation || 'The conversation'} can use this tab now.`, 'ok');
+  await note(waits ? `This tab is ready for your new conversation. ${HELD_NOTE}` : `${all[a.id].conversation || 'The conversation'} can use this tab now.`, 'ok');
   return res;
 }
 
@@ -425,6 +497,7 @@ async function finishWide(pocket, pending, note) {
     return res;
   }
   const a = res.data.attach;
+  pending = await startedSince(pocket, pending, a);
   let all;
   // From here Pocket holds the attach: anything that fails before it is recorded here hands it back and closes the window.
   try {
@@ -432,7 +505,7 @@ async function finishWide(pocket, pending, note) {
     for (const old of Object.values(await getAttaches())) if (old.session === pending.session || old.mode === mode) await dropAttach(old.id, { tell: false }).catch(() => {});
     all = await getAttaches();
     all[a.id] = { id: a.id, mode, tabId: tab?.id ?? null, windowId: win?.id ?? tab?.windowId ?? null, site: '', pattern: ALL, session: pending.session,
-      conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId(), opened: win && tab ? [tab.id] : [] };
+      conversation: pending.conversation || res.data.conversation?.title || '', since: Date.now(), boot: await bootId(), opened: win && tab ? [tab.id] : [], ...(a.held ? { held: true } : {}) };
     await setAttaches(all);
   } catch {
     await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: a.id, reason: 'blocked' } });
@@ -443,7 +516,7 @@ async function finishWide(pocket, pending, note) {
   if (win && tab) await markTab(tab.id);
   await setTarget({ session: pending.session, title: all[a.id].conversation }); // given control: the conversation used last
   await paint();
-  await note(`${all[a.id].conversation || 'The conversation'} can use ${mode === 'agent' ? 'the agent browser' : 'Chrome'} now.`, 'ok');
+  await note(a.held ? `${mode === 'agent' ? 'The agent browser' : 'All of Chrome'} is ready for your new conversation. ${HELD_NOTE}` : `${all[a.id].conversation || 'The conversation'} can use ${mode === 'agent' ? 'the agent browser' : 'Chrome'} now.`, 'ok');
   return res;
 }
 
@@ -566,10 +639,21 @@ async function sweepAgentWins() {
 // recorded here after that poll went out is too new for its answer to judge. One Pocket keeps that this browser never
 // recorded (the save failed, or Chrome stopped the worker before it) ends in Pocket too. Then unused sites go back.
 // Runs in the lane, so an allow being finished has recorded its attach first.
-async function syncLive(pocket, live, asked) {
+async function syncLive(pocket, live, asked, held = null) {
   const keep = new Set(live);
   const all = await getAttaches();
   for (const [id, a] of Object.entries(all)) if (!keep.has(id) && !(a.since >= asked)) await dropAttach(id, { tell: false });
+  // 0.5.1: recorded here as waiting (or still under a New box's key), and Pocket no longer lists it as waiting: its
+  // conversation started and the bound message did not arrive, could not be saved, or Pocket could not name the
+  // conversation yet when the owner allowed. Name it from Pocket; a failure is tried again next time.
+  if (held) {
+    const waits = new Set(held);
+    for (const [id, a] of Object.entries(all)) {
+      if (!(a.held || DRAFT_KEY.test(String(a.session || ''))) || !keep.has(id) || waits.has(id) || a.since >= asked) continue;
+      const now = await conversationOf(pocket, id);
+      if (now) await onBound({ attachId: id, ...now });
+    }
+  }
   for (const id of keep) if (!all[id]) await call(pocket, '/api/bridge/tab/release', { method: 'POST', body: { attachId: id, reason: 'blocked' } });
   await sweepAgentWins().catch(() => {});
   await sweepGrants();
@@ -847,7 +931,7 @@ async function paintTab(tabId, global) {
   }
   const ask = Object.values(await sessionGet(ASKS_KEY)).find(r => (Number.isInteger(r.tabId) ? r.tabId : r.markTab) === tabId);
   const b = ask ? { text: 'ASK', color: COLORS.attention, title: `Pocket: ${ask.conversation || 'a conversation'} asks for ${ASK_FOR[ask.kind] || 'this tab'}. Click to answer.` }
-    : a ? { text: 'ON', color: CLAY, title: a.mode === 'agent' ? `Pocket: the agent browser of ${a.conversation || 'a conversation'}` : `Pocket: ${a.conversation || 'a conversation'} is controlling this tab` }
+    : a ? { text: 'ON', color: CLAY, title: a.held ? `Pocket: ${a.mode === 'agent' ? 'this agent browser' : 'this tab'} is waiting for a new conversation. ${HELD_NOTE}` : a.mode === 'agent' ? `Pocket: the agent browser of ${a.conversation || 'a conversation'}` : `Pocket: ${a.conversation || 'a conversation'} is controlling this tab` }
     : global;
   try {
     await chrome.action.setBadgeBackgroundColor({ tabId, color: b.color });

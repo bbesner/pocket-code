@@ -397,6 +397,7 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 .afile.tab-live { gap: 8px; padding: 4px 4px 4px 10px; }
 .afile.tab-live svg.i { width: 15px; height: 15px; color: var(--clay); flex: none; }
 .afile.tab-live .h { color: var(--dim); }
+.afile.tab-held svg.i { color: var(--dim); } /* given in the New conversation box: nothing controls it until the first message */
 .afile.tab-live .chip { flex: none; white-space: nowrap; padding: 2px 10px; min-height: 28px; color: var(--text); }
 @media (max-width: 899px) {
   .sheet.tab-sheet .tab-acts { justify-content: stretch; }
