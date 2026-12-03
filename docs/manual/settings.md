@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.134.0
-sources: context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
+checked: 1.144.0
+sources: context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
 -->
 # Settings
 
@@ -531,6 +531,8 @@ upgrade steps in the operations guide. Normally Pocket Code is not installed fro
 server upgrades it, and the notice goes away once the server runs that release. Before then, a
 server restart is what moves a checked-out new version into use, so the row reports the running
 version, not the files on disk.
+
+**Pocket for Chrome** appears in Updates only while a paired extension is checking in. Pocket checks its published extension version on connection and reuses the result for a day. An older browser gets an update notice. Choose **Check now** to check again. See [Update the Chrome extension](browser-bridge.md#update-the-chrome-extension).
 
 **Update from Pocket** (1.123). When the person who owns the server lets Pocket install its own
 releases (`POCKET_SELF_UPDATE=1` in `.env`, then a restart), the row has an **Update to …** button

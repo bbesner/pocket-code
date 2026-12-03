@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.143.0
-sources: bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
+checked: 1.144.0
+sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
 -->
 # Connected browsers (Pocket for Chrome)
 
@@ -33,6 +33,16 @@ The token is not shown again. Pocket keeps only a hash of it, so it cannot show 
 Each browser gets its own token. Names must differ (case is ignored), and up to 10 browsers can be connected. A refusal (a name already in use, too many browsers) shows under the name field in Pocket's words.
 
 Leaving the page, closing Settings or turning Connected browsers off also clears a token that is showing.
+
+## Update the Chrome extension
+
+When a paired extension connects, Pocket compares its running version with the extension in the latest published Pocket Code release. If a newer version is available, choose **Review** in the update notice, or open **Settings → Help & updates → Updates**. Each online browser is listed by name.
+
+1. Open Pocket in desktop Chrome on the named computer. Choose **Update on this computer** and select the folder originally chosen in **Load unpacked**. It contains the extension’s `manifest.json`. Allow Chrome to edit the files.
+2. Or choose **Download ZIP**, extract it, and copy its contents into that same folder, replacing the previous files. The ZIP contains the extension at its root. This option also works when Chrome cannot grant folder access.
+3. Open `chrome://extensions` and click **Reload** on **Pocket for Chrome**. The Updates row confirms the running version when the extension checks in again.
+
+Pocket only checks while Connected browsers and Pocket release checks are enabled. On a phone you can see which computer needs the update.
 
 ## Connected browsers
 

@@ -10,9 +10,12 @@ function paintCliUpdateNotice(){
   const failed=s?.job&&['failed','interrupted'].includes(s.job.phase);
   let acknowledged='';try{acknowledged=localStorage.getItem('pc-cli-update-seen')||'';}catch{}
   const completed=s?.job?.phase==='complete'&&s.job.id!==acknowledged;
-  const names=[...(s?.pocket?.available?['Pocket Code']:[]),...available.map(p=>p.name)];
+  const chromeDevices=s?.chrome?.devices.filter(d=>d.available)||[];
+  const chromeOnly=chromeDevices.length && !s?.pocket?.available && !available.length;
+  const chromeWhere=chromeDevices.length===1?chromeDevices[0].name:chromeDevices.length+' browsers';
+  const names=[...(s?.pocket?.available?['Pocket Code']:[]),...available.map(p=>p.name),...(chromeDevices.length?['Pocket for Chrome']:[])];
   const listed=names.length>1?names.slice(0,-1).join(', ')+' and '+names.at(-1):names[0];
-  const text=completed?'CLI upgrade complete. View results':s?.job?.running?'CLI upgrade in progress. View progress':failed?'CLI upgrade needs attention. View details':older?`${older} conversation${older===1?'':'s'} still using an older CLI. Review`:names.length?`${listed} update${names.length>1?'s':''} available. Review`:'';
+  const text=completed?'CLI upgrade complete. View results':s?.job?.running?'CLI upgrade in progress. View progress':failed?'CLI upgrade needs attention. View details':older?`${older} conversation${older===1?'':'s'} still using an older CLI. Review`:chromeOnly?`Pocket for Chrome update available on ${chromeWhere}. Review`:names.length?`${listed} update${names.length>1?'s':''} available. Review`:'';
   cliUpdateNotice.textContent=text;cliUpdateNotice.hidden=!text;
   if(text&&!cliUpdateNotice.isConnected&&app?.isConnected)app.prepend(cliUpdateNotice);
 }
@@ -35,8 +38,9 @@ let pocketRestart=false;
 async function openCliUpdates(){
   const scrim=document.createElement('div');scrim.className='scrim';
   const sh=document.createElement('div');sh.className='sheet cli-updates-sheet';
-  sh.innerHTML='<h2>Updates</h2><p class="sheet-help" id="cli-schedule">Loading update status…</p><div id="pocket-update-row"></div><div id="cli-update-rows"></div><p id="cli-job" role="status" aria-live="polite"></p><p class="title-note">Upgrades run on the server. You can close Pocket while they finish. Current conversations keep their version until they can safely reopen.</p><p class="title-note">Pocket checks that the CLI starts and connects correctly before switching. These checks do not cover every feature.</p><div class="cli-update-actions"><button class="primary" id="cli-upgrade" disabled>Upgrade selected</button><button class="chip" id="cli-check">Check now</button><button class="chip" id="cli-later">Later</button></div><p class="title-note" id="cli-update-error" role="alert"></p>';
+  sh.innerHTML='<h2>Updates</h2><p class="sheet-help" id="cli-schedule">Loading update status…</p><div id="pocket-update-row"></div><div id="chrome-update-row"></div><div id="cli-update-rows"></div><p id="cli-job" role="status" aria-live="polite"></p><p class="title-note">Upgrades run on the server. You can close Pocket while they finish. Current conversations keep their version until they can safely reopen.</p><p class="title-note">Pocket checks that the CLI starts and connects correctly before switching. These checks do not cover every feature.</p><div class="cli-update-actions"><button class="primary" id="cli-upgrade" disabled>Upgrade selected</button><button class="chip" id="cli-check">Check now</button><button class="chip" id="cli-later">Later</button></div><p class="title-note" id="cli-update-error" role="alert"></p>';
   mountSheet(scrim,sh);
+  const renderChrome = chromeUpdateView(sh.querySelector('#chrome-update-row'));
   let state=null,selection=new Set(),signature='',busy=false,fetching=false;
   const selected=()=>state?.providers.filter(p=>selection.has(p.key)&&p.available&&p.canUpgrade)||[];
   const buttons=()=>{sh.querySelector('#cli-upgrade').disabled=busy||state?.job?.running||state?.checking||!selected().length;sh.querySelector('#cli-check').disabled=busy||state?.job?.running||state?.checking||(state?.enabled===false&&!state?.pocket?.enabled);};
@@ -44,6 +48,7 @@ async function openCliUpdates(){
     state=s;cliUpdateState=s;if(s.job?.phase==='complete'){try{localStorage.setItem('pc-cli-update-seen',s.job.id);}catch{}}paintCliUpdateNotice();
     const stamp=s.checkedAt?new Date(s.checkedAt).toLocaleString(): 'Not checked yet';
     sh.querySelector('#cli-schedule').textContent=(s.enabled||s.pocket?.enabled?`Checks daily at 4:00 a.m. (${s.timeZone}).`:'Update checks are disabled on this server.')+(s.enabled?' CLIs install only when you choose Upgrade.':' CLI update checks are disabled on this server.')+' Last check: '+stamp+'.';
+    renderChrome(s.chrome);
     const pk=s.pocket,self=pk?.self,pj=self?.job,own=!!self?.enabled;
     pocketRestart=!!pj?.running; // the daemon goes away during the update; a failed poll then is expected, not an error
     // 1.123: with POCKET_SELF_UPDATE=1 the owner installs the release here; otherwise the operator does, as before.
@@ -99,7 +104,7 @@ async function openCliUpdates(){
   async function refresh(){if(fetching||busy||!sh.isConnected)return;fetching=true;try{const s=await api('/cli-updates',{signal:AbortSignal.timeout(10000)});if(sh.isConnected)render(s);}catch(e){if(sh.isConnected&&e.message!=='login')sh.querySelector('#cli-update-error').textContent=pocketRestart?'':'Could not load updates. Use Check now to retry.';}finally{fetching=false;}}
   // 1.124.3: a POST answers with the plain snapshot: the older conversations and Pocket's self-update come only with GET.
   // They are kept from the view on screen until the next refresh, so Update and Switch now do not vanish for a moment.
-  const withView=s=>({...s,pocket:s.pocket&&state?.pocket&&!('self' in s.pocket)?{...s.pocket,self:state.pocket.self}:s.pocket,
+  const withView=s=>({...s,chrome:'chrome' in s?s.chrome:state?.chrome,pocket:s.pocket&&state?.pocket&&!('self' in s.pocket)?{...s.pocket,self:state.pocket.self}:s.pocket,
     providers:s.providers.map(p=>{const o=state?.providers.find(x=>x.key===p.key);return o&&'older' in o&&!('older' in p)?{...p,older:o.older,olderSessions:o.olderSessions}:p;})});
   async function act(url,body){busy=true;sh.querySelectorAll('[data-cli-rollback],[data-cli-select],[data-cli-switch]').forEach(el=>el.disabled=true);buttons();sh.querySelector('#cli-update-error').textContent='';
     try{const s=await api(url,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});if(sh.isConnected){if(Array.isArray(s.providers))render(withView(s));else sh.querySelector('#cli-job').textContent=s.message||'';}}catch(e){if(sh.isConnected)sh.querySelector('#cli-update-error').textContent=e.message;}finally{busy=false;if(state){sh.querySelectorAll('[data-cli-rollback],[data-cli-select],[data-cli-switch]').forEach(el=>el.disabled=!!state.job?.running||!!state.checking);}buttons();}}
