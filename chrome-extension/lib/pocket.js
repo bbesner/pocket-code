@@ -69,28 +69,21 @@ export const PROBLEM = {
 };
 export const problemText = reason => PROBLEM[reason] || PROBLEM.unreachable;
 
-// What the popup shows, from a status answer. null = not connected.
-// { tone: 'quiet' | 'attention' | 'paused' | 'problem', items: [{ text, path?, strong?, paused?, hint?, list?, settings? }] }
-// list: the conversations waiting for you, each { title, path }.
-export function statusModel(result) {
-  if (!result) return null;
-  if (!result.ok) {
-    const r = result.reason;
-    return { tone: 'problem', items: [{ text: problemText(r), ...(r === 'signin' ? { path: '/' } : {}), ...(r === 'unpaired' || r === 'access' ? { settings: true } : {}) }] };
-  }
-  const d = result.data, c = d.counts || {}, items = [];
-  const n = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
-  if (d.paused) items.push({ text: 'Paused', path: '/', strong: true, paused: true });
-  if (c.waiting > 0) {
-    const list = Array.isArray(d.waiting) ? d.waiting.filter(w => w && typeof w.path === 'string' && /^\/(?!\/)/.test(w.path)).map(w => ({ title: String(w.title || 'Untitled'), path: w.path })) : [];
-    const only = c.waiting === 1 && list[0];
-    items.push({ text: `${c.waiting} waiting for you`, path: only ? only.path : '/', strong: true, ...(list.length ? { hint: list.map(w => w.title).join(' · '), list } : {}) });
-  }
-  if (c.running > 0) items.push({ text: `${c.running} running`, path: '/' });
-  if (d.tasks?.due > 0) items.push({ text: `${n(d.tasks.due, 'task')} due`, path: '/#/tasks', strong: true });
-  if (d.inbox?.new > 0) items.push({ text: `${d.inbox.new} new in Inbox`, path: '/#/inbox' });
-  if (!items.length) items.push({ text: 'All quiet', path: '/' });
-  return { tone: d.paused ? 'paused' : c.waiting > 0 || d.tasks?.due > 0 ? 'attention' : 'quiet', items };
+// The counts at the foot of the popup, each a place in Pocket: waiting and running always, tasks due and new in Inbox
+// when Pocket has those features on (it sends null for one that is off). strong: it needs the owner. One conversation
+// waiting opens that conversation; more open Pocket's home, and `list` is the few Pocket named.
+export function countsOf(result) {
+  if (!result?.ok) return null;
+  const d = result.data, c = d.counts || {}, n = v => (Number.isInteger(v) && v > 0 ? v : 0);
+  const list = Array.isArray(d.waiting) ? d.waiting.filter(w => w && typeof w.path === 'string' && /^\/(?!\/)/.test(w.path)).map(w => ({ title: String(w.title || 'Untitled'), path: w.path })) : [];
+  const waiting = n(c.waiting), due = n(d.tasks?.due);
+  const out = [
+    { key: 'waiting', n: waiting, label: 'Waiting', path: waiting === 1 && list[0] ? list[0].path : '/', strong: waiting > 0, ...(waiting && list.length ? { hint: list.map(w => w.title).join(' · '), list } : {}) },
+    { key: 'running', n: n(c.running), label: 'Running', path: '/', strong: false },
+  ];
+  if (d.tasks) out.push({ key: 'tasks', n: due, label: due === 1 ? 'Task due' : 'Tasks due', path: '/#/tasks', strong: due > 0 });
+  if (d.inbox) out.push({ key: 'inbox', n: n(d.inbox.new), label: 'Inbox', path: '/#/inbox', strong: false });
+  return out;
 }
 
 // A place in Pocket. Only a path on Pocket's own site is followed: "//elsewhere" or "@elsewhere" glued to the

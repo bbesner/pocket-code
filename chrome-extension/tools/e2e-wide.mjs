@@ -7,7 +7,9 @@
 // Nothing here touches a live Pocket. Chrome cannot be asked for a permission without a person clicking Allow, so the
 // test loads a copy of the extension whose manifest already holds all sites (the real manifest is not changed), and
 // switches Allow in Incognito on the way chrome://extensions does. The popup is opened with CDP's
-// Extensions.triggerAction, Chrome's own toolbar click, and its buttons are clicked as a person would.
+// Extensions.triggerAction, Chrome's own toolbar click, and its buttons are clicked as a person would: the 0.6.0 Give
+// control row (#lend-chrome "All of Chrome", #lend-agent "Agent browser", one click each, with their descriptions), Give
+// control hidden while the conversation already controls something, and Take back control in the banner (#live).
 // Three host names, all this computer: 127.0.0.1 is Pocket (never usable), localhost and 127.0.0.2 are "the web".
 import fs from 'node:fs';
 import os from 'node:os';
@@ -143,20 +145,28 @@ try {
     const t = await browser.waitForTarget(t => t.url() === `chrome-extension://${id}/popup.html`, { timeout: 10000 });
     return watch(await t.asPage(), 'popup');
   };
-  // A button in the popup's control blocks: #live (under control), #ask (asking), #lend (what can be given, one row each).
+  // A button in the popup's control blocks: #live (under control), #ask (asking), #lend (what can be given: one button
+  // each, #lend-tab / #lend-chrome / #lend-agent, named by its label). A dimmed one (aria-disabled) does not count.
   const button = async (p, sel, label, ms = 15000) => until(`the "${label}" button (${sel})`, async () => {
-    for (const h of await p.$$(sel)) if ((await h.evaluate(n => n.textContent.trim())) === label && !(await h.evaluate(n => n.disabled))) return h;
+    for (const h of await p.$$(sel)) if ((await h.evaluate(n => n.textContent.trim())) === label && !(await h.evaluate(n => n.disabled || n.getAttribute('aria-disabled') === 'true'))) return h;
     return null;
   }, ms);
   const closed = () => until('the popup to close', async () => !(await browser.targets()).some(t => t.url() === `chrome-extension://${id}/popup.html`));
 
   // ---- all of Chrome: one click in the popup ----
   let p = await popup(homePage, siteA + '/home');
-  await (await button(p, '#lend-chrome button', 'Give control')).click();
+  const chromeBtn = await button(p, '#lend-chrome', 'All of Chrome');
+  const described = await p.$eval('#lend-chrome', n => { const d = document.getElementById(n.getAttribute('aria-describedby')); return { text: d?.textContent || '', tooltip: d?.closest('[role=tooltip]')?.id || null }; });
+  assert.equal(described.tooltip, 'lend-chrome-tip', 'its description is tied to it, in its tooltip');
+  assert.match(described.text, /^Every tab in your ordinary windows, signed in as you\. Never your blocked sites\.\s*Click to give control\./);
+  assert.match(await p.$eval('#lend-tab-tip', n => n.textContent), /localhost only\. It stops if the tab goes to another site\./);
+  assert.equal(await p.$('#lend-unblocked'), null, 'blocked sites are saved, so no line asking for them');
+  await chromeBtn.click();
   const lent = await until('Pocket to list all of Chrome as under control', async () => { const a = (await state()).attach; return a?.mode === 'chrome' && a; }, 15000);
   assert.equal(lent.site, 'localhost', 'it starts on the tab the popup was opened on');
   await until('the popup to show it', async () => /Controlling all of Chrome/.test(await text(p, '#live')));
-  assert.equal(await p.$('#lend-tab'), null, 'no single-tab offer while the conversation controls all of Chrome');
+  await until('Give control to be hidden', async () => p.$eval('#lend', n => n.hidden));
+  assert.equal(await p.$('#lend-tab'), null, 'nothing more to give while the conversation controls all of Chrome (0.6.0: Give control is hidden)');
   await p.close().catch(() => {});
   await until('ON on every tab', async () => (await inExt(() => chrome.action.getBadgeText({}))) === 'ON').catch(async e => { throw new Error(e.message + ' ' + JSON.stringify(await inExt(async () => ({ text: await chrome.action.getBadgeText({}), title: await chrome.action.getTitle({}), attaches: (await chrome.storage.local.get('pocketAttaches')).pocketAttaches })))); });
   assert.match(await inExt(() => chrome.action.getTitle({})), /is controlling Chrome\. Click to take back control\.$/);
@@ -274,7 +284,9 @@ try {
   // Chrome keeps one private session for every private window: with one of the owner's open, none starts.
   const ownPrivate = await inExt(async () => (await chrome.windows.create({ incognito: true, url: 'about:blank', focused: false })).id);
   p = await popup(homePage, siteA + '/home');
-  await (await button(p, '#lend-agent button', 'Start')).click();
+  const agentBtn = await button(p, '#lend-agent', 'Agent browser');
+  assert.match(await p.$eval('#lend-agent-tip', n => n.textContent), /Click to start it\./, 'Allow in Incognito is on, so a click starts it');
+  await agentBtn.click();
   await until('the popup to say why not', async () => /Close your other private \(Incognito\) windows first/.test(await text(p, 'body')));
   assert.equal((await state()).attach, null, 'no control was given');
   assert.equal(await inExt(async () => (await chrome.windows.getAll()).filter(w => w.incognito).length), 1, 'and no second private window was opened');
@@ -283,7 +295,7 @@ try {
   await until('the private window to close', async () => !(await inExt(async () => (await chrome.windows.getAll()).some(w => w.incognito))));
   step('with a private window of the owner\'s open, the agent browser does not start, and says why');
   p = await popup(homePage, siteA + '/home');
-  await (await button(p, '#lend-agent button', 'Start')).click();
+  await (await button(p, '#lend-agent', 'Agent browser')).click();
   const ag = await until('Pocket to list the agent browser', async () => { const a = (await state()).attach; return a?.mode === 'agent' && a; }, 15000);
   await p.close().catch(() => {});
   const wins = await inExt(async () => (await chrome.windows.getAll({ populate: true })).map(w => ({ id: w.id, incognito: w.incognito, tabs: w.tabs.length })));

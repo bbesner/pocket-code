@@ -112,7 +112,7 @@ Turn on **Connected browsers** in **Settings → Features** and load the include
 Pocket Code:
 
 - **Know what is waiting from any tab.** The toolbar badge shows conversations waiting on you plus
-  due tasks, a pause mark while Pocket is paused, or `!` if Pocket is unreachable. Clicking it lists
+  due tasks, a pause mark while Pocket is paused, or `!` if Pocket is unreachable. Clicking it counts
   waiting conversations, running work, due tasks and new Inbox entries — each opening inside the
   Pocket window you already have open.
 - **Attach pages and screenshots, unsent.** Pick any of your six newest conversations in the popup

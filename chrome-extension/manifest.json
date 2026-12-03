@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pocket for Chrome",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Your own Pocket Code in the toolbar: what is waiting for you, attach the page you are on or a screenshot to a conversation, and give a conversation control of a tab, all of Chrome or an agent browser.",
   "minimum_chrome_version": "116",
   "icons": {

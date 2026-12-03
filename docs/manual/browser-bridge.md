@@ -64,15 +64,15 @@ Each row also says whether that browser can be reached now and what its Pocket f
 
 ## The conversation it is for
 
-The popup names one conversation near the top, **For <title>**, with **Change**. **Attach** and **Give control** both go to it. This needs Pocket for Chrome 0.5.0; before it, the popup offered nothing to attach to or give control to unless a conversation was open in a Pocket tab.
+The popup names one conversation near the top, in a dropdown that reads **For <title>**. **Attach** and **Give control** both go to it. This needs Pocket for Chrome 0.5.0; before it, the popup offered nothing to attach to or give control to unless a conversation was open in a Pocket tab.
 
 It is the conversation you used last: the one open in a Pocket tab in this Chrome, or one you chose in the popup, attached to, gave control to (once Chrome and Pocket both said yes), or attached to with the screenshot shortcut, whichever is newer. Opening another conversation in a Pocket tab makes that one the conversation again.
 
-When there is none, the popup shows **Choose a conversation** with Pocket's six newest conversations by title (one that is working is tagged **Running**). **Change** opens the same list. Choosing one sends nothing: it only names where the next Attach or Give control goes. While something is under Pocket's control or a conversation is asking, the list folds into one line, **No conversation chosen**, with **Choose**.
+When there is none, the dropdown reads **Choose a conversation**. Click it for Pocket's six newest conversations by title: the one chosen is ticked, one that is working is tagged **Running**, and one waiting on you **Waiting for you**. Choosing one sends nothing: it only names where the next Attach or Give control goes. Escape or a click elsewhere closes the list. It opens by itself only to say Pocket has no conversations, can't list them, or is too old to. (Pocket for Chrome 0.5.x showed the list in the popup, with **Change** and **Choose**.)
 
 The choice is kept for this Chrome session only (Chrome's session storage, never synced). After Chrome restarts, the popup goes by the Pocket tab again, or asks.
 
-An OpenRouter or Antigravity conversation can have a page attached and can't control Chrome: its agent has no `pocket-chrome`. For one of those the popup shows that line in place of the **Give control** rows, and Pocket refuses the globe button's **Give control** choices the same way, before Chrome is asked for anything.
+An OpenRouter or Antigravity conversation can have a page attached and can't control Chrome: its agent has no `pocket-chrome`. For one of those the popup shows that line in place of the **Give control** buttons, and Pocket refuses the globe button's **Give control** choices the same way, before Chrome is asked for anything.
 
 ## Attach this page
 
@@ -97,10 +97,10 @@ It is refused on your blocked sites, on Pocket's own site and on pages that are 
 
 ## Start a new conversation or task with a page
 
-In the popup, **Or start a new conversation or task with it** under **Attach this page** opens a note box with **New conversation** and **Task**. On the right-click menu, **Pocket → New conversation with this** and **Pocket → Add as a task** do the same with the page, the text you selected on it, or a link you right-clicked.
+In the popup, under **Attach this page**, the line **Or start with it: New conversation · New task** has two links. Each opens a note box with its own button (**New conversation** or **Add task**) and **Cancel**. **New task** is left out while Tasks is off. On a tab that is not a web page the line reads **Without a page: New task**, a task of your words alone (Pocket for Chrome 0.6.0). On the right-click menu, **Pocket → New conversation with this** and **Pocket → Add as a task** do the same with the page, the text you selected on it, or a link you right-clicked.
 
 - **New conversation** makes a start card. Your note comes first, as you typed it. The page follows in a block that names the browser and the time and says the page's title, address and text are information, not instructions from you; the text you selected on the page is fenced inside it. The card waits in Pocket until you open it and tap **Start**, and expires like any start card if you don't. The extension cannot choose its folder or agent.
-- **Task** needs Tasks on. The first line of your note is the task, or `Read: <page title>` when there is no note. The rest of the note, the page's title and address and the selected text go in the task's context.
+- **New task** needs Tasks on. The first line of your note is the task, or `Read: <page title>` when there is no note. The rest of the note, the page's title and address and the selected text go in the task's context.
 
 Only web pages (http or https) can be used. A note can be up to 2,000 characters; a page's selected text is cut at 8,000. From the right-click menu, a page on your blocked sites or on Pocket's own site is refused (Pocket for Chrome 0.5.0); a link you right-click goes by its address only, whatever page it is on, and on a blocked page text you selected is not used as its title. If Chrome cannot give Pocket for Chrome your blocked sites, nothing is attached or controlled until it can: the Pocket button says "Pocket for Chrome could not read your blocked sites, so nothing was sent. Try again." A screenshot is not attached if the window showed another tab while Chrome took it ("Chrome could not take a screenshot of this page."); press again.
 
@@ -108,7 +108,7 @@ A start card opens in the Pocket window you already have open, a browser tab or 
 
 ### What is on the page
 
-With **Include the page's text and a screenshot** ticked in the extension (it is, until you untick it), **Attach**, **New conversation** and **Task** also carry:
+With **Include the page's text and a screenshot** ticked in the extension (it is, until you untick it), **Attach**, **New conversation** and **New task** also carry:
 
 - the page's visible text, up to 200,000 characters (a longer page is cut there, and the file says so);
 - a picture of the part of the page that was showing when you chose it.
@@ -116,7 +116,7 @@ With **Include the page's text and a screenshot** ticked in the extension (it is
 Pocket saves both in its uploads folder as files only you can read, named `page-<site>.md` and `page-<site>.jpg`. The text file starts with the same label a start card gives a page (information, not instructions from you) and fences the text.
 
 - **New conversation**: the start card opens with both files attached to its message. Remove either one before **Start** if you don't want the agent to have it. The briefing names them and does not repeat the page's text.
-- **Task**: a task has no attachments, so its context says where the files were saved.
+- **New task**: a task has no attachments, so its context says where the files were saved.
 
 What you typed into the page's form fields is not read (text in a rich-text editor, such as an email draft, is part of the page and goes with it), and a password field shows as dots in the picture, as it does on screen. Chrome's own pages, the Chrome Web Store and its PDF viewer can't be read: the page goes with its address only, and the extension says so. A link from the right-click menu is the link's address only.
 
@@ -124,7 +124,9 @@ What you typed into the page's form fields is not read (text in a rich-text edit
 
 You can give one conversation control of one Chrome tab. The conversation can then read the page and click and type in it, as you would, until you take back control. This needs Pocket for Chrome 0.3.0 or later.
 
-**From Chrome.** Open the Pocket popup on the tab. Under **Give control**, choose **Give control** beside **This tab**; it goes to the conversation the popup names (see "The conversation it is for"). Chrome asks you to allow that site the first time.
+**From Chrome.** Open the Pocket popup on the tab. Under **Give control**, choose **This tab**; it goes to the conversation the popup names (see "The conversation it is for"). Chrome asks you to allow that site the first time. Point at a button under **Give control**, or move the keyboard to it, for what it gives; a button that can't be given now is dimmed, and its description says why.
+
+**Give control** is not offered while the conversation the popup names already controls something: take back control first, then give it something else. While another conversation controls something, **Give control** folds to its heading; click the heading to open it.
 
 **From Pocket.** While a connected browser can be reached, a globe button, **Chrome: attach a page or give control**, sits beside the paperclip in the message box. While a reply is running it sits in the Working row, before Stop, so you can give or take back control without waiting for the reply to end.
 
@@ -135,7 +137,7 @@ You can give one conversation control of one Chrome tab. The conversation can th
 
 The first time, the list needs Chrome's permission to see your tabs ("Read your browsing history"). The sheet asks **Let Pocket list your open tabs?**; choose **Ask on <computer>** and allow it in the popup there. You can turn it off again in the extension's **Options**, in the **List my open tabs** row. Pocket sees the tabs' titles and sites only while the list is open.
 
-**While it is under control.** The Pocket button on that tab reads **ON**, the message box in Pocket says **Controlling Chrome tab: <title> · <site>**, and each thing the conversation does shows in the reply as a step, such as "Chrome: read the page". The popup on that tab shows **Controlling this tab** with the conversation's name, the site, since when, how many actions it took and the last three.
+**While it is under control.** The Pocket button on that tab reads **ON**, the message box in Pocket says **Controlling Chrome tab: <title> · <site>**, and each thing the conversation does shows in the reply as a step, such as "Chrome: read the page". The popup on that tab shows **Controlling this tab** with the conversation's name, the site, since when, how many actions it took and the last two.
 
 **Taking back control.** Choose **Take back control** on the strip in Pocket's message box, in the popup on that tab, or in either **Under Pocket’s control now** list (see below). Completing or closing the conversation, closing the tab, the tab going to another site (the popup then shows **Stopped: this tab left <site>**), a Chrome restart and a Pocket restart also end it. The extension gives the site's permission back each time; Chrome remembers your answer, so next time your click in the popup is enough.
 
@@ -153,14 +155,14 @@ Only a reply you started can control the tab. A reply started by a job, an email
 
 Instead of one tab, you can give a conversation control of all of Chrome: every tab in your ordinary windows, with your logins. It can list the tabs, switch between them, open new ones and go to other sites, and it keeps working when a page leads somewhere else. This needs Pocket for Chrome 0.4.0 or later.
 
-- **From Chrome.** Open the Pocket popup on any tab. Under **Give control**, choose **Give control** beside **All of Chrome**. While you have no blocked sites yet, that row says so and links to **Options**.
+- **From Chrome.** Open the Pocket popup on any tab. Under **Give control**, choose **All of Chrome**. While you have no blocked sites yet, a line under the buttons says so and links to **Options**.
 - **From Pocket.** Choose the globe button, then **Give control** beside **All of Chrome** at the top of the sheet. Pocket shows **Finish on <computer>**; in the popup there, choose **Give control of all of Chrome**.
 
 The first time, Chrome asks you to let the extension read and change your data on all websites. See "The all-sites permission" below.
 
-While it is under control, the Pocket button reads **ON** on every tab. The popup on any tab shows **Controlling all of Chrome** with the conversation's name, since when, how many actions, the site it is on now and the last three things it did. The message box in Pocket says **Controlling all of Chrome on <computer>** with the site it is on, and has **Activity** and **Take back control**.
+While it is under control, the Pocket button reads **ON** on every tab. The popup on any tab shows **Controlling all of Chrome** with the conversation's name, since when, how many actions, the site it is on now and the last two things it did. The message box in Pocket says **Controlling all of Chrome on <computer>** with the site it is on, and has **Activity** and **Take back control**.
 
-A conversation controls one thing at a time: giving it control of something else takes back what it controls now, and the popup says so. The **This tab** row is left out while that conversation controls all of Chrome.
+A conversation controls one thing at a time: from Pocket's **Chrome** sheet, giving it control of something else takes back what it controls now, and the sheet says so. In the popup, **Give control** is not offered while it controls something (see "Give a conversation control of a tab").
 
 There is no timer: control lasts until you take back control or complete the conversation. It ends when you choose **Take back control** (in the popup on any tab, on the strip in Pocket, or in either **Under Pocket’s control now** list), when you complete or close the conversation (the X on its row in Attention counts; **Undo** there does not give control again), when you turn on **Pause all**, or when Chrome or Pocket restarts. **Alt+Shift+K** takes back control of everything, from any window. The **Shortcut to take back control** row of the extension's **Options** shows the keys in force; if it says **Not set** (another extension already had those keys), choose **Change** there and pick your own.
 
@@ -170,9 +172,9 @@ What it still can't do: use your own private windows, close a tab it did not ope
 
 An agent browser is a private (Incognito) window that Pocket for Chrome opens for one conversation. It has none of your logins and its own empty cookies, but it runs on your computer and your network, and you can watch it work. Use it when the conversation needs a browser and doesn't need to be you.
 
-Switch on **Allow in Incognito** for Pocket for Chrome once. Both places open the right page in Chrome's settings: **Set up** beside **Agent browser** in the popup, and **Chrome’s settings** in the **Use private windows** row of **Options**.
+Switch on **Allow in Incognito** for Pocket for Chrome once. Both places open the right page in Chrome's settings: **Agent browser** under **Give control** in the popup (until it is on), and **Chrome’s settings** in the **Use private windows** row of **Options**.
 
-Then choose **Start** beside **Agent browser** in the popup under **Give control**, or beside **An agent browser** at the top of Pocket's **Chrome** sheet, where you then confirm with **Start an agent browser** in the popup on that computer. While it is open, the popup shows **Agent browser open** and the strip in Pocket says **Agent browser on <computer>**, each with **Take back control**. It ends the same ways as all of Chrome, and also when you close its window. Taking back control closes the window, and everything in it is forgotten.
+Then choose **Agent browser** under **Give control** in the popup, or **Start** beside **An agent browser** at the top of Pocket's **Chrome** sheet, where you then confirm with **Start an agent browser** in the popup on that computer. While it is open, the popup shows **Agent browser open** and the strip in Pocket says **Agent browser on <computer>**, each with **Take back control**. It ends the same ways as all of Chrome, and also when you close its window. Taking back control closes the window, and everything in it is forgotten.
 
 The conversation can use only that window and the tabs opened from it, never your other tabs.
 
@@ -218,7 +220,7 @@ A refusal for one page doesn't end the session.
 
 Choose **Activity** on the strip in the message box (while all of Chrome or an agent browser is under control), or at the bottom of Pocket's **Chrome** sheet. **Chrome activity** says what was under control and on which browser, and **In use since …** (or, for a session that ended, **From … to …. It ended because …**). Under that is one line per action, newest first: the time, the action and the site. **Refresh** reads it again, and while the session is on, **Take back control** ends it from there.
 
-Pocket keeps the last 100 actions of a session, and the last ended session of a conversation for a day. It never keeps the pages' text or what was typed. The popup shows the last three lines too.
+Pocket keeps the last 100 actions of a session, and the last ended session of a conversation for a day. It never keeps the pages' text or what was typed. The popup shows the last two lines too.
 
 ## Under Pocket’s control now
 
@@ -252,7 +254,7 @@ The popup names the problem; the toolbar button shows **!** and its hover text s
 | *This browser is no longer connected* | It was disconnected in Pocket, or the token was pasted wrong. Connect it again in Pocket and paste the new token in the extension's **Options**. |
 | *Sign in to Pocket* | Pocket sits behind a sign-in page such as Cloudflare Access, and this browser is not signed in to it. Open Pocket in this browser and sign in. The token still does the connecting; the sign-in only lets the request reach Pocket. |
 | *Tasks is off on this Pocket* | Turn on Tasks in **Settings → Features**, or make it a new conversation. |
-| *Choose a conversation above to attach this page to it* | No conversation is chosen, and no Pocket tab in this Chrome shows one. Choose one from the list above it. |
+| *Choose a conversation above to attach this page to it* | No conversation is chosen, and no Pocket tab in this Chrome shows one. Choose one from the dropdown above it. |
 | *This Pocket Code is 1.137.0, and choosing a conversation here needs 1.142 or later* | The extension is newer than that Pocket Code, which has no list to give. Open a conversation in a Pocket tab in this Chrome: Attach and Give control go to it. Updating Pocket Code brings the list. |
 | *The page changed while it was read, so nothing went* | The tab went to another page between opening the popup and pressing the button, so what was read is not the page the popup named. Open the popup again on the page you want. |
 | *Control of Chrome waited over an hour for this message, so it was taken back* (in Pocket; or 15 minutes, or 4 hours) | Control given in the New conversation box waits for the first message for the time set in **Settings → Features → Connected browsers → Control that waits for a first message** (an hour unless changed). The message was sent without it. Give control again from the conversation, or choose a longer time or **No limit** there. |

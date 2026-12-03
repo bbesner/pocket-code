@@ -25,8 +25,11 @@
 
 <section class="block" id="for" aria-label="The conversation Attach and Give control go to" hidden></section>
 
+<section class="block" id="lend" aria-label="Give a conversation control of Chrome" hidden></section>
+
 <section class="block" id="send" aria-labelledby="send-h" hidden>
   <h2 id="send-h">Attach this page</h2>
+  <div id="send-body">
   <p class="page-line" id="page-line"><span class="t" id="page-title"></span><span class="h" id="page-host"></span></p>
   <label class="check" id="include-row"><input type="checkbox" id="include" checked>Include the page's text and a screenshot</label>
   <div class="attach" id="attach" hidden>
@@ -37,28 +40,25 @@
     <span class="sr" id="attach-title"></span>
   </div>
   <p class="help" id="attach-none" hidden>Choose a conversation above to attach this page to it.</p>
-  <button class="linkish" id="send-toggle" type="button" aria-expanded="false" aria-controls="send-form">Or start a new conversation or task with it</button>
+  <p class="start-line" id="start-line">
+    <span id="start-lead">Or start with it:</span>
+    <button class="linkish" id="start-chat" type="button" aria-expanded="false" aria-controls="send-form">New conversation</button>
+    <span class="sep" id="start-sep" aria-hidden="true">·</span>
+    <button class="linkish" id="start-task" type="button" aria-expanded="false" aria-controls="send-form">New task</button>
+  </p>
   <form class="send-form" id="send-form" hidden>
-    <textarea id="send-note" rows="2" maxlength="2000" placeholder="Note (optional)" aria-label="Note for Pocket"></textarea>
+    <textarea id="send-note" rows="2" maxlength="2000" aria-describedby="send-help"></textarea>
     <div class="acts-row">
-      <button class="primary" type="submit" value="start">New conversation</button>
-      <button class="chip" type="submit" value="task">Task</button>
+      <button class="primary" id="send-go" type="submit"></button>
+      <button class="chip" id="send-cancel" type="button">Cancel</button>
     </div>
-    <p class="help">New conversation opens a start card in Pocket. Nothing runs until you tap Start. To use selected text, right-click it and choose Pocket.</p>
+    <p class="sr" id="send-help"></p>
   </form>
   <p class="line-state" id="send-state" role="status"></p>
+  </div>
 </section>
 
-<section class="block" id="lend" aria-label="Give a conversation control of Chrome" hidden></section>
-
-<section class="block" id="note" aria-labelledby="note-h" hidden>
-  <h2 id="note-h"><label for="note-text">Add a task</label></h2>
-  <form class="note-form" id="note-form">
-    <textarea id="note-text" rows="3" maxlength="2000" placeholder="The first line becomes the task"></textarea>
-    <div class="acts-row"><button class="chip" type="submit" id="note-add">Add task</button></div>
-    <p class="line-state" id="note-state" role="status"></p>
-  </form>
-</section>
+<section class="block counts" id="counts" aria-labelledby="counts-h" hidden></section>
 <script type="module" src="popup.js"></script>
 </body>
 </html>
