@@ -590,6 +590,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
     ${optGroup('This conversation', [
       s.id===chatId?'<button class="opt" id="so-find">'+IC.search+'<span>Find in conversation</span></button><button class="opt" id="so-changes">'+IC.diff+'<span>Changed files</span></button>':'',
       !PANE && chatId && s.id !== chatId && isWide() ? '<button class="opt" id="so-beside">'+IC.columns+'<span>Open beside<span class="sub">Show it next to the current conversation</span></span></button>' : '',
+      '<button class="opt" id="so-peer-notes">'+IC.chat+'<span>Message a conversation</span></button>',
       s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button><button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':'',
       Handoff.isCold(s.id)?'<button class="opt" id="so-cold-handoff">'+IC.hand+'<span>Cold handoff<span class="sub">'+COLD_HANDOFF_WHAT+'</span></span></button>':'',
       s.id===chatId?'<button class="opt" id="so-handoff">'+IC.hand+'<span>Handoff<span class="sub">'+HANDOFF_WHAT+'</span></span></button>':'',
@@ -627,6 +628,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.querySelector('#so-beside')?.addEventListener('click',()=>{close();openBeside(s.id);});
   sh.querySelector('#so-close')?.addEventListener('click',()=>{close();closeMainPane();});
   sh.querySelector('#so-agents').onclick=()=>openAgentsPanel(s.id);
+  sh.querySelector('#so-peer-notes')?.addEventListener('click',()=>ConversationNotesUI.open(s.id));
   sh.querySelector('#so-side')?.addEventListener('click',()=>{close();SideChat.open(s.id);});
   sh.querySelector('#so-branch')?.addEventListener('click',()=>{close();Branch.open(s.id);});
   sh.querySelector('#so-cold-handoff')?.addEventListener('click',()=>{close();Handoff.openCold(s.id);});
@@ -2371,7 +2373,7 @@ async function refreshSessions() {
   sessionFetch = (async () => {
     try { const d = await fetchSessionList(); allSessions = d.sessions; coordHeld = d.held || []; sessionsHome = d.home || ''; sessionWarnings = d.warnings || []; sessionsPause = d.pause || null; if(!Number.isFinite(d.checkedAt)||d.checkedAt<=0||d.checkedAt<=sessionCheckedAt)throw new Error('No fresh server confirmation');sessionCheckedAt = d.checkedAt;serverSkew = d.checkedAt - Date.now();sessionProofReceivedAt=performance.now();sessionProofReceivedWallAt=Date.now(); sessionsStale = false; syncSeen(askedAt); const current = allSessions.find(s => s.id === chatId); if (current) markRead(chatId, current.state); }
     catch { sessionsStale = true; }
-    finally { sessionFetch = null; paintSessionPanels(); followChatTitle(); takeBridgeIn(); if (!sessionsStale) Voice.onSessions(allSessions); if (!sessionsStale && sessionsPause) Automation.fromList(sessionsPause, askedAt); else Automation.poll(); } // 1.117: a second device sees Pause all too, from the list itself
+    finally { sessionFetch = null; paintSessionPanels(); followChatTitle(); takeBridgeIn(); if (!sessionsStale) { Voice.onSessions(allSessions); ConversationNotesUI.refresh(chatId); } if (!sessionsStale && sessionsPause) Automation.fromList(sessionsPause, askedAt); else Automation.poll(); } // 1.117: a second device sees Pause all too, from the list itself
   })();
   return sessionFetch;
 }
@@ -3597,7 +3599,7 @@ async function renderChat(id, { away = false } = {}) {
     </div>
     <div class="fmore" id="fmore" hidden></div></section>
     <main class="scroll">${specialistsOn()?'<div data-specialist-source></div>':''}<div class="msgs" id="msgs"></div></main>
-    <section class="composerwrap" aria-label="Message composer"><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div class="voice-strip" id="voice-strip" role="status" aria-live="polite" hidden></div><div class="composer" id="comp"></div></section>`;
+    <section class="composerwrap" aria-label="Message composer"><aside id="conversation-notes" class="peer-notes" aria-label="Conversation notes" hidden></aside><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div class="voice-strip" id="voice-strip" role="status" aria-live="polite" hidden></div><div class="composer" id="comp"></div></section>`;
   app.innerHTML = withShell(chatCol) + '<input type="file" id="fpick" multiple hidden>';
   wireShell();
   if (PANE) { $('#pane-main').onclick = () => paneSay('main'); $('#pane-close').onclick = () => paneSay('close'); }
@@ -3674,6 +3676,7 @@ async function renderChat(id, { away = false } = {}) {
   if(pendingFind)applyPendingFind();
   scroller.addEventListener('scroll',()=>{clearTimeout(readingTimer);readingTimer=setTimeout(rememberReading,200);},{passive:true});
   if (s.ext && !s.active) extPulse();
+  ConversationNotesUI.refresh(id);
   paintDelivery(id); refreshSessions();
   refreshQuestions(id);
   refreshApprovals(id);

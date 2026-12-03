@@ -135,11 +135,17 @@ export class CliUpdates {
     if(this.busy||this.checking)throw fail('An update check or upgrade is already running.');
     if(!this.enabled)throw fail('CLI updates are disabled on this server.');
     if(!Array.isArray(selections)||!selections.length||selections.length>2||new Set(selections.map(x=>x?.key)).size!==selections.length)throw fail('Choose one or both CLIs.',400);
-    for(const s of selections){const p=this.snapshot().providers.find(p=>p.key===s?.key),r=this.state.providers[s?.key];
-      if(!p?.canUpgrade||!version(s.version)||s.version!==(rollback?r?.previous?.version:r?.latest)||(!rollback&&!newer(s.version,p.installed)))throw fail('The selected version is no longer available. Check again.');
-      if(rollback&&!this.validTarget(r.previous))throw fail('The previous installation is unavailable.');
-    }
-    selections=selections.map(({key,version})=>({key,version}));
+    // Requests select entries from the server's catalog. Only the catalog's provider and verified
+    // version are used later to build installation and executable paths.
+    const catalog=this.snapshot().providers;
+    selections=selections.map(s=>{
+      const p=catalog.find(p=>p.key===s?.key);
+      const row=p && this.state.providers[p.key];
+      const target=rollback?row?.previous?.version:row?.latest;
+      if(!p?.canUpgrade||!version(target)||s.version!==target||(!rollback&&!newer(target,p.installed)))throw fail('The selected version is no longer available. Check again.');
+      if(rollback&&!this.validTarget(row.previous))throw fail('The previous installation is unavailable.');
+      return {key:p.key,version:target};
+    });
     this.save({...this.state,job:{id:randomUUID(),running:true,phase:'queued',startedAt:this.now(),selections,rollback,results:[],error:null}});
     this.busy=true;this.task=this.upgrade(selections,rollback).finally(()=>{this.busy=false;});this.task.catch(()=>{});return this.snapshot();
   }

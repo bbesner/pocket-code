@@ -16,6 +16,7 @@
 //      Close session, a settings change) — code-server can't write to the thread meanwhile.
 
 import { commandWait, timerWait, startWait, waitProgress } from './session-waits.mjs';
+import { codexNoteConfig, noteEnvironment } from './note-tools.mjs';
 import {AgentActivity} from './subagents.mjs';
 import {agentEnv} from './environment.mjs';
 import { spawn, execFile, execFileSync } from 'node:child_process';
@@ -853,7 +854,7 @@ function spawnTransport(extraEnv = {}) {
     execFileSync('mkfifo', ['-m', '600', files.fifo]);
     hold = fs.openSync(files.fifo, fs.constants.O_RDWR); // never blocks; lets the read end open
     fds.push(fs.openSync(files.fifo, 'r')); fds.push(fs.openSync(files.out, 'a')); fds.push(fs.openSync(files.err, 'a'));
-    proc = spawn(CODEX_BIN, ['app-server', '--listen', 'stdio://'], { stdio: fds, detached: true, env: { ...agentEnv(process.env), ...extraEnv } });
+    proc = spawn(CODEX_BIN, ['app-server', '--listen', 'stdio://', ...codexNoteConfig()], { stdio: fds, detached: true, env: { ...agentEnv(process.env), ...extraEnv, ...noteEnvironment(extraEnv.POCKET_RUNNER_TOKEN, process.env.PORT || 3610) } });
     while (fds.length) fs.closeSync(fds.pop());
     proc.unref();
     keeper = spawn('sh', ['-c', 'while kill -0 "$1" 2>/dev/null; do sleep 5; done', 'pocket-keeper', String(proc.pid)], { detached: true, stdio: ['ignore', hold, 'ignore'], env: agentEnv(process.env) }); // 1.73.7: not the daemon's secrets
@@ -884,7 +885,7 @@ function writeSessionMeta(s, { strict = false } = {}) {
   const t = s.conn?.transport, turn = s.turn;
   if (!t || !s.threadId || s.exited) return true;
   const meta = {
-    threadId: s.threadId, cliBin:s.cliBin||null, pid: t.pid, keeperPid: t.keeperPid, key: t.key, bootId: BOOT_ID, pidStart: t.pidStart ?? null, keeperStart: t.keeperStart ?? null, approvalMode: s.approvalMode, cwd: s.cwd, model: s.model, effort: s.effort, runnerToken: s.runnerToken || null,
+    threadId: s.threadId, cliBin:s.cliBin||null, pid: t.pid, keeperPid: t.keeperPid, key: t.key, bootId: BOOT_ID, pidStart: t.pidStart ?? null, keeperStart: t.keeperStart ?? null, approvalMode: s.approvalMode, cwd: s.cwd, model: s.model, effort: s.effort, runnerToken: s.runnerToken || null, noteTools: s.noteTools === true,
     turn: turn ? { turnId: turn.turnId, startedAt: turn.startedAt, userText: turn.userText, offset: turn.offset, executionMode: turn.executionMode, ...(turn.autonomous ? { autonomous: true } : {}), ...originOf(turn) } : null, // 1.117: origin; 1.124.4: started by the agent
     waitingForInput: Boolean(turn && (turn.questions?.list().length || turn.approvals?.list().length || turn.inputUnavailable || turn.approvalUnavailable)),
     waitingForApproval: Boolean(turn?.approvals?.list().length || turn?.approvalUnavailable),
@@ -940,7 +941,7 @@ export function adoptCodexSessions(hooksFor) {
     const t = makeTransport({ pid: m.pid, keeperPid: m.keeperPid, key: m.key, files, writer, offset, skipBefore: size });
     t.pidStart = m.pidStart ?? startTime(m.pid); t.keeperStart = m.keeperStart ?? (commandLine(m.keeperPid).includes('pocket-keeper') ? startTime(m.keeperPid) : null);
     t.poll = setInterval(() => { if (!pidAlive(m.pid)) t.exit(null); }, 1000);
-    const s = { threadId: m.threadId, cliBin:m.cliBin||(CODEX_BIN?.includes('/cli-runtimes/')?null:CODEX_BIN), approvalMode: m.approvalMode, cwd: m.cwd, model: m.model, effort: m.effort, turn: null, hooks: hooksFor(m.threadId), lastActivityAt: Date.now(), runnerToken: typeof m.runnerToken === 'string' ? m.runnerToken : null };
+    const s = { threadId: m.threadId, cliBin:m.cliBin||(CODEX_BIN?.includes('/cli-runtimes/')?null:CODEX_BIN), approvalMode: m.approvalMode, cwd: m.cwd, model: m.model, effort: m.effort, turn: null, hooks: hooksFor(m.threadId), lastActivityAt: Date.now(), runnerToken: typeof m.runnerToken === 'string' ? m.runnerToken : null, noteTools: m.noteTools === true };
     wireSession(s, new AppServer({ name: `codex ${m.threadId}`, transport: t, onNotify: (method, params) => onSessionNotify(s, method, params), onRequest: request => onSessionRequest(s, request) }));
     codexSessions.set(s.threadId, s);
     live.add(m.key);
@@ -1140,7 +1141,7 @@ function wireSession(s, conn) {
 
 async function openCodexSession({ threadId, forkFrom, cwd, model, approvalMode, hooks, onForked, launch }) {
   const policyConfig = launch?.key ? { config: launch.config } : {}; // 1.92: the context limit and subagent model (context-policy.mjs)
-  const s = { threadId, cliBin:CODEX_BIN, approvalMode, cwd, turn: null, hooks, lastActivityAt: Date.now(), runnerToken: randomBytes(16).toString('hex'), policyKey: launch?.key || '' };
+  const s = { threadId, cliBin:CODEX_BIN, approvalMode, cwd, turn: null, hooks, lastActivityAt: Date.now(), runnerToken: randomBytes(16).toString('hex'), noteTools: true, policyKey: launch?.key || '' };
   const conn = new AppServer({
     name: `codex ${threadId || 'new'}`, transport: spawnTransport({ POCKET_RUNNER_TOKEN: s.runnerToken, ...(threadId ? { POCKET_SESSION_ID: 'cx:' + threadId } : {}) }),
     onNotify: (method, params) => onSessionNotify(s, method, params),
@@ -1209,7 +1210,7 @@ async function openCodexSession({ threadId, forkFrom, cwd, model, approvalMode, 
 
 // `mayStart` (1.117): called just before the turn exists, after any wait to open the process; it throws to refuse (Pocket
 // was paused meanwhile). The process opened for it stays, idle, as after a finished reply.
-export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, effort, executionMode = 'work', approvalMode='review', attachments, action = null, emit, onFinish, onQuestion, onApproval, auditApproval, onApprovalGone, onAutonomous, onForked, launch = null, origin, originRef, rootOrigin, mayStart = null }) {
+export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, effort, executionMode = 'work', approvalMode='review', attachments, action = null, emit, onFinish, onQuestion, onApproval, auditApproval, onApprovalGone, onAutonomous, onForked, launch = null, origin, originRef, rootOrigin, mayStart = null, prepareNotes = null }) {
   const existing = threadId && codexTurns.get(threadId);
   if (existing) throw Object.assign(new Error('busy'), { code: 409 });
   const hooks = { emit, onFinish, onQuestion, onApproval, auditApproval, onApprovalGone, onAutonomous };
@@ -1217,7 +1218,7 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
   // Permissions ride on thread/resume, so a change needs a fresh process (after the old
   // one has let go of the writer lock).
   // 1.92: and so does a changed context policy (the config rides on thread/resume too).
-  if (s && (s.closing || s.exited || s.cliBin !== CODEX_BIN || s.approvalMode !== approvalMode || (cwd && s.cwd && cwd !== s.cwd) || (s.policyKey || '') !== (launch?.key || ''))) {
+  if (s && (s.closing || s.exited || !s.noteTools || s.cliBin !== CODEX_BIN || s.approvalMode !== approvalMode || (cwd && s.cwd && cwd !== s.cwd) || (s.policyKey || '') !== (launch?.key || ''))) {
     await closeCodexSession(s, s.closing || s.exited ? 'closing' : 'settings changed');
     s = null;
   }
@@ -1239,8 +1240,9 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
   }
   turn.emit({ type: 'user', msg: { role: 'user', text, ts: new Date().toISOString() } });
 
-  const input = [{ type: 'text', text: promptWithAttachments(text, attachments) }];
   try {
+    const notes = prepareNotes?.();
+    const input = [{ type: 'text', text: promptWithAttachments(text, attachments) + (notes?.text || '') }];
     // 1.87: /compact and /review are Codex's own turns on the thread (thread/compact/start, review/start), streamed like any turn
     const r = action?.kind === 'compact' ? await s.conn.request('thread/compact/start', { threadId: turn.threadId }, 120_000)
       : action?.kind === 'review' ? await s.conn.request('review/start', { threadId: turn.threadId, target: action.target, delivery: 'inline' }, 120_000)
@@ -1249,6 +1251,7 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
       collaborationMode:{mode:executionMode==='plan'?'plan':'default',settings:{model:turn.effectiveModel,reasoning_effort:turn.effectiveEffort,developer_instructions:null}},
       ...(model?{model}:{}),...(effort?{effort}:{}),
     },120_000);
+    notes?.delivered();
     turn.turnId=r?.turn?.id || turn.turnId;
     writeSessionMeta(s);
   }catch(e){

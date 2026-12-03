@@ -25,6 +25,7 @@ conversation.
 | [Projects](projects.md) | Project cards, checklists, reminders, Conductor mode (the top model leads a project's work) and the `pocket-board` command |
 | [Files](files.md) | The Files library, sharing and publishing, and the `pocket-docs` command |
 | [Tasks](tasks.md) | To-dos with due times, reminders and a Start button, and the `pocket-tasks` command |
+| [Conversation notes](conversation-notes.md) | Send notes between conversations across engines and follow delivery |
 | [Coordination](coordination.md) | Which conversation holds staging or a deploy, who is waiting, and the `pocket-coord` command |
 | [Connected browsers (Pocket for Chrome)](browser-bridge.md) | Connect the Pocket for Chrome extension to see what is waiting, attach a page or a screenshot (`Alt+Shift+S`), give a conversation control of a tab, all of Chrome or an agent browser (including on a new conversation), and update the extension |
 | [Agents](agents.md) | Build named specialists with their own instructions, model and workspace; chat beside your work; assign repeating schedules, email triggers, Inbox Watch triggers, webhooks and chained runs |

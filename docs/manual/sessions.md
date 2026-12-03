@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.148.0
+checked: 1.150.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -469,7 +469,7 @@ a few seconds after the agent's last words, the time Pocket gives it to start an
 
 #### What Pocket will not do with it
 
-Antigravity is attended only: every message is one a person sent.
+Antigravity is attended only: every message is one a person sent. Pending [conversation notes](conversation-notes.md) automatically accompany the next message you send.
 
 - No queue. There is no **After this reply** and no **Queue** panel on its conversations.
 - No automatic retry after a usage limit. The reply ends with the reason and you send again later.

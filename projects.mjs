@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { validConversationId } from './engines.mjs';
 import { shellArg } from './skills.mjs';
 import { readStore } from './store-file.mjs';
 
@@ -13,7 +14,7 @@ export const LIMITS = { name: 120, text: 600, task: 300, projects: 200, tasks: 2
 export const MODES = ['off', 'conductor']; // Project mode (project-mode.mjs): off, or Conductor
 export const STATUSES = ['active', 'waiting', 'done'];
 export const ACTIONS = ['track', 'update', 'task-add', 'task-update', 'remind', 'reminder-dismiss', 'note', 'link-session', 'unlink-session'];
-const SESSION_RE = /^(cx:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const fail = (message, status = 400, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 const str = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
 // Project mode: card text that reaches the lead's instructions is one line, so a card cannot add headings or paragraphs there.
@@ -57,8 +58,8 @@ function checkPlaces(v) {
 }
 function checkMode(v) { if (!MODES.includes(v)) throw fail('Mode must be off or conductor.'); return v; }
 function checkSession(id) {
-  const s = str(id, 64);
-  if (!SESSION_RE.test(s)) throw fail('That is not a session id.');
+  const s = typeof id === 'string' ? id.trim() : '';
+  if (!validConversationId(s)) throw fail('That is not a session id.');
   return s;
 }
 // A project keeps every open reminder and the last ten settled ones once past the cap; the same rule on reload as on `remind`.
@@ -110,7 +111,7 @@ export class ProjectStore {
       worksIn: Array.isArray(p.worksIn) ? p.worksIn.map(x => oneLine(x, LIMITS.place)).filter(Boolean).slice(0, LIMITS.places) : [],
       status: STATUSES.includes(p.status) ? p.status : 'active', revision: Number.isInteger(p.revision) && p.revision > 0 ? p.revision : 1,
       enrollment: p.enrollment === 'suggested' ? 'suggested' : 'requested',
-      sessions: arr(p.sessions, LIMITS.sessions).filter(s => SESSION_RE.test(s)),
+      sessions: arr(p.sessions, LIMITS.sessions).filter(validConversationId),
       tasks: arr(p.tasks, LIMITS.tasks).filter(t => t && t.id && typeof t.text === 'string').map(t => ({ ...t, check: oneLine(t.check, LIMITS.check) })),
       reminders: trimReminders((Array.isArray(p.reminders) ? p.reminders : []).filter(r => r && r.id && r.dueAt).map(r => ({ ...r, aheadNotifiedAt: r.aheadNotifiedAt || null }))), // 1.73.6: open reminders are never cut on reload
       history: arr(p.history, LIMITS.history) };

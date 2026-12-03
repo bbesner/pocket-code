@@ -83,6 +83,15 @@ export function engineForSessionId(id) {
   return 'claude';
 }
 
+export const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const OPENCODE_SESSION_ID = /^ses_[0-9a-zA-Z-]{1,64}$/;
+export function validConversationId(id) {
+  if (typeof id !== 'string') return false;
+  const engine = engineForSessionId(id);
+  const bare = id.slice(ENGINES[engine].idPrefix?.length || 0);
+  return (engine === 'acp' ? OPENCODE_SESSION_ID : SESSION_UUID).test(bare);
+}
+
 // Throws a 400 when `model` is obviously not one this engine can run (a pick from the wrong
 // menu). `null`/`'default'` always pass. For 'claude'/'codex' this is byte-for-byte the old
 // server.mjs validateModel behaviour; the generalization is that the rule is per-engine data.

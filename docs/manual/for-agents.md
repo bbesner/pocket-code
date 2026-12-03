@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.149.0
+checked: 1.150.0
 sources: scripts/pocket-agent.mjs, scripts/pocket-chrome.mjs, scripts/pocket-status.mjs, skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
@@ -127,6 +127,7 @@ All of these talk to the running Pocket daemon over loopback. Each reads the dae
 | `pocket-board` | `scripts/pocket-board.mjs` | **Projects** is on | [Projects](projects.md) |
 | `pocket-docs` | `scripts/pocket-docs.mjs` | **Files** is on | [Files](files.md) |
 | `pocket-tasks` | `scripts/pocket-tasks.mjs` | **Tasks** is on | [Tasks](tasks.md) |
+| `pocket-note` | `scripts/pocket-note.mjs` | Built-in MCP tools on each engine, with this CLI as a fallback | [Conversation notes](conversation-notes.md) |
 | `pocket-coord` | `scripts/pocket-coord.mjs` | **Coordination** is on and Assistant mode is off | [Coordination](coordination.md) |
 | `pocket-inbox` | `scripts/pocket-inbox.mjs` | **Inbox Watch** is on | [Inbox Watch](inbox-watch.md) |
 | `pocket-checkback` | `scripts/pocket-checkback.mjs` | **Check-backs** is on, inside a Pocket conversation | [Check back later](#check-back-later) |

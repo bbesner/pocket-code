@@ -1,7 +1,8 @@
 {
- "version": "1.149.0",
- "assetV": 267,
+ "version": "1.150.0",
+ "assetV": 268,
  "notes": [
+  "Agents can find and message other conversations on this Pocket automatically. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.",
   "Versioned What's new and approval cards in the conversation. Settings → Help & updates → What's new groups releases by version and date, with search. Pending Vault, file sharing, job key and Pocket Agent requests show as cards in the conversation that asked, with Allow and Deny. A conversation can propose a change to an agent with pocket-agent propose-change, even one an assignment ran in; new instructions show line by line, and nothing changes until you approve. Standing instructions can be up to 20,000 characters.",
   "Conversation status shows active polls and timed waits. A conversation in line for a shared hold says when it is queued for a wake. The polling label clears when the reply ends or its progress goes stale.",
   "Cold handoff saves tokens when a conversation’s cache is cold. Open a fresh draft with the last request and reply, then search the earlier conversation for details when needed.",

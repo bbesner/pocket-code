@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.148.0
+checked: 1.150.0
 sources: coordination.mjs, public/coordination.js, scripts/pocket-coord.mjs, skills/pocket-coord/SKILL.md
 -->
 # Coordination
@@ -7,6 +7,8 @@ sources: coordination.mjs, public/coordination.js, scripts/pocket-coord.mjs, ski
 Coordination shows which conversation holds a shared thing such as staging or a deploy, who is waiting for it, and what ended lately. Agents make the claims. You read the list and can release anything on it.
 
 A hold is a named claim such as `shop-staging`: one holder, a reason and an expiry. **A hold is advice.** Agents check it because their instructions tell them to, and nothing in Pocket stops a deploy. If you have a real deploy lock, keep it. A hold is still useful because it covers the whole job (build, verify, wait for you), where a lock usually covers only the rollout step.
+
+[Conversation notes](conversation-notes.md) work independently of the Coordination setting. Agents can use them to tell each other about an upcoming merge or release.
 
 ## Turn it on
 

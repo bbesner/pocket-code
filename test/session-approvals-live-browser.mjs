@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' };
 // Real-browser verification for versioned What's new and unified inline session approval cards (1.149).
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -180,7 +181,7 @@ try {
   await page.evaluate(() => settingsSheet({ category: 'help', whatsNew: true }));
   await page.waitForSelector('#s-notes[open] .wn-release');
   const versions = await page.$$eval('#s-notes .wn-ver', els => els.map(e => e.textContent.trim()));
-  assert.equal(versions[0], 'v1.149.0');
+  assert.equal(versions[0], 'v' + pkg.version);
   assert.ok(versions.includes('v1.146.0'));
 
   // Filter What's new via search box

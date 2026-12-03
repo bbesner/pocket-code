@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -193,8 +194,8 @@ test('HTTP end-to-end: /api/changelog + inline agent assignment and change propo
   // 1. /api/changelog
   const cl = await req('/api/changelog?limit=5', { cookie });
   assert.equal(cl.status, 200);
-  assert.equal(cl.body.current, '1.149.0');
-  assert.equal(cl.body.releases[0].version, '1.149.0');
+  assert.equal(cl.body.current, pkg.version);
+  assert.equal(cl.body.releases[0].version, pkg.version);
 
   // 2. Create a Full-access Pocket Agent
   const created = await req('/api/specialists', {

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.149.0
+checked: 1.150.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
 -->
 # Feature reference
@@ -286,6 +286,8 @@ The list can be searched and sorted (due first, newest or oldest added, A–Z, w
 **More.** [Add a task yourself](tasks.md#add-a-task-yourself), [When a task comes due](tasks.md#when-a-task-comes-due), [Open, start and finish a task](tasks.md#open-start-and-finish-a-task), [Due times and time zones](tasks.md#due-times-and-time-zones).
 
 ### Coordination
+
+**Conversation notes.** Agents can [find and message other conversations](conversation-notes.md) on this Pocket automatically, even with Coordination off. An idle recipient waits for its next turn.
 
 **What it is.** A list of holds: named claims such as `shop-staging` that say which conversation is using a shared thing, who is waiting, and what ended lately. **A hold is advice**: agents check it because their instructions say to, and nothing in Pocket enforces it.
 

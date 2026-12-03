@@ -268,6 +268,7 @@ const server=http.createServer(async(req,res)=>{
  if(await checkbackRoute(req,url,json,id=>rows.find(r=>r.id===id)?.title||''))return; // 1.119: /api/checkbacks*, and push prefs while a check subscribes
  if(url.pathname==='/api/me')return json({ok:true,paused:automationFixture.me(),features:{automation:true,checkbacks:checkbackFixture.on(),jobs:jobsFixture.on(),coordination:Boolean(fixtureSettings.coordination)&&!fixtureSettings.assistantMode,projects:Boolean(fixtureSettings.projects),documents:Boolean(fixtureSettings.documents),tasks:Boolean(fixtureSettings.tasks),vault:Boolean(fixtureSettings.vault),inbox:Boolean(fixtureSettings.inbox),assistantMode:Boolean(fixtureSettings.assistantMode),assistantLocked:Boolean(fixtureSettings.assistantLocked),handoffAt:fixtureSettings.handoffAt||0,markAllReviewed:fixtureSettings.markAllReviewed!==false}});
  // 1.99: Coordination's two calls, on a list the test resets.
+ if(url.pathname.startsWith('/api/conversation-notes/') && url.searchParams.get('summary')==='1')return json({latest:null});
  if(url.pathname==='/api/coordination')return json({now:Date.now(),seeds:[],holds:coordFixture.holds,recent:coordFixture.recent});
  if(url.pathname==='/api/coordination/owner-release'){let raw='';for await(const c of req)raw+=c;const {name}=JSON.parse(raw),hold=coordFixture.holds.find(h=>h.name===name);coordFixture.holds=coordFixture.holds.filter(h=>h!==hold);
   if(coordFixture.failNext){coordFixture.failNext=false;return json({error:`${name} is already free.`,code:'not_held'},404);}

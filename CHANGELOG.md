@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.150.0] — 2026-12-03 · build 268
+
+- Agents can find another conversation by title, engine or workspace and send it a note on their own or when you ask. Messaging is available without enabling Coordination or linking conversations.
+- Active Claude Code and Codex sessions can receive notes during a reply. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.
+- Open **Conversation options → Message a conversation** to read the exchange. Each note shows who sent it, whether it reached the other agent, and whether that agent acknowledged it.
+
 ## [1.149.0] — 2026-12-03 · build 267
 
 - **Versioned What's new in Settings.** Settings → Help & updates → What's new now groups releases by version number and date (parsed from the changelog), highlights versions added since you last looked, and includes a live search box. After an upgrade, the update notice shows the version number with a **What's new** button that opens it directly.

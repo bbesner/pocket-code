@@ -125,7 +125,9 @@ test('a reply from start to history: approval card, the list row, and how agy wa
   assert.equal(l.clientInfo.name, 'pocket-code');
   const st = s.stored(id);
   assert.deepEqual(st.ranOn, { model: 'gemini-4-neon', effort: 'high', mode: 'plan' });
-  assert.deepEqual(st.mcpServers, [{ name: 'memory', command: '/usr/bin/mem', args: ['mcp'], env: [] }]);
+  assert.deepEqual(st.mcpServers.map(m => m.name), ['memory', 'pocket_notes']);
+  assert.deepEqual(st.mcpServers[0], { name: 'memory', command: '/usr/bin/mem', args: ['mcp'], env: [] });
+  assert.ok(st.mcpServers[1].args[0].endsWith('/scripts/pocket-note-mcp.mjs'));
   assert.match(st.append, /choices/, 'Pocket\'s instructions came with the session');
   assert.ok(st.runnerToken, 'the process knows which conversation it is');
   // the engine config kept with the conversation

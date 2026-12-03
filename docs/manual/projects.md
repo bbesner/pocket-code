@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.134.0
+checked: 1.150.0
 sources: projects.mjs, project-mode.mjs, public/projects.js, scripts/pocket-board.mjs, scripts/owner-zone.mjs, skills/pocket-projects/SKILL.md
 -->
 # Projects
@@ -166,6 +166,8 @@ With Solo picked, the chip reads **Solo** and the model and effort chip names So
 In the conversation, a **Conductor** or **Solo** chip sits beside the project chip; tap it to see which model leads. Changing the model mid-conversation restarts the lead without its reasoning, so the model picker suggests a [handoff](conversation.md#hand-off-to-a-fresh-conversation) instead. A Conductor conversation offers a handoff sooner (at 150K tokens, or the server's own size when that is lower), and a handoff keeps the project. Its card names the project and shows the start as a **Conductor** or **Solo** chip; tap the chip to start the new conversation the other way. See [Working in a conversation](conversation.md#project-mode-chip).
 
 ### Linked conversations
+
+All four engines can [exchange notes](conversation-notes.md) on the same Pocket. Project membership helps identify related work and is optional.
 
 The **⋯** on a linked conversation offers **Open conversation**, **Open beside** and **Unlink from this project**. Unlinking leaves the conversation and its history untouched. A project links up to 50 conversations.
 

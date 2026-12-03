@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import puppeteer from 'puppeteer-core';
+import { freePort } from './free-port.mjs';
 import { modelPanel } from './model-panel.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -19,7 +20,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-browser-'));
 const home = path.join(dir, 'home'), cwd = path.join(home, 'work'); fs.mkdirSync(cwd, { recursive: true });
 const store = path.join(dir, 'agy-store'), signedOut = path.join(dir, 'signed-out');
-const secret = 'agy-browser-secret', port = 18866;
+const secret = 'agy-browser-secret', port = await freePort();
 const out = process.env.POCKET_AGY_BROWSER_OUT, hold = process.env.POCKET_AGY_BROWSER_HOLD, cdp = Number(process.env.POCKET_AGY_BROWSER_CDP) || 0;
 const [vw, vh] = (process.env.POCKET_AGY_BROWSER_VIEWPORT || '390x844').split('x').map(Number);
 
@@ -38,6 +39,7 @@ const errors = [];
 let held = false, page = null;
 try {
   page = await browser.newPage(); page.setDefaultTimeout(10000);
+  await page.setBypassCSP(true); // inject axe in the local synthetic browser fixture
   page.on('pageerror', e => errors.push(e.message));
   await page.setViewport({ width: vw, height: vh, isMobile: vw < 700, hasTouch: vw < 700 });
   const exp = String(Date.now() + 3600_000);
@@ -181,12 +183,21 @@ try {
     await other.goto(base + '/#/chat/' + id);
     try { await other.waitForSelector('[data-reply-at] [data-choice]', { visible: true, timeout: 12000 }); }
     catch (err) { console.error('Second browser', await other.evaluate(() => [location.hash, document.body.innerText.slice(-1000), document.querySelector('[data-choices]')?.outerHTML])); throw err; }
+    await page.bringToFront();
     await page.goto(base + '/#/');
-    await page.locator('[data-filter="attention"]').click();
+    // Each viewport has its own filter bar. Select the visible button after the list binds its handler.
+    await page.waitForFunction(() => {
+      const button = [...document.querySelectorAll('[data-filter="attention"]')].find(b => b.offsetWidth && b.onclick);
+      if (!button) return false;
+      button.click();
+      return true;
+    });
     await page.waitForFunction(id => [...document.querySelectorAll('.row')].some(r =>
       r.dataset.id === id && r.textContent.includes('Needs your answer')), {}, id);
+    await other.bringToFront();
     await other.locator('[data-reply-at] .choice-x').click();
     await other.waitForFunction(() => !document.querySelector('[data-reply-at] [data-choice]'));
+    await page.bringToFront();
     await page.waitForFunction(id => ![...document.querySelectorAll('.row')].some(r => r.dataset.id === id), { timeout: 20000 }, id);
   } finally { await desktop.close(); }
   await page.goto(base + '/#/chat/' + id);
@@ -198,6 +209,54 @@ try {
   await page.click('.done-card[data-reply-at]');
   await page.waitForFunction(id => !location.hash.endsWith(id), {}, id);
 
+  // A peer note automatically accompanies the next ordinary Gemini message.
+  const sender = await page.evaluate(async ({ cwd, recipient }) => {
+    const post = async (route, body) => {
+      const r = await fetch('/api' + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw Error('Fixture request failed: ' + r.status);
+      return r.json();
+    };
+    await post('/session/' + encodeURIComponent(recipient) + '/pin', { pinned: true });
+    const { id } = await post('/new', { provider: 'antigravity', cwd, text: 'Release review __NOASK__', approvalMode: 'full' });
+    await post('/session/' + encodeURIComponent(id) + '/pin', { pinned: true });
+    return id;
+  }, { cwd, recipient: id });
+  await page.goto(base + '/#/chat/' + sender);
+  await page.waitForFunction(() => typeof document.querySelector('#chatmore')?.onclick === 'function');
+  await page.locator('#chatmore').click();
+  await page.locator('#so-peer-notes').click();
+  await page.waitForFunction(id => [...document.querySelectorAll('.peer-notes-sheet form option')].some(o => o.value === id), {}, id);
+  await page.select('.peer-notes-sheet form select', id);
+  await page.type('.peer-notes-sheet textarea', 'The release fixture passed.');
+  const checkNotes = async (name, selector) => {
+    if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: path.join(repo, 'node_modules/axe-core/axe.min.js') });
+    const issues = await page.evaluate(async target => (await axe.run(target, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(v => v.id), selector);
+    assert.deepEqual(issues, []);
+    if (out) {
+      const snapshot = await page.evaluate(() => {
+        const html = document.documentElement.cloneNode(true);
+        html.querySelectorAll('script, link, base').forEach(el => el.remove());
+        const css = document.createElement('style');
+        css.textContent = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map(r => r.cssText)).join('\n');
+        html.querySelector('head').append(css);
+        return '<!doctype html>' + html.outerHTML;
+      });
+      fs.writeFileSync(path.join(out, name + '-' + vw + '.html'), snapshot);
+    }
+    await view(name);
+  };
+  await checkNotes('peer-note-compose', '.peer-notes-sheet');
+  await page.locator('.peer-notes-sheet form button').click();
+  await page.waitForSelector('.peer-notes-sheet', { hidden: true });
+  await page.goto(base + '/#/chat/' + id);
+  await page.waitForSelector('#conversation-notes button', { visible: true });
+  await checkNotes('peer-note-received', '#conversation-notes');
+  assert.equal(await page.$('#conversation-notes input'), null);
+  await send('Continue the release __NOASK__');
+  await page.waitForFunction(() => document.querySelector('#conversation-notes button')?.textContent.includes('Delivered'));
+  const inputs = JSON.parse(fs.readFileSync(path.join(store, 'session-' + id.slice(4) + '.json'), 'utf8')).prompts;
+  assert.ok(inputs.some(text => text.startsWith('Continue the release') && text.includes('release fixture passed')));
+  assert.equal(inputs.filter(text => text.includes('The release fixture passed.')).length, 1);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true, antigravity: { agentRow: true, planModels: true, ownLevels: true, signedOutNote: true, checkAgain: true, approvalBanner: true, modelAndLevelApplied: true, steerNoQueue: true, listLabel: true } }));
 } catch (e) {

@@ -17,6 +17,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
+import { freePort } from './free-port.mjs';
+import { noteEnvironment, noteToolScript } from '../note-tools.mjs';
 import { killStrays } from './stray-runners.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -463,4 +465,96 @@ test('engine parity: the same checklist on Claude Code, Codex, OpenRouter and An
       for (const p of ['workspace', 'results', 'search?q=parity']) { const r = await s.call(`/session/${s.e(id)}/${p}`); assert.equal(r.status, 200, `${engine} ${p}: ${JSON.stringify(r.body)}`); }
     });
   }
+});
+
+test('addressed notes reach agent input once across engines without waking idle peers', async t => {
+  const s = await boot(t, await freePort());
+  assert.equal((await s.call('/me')).body.features.coordination, false);
+  const ids = {}, tokens = {};
+  for (const engine of ENGINES) {
+    const text = 'Note fixture ' + engine;
+    ids[engine] = await s.start(engine, text);
+    await s.idle(ids[engine]);
+    tokens[engine] = s.prompts(engine).find(p => p.text === text)?.runnerToken;
+    assert.ok(tokens[engine], engine + ' fixture has a registered sender');
+  }
+  const cli = (engine, args, code = 0) => {
+    const r = spawnSync(process.execPath, ['scripts/pocket-note.mjs', ...args], {
+      encoding: 'utf8', env: { ...cleanEnv(), POCKET_ENV_FILE: '', POCKET_DATA_DIR: path.join(s.dir, 'data'), POCKET_RUNNER_TOKEN: tokens[engine] },
+    });
+    assert.equal(r.status, code, r.stderr);
+    return code ? r.stderr : JSON.parse(r.stdout);
+  };
+  const native = (token, name, args) => {
+    const r = spawnSync(process.execPath, [noteToolScript], { encoding: 'utf8',
+      env: noteEnvironment(token, s.port), input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) + '\n',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const result = JSON.parse(r.stdout).result;
+    assert.ok(!result.isError, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const view = engine => s.call('/conversation-notes/' + s.e(ids[engine])).then(r => r.body);
+  const send = (engine, text, extra) => s.call('/session/' + s.e(ids[engine]) + '/message', { text, approvalMode: 'full', ...extra });
+  assert.match(cli('claude', ['send', ids.codex, 'idle-attempt', 'Idle note'], 1), /active conversation/);
+  const senders = {};
+  for (const engine of ENGINES) {
+    const prompt = 'Sender ' + engine + ' __HANG__';
+    senders[engine] = await s.start(engine, prompt, { approvalMode: 'review' });
+    const record = await s.until(() => s.prompts(engine).find(p => p.text === prompt));
+    tokens['sender-' + engine] = record.runnerToken;
+    assert.equal((await s.call('/session/' + s.e(senders[engine]) + '/rename', { name: 'Review ' + engine })).status, 200);
+  }
+  for (const engine of ENGINES) {
+    const peers = native(tokens['sender-' + engine], 'list', {}).peers;
+    for (const other of ENGINES.filter(e => e !== engine)) {
+      assert.ok(peers.some(p => p.id === senders[other] && p.engine === other && p.workspace === s.cwd), 'active peer discoverable without setup: ' + other);
+    }
+    assert.ok(!peers.some(p => p.id === senders[engine]));
+  }
+  const key = noteEnvironment(tokens['sender-codex'], s.port).POCKET_NOTE_KEY;
+  const request = (route, headers) => fetch('http://127.0.0.1:' + s.port + '/api/' + route, { headers });
+  assert.equal((await request('conversation-notes/me', { 'x-pocket-note-key': 'invalid' })).status, 401);
+  assert.equal((await request('conversation-notes/' + s.e(ids.claude), { 'x-pocket-note-key': key })).status, 403);
+  assert.equal((await request('conversation-notes/me', { 'x-pocket-note-key': key, 'x-forwarded-for': '192.0.2.9' })).status, 401);
+  assert.equal((await request('board', { 'x-pocket-note-key': key })).status, 401);
+  const token = tokens['sender-antigravity'];
+  const activePeer = native(token, 'list', { query: 'Review codex' }).peers;
+  assert.equal(activePeer.length, 1);
+  assert.equal(activePeer[0].id, senders.codex);
+  const sent = native(tokens['sender-codex'], 'send', { to: senders.antigravity, text: 'Migration verified', key: 'migration-review' }).note;
+  const mailbox = native(token, 'list', {});
+  assert.ok(mailbox.notes.some(n => n.id === sent.id && n.text === 'Migration verified'));
+  const answer = native(token, 'send', { to: senders.codex, text: 'Received the result', key: 'migration-response', replyTo: sent.id }).note;
+  assert.equal(answer.replyTo, sent.id);
+  assert.ok(native(token, 'ack', { note: sent.id }).ok);
+  for (const [i, target] of ENGINES.entries()) {
+    const source = ENGINES[(i + 1) % ENGINES.length];
+    const text = 'Fixture change for ' + target, key = 'fixture-' + target;
+    const args = ['send', ids[target], key, text];
+    const { note } = native(tokens['sender-' + source], 'send', { to: ids[target], key, text });
+    assert.equal(note.status, 'waiting');
+    assert.equal(note.id, cli('sender-' + source, args).note.id, 'repeat same request');
+    assert.equal((await s.session(ids[target])).active, false, 'no unattended turn');
+    assert.equal((await view(target)).notes.filter(n => n.id === note.id).length, 1);
+    const result = await send(target, 'Continue the fixture');
+    assert.equal(result.status, 202);
+    await s.idle(ids[target]);
+    assert.equal(s.prompts(target).filter(p => p.text.includes(text)).length, 1);
+    assert.equal((await view(target)).notes.find(n => n.id === note.id).status, 'delivered');
+    assert.match(cli('sender-' + source, ['ack', note.id], 1), /Incoming note not found/);
+    assert.ok(native(tokens[target], 'ack', { note: note.id }).ok);
+    assert.equal((await s.call('/conversation-notes/' + s.e(senders[source]))).body.notes.find(n => n.id === note.id).status, 'acknowledged');
+  }
+  for (const target of ['claude', 'codex']) {
+    const source = 'antigravity';
+    const result = await send(target, 'Active recipient __PEER_STEER__ __HANG__');
+    assert.equal(result.status, 202);
+    const text = 'The active peer input for ' + target;
+    const { note } = cli('sender-' + source, ['send', ids[target], 'active-' + target, text]);
+    await s.until(() => s.prompts(target).some(p => p.text.includes(text)));
+    assert.equal((await view(target)).notes.find(n => n.id === note.id).status, 'delivered');
+    await s.call('/session/' + s.e(ids[target]) + '/stop', {});
+  }
+
 });

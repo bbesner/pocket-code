@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.146.0
+checked: 1.150.0
 sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -9,6 +9,8 @@ panels around them for results, changed files, Git, the follow-up queue, side ch
 everything you do inside one conversation, from sending a message to steering a reply that is still running. It is always
 on. Starting, finding and organizing conversations is in [Conversations (sessions)](sessions.md); questions from the
 agent and approval cards have their own page, [Questions and approvals](approvals.md).
+
+**Conversation options → Message a conversation** opens [notes shared with other conversations](conversation-notes.md).
 
 ## Use it
 

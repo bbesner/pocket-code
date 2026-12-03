@@ -1,6 +1,6 @@
 {
   "name": "pocket-code",
-  "version": "1.149.0",
+  "version": "1.150.0",
   "private": true,
   "type": "module",
   "bin": {
@@ -9,6 +9,7 @@
     "pocket-docs": "scripts/pocket-docs.mjs",
     "pocket-tasks": "scripts/pocket-tasks.mjs",
     "pocket-coord": "scripts/pocket-coord.mjs",
+    "pocket-note": "scripts/pocket-note.mjs",
     "pocket-vault": "scripts/pocket-vault.mjs",
     "pocket-inbox": "scripts/pocket-inbox.mjs",
     "pocket-checkback": "scripts/pocket-checkback.mjs",
