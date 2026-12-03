@@ -1131,7 +1131,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     ${assistantMode() ? `<div class="title-settings model-offer" id="s-features-lead"><p class="title-note" id="s-features-note" role="status">${featuresLocked() ? '' : 'Switch on what you want to use. Each one adds its own place beside your conversations.'}</p></div>` : ''}
     <h2 class="settings-group">Tools</h2>
     <button class="opt" id="s-projects" disabled aria-pressed="false"><span class="dot"></span><span>Projects<span class="sub" id="s-projects-state">Loading the projects setting…</span></span></button>
-    ${specialistsOn() ? '<div class="title-settings"><label class="voice-field">Open agent chats<select id="s-agents-open"><option value="beside">Beside my work when there’s room</option><option value="window">In a new browser tab</option></select></label><p class="sheet-help">When a side pane won’t fit, the agent opens in a new browser tab.</p></div>' : ''}
+    ${specialistsOn() ? '<div class="title-settings"><label class="voice-field">Open agents<select id="s-agents-open"><option value="beside">Beside my work when there’s room</option><option value="window">In a new browser tab</option></select></label><p class="sheet-help">When a side pane won’t fit, the agent opens in a new browser tab.</p></div>' : ''}
     <div class="title-settings"><label class="voice-field">Open projects<select id="s-projects-open"><option value="tab">As a tab, like a conversation</option><option value="beside">Beside the conversation (from a pane: a new pane to its left)</option><option value="window">In a new browser window</option></select></label></div>
     <button class="opt" id="s-documents" disabled aria-pressed="false"><span class="dot"></span><span>Files<span class="sub" id="s-documents-state">Loading the Files setting…</span></span></button>
     <div class="title-settings"><label class="voice-field">Files button<select id="s-files-button"><option value="rail">Lists files in the sidebar</option><option value="tab">Opens the library in a tab</option><option value="beside">Opens the library in split view</option></select></label></div>
@@ -5068,7 +5068,7 @@ async function route() {
     if (!specialistsOn()) { location.replace('#/'); return; }
     const [, id, query] = agentRoute;
     const params = Object.fromEntries(new URLSearchParams(query));
-    const view = params.view === 'new' || Object.hasOwn(agentSections, params.view) ? params.view : 'chat';
+    const view = params.view === 'new' || Object.hasOwn(agentSections, params.view) ? params.view : 'dashboard';
     const draft = params.assign === '1' ? { ...params, agent: params.agent || id } : null;
     const agent = id || (params.view === 'assignments' && !draft ? samId : '');
     if (draft || (agent && !id)) history.replaceState(history.state, '', agent ? agentHref(agent, view) : agentsHome);

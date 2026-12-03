@@ -21,11 +21,11 @@ assistant (email, quotes, documents) and never want to see the machinery. And it
 **Inbox Watch**, which reads your Gmail on the schedule you set and puts in Pocket's Inbox only
 what actually needs you, keeping that list tidy as things get handled.
 
-This checkout documents **1.144.0 / build 262**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.145.0 / build 263**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
-On an installation with Agents enabled, create a specialist, ask it a question alongside your conversation, or assign a scheduled check. See [Pocket Agents](docs/manual/agents.md).
+On an installation with Agents enabled, select a specialist for its dashboard, open its chat, or assign work from a conversation. See [Pocket Agents](docs/manual/agents.md).
 
 Screenshots use synthetic demo sessions, not private conversations.
 

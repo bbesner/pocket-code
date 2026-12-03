@@ -122,6 +122,7 @@ try {
   const model = await page.$eval(dialog + ' [name=model]', select => select.options[1]?.value);
   assert.ok(model, 'an offered Claude model is available');
   await page.select(dialog + ' [name=model]', model);
+  await page.select(dialog + ' [name=effort]', 'high');
   await page.click(dialog + ' [type=submit]');
   await waitForText('[data-agent-name]', 'Mira');
   const agentRoute = new URL(page.url()).hash;
@@ -129,6 +130,11 @@ try {
   assert.match(agent, /^[a-f\d-]{36}$/);
   const agentApi = '/specialists/' + agent;
   assert.ok(fs.statSync(path.join(data, 'agents', agent)).isDirectory());
+  const dashboard = '[data-agent-rows="dashboard"]';
+  await waitForText(dashboard, 'No upcoming assignments.');
+  await waitForText('.agent-dash-facts', model);
+  await waitForText('.agent-dash-facts', 'High');
+  await page.click('main a[href$="view=chat"]');
   await page.waitForSelector('.agent-first [name=question]');
   await fill('.agent-first [name=question]', 'Unsent inventory question');
   await page.click('[data-agent-more]');
@@ -141,7 +147,7 @@ try {
   assert.equal(new URL(page.url()).hash, agentRoute + '?view=settings');
   assert.equal((await call(agentApi)).profile.model, '');
 
-  await go(agentRoute);
+  await go(agentRoute + '?view=chat');
   await page.waitForSelector('.agent-first [name=question]');
   assert.equal(await valueOf('.agent-first [name=question]'), 'Unsent inventory question');
   await fill('.agent-first [name=question]', '');
@@ -178,14 +184,16 @@ try {
   };
   await page.click(row);
   const firstPane = await agentPane();
-  await firstPane.waitForSelector('.agent-first [name=question]');
+  await firstPane.waitForSelector(dashboard);
   assert.equal(await firstPane.$eval('[data-agent-name] .specialist-avatar', e => e.textContent), '🧭');
   assert.equal(await valueOf('#box'), 'Keep this unfinished draft.');
   await page.click(row);
   assert.equal(await page.$$eval(pane, frames => frames.length), 1);
-  await shot('agent-first-beside-source');
+  await firstPane.click('main a[href*="view=chat"]');
+  await firstPane.waitForSelector('.agent-first [name=question]');
+  assert.equal(await firstPane.$eval('.agent-first [name=approvalMode]', field => field.value), 'full');
   const explicitTab = await newTab('#rail a[aria-label="Open Mira Inventory in a new browser tab"]');
-  await explicitTab.waitForSelector('.agent-first [name=question]');
+  await explicitTab.waitForSelector(dashboard);
   await explicitTab.close();
   await firstPane.click('#pane-close');
   await page.waitForSelector(pane, {hidden:true});
@@ -196,7 +204,7 @@ try {
   await page.reload();
   await page.waitForSelector(row);
   const preferredTab = await newTab(row);
-  await preferredTab.waitForSelector('.agent-first [name=question]');
+  await preferredTab.waitForSelector(dashboard);
   await preferredTab.close();
   await page.evaluate(() => settingsSheet({category:'agents'}));
   await page.select('#s-agents-open','beside');
@@ -272,6 +280,10 @@ try {
   await frame.click('#pane-close');
   await page.waitForSelector(pane, {hidden:true});
   await go(agentRoute);
+  await waitForText(dashboard, 'Active runs');
+  await waitForText(dashboard, 'Waiting for a matching Inbox Watch entry');
+  await waitForText(dashboard, 'What are you working on?');
+  await page.click('main a[href$="view=chat"]');
   await page.waitForFunction(id => location.hash === '#/chat/' + id && document.querySelector('#box'), {}, chat.id);
   await shot('agent-native-chat');
 
@@ -468,6 +480,14 @@ try {
   await page.evaluate(() => PocketTheme.setPreference('dark'));
   await shot('roster-active-dark');
 
+  await go(agentRoute);
+  await waitForText(dashboard, 'America/Chicago');
+  await waitForText(dashboard, 'Completed');
+  await waitForText(dashboard, 'When its webhook is called');
+  await waitForText(dashboard, 'Monitor live inventory queue');
+  await scan(dashboard);
+  await shot('dashboard-desktop');
+
   // Cancel the hanging run and verify badges clear back to 0.
   await call(agentApi + '/assignments/' + hang.id, { action: 'cancel' });
   await until(async () => (await call('/specialists')).activeRuns === 0, 'activeRuns returns to 0 after cancel');
@@ -475,6 +495,12 @@ try {
 
   await page.setViewport({ width: 344, height: 760, isMobile: true, hasTouch: true });
   for (const theme of ['light', 'dark']) {
+    await go(agentRoute);
+    await waitForText(dashboard, 'Recent activity');
+    await page.evaluate(theme => PocketTheme.setPreference(theme), theme);
+    await scan('#specialists-main');
+    await shot('dashboard-phone-' + theme);
+    assert.ok(await page.$eval(dashboard, el => el.scrollWidth <= el.clientWidth));
     await go('#/agents');
     await page.waitForSelector('[data-create-agent]');
     await page.evaluate(theme => PocketTheme.setPreference(theme), theme);
@@ -527,7 +553,7 @@ try {
   await photo.uploadFile(path.join(repo, 'public/icon-192.png'));
   await page.click('main [type=submit]');
   await page.waitForSelector('[data-agent-name] img.specialist-avatar');
-  await go(agentRoute);
+  await go(agentRoute + '?view=chat');
   await page.waitForSelector('.agent-chat-identity img.specialist-avatar');
   assert.ok(await page.$eval('.agent-chat-identity img', image => image.complete && image.naturalWidth === 80));
   assert.ok(await page.$eval('.agent-chat-identity strong', name => name.scrollWidth <= name.clientWidth), 'the configured name fits at 344px');
@@ -547,6 +573,10 @@ try {
   await page.waitForSelector('[data-archive-agent]');
   await page.click('[data-archive-agent]');
   await waitForText('[data-archive-agent]', 'Restore agent');
+  await go(agentRoute);
+  await waitForText(dashboard, 'Archived');
+  await waitForText(dashboard, 'Paused');
+  assert.equal(await page.$('main [data-agent-assign]'), null);
   await page.click('a[aria-label="Back to agent roster"]');
   await waitForText('.specialists-view details summary', 'Archived agents (1)');
   const once = await call('/specialists/sam-seo/assignments', { type: 'task', repeat: 'now', task: 'Check a sample total.' });
