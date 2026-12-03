@@ -4,18 +4,11 @@ const ConversationNotesUI = (() => {
   const label = p => (p.title || 'Untitled conversation') + ' · ' + (ENGINE_LABELS[p.engine || providerOf(p.id)] || p.engine);
   const endpoint = id => '/conversation-notes/' + encodeURIComponent(id);
   const post = (id, action, data) => api(endpoint(id) + '/' + action, { method: 'POST', body: JSON.stringify(data) });
-  const optedOut = new Set();
   let outstanding = null;
-
-  function selection(id) {
-    const area = document.getElementById('conversation-notes');
-    if (area?.dataset.session !== id) return [];
-    return [...area.querySelectorAll('input:checked')].map(el => el.value);
-  }
 
   async function refresh(id) {
     const area = document.getElementById('conversation-notes');
-    if (!id || !area || !coordOn() || outstanding === area) return;
+    if (!id || !area || outstanding === area) return;
     outstanding = area;
     try {
       const view = await api(endpoint(id) + '?summary=1');
@@ -32,13 +25,6 @@ const ConversationNotesUI = (() => {
       area.querySelector('button').textContent = (n.author === 'owner' ? 'Your note · ' : '') + (incoming ? 'From ' : 'To ') + label(peer) + ' · ' + statuses[n.status];
       area.querySelector('button').onclick = () => open(id, incoming ? n : null);
       area.querySelector('span').textContent = n.text;
-      for (const note of view.attended || []) {
-        const check = document.createElement('input');
-        check.type = 'checkbox'; check.value = note.id; check.checked = !optedOut.has(note.id);
-        check.onchange = () => check.checked ? optedOut.delete(note.id) : optedOut.add(note.id);
-        const line = document.createElement('label'); line.append(check, note.id === n.id ? ' Include with my next message' : ' Include · ' + note.text);
-        area.append(line);
-      }
     } catch { /* Temporary disconnect: retain the last confirmed status. */ }
     finally { if (outstanding === area) outstanding = null; }
   }
@@ -63,7 +49,7 @@ const ConversationNotesUI = (() => {
       if (reply) dest.value = reply.from;
       dest.onchange = () => { replyTo = null; };
       send.disabled = !data.peers.length;
-      if (send.disabled) status.textContent = 'Link a conversation below, or choose two conversations in the same Pocket project.';
+      if (send.disabled) status.textContent = 'No other conversations are available yet.';
       form.onsubmit = async event => {
         event.preventDefault();
         const payload = { to: dest.value, text: input.value, replyTo };
@@ -73,23 +59,6 @@ const ConversationNotesUI = (() => {
         try { await post(id, 'send', { ...payload, key: requestKey }); if (sh.isConnected) closeCurrentSheet?.(); refresh(id); }
         catch (e) { status.textContent = e.message; send.disabled = false; }
       };
-      const links = document.createElement('details');
-      links.innerHTML = '<summary>Linked conversations</summary><label>Link another conversation<select></select></label><button class="chip" type="button">Link</button>';
-      sh.append(links);
-      const choices = links.querySelector('select'), add = links.querySelector('button');
-      const known = new Set([id, ...data.peers.map(p => p.id)]);
-      for (const p of allSessions) if (!known.has(p.id)) option(choices, p);
-      add.disabled = !choices.length;
-      const change = async (peer, enabled) => {
-        try { await post(id, 'link', { peer, enabled }); if (sh.isConnected) open(id); }
-        catch (e) { status.textContent = e.message; }
-      };
-      add.onclick = () => change(choices.value, true);
-      for (const peer of data.links) {
-        const button = document.createElement('button'); button.className = 'opt';
-        button.textContent = 'Unlink ' + label(data.peers.find(p => p.id === peer) || { id: peer });
-        button.onclick = () => change(peer, false); links.append(button);
-      }
       for (const n of data.notes.slice().reverse()) {
         const incoming = n.to === id, peer = incoming ? n.source : n.recipient;
         const article = document.createElement('article');
@@ -109,5 +78,5 @@ const ConversationNotesUI = (() => {
       }
     } catch (e) { status.textContent = e.message; }
   }
-  return { refresh, open, selection };
+  return { refresh, open };
 })();

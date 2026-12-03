@@ -2894,8 +2894,7 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
 
 .peer-notes { padding: 4px 10px; max-height: 22vh; overflow-y: auto; }
 .peer-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.peer-notes label, .peer-notes-sheet label { display: block; }
-.peer-notes-sheet label { margin: .6rem 0; }
+.peer-notes-sheet label { display: block; margin: .6rem 0; }
 .peer-notes-sheet select, .peer-notes-sheet textarea { display: block; width: 100%; padding: .5rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: inherit; background: var(--bg); }
 .peer-notes-sheet article { margin-top: 1rem; overflow-wrap: anywhere; }
 .peer-notes-sheet article p { white-space: pre-wrap; margin: .25rem 0; }

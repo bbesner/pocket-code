@@ -200,29 +200,24 @@ try {
   await page.click('.done-card[data-reply-at]');
   await page.waitForFunction(id => !location.hash.endsWith(id), {}, id);
 
-  // A peer note waits beside Gemini's composer. Selecting one sends it with the
-  // owner's own next message. Exercise the link and send controls on the phone.
-  const sender = await page.evaluate(async cwd => {
+  // A peer note automatically accompanies the next ordinary Gemini message.
+  const sender = await page.evaluate(async ({ cwd, recipient }) => {
     const post = async (route, body) => {
       const r = await fetch('/api' + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw Error('Fixture request failed: ' + r.status);
       return r.json();
     };
-    await post('/settings', { coordination: true });
+    await post('/session/' + encodeURIComponent(recipient) + '/pin', { pinned: true });
     const { id } = await post('/new', { provider: 'antigravity', cwd, text: 'Release review __NOASK__', approvalMode: 'full' });
     await post('/session/' + encodeURIComponent(id) + '/pin', { pinned: true });
     return id;
-  }, cwd);
+  }, { cwd, recipient: id });
   await page.goto(base + '/#/chat/' + sender);
-  await page.reload(); // pick up the Coordination feature switch
-  await page.waitForFunction(() => window.pocketFeatures?.coordination && typeof document.querySelector('#chatmore')?.onclick === 'function');
+  await page.waitForFunction(() => typeof document.querySelector('#chatmore')?.onclick === 'function');
   await page.locator('#chatmore').click();
   await page.locator('#so-peer-notes').click();
-  await page.locator('.peer-notes-sheet summary').click();
-  await page.waitForFunction(id => [...document.querySelectorAll('.peer-notes-sheet details option')].some(o => o.value === id), {}, id);
-  await page.select('.peer-notes-sheet details select', id);
-  await page.locator('.peer-notes-sheet details button').click();
-  await page.waitForSelector('.peer-notes-sheet form select option');
+  await page.waitForFunction(id => [...document.querySelectorAll('.peer-notes-sheet form option')].some(o => o.value === id), {}, id);
+  await page.select('.peer-notes-sheet form select', id);
   await page.type('.peer-notes-sheet textarea', 'The release fixture passed.');
   const checkNotes = async (name, selector) => {
     if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: path.join(repo, 'node_modules/axe-core/axe.min.js') });
@@ -245,17 +240,13 @@ try {
   await page.locator('.peer-notes-sheet form button').click();
   await page.waitForSelector('.peer-notes-sheet', { hidden: true });
   await page.goto(base + '/#/chat/' + id);
-  await page.waitForSelector('#conversation-notes input:checked', { visible: true });
+  await page.waitForSelector('#conversation-notes button', { visible: true });
   await checkNotes('peer-note-received', '#conversation-notes');
-  await page.click('#conversation-notes input');
-  await send('Continue without the note __NOASK__');
-  await page.waitForFunction(() => !document.querySelector('#stopb'));
-  await page.waitForSelector('#conversation-notes input:not(:checked)', { visible: true });
-  await page.click('#conversation-notes input');
-  await send('Include the reviewed note __NOASK__');
+  assert.equal(await page.$('#conversation-notes input'), null);
+  await send('Continue the release __NOASK__');
   await page.waitForFunction(() => document.querySelector('#conversation-notes button')?.textContent.includes('Delivered'));
   const inputs = JSON.parse(fs.readFileSync(path.join(store, 'session-' + id.slice(4) + '.json'), 'utf8')).prompts;
-  assert.ok(inputs.some(text => text.startsWith('Continue without the note') && !text.includes('release fixture passed')));
+  assert.ok(inputs.some(text => text.startsWith('Continue the release') && text.includes('release fixture passed')));
   assert.equal(inputs.filter(text => text.includes('The release fixture passed.')).length, 1);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true, antigravity: { agentRow: true, planModels: true, ownLevels: true, signedOutNote: true, checkAgain: true, approvalBanner: true, modelAndLevelApplied: true, steerNoQueue: true, listLabel: true } }));

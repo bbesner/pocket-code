@@ -590,7 +590,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
     ${optGroup('This conversation', [
       s.id===chatId?'<button class="opt" id="so-find">'+IC.search+'<span>Find in conversation</span></button><button class="opt" id="so-changes">'+IC.diff+'<span>Changed files</span></button>':'',
       !PANE && chatId && s.id !== chatId && isWide() ? '<button class="opt" id="so-beside">'+IC.columns+'<span>Open beside<span class="sub">Show it next to the current conversation</span></span></button>' : '',
-      coordOn()?'<button class="opt" id="so-peer-notes">'+IC.chat+'<span>Message a conversation</span></button>':'',
+      '<button class="opt" id="so-peer-notes">'+IC.chat+'<span>Message a conversation</span></button>',
       s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button><button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':'',
       Handoff.isCold(s.id)?'<button class="opt" id="so-cold-handoff">'+IC.hand+'<span>Cold handoff<span class="sub">'+COLD_HANDOFF_WHAT+'</span></span></button>':'',
       s.id===chatId?'<button class="opt" id="so-handoff">'+IC.hand+'<span>Handoff<span class="sub">'+HANDOFF_WHAT+'</span></span></button>':'',
@@ -4342,7 +4342,6 @@ async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt} 
   const opts = composerWorking ? (({model, effort, executionMode}) => ({mode:(sendModes.get(id)||defaultSendMode())==='queue'?'queue':'auto',approvalMode:nextApprovalMode(),model,effort,executionMode}))(turnOpts()) : turnOpts();
   const pendingDecision = $('#msgs')?.replyState;
   if (!decisionAt && !composerWorking && pendingDecision?.kind === 'input' && pendingDecision.card) decisionAt = pendingDecision.at;
-  if (providerOf(id) === 'antigravity') opts.conversationNotes = ConversationNotesUI.selection(id);
   if (decisionAt) opts.decisionAt = decisionAt;
   if (allowSecrets) opts.allowSecrets = true; // the owner chose Send as is; a retry of this message carries it too
   if (tb && !assistantMode()) rememberPick(tb.provider, tb.prefs.model, tb.prefs.effort); // 1.124.9: Recent in the model panel

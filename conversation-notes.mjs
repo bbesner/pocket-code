@@ -12,29 +12,11 @@ export class ConversationNotes {
     this.write = write;
     const saved = readStore(file);
     this.notes = saved.notes || [];
-    this.links = saved.links || [];
   }
 
-  save(notes, links = this.links) {
-    this.write(this.file, { notes, links });
+  save(notes) {
+    this.write(this.file, { notes });
     this.notes = notes;
-    this.links = links;
-  }
-
-  peers(id, projects) {
-    const peers = new Set(this.links.filter(pair => pair.includes(id)).flat());
-    for (const project of projects) {
-      if (project.sessions.includes(id)) for (const peer of project.sessions) peers.add(peer);
-    }
-    peers.delete(id);
-    return peers;
-  }
-
-  link(a, b, enabled) {
-    if (a === b) throw fail('Choose another conversation.');
-    const links = this.links.filter(pair => !(pair.includes(a) && pair.includes(b)));
-    if (enabled) links.push([a, b]);
-    this.save(this.notes, links);
   }
 
   history(id) {
@@ -65,8 +47,8 @@ export class ConversationNotes {
 
   // Reserve on disk BEFORE touching a provider. If delivery becomes ambiguous (including a
   // process crash), keep one visible unconfirmed note; never silently send the input twice.
-  reserve(to, peers, selected) {
-    const rows = this.notes.filter(n => n.to === to && n.status === 'waiting' && peers.has(n.from) && (!selected || selected.includes(n.id)));
+  reserve(to) {
+    const rows = this.notes.filter(n => n.to === to && n.status === 'waiting');
     if (rows.length) this.transition(rows, 'waiting', 'unconfirmed');
     return rows;
   }

@@ -2,7 +2,7 @@
  "version": "1.149.0",
  "assetV": 267,
  "notes": [
-  "Linked conversations can exchange notes across agents. Idle notes wait for the next turn, and Antigravity lets you select notes to include with your message.",
+  "Agents can find and message other conversations on this Pocket automatically. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.",
   "Conversation status shows active polls and timed waits. A conversation in line for a shared hold says when it is queued for a wake. The polling label clears when the reply ends or its progress goes stale.",
   "Cold handoff saves tokens when a conversation’s cache is cold. Open a fresh draft with the last request and reply, then search the earlier conversation for details when needed.",
   "Files keeps its thumbnails when a second Pocket shares the folder. A Pocket started with its own data folder but the same Files folder (a test copy, for example) found none of its own records among the thumbnails and deleted them all a minute after it started; the pictures came back as you opened Files, slowly. Now deleting a file takes its own thumbnails and nothing else.",

@@ -167,7 +167,7 @@ In the conversation, a **Conductor** or **Solo** chip sits beside the project ch
 
 ### Linked conversations
 
-With Coordination on, linked conversations can [exchange notes](conversation-notes.md), including OpenRouter and Antigravity conversations.
+All four engines can [exchange notes](conversation-notes.md) on the same Pocket. Project membership helps identify related work and is optional.
 
 The **⋯** on a linked conversation offers **Open conversation**, **Open beside** and **Unlink from this project**. Unlinking leaves the conversation and its history untouched. A project links up to 50 conversations.
 

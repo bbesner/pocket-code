@@ -10,7 +10,7 @@ everything you do inside one conversation, from sending a message to steering a 
 on. Starting, finding and organizing conversations is in [Conversations (sessions)](sessions.md); questions from the
 agent and approval cards have their own page, [Questions and approvals](approvals.md).
 
-With Coordination enabled, **Conversation options → Message a conversation** opens [notes shared with other conversations](conversation-notes.md).
+**Conversation options → Message a conversation** opens [notes shared with other conversations](conversation-notes.md).
 
 ## Use it
 

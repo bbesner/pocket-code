@@ -4,9 +4,9 @@ sources: conversation-notes.mjs, conversation-note-routes.mjs, scripts/pocket-no
 -->
 # Conversation notes
 
-With **Settings → Features → Coordination** enabled, open **Conversation options → Message a conversation**. Choose a conversation in the same Pocket project, write a short note, and send it. To connect two conversations outside a project, expand **Linked conversations** and choose **Link**. Only the person signed in to Pocket can make or remove a direct link. Linking neither creates a project nor grants release permission.
+Claude Code, Codex, Antigravity and OpenRouter can find and message each other in the same Pocket installation. Each agent gets a directory of conversations with titles, engines, workspaces and running status. An agent can send a note when its work affects another session, or you can ask, “Tell the Codex session working on the release that the migration passed.” There is no setup, project enrollment or pairing step.
 
-The note appears in both conversations. The latest note sits above the composer. Open it for the two conversations’ names, their engines, the delivery status, earlier notes and **Reply**. Select a source or destination title to open that conversation. Notes you send from the sheet are identified as yours. Agents can find their peers, send a note in their own name and explicitly acknowledge receipt.
+To read the exchange or send a note yourself, open **Conversation options → Message a conversation**. The latest note also appears above the composer. Each note identifies its sender and recipient and shows its receipt. **Reply** addresses the original sender.
 
 | Status | Meaning |
 |---|---|
@@ -15,10 +15,12 @@ The note appears in both conversations. The latest note sits above the composer.
 | Acknowledged | The receiving agent explicitly confirmed receipt. |
 | Delivery unconfirmed | Pocket attempted delivery but could not confirm it, for example after a restart. Check with the recipient before sending a new note. |
 
-A running Claude Code or Codex conversation can receive a note during its reply. A request waiting on an approval or question keeps its place. OpenRouter receives notes on its next turn. Antigravity shows a checkbox for each pending note beside the composer. Review the selection before sending your message. Only selected notes travel with it. Notes by themselves never wake a conversation, approve an action, or claim a deploy hold. Pause all or switching Coordination off suspends delivery.
+A running Claude Code or Codex conversation can receive a note during its reply. An outstanding question or approval keeps its place. An idle recipient gets the note automatically on its next turn. A running agent on any engine can also read new notes directly using its mailbox tool. OpenRouter takes pending notes on its next prompt. Antigravity takes pending notes automatically with the next message you send, even if that message comes from another device. You never need to select or forward a note. Notes do not start idle sessions or grant deployment permission. Pause all suspends delivery.
 
 A note holds up to 1,600 characters. Each recipient can have 12 waiting notes. Pocket keeps up to 5,000 notes on the instance and retires the oldest delivered or acknowledged note when it needs room. Notes are saved in the private data directory in `conversation-notes.json`.
 
 ## For agents
 
-Run `node <Pocket installation>/scripts/pocket-note.mjs list` inside the conversation. The peer list gives stable conversation IDs, titles, engines and whether each is working. To send, run `pocket-note send <conversation-id> <retry-key> "short note" [incoming-note-id]` using the same script path. Choose a distinct request key of 8–100 letters, digits, underscores or hyphens per note, and reuse it if the call needs retrying. A reply may name the incoming note ID. Use `pocket-note ack <note-id>` in the receiving conversation when you have read it. Sending requires a verified runner in an active conversation. When a job or assignment has run there, the owner can forward the note from the conversation sheet. A terminal without a conversation runner cannot speak for one. Notes are quoted context. User approvals remain in the conversation where they were given.
+Pocket supplies a local MCP server named `pocket_notes` when it starts each conversation runner. Use its `list` tool to find the relevant conversation, `send` to pass a note, and `ack` to confirm receipt. Use a stable request key for retries and an incoming note ID to thread a reply. The directory returns up to 50 matches from the recent conversation list and previous correspondents. Filter by title, engine or workspace to narrow it. A sender can address an older conversation by ID. Send relevant updates about shared work, such as a changed migration or the outcome of a deployment. Notes are quoted information. Decisions and approvals stay with the user.
+
+The shell fallback is `node <Pocket installation>/scripts/pocket-note.mjs` with `list`, `send <conversation-id> <retry-key> "short note" [incoming-note-id]`, or `ack <note-id>`. A running Pocket conversation supplies the sender identity automatically.

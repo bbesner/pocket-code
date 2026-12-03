@@ -5,7 +5,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.149.0] — Unreleased · build 267
 
-- Linked conversations can exchange notes across agents. Idle notes wait for the next turn, and Antigravity lets you select notes to include with your message.
+- Agents can find and message other conversations on this Pocket automatically. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.
 
 ## [1.148.0] — 2026-12-03 · build 266
 

@@ -1,21 +1,12 @@
 import express from 'express';
 
-export function conversationNoteRoutes({ notes, caller, owner, sameOrigin, validId, exists, peers, describe, deliver, maySend, containsSecret }) {
+export function conversationNoteRoutes({ notes, caller, sameOrigin, validId, exists, directory, describe, deliver, maySend, containsSecret }) {
   const routes = express.Router();
   const error = (message, status) => Object.assign(new Error(message), { status });
   const handle = fn => (req, res) => Promise.resolve().then(() => fn(req, res)).catch(e =>
     res.status(e.status || 500).json({ error: e.status ? e.message : 'Pocket could not update conversation notes.' }));
 
   routes.use(sameOrigin);
-  routes.post('/:id/link', owner, handle(async (req, res) => {
-    const { id } = req.params;
-    const { peer, enabled } = req.body || {};
-    if (!validId(id) || !validId(peer) || typeof enabled !== 'boolean') throw error('Choose two conversations and a link state.', 400);
-    if (!(await exists(id)) || !(await exists(peer))) throw error('Conversation not found.', 404);
-    notes.link(id, peer, enabled);
-    res.json({ ok: true });
-  }));
-
   routes.use('/:id', (req, res, next) => {
     const who = caller(req);
     if (who.actor === 'owner' && validId(req.params.id)) req.noteSession = req.params.id;
@@ -25,23 +16,35 @@ export function conversationNoteRoutes({ notes, caller, owner, sameOrigin, valid
     res.setHeader('Cache-Control', 'private, no-store');
     next();
   });
-  routes.get('/:id', handle((req, res) => {
+  routes.get('/:id', handle(async (req, res) => {
     const id = req.noteSession;
     if (req.query.summary === '1') {
       const history = notes.history(id);
       const n = history.at(-1);
-      return res.json({ latest: n ? { ...n, source: describe(n.from), recipient: describe(n.to) } : null,
-        attended: id.startsWith('agy:') ? history.filter(row => row.to === id && row.status === 'waiting' && peers(id).has(row.from)).map(({ id, text }) => ({ id, text })) : [] });
+      return res.json({ latest: n ? { ...n, source: describe(n.from), recipient: describe(n.to) } : null });
     }
-    res.json({ id, peers: [...peers(id)].map(describe), notes: notes.history(id).map(n => ({
+    const peers = await directory(id);
+    const query = String(req.query.query || '').trim().toLowerCase().slice(0, 250);
+    const matches = query ? peers.filter(p => [p.id, p.title, p.engine, p.workspace, p.project].some(v => v?.toLowerCase().includes(query))) : peers;
+    const agent = req.noteAuthor === 'agent';
+    // A running agent can read its own mailbox as a tool result, even on an attended turn.
+    // Reserve before replying, just like provider input. A disconnected response stays unconfirmed.
+    const read = agent && maySend(id) ? notes.reserve(id) : [];
+    if (read.length) res.once('finish', () => {
+      try { notes.transition(read, 'unconfirmed', 'delivered'); } catch { /* An interrupted receipt remains unconfirmed. */ }
+    });
+    const history = notes.history(id);
+    const recent = new Set([...history.slice(-30), ...history.filter(n => read.some(row => row.id === n.id))]);
+    res.json({ id, peers: agent ? matches.slice(0, 50) : matches, totalPeers: matches.length, notes: (agent ? [...recent] : history).map(n => ({
       ...n, source: describe(n.from), recipient: describe(n.to),
-    })), links: notes.links.filter(pair => pair.includes(id)).map(pair => pair.find(p => p !== id)) });
+    })) });
   }));
   routes.post('/:id/send', handle(async (req, res) => {
     const from = req.noteSession;
-    if (req.noteAuthor === 'agent' && !maySend(from)) throw error('Send from an active conversation. A job or assignment can leave a note for the owner to forward.', 403);
+    if (req.noteAuthor === 'agent' && !maySend(from)) throw error('Send from an active conversation while Pocket is running.', 403);
     const { to, text, key, replyTo } = req.body || {};
-    if (!peers(from).has(to)) throw error('Link these conversations or use a shared Pocket project first.', 403);
+    if (!validId(to) || to === from) throw error('Choose a different Pocket conversation.', 400);
+    if (!await exists(to)) throw error('Recipient conversation not found.', 404);
     if (typeof text !== 'string' || text.length > 1600) throw error('Write a note of 1–1600 characters.', 400);
     if (containsSecret(text)) throw error('This note may contain a secret. Use a Vault name instead.', 422);
     const note = notes.send({ from, to, author: req.noteAuthor, text, key, replyTo });

@@ -287,7 +287,7 @@ The list can be searched and sorted (due first, newest or oldest added, A–Z, w
 
 ### Coordination
 
-**Conversation notes.** Conversations linked directly or through a project can [send notes across agents](conversation-notes.md). An idle recipient waits for its next turn.
+**Conversation notes.** Agents can [find and message other conversations](conversation-notes.md) on this Pocket automatically, even with Coordination off. An idle recipient waits for its next turn.
 
 **What it is.** A list of holds: named claims such as `shop-staging` that say which conversation is using a shared thing, who is waiting, and what ended lately. **A hold is advice**: agents check it because their instructions say to, and nothing in Pocket enforces it.
 
