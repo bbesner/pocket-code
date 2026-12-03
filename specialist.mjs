@@ -51,7 +51,7 @@ export function cleanProfile(input = {}, id) {
     !/^[\w-]{0,32}$/.test(profile.effort)
   )
     throw Error('Check the name, role, model and reasoning settings.');
-  if (profile.instructions.length > 10000) throw Error('Standing instructions can be up to 10,000 characters.');
+  if (profile.instructions.length > 20000) throw Error('Standing instructions can be up to 20,000 characters.');
   return profile;
 }
 

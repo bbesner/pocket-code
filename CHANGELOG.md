@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.149.0] — Unreleased · build 267
+
+- **Versioned What's new in Settings.** Settings → Help & updates → What's new now groups releases by version number and date (parsed from the changelog), highlights versions added since you last looked, and includes a live search box. After an upgrade, the update notice shows the version number with a **What's new** button that opens it directly.
+- **Inline approval cards right in the session.** Pending approvals for Vault secrets, File share/publish requests, Job key proposals, and Pocket Agent assignments or profile/assignment changes now appear as interactive approval cards directly inside the conversation that requested them, with **Allow / Approve** and **Deny** in place so you do not have to navigate to Agents, Files, Vault, or Settings.
+- **Pocket Agent change proposals (`pocket-agent propose-change`).** A conversation can propose an edit to an existing Pocket Agent's profile or one of its assignments (role, instructions, model, access, an assignment's task, access or pause state) as an approval card in that conversation. Nothing changes until you approve it. It also works in a conversation an assignment or job ran in, where `pocket-agent update` is still refused; the card says when a proposal came from such a conversation. New instructions or a new task show in full: the card lists the lines added and removed, and **Full new instructions** opens the whole text. If someone changes the same setting before you answer, the card refuses to apply the old proposal.
+- **Approval notifications.** Pocket Agent assignment and change proposals send a notification that opens the card. It carries **Allow** and **Deny** only when the whole change fits in it and came from a reply you started; a change to instructions or a task, or one from a job's conversation, has to be read on the card. A job key request still has no buttons on its notification and now opens the conversation's card, which shows the instruction.
+- **Longer standing instructions.** An agent's standing instructions can now be up to 20,000 characters (was 10,000).
+
 ## [1.148.0] — 2026-12-03 · build 266
 
 - Conversation status shows active polls and timed waits. A conversation in line for a shared hold says when it is queued for a wake. The polling label clears when the reply ends or its progress goes stale.

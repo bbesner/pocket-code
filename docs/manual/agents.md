@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.145.1
-sources: chat-assignments.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
+checked: 1.149.0
+sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
 
@@ -114,14 +114,27 @@ in a link. Review the form and choose **Assign** to authorize the work. The sour
 links to the assignment result. Each run has its own native conversation, so you can keep talking
 to the agent while it works.
 
-### Set up assignments from chat
+### Set up assignments and approve changes from chat
 
 You can set up work directly in an open conversation. Ask the session to arrange the assignments.
-It can group up to three (`pocket-agent prepare`), explain what each does, and give you one
-**Assign work** reply button. Send that reply, or type "set this up" when the latest reply has one
-assignment offer. Pocket saves the assignments using your signed-in message. If the chat says
-"Work assigned" and cannot confirm delivery of the reply, the assignment is already saved — open
-the agent’s **Assignments** to check its status.
+It can group up to three (`pocket-agent prepare`), which renders an inline approval card directly inside
+the conversation (with **Approve & assign** and **Deny** right in place) and sends a push notification
+with **Allow** and **Deny** buttons. Sending the **Assign work** reply button (or typing "set this up")
+remains available as well.
+
+To change an existing agent's profile or assignment when owner approval is required — including editing
+a Full-access agent from a Review actions conversation or changing an assignment's permissions, task, or
+pause state — the conversation runs `pocket-agent propose-change`. Pocket displays an inline approval
+card in the conversation with a field-by-field before/after summary and sends an approval push
+notification, so you never have to leave the session and open **Agents** just to approve the change.
+New instructions or a new task are never cut short: the card lists the lines added and removed, and
+**Full new instructions** opens the whole text. Nothing changes until you choose **Approve change**.
+
+A conversation an assignment or job ran in can't change an agent itself (`pocket-agent update` is refused
+there), but it can propose a change this way; the card then says the proposal came from such a
+conversation. If the agent's setting changes before you answer, approving the old proposal is refused.
+A conversation can have five agent changes waiting at once. Standing instructions can be up to 20,000
+characters.
 
 A webhook created this way goes straight into Vault under the name shown. For a lost address, ask
 the original conversation to reconnect the assignment, or give another conversation its exact task.

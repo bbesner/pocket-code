@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.145.1
+checked: 1.149.0
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone

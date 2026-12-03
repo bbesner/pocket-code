@@ -602,10 +602,60 @@ header.bar h1.tappable { cursor: pointer; }
   border-radius: 5px; padding: 2px 4px; margin-right: 7px;
 }
 
-/* settings sheet: what's new in this version */
-.whatsnew { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; }
+/* 1.149: unified inline session approval cards */
+.session-approvals { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 4px; }
+.session-approvals[hidden] { display: none; }
+.sa-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.sa-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.sa-head h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.35; color: var(--text); }
+.sa-kind { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.sa-summary { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--dim); word-break: break-word; }
+.sa-meta-line { margin: 0; font-size: 12.5px; color: var(--dim); }
+.sa-mono, .sa-instruction { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.sa-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; }
+.sa-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.45; color: var(--dim); }
+.sa-list strong { color: var(--text); font-weight: 600; }
+.sa-from { text-decoration: line-through; color: var(--dim); }
+.sa-to { color: var(--text); font-weight: 600; }
+.sa-diff { margin: 6px 0 0; padding: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; max-height: 22rem; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.sa-diff > span { display: block; padding: 0 10px 0 26px; text-indent: -16px; color: var(--dim); }
+.sa-diff .sa-diff-op { display: inline-block; width: 16px; text-indent: 0; }
+.sa-diff .sa-diff-add { color: var(--text); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.sa-diff .sa-diff-add .sa-diff-op { color: var(--ok); font-weight: 700; }
+.sa-diff .sa-diff-del { color: var(--dim); text-decoration: line-through; background: color-mix(in srgb, var(--err) 12%, transparent); }
+.sa-diff .sa-diff-del .sa-diff-op { color: var(--err); font-weight: 700; text-decoration: none; }
+.sa-diff .sa-diff-gap { color: var(--dim); padding-left: 26px; }
+.sa-full { margin-top: 6px; }
+.sa-full > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text); font-size: 13px; }
+@media (pointer: fine) { .sa-full > summary { min-height: 36px; } }
+.sa-full > pre { margin-top: 4px; max-height: 22rem; overflow: auto; }
+.sa-warn { margin: 0; font-size: 13px; color: var(--warn); }
+.sa-error { margin: 0; font-size: 13px; color: var(--err); }
+.sa-outcome { margin: 0; font-size: 13.5px; font-weight: 500; color: var(--ok); }
+.sa-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.sa-actions[hidden] { display: none; }
+.sa-allow { min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--clay); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.sa-allow:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+@media (pointer: fine) { .sa-allow { min-height: 36px; } }
+
+/* settings sheet: what's new by version */
+.whatsnew { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; display: flex; flex-direction: column; gap: 12px; }
 .whatsnew .arow span { font-weight: 600; color: var(--text); }
-.whatsnew ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.4; color: var(--dim); }
+.whatsnew > ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.4; color: var(--dim); }
+.wn-search { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.wn-search:focus-visible { outline: 2px solid var(--clay); outline-offset: -1px; }
+.wn-list { display: flex; flex-direction: column; gap: 14px; }
+.wn-release { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.wn-release:first-child { border-top: 0; padding-top: 0; }
+.wn-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.wn-ver { font-size: 14.5px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.wn-date { font-size: 12.5px; color: var(--dim); }
+.wn-new { font-size: 11.5px; font-weight: 600; color: var(--ok); border: 1px solid var(--ok); border-radius: 999px; padding: 1px 7px; line-height: 1.4; }
+.wn-items { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; line-height: 1.45; color: var(--dim); }
+.wn-items strong { color: var(--text); font-weight: 600; }
+.wn-empty { margin: 0; font-size: 13.5px; color: var(--dim); }
+.wn-more { align-self: flex-start; }
+@media (pointer: fine) { .wn-search { min-height: 36px; } }
 
 /* Session workspace: readable state, visible actions, shared phone/desktop list. */
 /* The shared palette owns faint text in both modes. */

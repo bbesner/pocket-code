@@ -193,12 +193,14 @@ test('Propose, allow, deny: only the conversation\'s agent proposes; the owner s
   // the conversation waits on the owner: its row and its view say so
   assert.deepEqual((await s.row(a)).jobKeyRequest, { id: reqA, name: 'disk-check', proposedAt: shown.proposedAt, expiresAt: shown.expiresAt });
   assert.equal((await s.session(a)).jobKeyRequest.id, reqA);
-  // the push: the Vault requests kind, no Allow or Deny on it, opening Settings at the request
+  // the push: the Vault requests kind, no Allow or Deny on it (the owner reads the instruction first);
+  // 1.149: it opens the conversation, whose inline card shows the instruction
   const pushed = await s.until(() => push.tagged('jobkey:' + reqA)[0], 10000, 'the request push');
   assert.equal(pushed.title, 'Allow a job key?');
-  assert.match(pushed.body, /asks for a job key: disk-check\./);
-  assert.equal(pushed.url, '/#/settings/jobs/request/' + reqA);
+  assert.match(pushed.body, /asks for a job key: disk-check/);
+  assert.equal(pushed.url, '/#/chat/' + encodeURIComponent(a));
   assert.ok(!('actions' in pushed), 'no action buttons');
+  assert.ok(!('jobRequest' in pushed), 'nothing to answer from the notification');
   assert.ok(!pushed.body.includes('Marker-7f3a'), 'not the instruction');
   // one per conversation; the name of a waiting proposal is taken; another conversation can't read this one
   r = await s.propose(ta, s.fields({ name: 'second-job' }));
