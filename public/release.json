@@ -1,7 +1,8 @@
 {
- "version": "1.150.0",
+ "version": "1.151.0",
  "assetV": 268,
  "notes": [
+  "Pocket for Chrome 0.6.0: the popup fits Chrome's window without scrolling. The conversation comes first, as a dropdown of your newest six. Give control is three buttons in a row (This tab, All of Chrome, Agent browser); point at one, or tab to it, to read what it gives. Under Attach this page, New conversation and New task are separate links. What is waiting in Pocket is one line of counts at the foot: Waiting, Running, Tasks due and Inbox, each opening that place in Pocket. The Add a task box is gone from the popup; New task and the right-click menu still add one. Give control is offered while the named conversation controls nothing: to give it something else, take back control first. Proposed by a colleague. Reload the extension to update.",
   "Agents can find and message other conversations on this Pocket automatically. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.",
   "Versioned What's new and approval cards in the conversation. Settings → Help & updates → What's new groups releases by version and date, with search. Pending Vault, file sharing, job key and Pocket Agent requests show as cards in the conversation that asked, with Allow and Deny. A conversation can propose a change to an agent with pocket-agent propose-change, even one an assignment ran in; new instructions show line by line, and nothing changes until you approve. Standing instructions can be up to 20,000 characters.",
   "Conversation status shows active polls and timed waits. A conversation in line for a shared hold says when it is queued for a wake. The polling label clears when the reply ends or its progress goes stale.",

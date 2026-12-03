@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.150.0 / build 268**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.151.0 / build 268**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -112,9 +112,9 @@ Turn on **Connected browsers** in **Settings → Features** and load the include
 Pocket Code:
 
 - **Know what is waiting from any tab.** The toolbar badge shows conversations waiting on you plus
-  due tasks, a pause mark while Pocket is paused, or `!` if Pocket is unreachable. Clicking it counts
-  waiting conversations, running work, due tasks and new Inbox entries — each opening inside the
-  Pocket window you already have open.
+  due tasks, a pause mark while Pocket is paused, or `!` if Pocket is unreachable. Clicking it shows
+  counts of waiting conversations, running work, due tasks and new Inbox entries, each opening inside
+  the Pocket window you already have open.
 - **Attach pages and screenshots, unsent.** Pick any of your six newest conversations in the popup
   and choose **Attach** (visible text + screenshot) or **Screenshot only** — or press
   **Alt+Shift+S** (or right-click → **Pocket → Attach screenshot**) from any page without opening
@@ -140,8 +140,8 @@ See [Connected browsers (Pocket for Chrome)](docs/manual/browser-bridge.md).
 
 <table>
 <tr>
-<td width="50%" valign="top" align="center"><img src="docs/images/chrome-popup-attach.png" alt="Pocket for Chrome popup showing waiting and running counts, active conversation picker, Attach this page with Attach and Screenshot only, and Give control for This tab, All of Chrome, and Agent browser" width="320"></td>
-<td width="50%" valign="top" align="center"><img src="docs/images/chrome-popup-controlling.png" alt="Pocket for Chrome popup while Controlling all of Chrome for Checkout page release, showing the Take back control button and the live three-line activity log" width="320"></td>
+<td width="50%" valign="top" align="center"><img src="docs/images/chrome-popup-attach.png" alt="Pocket for Chrome popup: the conversation dropdown, Give control buttons for This tab, All of Chrome and Agent browser, Attach this page with Attach and Screenshot only, and the In Pocket counts for waiting, running, tasks due and Inbox" width="320"></td>
+<td width="50%" valign="top" align="center"><img src="docs/images/chrome-popup-controlling.png" alt="Pocket for Chrome popup while Controlling all of Chrome for Checkout page release, showing the Take back control button and the last two things it did" width="320"></td>
 </tr>
 <tr>
 <td align="center"><b>Attach &amp; Give control</b>: status, page attach and three control scopes</td>

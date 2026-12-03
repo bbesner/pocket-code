@@ -87,6 +87,11 @@ it** became **Or start with it: New conversation · New task**. The **Add a task
 **New task**, the right-click menu, or Pocket itself. The activity list shows the last two things done, not three.
 Colours, Options, the worker, permissions, the right-click menu, the shortcuts and the words of the asks are unchanged.
 
+Every state is laid out to fit, and `test/chrome-extension-preview.test.mjs` measures each one. For a state that would
+still run taller (a two-line refusal under an open note box, **Attach this page** opened by hand while a conversation
+asks), the popup measures itself and what matters least there gives way, in this order: the line about blocked sites,
+the **In Pocket** counts, the list of what the conversation in control last did. They come back when there is room.
+
 ### Options
 
 **Pocket Code** (connecting), **Under Pocket’s control now** (each thing Pocket controls in this browser, with **Take
