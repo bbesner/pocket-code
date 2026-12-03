@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.146.0
+checked: 1.148.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -194,6 +194,8 @@ dismiss the decision. While the agent writes a reply it started by itself (a job
 **Running**; the decision returns when that reply ends, unless the reply asked a new one. Scheduled runs
 (a first message starting `[cron:<id> Job name]`) are titled by the job name and sit in a collapsed
 **Automated** group at the end of All, unless they are pinned, running or need you.
+
+A running reply shows what it is waiting for when Pocket can confirm it. For example, **Waiting for GitHub checks** appears during a watched check, and **Polling for shop-staging** while the reply checks a shared hold. A timed pause shows the reason the agent gave or **Waiting for a timer**. When the tool returns, the timer ends, or progress goes stale, the next status check drops the label. Losing the server connection also clears live status. A quiet reply with no evidence of a wait keeps its ordinary status.
 
 Each row shows the title, the workspace (left out for the default or home folder, and for Pocket Agent
 conversations), the agent, *Branch* for a branch, a project flag and name when linked to a

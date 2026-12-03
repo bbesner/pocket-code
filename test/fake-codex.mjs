@@ -103,6 +103,16 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
         notify('turn/completed',{threadId:'child-thread',turn:{id:'child-turn',status:'completed'}});
         notify('item/completed',{threadId:p.threadId,item:{...item,id:'child-finish',kind:'completed'}});
       }
+      if (text.includes('__WATCH_CHECKS__')) {
+        const item = { type:'commandExecution', id:randomUUID(), command:"/bin/bash -lc 'gh pr checks 42 --watch'", status:'inProgress' };
+        notify('item/started', { threadId:p.threadId, turnId, item });
+        const timer = setInterval(() => {
+          if (!fs.existsSync(calls + '.checks-finished')) return;
+          clearInterval(timer);
+          notify('item/completed', { threadId:p.threadId, turnId, item:{...item, status:'completed', exitCode:0} });
+        }, 50);
+        return;
+      }
       if(text.includes('__HANG__'))return;
       if(text.includes('__AGENTS__')){
         const item={id:'agent-spawn',type:'collabAgentToolCall',tool:'spawnAgent',status:'completed',receiverThreadIds:['child-agent'],agentsStates:{'child-agent':{status:'running'}},prompt:'Check parser failures',model:'gpt-test'};

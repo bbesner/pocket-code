@@ -411,3 +411,14 @@ test('a Codex start that never reached the app-server keeps no delivery receipt,
  assert.equal(again.status,202,'Retry same message starts it: '+JSON.stringify(again.body));
  assert.ok(await f.until(()=>f.calls().some(c=>c.text==='send it once it can start')));
 });
+
+
+test('a watched GitHub check clears when its command finishes inside a still-running Codex reply', async t => {
+  const f = await fixture(t, 18439);
+  const { body: { id } } = await f.call('/new', { provider:'codex', cwd:repo, ...msg('__WATCH_CHECKS__') });
+  const state = async () => (await f.call('/sessions')).body.sessions.find(s => s.id === id)?.state;
+  assert.ok(await f.until(async () => (await state())?.label === 'Waiting for GitHub checks'));
+  fs.writeFileSync(path.join(f.dir, 'calls.checks-finished'), '');
+  assert.ok(await f.until(async () => (await state())?.label === 'Running'));
+  await f.call(`/session/${id}/stop`, {});
+});

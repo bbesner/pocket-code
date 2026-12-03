@@ -82,11 +82,20 @@ test('coordination routes and CLI', { timeout: 90_000 }, async t => {
   assert.equal(refused.code, 1); assert.match(refused.err, /held by another conversation/);
   assert.match((await cli(['wait', 'shop-staging'])).err, /--block/);
 
+  const stateOf = async id => (await call('/sessions')).body.sessions.find(s => s.id === id)?.state;
+  const actor = { ...bearer, 'x-pocket-runner': tb };
+  const poll = await call('/coordination/wait', { name: 'shop-staging', block: true }, actor);
+  assert.equal((await stateOf(b)).label, 'Polling for shop-staging');
+  assert.equal((await stateOf(b)).kind, 'running');
+  await call('/coordination/wait/cancel', { name: 'shop-staging', id: poll.body.id }, actor);
+  assert.equal((await stateOf(b)).label, 'Running');
+
   // Waiting: the conversation is told it will be woken, keeps its approval mode, and gets one labeled message.
   const wait = await cli(['wait', 'shop-staging'], tb);
   assert.equal(wait.code, 0, wait.err); assert.match(wait.out, /Number 1 in line.*wakes this conversation/s);
   assert.equal((await call('/coordination')).body.holds.find(h => h.name === 'shop-staging').waiters[0].session, b);
   await call(`/session/${encodeURIComponent(b)}/stop`, {}); await idle(b);
+  assert.equal((await stateOf(b)).activeWait, undefined, 'a registered wake is never proof of a running poll');
   const before = calls().length;
   const released = await cli(['release', 'shop-staging', '--note', 'Staging is clean'], ta);
   assert.equal(released.code, 0, released.err); assert.match(released.out, /Released shop-staging\. Woke/);
@@ -97,6 +106,12 @@ test('coordination routes and CLI', { timeout: 90_000 }, async t => {
   await idle(b);
   assert.equal((await cli(['release', 'shop-staging'], ta)).code, 1, 'already released says so');
 
+  // A reply that ended normally can sleep in line without a running process.
+  await cli(['hold', 'shop-staging', '--reason', 'Next build'], ta);
+  const sleeper = (await call('/new', { provider:'claude', cwd:work, text:'prepare __SLOW__', approvalMode:'full' })).body.id;
+  assert.equal((await cli(['wait', 'shop-staging'], await running(sleeper))).code, 0);
+  await idle(sleeper);
+  assert.equal((await stateOf(sleeper)).label, 'Queued for shop-staging');
   // The owner's release takes the cookie: the real CLI token gets 401 and the hold stays.
   await cli(['hold', 'pocket-main', '--reason', 'Merging'], ta);
   assert.equal((await call('/coordination/owner-release', { name: 'pocket-main' }, bearer)).status, 401);

@@ -15,6 +15,7 @@
 //      per thread between turns, so it holds that lock until the session closes (idle,
 //      Close session, a settings change) — code-server can't write to the thread meanwhile.
 
+import { commandWait, timerWait, startWait, waitProgress } from './session-waits.mjs';
 import {AgentActivity} from './subagents.mjs';
 import {agentEnv} from './environment.mjs';
 import { spawn, execFile, execFileSync } from 'node:child_process';
@@ -1311,15 +1312,26 @@ function onTurnNotify(turn, method, params) {
       if (d) turn.emit({ type: 'delta', text: d });
       break;
     }
-    case 'item/started':
+    case 'item/commandExecution/outputDelta':
+      waitProgress(turn, params.itemId);
+      break;
+    case 'item/started': {
+      const it = params.item;
+      const started = it?.startedAtMs || Date.now();
+      const thisTurn = !params.turnId || !turn.turnId || params.turnId === turn.turnId;
+      if (thisTurn && it?.type === 'sleep') startWait(turn, it.id, timerWait(it.durationMs), started);
+      if (thisTurn && it?.type === 'commandExecution') startWait(turn, it.id, commandWait(it.command), started);
+      if (thisTurn && it?.type === 'collabAgentToolCall' && it.tool === 'wait') startWait(turn, it.id, { label: 'Waiting for an agent' }, started);
       if (params.item?.id && ['commandExecution', 'fileChange', 'mcpToolCall'].includes(params.item.type)) {
         (turn.inFlightItems ||= new Set()).add(params.item.id);
         turn.beforeFinal?.delete(params.item.id);
       }
       if(params.item?.type==='fileChange')turn.approvalItems.set(params.item.id,params.item);
       break;
+    }
     case 'item/completed': {
       const it = params?.item || params;
+      turn.liveWaits?.delete(it.id);
       if(it?.id)turn.approvalItems.delete(it.id);
       // our own prompt comes back as a userMessage item ~2s later; we already echoed it
       if (it?.type === 'userMessage') break;

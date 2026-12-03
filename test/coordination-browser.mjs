@@ -14,6 +14,25 @@ export async function runCoordinationRegressions({p,base,out,repo,rows,settings,
  await p.setViewport({width:1440,height:900,isMobile:false,hasTouch:false});await home();
  assert.equal(await p.$('[data-coord-home]'),null);assert.equal(await noHold(),true);
  await p.goto(base+'/#/coordination');await p.waitForFunction(()=>location.hash!=='#/coordination');
+ // A confirmed poll fits the existing row and header, including on a phone. Lost proof clears it.
+ const saved = rows[0].state;
+ try {
+  rows[0].state = { kind:'running', label:'Polling for shop-staging', activeWait:true, confirmed:true, startedAt:Date.now() };
+  await home();await p.evaluate(()=>refreshSessions());
+  assert.match(await p.$eval(`[data-id="${rows[0].id}"] .session-status`,e=>e.textContent), /Polling for shop-staging/);
+  await p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await p.goto(base+'/#/chat/'+rows[0].id);
+  await p.waitForFunction(()=>document.querySelector('#run-confirmed-state')?.textContent==='Polling for shop-staging');
+  await p.waitForFunction(()=>document.querySelector('#work-label')?.textContent==='Polling for shop-staging');
+  await p.screenshot({path:path.join(out,'session-wait-390.png')});await scan('session-wait-390');
+  await p.evaluate(()=>{sessionsStale=true;paintSessionPanels();});
+  assert.doesNotMatch(await p.$eval('#run-confirmed-state',e=>e.textContent), /Polling/);
+  rows[0].state={kind:'waiting',label:'Queued for shop-staging',confirmed:true};
+  await p.evaluate(()=>refreshSessions());
+  assert.equal(await p.$eval('#run-confirmed-state',e=>e.textContent),'Queued for shop-staging');
+  assert.equal(await p.$eval('#hember',e=>e.hidden),true);
+ } finally {rows[0].state=saved;}
+ await p.setViewport({width:1440,height:900,isMobile:false,hasTouch:false});await home();
  // The switch lives with the other tools, and turning it on adds the way in.
  await home();await clickControl(p,'#settings');await p.waitForSelector('.settings-sheet');
  await p.click('.settings-index [data-settings-category=features]'); // 1.124.9: Features
