@@ -40,16 +40,20 @@ Type in the message box at the bottom and press the send button.
 ### Attach files and screenshots
 
 - The paperclip opens **Attach a file or screenshot**: **Choose files** (from the device), **Paste screenshot** (an image on
-  the clipboard) and, when the Vault is on, **Store in the Vault**.
+  the clipboard), **A page from Chrome** (when [Connected browsers](browser-bridge.md) has a connected browser online)
+  and, when the Vault is on, **Store in the Vault**.
 - Pasting an image straight into the message box attaches it too. Reading the clipboard depends on the browser; when it is
   refused, Pocket says so and you can choose a file instead.
 - Each file can be up to 30 MB. Up to 10 attachments go with one message.
 - Wait for **Uploading … files** to finish before sending; Pocket will not send while an upload is in flight. An upload
   stays with the conversation it started in, even if you switch conversations meanwhile.
 - Attachments go with a new message only. While the agent is working, attach after the reply finishes.
-- With [Connected browsers](browser-bridge.md#attach-this-page) on, **Attach** in Pocket for Chrome attaches the web
-  page you are on (its text and a screenshot, or a screenshot only) to a conversation. The files appear here, unsent,
-  with a line saying which browser and page they came from.
+- With [Connected browsers](browser-bridge.md#attach-this-page) on, **Attach** or **Screenshot only** in Pocket for
+  Chrome (or **Alt+Shift+S** / right-click → **Pocket → Attach screenshot**) attaches the web page you are on to the
+  conversation you used last, or one you pick from the popup. The files appear here, unsent, with a line saying which
+  browser and page they came from. The globe button beside the paperclip (and in the Working row while a reply runs)
+  opens the **Chrome** sheet to attach a tab or give this conversation control of one tab, all of Chrome or an agent
+  browser; while it has control, a **Controlling …** strip above the box shows **Activity** and **Take back control**.
 
 Uploaded files are saved on the server under `~/pocket-uploads/<year-month>/` (in the home directory of the user Pocket
 runs as). The agent receives the message with a list of the attached file paths and reads them as needed. Attachment

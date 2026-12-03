@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.79.2
+checked: 1.144.0
 sources: install.sh, scripts/pocket-init.mjs, ecosystem.config.cjs, access.mjs, models.mjs, trusted.mjs, proctree.mjs
 -->
 # Install Pocket Code
