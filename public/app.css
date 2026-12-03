@@ -432,10 +432,13 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 header.bar button.bell { margin: -8px -4px -8px 0; padding: 8px; color: var(--faint); }
 header.bar button.bell.on { color: var(--clay); }
 .workrow {
-  display: flex; align-items: center; gap: 10px; width: 100%;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%;
   color: var(--dim); font-size: 14.5px; min-height: 34px;
 }
-.workrow span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* 1.151.1: the label keeps its natural width, so on a narrow phone or column the buttons wrap to
+   the next line instead of crushing it (1.148.0's min-width: 0 squeezed "Working on server" to one
+   letter per line). A long wait label still wraps between words beside the lamp (10px + gap), never narrower than 10em. */
+.workrow span:nth-child(2) { flex: 1 1 auto; min-width: min(100% - 20px, 10em); max-width: calc(100% - 20px); overflow-wrap: break-word; }
 .stopchip { color: var(--err); border-color: var(--err); gap: 5px; }
 .m-asst.live { color: var(--dim); white-space: pre-wrap; overflow-wrap: break-word; }
 .genimg { max-width: 100%; max-height: 55vh; border-radius: 10px; border: 1px solid var(--line);
@@ -1644,7 +1647,6 @@ video.doc-media { width: 100%; max-height: 70vh; background: #000; }
 @media (max-width: 600px) {
  .chat-statebar { gap: 2px; }
  #session-switch { flex: 1; min-width: 82px; }
- .workrow { flex-wrap: wrap; }
 }
 
 /* Size the rail header against its resizable column, including scrollbar space.
