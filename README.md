@@ -1,3 +1,4 @@
+- **Cold handoff.** When Pocket estimates the cache is cold, resume in a fresh draft with the last exchange and local search of the old conversation.
 - **Side chat and Branch.** Two ways off a Claude or Codex conversation. **Side chat** asks a quick question
   about it while it works (the speech-bubble button, Ctrl+; or a message that starts with `/btw`): nothing is saved
   and nothing changes. **Branch** starts a new saved conversation that carries on from there with everything so far
@@ -21,7 +22,7 @@ assistant (email, quotes, documents) and never want to see the machinery. And it
 **Inbox Watch**, which reads your Gmail on the schedule you set and puts in Pocket's Inbox only
 what actually needs you, keeping that list tidy as things get handled.
 
-This checkout documents **1.145.1 / build 263**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.146.0 / build 264**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 

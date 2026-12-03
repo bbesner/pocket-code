@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.146.0] — 2026-12-03 · build 264
+
+- Cold handoff saves tokens when a conversation’s cache is cold. Open a fresh draft with the last request and reply, then search the earlier conversation for details when needed.
+
 ## [1.145.1] — 2026-12-03 · build 263
 
 - **Files keeps its thumbnails when a second Pocket shares the folder.** A Pocket started with its own data folder but the

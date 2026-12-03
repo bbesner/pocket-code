@@ -43,6 +43,30 @@ test('HTTP: parent, double start, permission and folder',{timeout:60_000},async 
   const calls=()=>fs.readFileSync(path.join(dir,'calls'),'utf8').trim().split('\n').map(l=>JSON.parse(l));
   const running=async(id)=>{for(let i=0;i<200;i++){const c=fs.existsSync(path.join(dir,'calls'))?calls().find(x=>x.id===id):null;if(c)return c;await sleep(30);}throw Error('no call: '+logs);};
 
+  // Preparing a cold draft reads a saved session without launching Claude. The CLI can find an earlier detail.
+  const coldId = '12345678-1234-4567-8800-123456789abc', folder = path.join(dir, 'sessions', '-fixture');
+  fs.mkdirSync(folder);
+  const coldFile = path.join(folder, coldId + '.jsonl');
+  const writeHistory = (at, reply) => {
+    const timestamp = new Date(at).toISOString();
+    const history = [['user', 'Earlier decision about amber'], ['assistant', 'Keep amber.'], ['user', 'Which option?'], ['assistant', reply]];
+    fs.writeFileSync(coldFile, history.map(([type, text], i) => JSON.stringify({type, cwd:work, sessionId:coldId, timestamp,
+      message:{id:'m'+i, role:type, content:[{type:'text',text}], ...(type==='assistant' && {model:'test', usage:{input_tokens:20,cache_read_input_tokens:100}})}})).join('\n')+'\n');
+    fs.utimesSync(coldFile, new Date(at), new Date(at));
+  };
+  writeHistory(Date.now() - 86400_000, 'Use the second option.');
+  const prep = await call('/session/'+coldId+'/cold-handoff', {});
+  assert.equal(prep.status,200,JSON.stringify(prep.body));
+  const cold = (await call('/start/'+prep.body.id)).body;
+  assert.equal(cold.from,coldId);
+  assert.match(cold.text,/Which option\?/);assert.match(cold.text,/Use the second option/);assert.doesNotMatch(cold.text,/amber/);
+  assert.equal(cold.approvalMode,'review');
+  const hits = await new Promise((resolve,reject)=>execFile(process.execPath,[path.join(repo,'scripts/pocket-history.mjs'),'claude',coldFile,'amber'],(e,out)=>e?reject(e):resolve(out)));
+  assert.match(hits,/Keep amber/);
+  assert.equal(fs.existsSync(path.join(dir,'calls')),false,'no model call for preparing or searching');
+  writeHistory(Date.now(), 'Still warm.');
+  assert.equal((await call('/session/'+coldId+'/cold-handoff',{})).status,409);
+
   // A terminal (no runner token) has no parent, whatever it says, and gets Review actions.
   const forged=await call('/start',{text:'From a terminal',directory:work,kind:'handoff',from:'someone-else',approvalMode:'full'},bearer);
   assert.equal(forged.status,200,JSON.stringify(forged.body));

@@ -8,6 +8,7 @@ const SIDE_WHAT = 'Ask a quick question about this conversation. Nothing is save
 const BRANCH_WHAT = 'Start a new saved conversation that carries on from here and can do work. This one stays as it is.';
 // 1.102: the third way off a conversation. The agent writes the briefing; the card it leaves has Start.
 const HANDOFF_WHAT = 'Have the agent write a briefing and offer a fresh conversation that picks up from it. This one stays as it is.';
+const COLD_HANDOFF_WHAT = 'Save tokens when the cache is cold. Start a new conversation with just your last message and its reply. The new session can search the old conversation for earlier details.';
 const HANDOFF_ASK = 'Hand this off: write a briefing for a new conversation to pick up from here, and give me the handoff card.';
 const SideChat = (() => {
   const sides = new Map(); // conversation id -> its live side chat id
@@ -409,12 +410,38 @@ const Handoff = (() => {
     if (working) toast('Handoff asked for. It runs after the current reply.');
     return sent;
   }
+  const coldPending = new Set();
+  function isCold(id) {
+    return id === chatId && !composerWorking && cacheStatus(cacheData.get(id))?.kind === 'cold';
+  }
+  async function openCold(id) {
+    if (!isCold(id) || coldPending.has(id)) return;
+    if (loadOutbox(id) || sendsInFlight.has(id)) return toast('Wait for your message to finish sending.');
+    coldPending.add(id);
+    try {
+      const entry = await api('/session/' + encodeURIComponent(id) + '/cold-handoff', { method: 'POST' });
+      if (chatId !== id) return;
+      const slot = newSlotKey(entry.id), draft = document.getElementById('box')?.value || '';
+      const prefs = getPrefs(id);
+      setPrefs(slot, { ...prefs, approvalMode: entry.approvalMode === 'review' ? 'review' : nextApprovalMode(prefs) });
+      if (draft.trim()) {
+        saveDraft(slot, entry.text + '\n\nNew request:\n' + draft);
+        writeLocal('pc-new-briefing-' + slot, entry.text);
+      }
+      const files = tb?.attachments || [];
+      if (files.length) localStorage.setItem('pc-attachments-' + slot, JSON.stringify(files));
+      location.hash = '#/start/' + entry.id;
+    } catch (e) { if (e.message !== 'login') toast(e.body?.error || 'Could not prepare the cold handoff. Try again.'); }
+    finally { coldPending.delete(id); }
+  }
   function paintButton() {
     const b = document.getElementById('handoff-open'); if (!b) return;
     b.hidden = !(chatId && isWide()); // phones: Conversation options
-    b.innerHTML = b.classList.contains('icon') ? IC.hand : IC.hand + '<span>Handoff</span>';
-    b.setAttribute('aria-label', 'Handoff: ' + HANDOFF_WHAT); b.dataset.tip = 'Handoff: ' + HANDOFF_WHAT;
-    b.onclick = () => send(chatId);
+    const cold = isCold(chatId), label = cold ? 'Cold handoff' : 'Handoff';
+    b.innerHTML = b.classList.contains('icon') ? IC.hand : IC.hand + '<span>' + label + '</span>';
+    b.dataset.tip = label + ': ' + (cold ? COLD_HANDOFF_WHAT : HANDOFF_WHAT);
+    b.setAttribute('aria-label', b.dataset.tip);
+    b.onclick = () => cold ? openCold(chatId) : send(chatId);
   }
   // The step this size is in: 1 past the offer size, 2 past twice it, and so on. Not now records the step.
   const step = (used, size) => Math.floor(used / size);
@@ -447,24 +474,32 @@ const Handoff = (() => {
     const hit = eligible(chatId, msgs); if (!hit) return;
     // Reply choices showing: one more button among them, so you decide once. Picking a choice answers it too.
     const set = hit.last.querySelector('[data-choices]:not([hidden]) .choice-opts');
+    const cold = isCold(chatId);
     if (set) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'choice choice-handoff';
       b.innerHTML = IC.hand + '<span>Hand off first</span>';
       b.title = 'This conversation is at ' + fmtTokens(hit.used).replace(/k$/, 'K') + ' tokens. Start a fresh one that offers these choices.';
       b.setAttribute('aria-label', 'Hand off first: start a fresh conversation that offers these choices. This one is at ' + fmtTokens(hit.used).replace(/k$/, 'K') + ' tokens.');
-      b.onclick = () => send(chatId);
+      if (cold) {
+        b.innerHTML = IC.hand + '<span>Cold handoff</span>';
+        b.title = b.dataset.tip = COLD_HANDOFF_WHAT;
+        b.setAttribute('aria-label', 'Cold handoff. ' + COLD_HANDOFF_WHAT);
+      }
+      b.onclick = () => cold ? openCold(chatId) : send(chatId);
       set.append(b);
       return;
     }
     const el = document.createElement('div'); el.className = 'handoff-offer'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Handoff suggestion');
     el.innerHTML = `<p class="handoff-offer-text">This conversation is at ${esc(fmtTokens(hit.used).replace(/k$/, 'K'))} tokens, and every reply reads all of it.</p>
       <div class="handoff-offer-actions"><button type="button" class="chip" data-handoff-offer>${IC.hand}<span>Hand off</span></button><button type="button" class="handoff-offer-later" data-handoff-later>Not now</button></div>`;
-    el.querySelector('[data-handoff-offer]').onclick = () => { el.remove(); send(chatId); };
+    const action = el.querySelector('[data-handoff-offer]');
+    if (cold) { action.querySelector('span').textContent = 'Cold handoff'; action.dataset.tip = COLD_HANDOFF_WHAT; }
+    action.onclick = () => cold ? openCold(chatId) : send(chatId);
     el.querySelector('[data-handoff-later]').onclick = () => { dismiss(chatId); el.remove(); document.getElementById('box')?.focus(); };
     const after = hit.last.nextElementSibling?.matches('.try-harder') ? hit.last.nextElementSibling : hit.last;
     after.after(el); // beside the reply, not in it, so copying or reading the reply aloud never includes it
     if (!had) scrollBottom();
   }
   matchMedia('(min-width: 900px)').addEventListener('change', () => paintButton());
-  return { send, dismiss, paintButton, paintHint, noteLineage, past: id => { const c = ctxCache.get(id), size = at(); return Boolean(size && c?.used >= size); } };
+  return { send, openCold, isCold, dismiss, paintButton, paintHint, noteLineage, past: id => { const c = ctxCache.get(id), size = at(); return Boolean(size && c?.used >= size); } };
 })();
