@@ -3,6 +3,16 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.155.0] — 2026-12-04 · build 275
+
+- **A task that is already open is not added a second time.** When you press **Add task** and an open task already says the same thing, the form stays open, names that task and lists it with its date. Click it to open it, or press **Add anyway** to keep yours as a separate task. Suggested by a colleague, whose list of 29 open tasks held 6 duplicates.
+- **Agents update the open task instead of adding their own.** `pocket-tasks add` now stops when an open task says the same thing or looks related, lists what it found and adds nothing. The agent then puts a dated line under that task's context (`pocket-tasks edit <id> --add "what is new"`) and tells you it was already on your list, or repeats the command with `--new` when its to-do is a different one.
+- **A page sent twice from Pocket for Chrome makes one task.** Sending a page that already made an open task adds your new note, and any text you selected this time, under that task as a dated line. The page's text and screenshot are not saved again. The page is recognised by its address without tracking parameters or the part after `#`. A note with no page goes to the open task that says the same sentence, word for word.
+- **Nothing you typed is dropped.** When a note has no room left in the open task's context, the send becomes a task of its own. A finished task never catches a new one.
+- **Careful about what counts as the same.** Two tasks are the same when they have the same words or one's words are all in the other's. Another client, invoice number, date or letter (Item B, Item C) makes it a different to-do, and so does a small word that turns it round (before and after, on and off, not): the app adds it without a question, and an agent is shown it as related and decides. No model is asked; the check reads the words on the server.
+
+Tasks already on the list are not merged or removed. A task's record gains one optional field (`page`); an older version ignores it. Pocket for Chrome stays at 0.6.0.
+
 ## [1.154.0] — 2026-12-04 · build 274
 
 - **Files has a Clean up button.** It lists files that look finished with, grouped by why: replaced by a newer version, an older version by its title, a working file with a later result, an automatic report past its days and, when you choose a number of days, files you have not opened. Untick what you want to keep and the rest move to the trash for 30 days. Nothing is removed by itself. Built by a colleague.

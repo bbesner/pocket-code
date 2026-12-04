@@ -25,9 +25,12 @@ function mergeTask(t){
  tasksSnap.openCount=tasksSnap.tasks.filter(x=>!x.done).length;tasksSnap.dueCount=tasksSnap.tasks.filter(x=>x.due).length;
 }
 // onStale (1.124.2): called with the current task when the server refuses a stale revision, so an open sheet can take it on.
-async function taskAct(body,done,onStale){
+// onSimilar (1.155): called with the open tasks that already say this when the server will not add a second one.
+async function taskAct(body,done,onStale,onSimilar){
  try{const r=await api('/tasks/act',{method:'POST',body:JSON.stringify(body)});mergeTask(r.task);if(done)toast(done);paintTasksView();paintRailTasks();paintTaskBadges();return r.task;}
- catch(e){const cur=e.body?.task;let told=false;if(e.status===409&&cur){mergeTask(cur);paintTasksView();paintRailTasks();told=onStale?.(cur)===true;}if(!told)toast(e.message||'Could not update the task');return null;} // 1.124.5: a sheet that explains the conflict itself says so (true), and the toast is not repeated
+ catch(e){const cur=e.body?.task;let told=false;if(e.status===409&&cur){mergeTask(cur);paintTasksView();paintRailTasks();told=onStale?.(cur)===true;}
+  else if(e.status===409&&e.body?.code==='similar')told=onSimilar?.(e.body.similar||[])===true;
+  if(!told)toast(e.message||'Could not update the task');return null;} // 1.124.5: a sheet that explains the conflict itself says so (true), and the toast is not repeated
 }
 const taskDueCount=()=>tasksSnap?.dueCount||0;
 // 1.50: the project reminders that belong in the list (open ones on projects that are not done), and the combined due count.
@@ -237,6 +240,7 @@ function taskEditor(t,{session=null,sessionTitle='',directory=''}={}){
  sh.innerHTML=`<h2>${t?'Edit task':'New task'}</h2>${fromSession?`<p class="sheet-name">${esc(sessionTitle||'This conversation')}</p>`:''}
   <form class="project-form task-form">
    <p class="project-stale" data-stale role="status" hidden></p>
+   ${t?'':'<p class="project-stale" data-similar role="status" hidden></p><div class="task-similar" data-similar-rows hidden></div>'}
    <label class="voice-field">Task<textarea name="text" maxlength="600" rows="2" required placeholder="What needs doing">${esc(t?.text||'')}</textarea></label>
    <div class="task-due-row"><label class="voice-field">Date and time (optional)<input type="datetime-local" name="when" value="${esc(local(t?.dueAt))}"></label><button class="chip" type="button" data-clear-when>No date</button></div>
    ${fromSession?`<button type="button" class="opt" data-summarize aria-pressed="true"><span class="dot on"></span><span>Include a summary of this conversation<span class="sub">A few lines on what this conversation is doing, written by the titles helper, kept with the task</span></span></button><p class="task-writing" role="status" hidden>Writing the summary…</p>`
@@ -254,6 +258,22 @@ function taskEditor(t,{session=null,sessionTitle='',directory=''}={}){
   note.textContent=`This task changed while you were editing.${took.length?` Now showing the new ${took.join(', ')}.`:''}${kept.length?` Your ${kept.join(', ')} ${kept.length>1?'are':'is'} kept; saving replaces the other change there.`:''} Check the form, then save again.`;
   note.hidden=false;note.scrollIntoView({block:'nearest'});return true;
  };
+ // 1.155: an open task that already says this. The sheet stays open and names it: the owner opens that task to update it,
+ // or adds theirs anyway. Changing the words asks again. `anyway` is the text the owner said to add regardless.
+ let anyway=null;
+ const submit=form.querySelector('.primary'),likeNote=form.querySelector('[data-similar]'),likeRows=form.querySelector('[data-similar-rows]');
+ const clearSimilar=()=>{if(!likeNote||likeNote.hidden)return;anyway=null;likeNote.hidden=true;likeRows.hidden=true;likeRows.innerHTML='';submit.textContent='Add task';};
+ const showSimilar=(like,text)=>{
+  if(!likeNote||!like.length)return false;
+  anyway=text;
+  likeNote.textContent=like.length>1?'Open tasks already say this. Open one to update it, or add yours anyway.':'An open task already says this. Open it to update it, or add yours anyway.';
+  likeRows.innerHTML=like.map(x=>`<button class="opt" type="button" data-similar-open="${esc(x.id)}">${IC.task}<span>${esc(x.text)}<span class="sub">${esc([taskWhen(x)||'No date',x.session?'From '+(x.sessionTitle||sessionName(x.session)):''].filter(Boolean).join(' · '))}</span></span></button>`).join('');
+  for(const b of likeRows.querySelectorAll('[data-similar-open]'))b.onclick=async()=>{const id=b.dataset.similarOpen;closeCurrentSheet?.();try{await loadTasks(true);}catch{}if(taskById(id))taskSheet(id);else toast('That task is no longer on the list.');};
+  likeNote.hidden=false;likeRows.hidden=false;submit.textContent='Add anyway';
+  likeRows.querySelector('button').focus({preventScroll:true});likeNote.scrollIntoView({block:'nearest'}); // the keyboard lands on the task that is there, not on Add anyway
+  return true;
+ };
+ if(!t)form.elements.text.addEventListener('input',clearSimilar);
  sh.querySelector('[data-clear-when]').onclick=()=>{form.elements.when.value='';};
  const sum=sh.querySelector('[data-summarize]');if(sum)sum.onclick=()=>{const on=sum.getAttribute('aria-pressed')!=='true';sum.setAttribute('aria-pressed',String(on));sum.querySelector('.dot').classList.toggle('on',on);};
  form.onsubmit=async e=>{
@@ -262,6 +282,10 @@ function taskEditor(t,{session=null,sessionTitle='',directory=''}={}){
   let dueAt=null;
   if(form.elements.when.value){const d=new Date(form.elements.when.value);if(Number.isNaN(d.getTime()))return toast('Pick a date and time, or clear it.');dueAt=d.toISOString();}
   const btn=form.querySelector('.primary');btn.disabled=true;
+  if(!t&&anyway!==text){ // 1.155: asked before a summary is written, so nothing is spent on a task that is already there
+   let like=[];try{like=(await api('/tasks/similar',{method:'POST',body:JSON.stringify({text}),signal:AbortSignal.timeout(8000)})).similar||[];}catch{} // no answer: the add itself is still checked
+   if(showSimilar(like,text)){btn.disabled=false;return;}
+  }
   let summary=t?form.elements.summary?.value.trim()||'':'';
   if(fromSession&&sum?.getAttribute('aria-pressed')==='true'){
    const note=sh.querySelector('.task-writing');note.hidden=false;
@@ -269,8 +293,8 @@ function taskEditor(t,{session=null,sessionTitle='',directory=''}={}){
    catch{toast('No summary could be written; task added without context.');}
    note.hidden=true;
   }
-  const body=t?{action:'update',task:t.id,expected_revision:revision,text,dueAt,summary}:{action:'add',text,dueAt,summary,...(session?{session,sessionTitle}:{}),directory};
-  const out=await taskAct(body,t?'Task updated':dueAt?'Task added for '+fmtDue(dueAt):'Task added',t?takeCurrent:undefined);
+  const body=t?{action:'update',task:t.id,expected_revision:revision,text,dueAt,summary}:{action:'add',text,dueAt,summary,...(session?{session,sessionTitle}:{}),directory,...(anyway===text?{allowSimilar:true}:{})};
+  const out=await taskAct(body,t?'Task updated':dueAt?'Task added for '+fmtDue(dueAt):'Task added',t?takeCurrent:undefined,t?undefined:like=>showSimilar(like,text));
   btn.disabled=false;if(!out)return;closeCurrentSheet?.();
  };
  mountSheet(scrim,sh);

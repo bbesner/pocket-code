@@ -76,6 +76,28 @@ pocket-tasks add "Finish the storefront header" --session <session-id> \
 
 After adding, tell the user in one sentence: the task text and the due time if any.
 
+## If it is already on the list
+
+`add` does not make a second task for something already open. When an open task says the same
+thing, or several of its distinctive words match, the command adds nothing, exits with code 6
+and lists the open tasks it found. Read them (`show <id>` prints one in full), then:
+
+```bash
+pocket-tasks edit <id> --add "The supplier now wants the count by Friday." --due "2026-10-16T09:00"
+pocket-tasks add "Call Litware about the dock schedule" --session <session-id> --new
+```
+
+- **The same to-do:** update the open task instead. `--add` puts a dated line under the context
+  it already has (the context holds 2000 characters; `--summary` rewrites it when there is no
+  room), and `--due` moves its time. Tell the user it was already on the list and what you added.
+- **A different to-do** that only shares words (the same client, another errand): repeat the
+  `add` with `--new`.
+- Never use `--new` to get past the check without reading what it listed, and never remove or
+  finish the other task to make room for yours.
+
+A page sent from Pocket for Chrome follows the same idea without asking: sending a page that
+already made an open task adds to that task.
+
 ## Listing and finishing
 
 ```bash
@@ -85,6 +107,7 @@ pocket-tasks show <id>
 pocket-tasks done <id>        # when the user says it is done, or you finished it for them
 pocket-tasks edit <id> --due "2026-10-15T14:00"
 pocket-tasks edit <id> --clear-due
+pocket-tasks edit <id> --add "What changed since it was added."   # a dated line under its context
 pocket-tasks remove <id>      # only when the user asks to delete it
 ```
 

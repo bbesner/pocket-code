@@ -3,14 +3,16 @@
 // Talks to the running Pocket Code server over loopback with the token it writes to <data dir>/cli-token;
 // it never opens tasks.json itself. Create a task only when the user asked for one.
 //
-//   pocket-tasks add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>]
+//   pocket-tasks add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>] [--new]
 //   pocket-tasks list [--all] [--json]            open tasks, due first; --all includes finished ones
 //   pocket-tasks show <id> [--json]
 //   pocket-tasks done <id> | reopen <id>
-//   pocket-tasks edit <id> [--text "…"] [--due "…" | --clear-due] [--summary "…"]
+//   pocket-tasks edit <id> [--text "…"] [--due "…" | --clear-due] [--summary "…" | --add "…"]
 //   pocket-tasks remove <id>
 // A due time without an offset is in the owner's zone, the one times are printed in. --summary is the context a task
-// carries: two to four plain sentences on what the session was doing and what the task needs.
+// carries: two to four plain sentences on what the session was doing and what the task needs. --add puts a dated line
+// under the context a task already has. add stops (exit 6) when an open task already covers the same thing or looks
+// related, and lists it: update that one, or repeat the command with --new when yours is a different to-do.
 // Environment: POCKET_DATA_DIR and PORT as for the server (the server's .env is read for both); POCKET_URL overrides.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,13 +32,13 @@ const argv = process.argv.slice(2);
 const opts = { _: [] };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (['--json', '--all', '--clear-due'].includes(a)) opts[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = true;
+  if (['--json', '--all', '--clear-due', '--new'].includes(a)) opts[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = true;
   else if (a.startsWith('--')) { const k = a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase()); opts[k] = argv[++i] ?? ''; }
   else opts._.push(a);
 }
 const [cmd, ...rest] = opts._;
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
-if (!cmd || cmd === 'help' || cmd === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 14).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (!cmd || cmd === 'help' || cmd === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 16).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 
 let token = '';
 try { token = fs.readFileSync(path.join(dataDir, 'cli-token'), 'utf8').trim(); } catch { die(`No CLI token at ${path.join(dataDir, 'cli-token')}. Is Pocket Code running from this checkout? (POCKET_DATA_DIR=${dataDir})`); }
@@ -48,6 +50,13 @@ async function call(p, body) {
   if (!r.ok) {
     if (data.code === 'tasks_off') die('Tasks is off for this Pocket Code. Turn it on in Settings → Features.', 3);
     if (r.status === 409 && data.task) die(`${data.error}\n` + line(data.task), 2);
+    if (r.status === 409 && data.code === 'similar') { // 1.155: nothing was added; say which task it is and what to do
+      const same = data.similar[0]?.match === 'same', id = data.similar[0]?.id;
+      die([same ? 'Not added: an open task already covers this.' : 'Not added: these open tasks look related.', ...data.similar.map(t => '  ' + line(t)),
+        same ? `Update that task instead: pocket-tasks edit ${id} --add "what is new" [--due "…"]. (show ${id} prints what it holds.)`
+          : `If one of them is the same to-do, update it instead: pocket-tasks edit <id> --add "what is new" [--due "…"].`,
+        'If yours is a different to-do, repeat the command with --new.'].join('\n'), 6);
+    }
     die(data.error || `${r.status} from ${p}`, r.status === 401 ? 4 : 1);
   }
   return data;
@@ -82,7 +91,7 @@ switch (cmd) {
   }
   case 'add': {
     if (!rest[0]) die('add needs the task text: pocket-tasks add "Call the supplier"');
-    await act({ action: 'add', text: rest[0], dueAt: opts.due || undefined, session: opts.session || undefined, summary: opts.summary || '', directory: opts.dir ? path.resolve(opts.dir) : '' }); // 1.81: a relative --dir is resolved here, as pocket-docs add does
+    await act({ action: 'add', text: rest[0], dueAt: opts.due || undefined, session: opts.session || undefined, summary: opts.summary || '', directory: opts.dir ? path.resolve(opts.dir) : '', ...(opts.new ? { allowSimilar: true } : {}) }); // 1.81: a relative --dir is resolved here, as pocket-docs add does
     break;
   }
   case 'done': case 'reopen': { if (!rest[0]) die(`${cmd} needs a task id`); await act({ action: 'update', task: rest[0], done: cmd === 'done' }); break; }
@@ -92,6 +101,7 @@ switch (cmd) {
     if (opts.text !== undefined) body.text = opts.text;
     if (opts.clearDue) body.dueAt = null; else if (opts.due !== undefined) body.dueAt = opts.due;
     if (opts.summary !== undefined) body.summary = opts.summary;
+    if (opts.add !== undefined) body.append = opts.add;
     await act(body); break;
   }
   case 'remove': { if (!rest[0]) die('remove needs a task id'); const r = await call('/api/tasks/act', { action: 'remove', task: rest[0] }); out(r.task, `Removed: ${r.task.text}`); break; }

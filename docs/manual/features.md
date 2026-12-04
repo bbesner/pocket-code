@@ -279,7 +279,7 @@ The list can be searched and sorted (due first, newest or oldest added, A–Z, w
 
 **Where to control it.** **Settings → Features → Tasks** and its **›** page (**Default order**, **Show check-backs in Tasks**, **Show job keys in Tasks**). **Settings → Notifications** for the due notices.
 
-**Agents' interface.** `pocket-tasks` (`add`, `list`, `show`, `done`, `reopen`, `edit`, `remove`); skill `pocket-tasks`. Agents create a task only when asked or when you accept an offer.
+**Agents' interface.** `pocket-tasks` (`add`, `list`, `show`, `done`, `reopen`, `edit`, `remove`); skill `pocket-tasks`. Agents create a task only when asked or when you accept an offer. A task that is already open is not added twice: the app names the open one, an agent adds to it, and a page sent again from Chrome goes to the task it made (1.155).
 
 **Limits and gotchas.** A task is up to 600 characters. When check-backs or job keys are on, read-only **Check-backs** and **Jobs** groups appear in the list.
 

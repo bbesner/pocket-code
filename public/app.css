@@ -1768,6 +1768,12 @@ header.bar .chat-statebar { border: 0; background: none; padding: 0; order: 10; 
 .task-form .opt { margin: 0; }
 .task-form .task-writing { color: var(--dim); font-size: 13.5px; }
 .task-form .task-writing[hidden] { display: none; }
+/* 1.155: the open tasks that already say what is being added, under the note that says so. Each opens its task. */
+.task-form .task-similar { display: grid; gap: 4px; margin-top: -4px; }
+.task-form .task-similar[hidden] { display: none; }
+.task-form [data-similar] { text-wrap: pretty; }
+.task-form .task-similar .opt { align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); font-size: 15.5px; overflow-wrap: anywhere; }
+.task-form .task-similar .opt svg { flex: none; margin-top: 2px; color: var(--dim); }
 .conversation-task[hidden] { display: none; }
 
 /* ---------- 1.39: vault ----------

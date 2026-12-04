@@ -1,7 +1,8 @@
 {
- "version": "1.154.0",
- "assetV": 274,
+ "version": "1.155.0",
+ "assetV": 275,
  "notes": [
+  "A task that is already open is no longer added a second time: New task names the open one and offers Add anyway, an agent adds what is new to it, and a page sent again from Chrome goes to the task it already made.",
   "Files has a Clean up button. It lists files that look finished with (older versions, working files, automatic reports past their days) and moves the ones you leave ticked to the trash for 30 days. A newer version now folds the older ones under it. A shared file is never ticked for you, and nothing is removed by itself. Built by a colleague. The notice that a newer build is ready, and the line that says Pocket updated, each have a close button now, so you can leave them without opening anything.",
   "A Vault intake link clicked in a conversation opens in a new browser tab. Before, it opened in Pocket's link view and showed a blank page, because the intake page refuses to be shown inside another page. The link itself always worked for the person it was sent to. Proposed by a colleague.",
   "Approve autonomous assignments once in the conversation. The card shows the work, timing and permissions before Pocket creates it. Assignment notifications open that card.",

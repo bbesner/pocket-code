@@ -1,6 +1,6 @@
 {
   "name": "pocket-code",
-  "version": "1.154.0",
+  "version": "1.155.0",
   "private": true,
   "type": "module",
   "bin": {
@@ -52,7 +52,7 @@
     "test": "POCKET_SKILLS=0 node --test ${POCKET_TEST_SHARD:+--test-shard=$POCKET_TEST_SHARD} test/*.test.mjs",
     "test:browser": "npm run -s test:browser:app && npm run -s test:browser:live",
     "test:browser:app": "node test/browser.mjs",
-    "test:browser:live": "node test/acp-browser.mjs && node test/antigravity-browser.mjs && node test/automation-live-browser.mjs && node test/checkback-live-browser.mjs && node test/bridge-live-browser.mjs && node test/chrome-tabs-live-browser.mjs && node test/chrome-new-chat-live-browser.mjs && node test/jobkeys-live-browser.mjs && node test/jobrequest-live-browser.mjs && node test/approval-push-live-browser.mjs && node test/decision-background-live-browser.mjs && node test/specialists-live-browser.mjs && node test/session-approvals-live-browser.mjs && node test/files-cleanup-live-browser.mjs && node test/update-notice-live-browser.mjs",
+    "test:browser:live": "node test/acp-browser.mjs && node test/antigravity-browser.mjs && node test/automation-live-browser.mjs && node test/checkback-live-browser.mjs && node test/bridge-live-browser.mjs && node test/chrome-tabs-live-browser.mjs && node test/chrome-new-chat-live-browser.mjs && node test/jobkeys-live-browser.mjs && node test/jobrequest-live-browser.mjs && node test/approval-push-live-browser.mjs && node test/decision-background-live-browser.mjs && node test/specialists-live-browser.mjs && node test/session-approvals-live-browser.mjs && node test/files-cleanup-live-browser.mjs && node test/update-notice-live-browser.mjs && node test/task-similar-live-browser.mjs",
     "vendor": "node scripts/vendor.mjs",
     "check:release": "node scripts/check-release.mjs",
     "check:manual": "node scripts/check-manual.mjs"
