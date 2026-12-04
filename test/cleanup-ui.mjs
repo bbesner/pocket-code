@@ -53,6 +53,9 @@ export async function runCleanupRegressions({browser,base,rows,out}) {
   await check('Readable chat navigation and targets at '+width,async()=>{
    const r=await page.evaluate(()=>{const p=document.querySelector('#project-open').getBoundingClientRect(),bar=document.querySelector('#chat-statebar').getBoundingClientRect(),s=document.querySelector('#session-switch').getBoundingClientRect();return {project:p.toJSON(),bar:bar.toJSON(),session:s.width,overflow:document.documentElement.scrollWidth>innerWidth,targets:[...document.querySelectorAll('.workrow button.wbell')].filter(b=>!b.hidden).map(b=>{const r=b.getBoundingClientRect();return [r.width,r.height]})};});
    assert.equal(r.overflow,false);assert.ok(r.project.top>=r.bar.bottom-1);assert.ok(r.session>=82);r.targets.forEach(([w,h])=>assert.ok(w>=44&&h>=44));
+   // 1.151.1: the buttons wrap before the run label shrinks; 1.148.0 squeezed "Working on server" to one letter per line on phones.
+   const label=await page.$eval('#work-label',e=>{const r=e.getBoundingClientRect(),cs=getComputedStyle(e);return {text:e.textContent,w:r.width,h:r.height,line:parseFloat(cs.lineHeight)||parseFloat(cs.fontSize)*1.5};});
+   assert.equal(label.text,'Working on server');assert.ok(label.h<label.line*1.5,`the run label stays on one line at ${width}px (${Math.round(label.w)}x${Math.round(label.h)})`);
    if([390,1440].includes(width))await scan('chat-'+width);
   });
  }

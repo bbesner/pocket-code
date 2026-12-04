@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.151.1] — 2026-12-03 · build 269
+
+- **The working row stays readable on a phone.** Since 1.148.0, a running conversation on a narrow screen squeezed **Working on server** into a column one letter wide, so the status took most of the screen and the conversation shrank to a thin strip. The label now keeps its width and the buttons beside it (notifications, voice, project, task, Chrome) move to the next line when they don't fit. Reported by a colleague.
+- **A long wait label wraps between words**, such as one naming the checks it is waiting for. It stays beside the lamp.
+- **The same applies in a narrow column on a wide screen.** The buttons wrap when a split view leaves the conversation too little room, not only on phones.
+
 ## [1.151.0] — 2026-12-03 · build 268
 
 - **Pocket for Chrome 0.6.0: the popup fits Chrome's window without scrolling.** Chrome shows at most 600 pixels of a popup, and the 0.5.1 popup ran to about 930, so the lower half was a scroll away. The same parts are now laid out to fit, in every state, with the same colours. Proposed by a colleague. Reload the extension to update; Pocket itself has no change you can see.
