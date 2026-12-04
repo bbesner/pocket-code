@@ -30,13 +30,6 @@ const SessionApprovals = (() => {
     } catch { return ''; }
   }
 
-  // A one-time assignment's time in this device's zone, not the server's ISO string.
-  const whenOf = s => {
-    if (s?.repeat !== 'once' || !s.next) return s?.when || '';
-    const d = new Date(s.next);
-    return Number.isFinite(d.getTime()) ? `Once, ${d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : s.when || '';
-  };
-
   function bodyHTML(item) {
     if (item.kind === 'vault') {
       const changed = item.changed ? '<p class="sa-warn">Changed since you allowed it before. Check before allowing.</p>' : '';
@@ -59,12 +52,15 @@ const SessionApprovals = (() => {
     }
     if (item.kind === 'agent-assignment') {
       const specs = item.details?.specs || [];
-      if (specs.length <= 1) {
-        const s = specs[0];
-        return `<p class="sa-summary">${esc(s ? `${whenOf(s)} — ${s.task}` : item.summary || '')}</p>
-          ${s?.vaultName ? `<p class="sa-meta-line">Stores webhook URL in Vault as <code>${esc(s.vaultName)}</code></p>` : ''}`;
-      }
-      return `<ul class="sa-list">${specs.map(s => `<li><strong>${esc(s.agentName)}</strong> (${esc(whenOf(s))}) — ${esc(s.task)}${s.vaultName ? ` · Vault: <code>${esc(s.vaultName)}</code>` : ''}</li>`).join('')}</ul>`;
+      const terms = specs.map(s => `
+        ${specs.length > 1 ? `<strong>${esc(s.agentName)}</strong>` : ''}
+        <p class="sa-summary">${esc(s.task)}</p>
+        <p class="sa-meta-line">${esc(s.when)}</p>
+        ${s.reconnect ? '<p class="sa-meta-line">Keeps the existing assignment and its run permissions.</p>' : ''}
+        ${s.vaultName ? `<p class="sa-meta-line">${s.reconnect ? 'Replaces the old webhook address. Saves the new address in Vault as' : 'Saves the webhook address in Vault as'} <code>${esc(s.vaultName)}</code>.</p>` : ''}`);
+      const access = item.access === 'full' ? 'Full access. Routine actions run without asking.' : 'Review actions. A run may pause for tool approval.';
+      return (terms.length === 1 ? terms[0] : `<ul class="sa-list">${terms.map(t => `<li>${t}</li>`).join('')}</ul>`)
+        + (specs.some(s => !s.reconnect) ? `<p class="sa-meta-line">${esc(access)}</p><p class="sa-summary">Approve once to let Pocket run this work automatically.</p>` : '');
     }
     if (item.kind === 'agent-change') {
       // Long text (instructions, a task) arrives whole: a line diff of what changes, then the full new text.

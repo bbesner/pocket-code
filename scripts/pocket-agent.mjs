@@ -10,7 +10,7 @@
 //   pocket-agent list [--json]          every agent: id, name, role, engine, access, assignments
 //   pocket-agent show <id> [--json]     one agent, standing instructions included
 // Only a reply the owner started can create or change an agent; access is never more than that reply's. Assignments are
-// prepared with pocket-agent prepare --file <path|->. The signed-in owner sends its reply in chat to assign. Exit codes: 0 done, 1 refused or failed,
+// prepared with pocket-agent prepare --file <path|->. The signed-in owner approves the card to assign. Exit codes: 0 done, 1 refused or failed,
 // 2 no reply running or a limit, 4 not authorized, 5 Agents is off. Environment: POCKET_DATA_DIR and PORT as for the server.
 import fs from 'node:fs';
 import path from 'node:path';

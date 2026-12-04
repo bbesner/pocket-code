@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.152.0
+checked: 1.153.0
 sources: scripts/pocket-agent.mjs, scripts/pocket-chrome.mjs, scripts/pocket-status.mjs, skills.mjs, tasks.mjs, checkbacks.mjs, job-keys.mjs, project-mode.mjs, choices.mjs, approvals.mjs, skills/, scripts/pocket-checkback.mjs, scripts/pocket-jobkey.mjs, scripts/pocket-run.mjs, scripts/pocket-start.mjs, scripts/pocket-notify.mjs, scripts/pocket-mcp-proxy.mjs
 -->
 # For agents
@@ -257,7 +257,7 @@ pocket-agent show <id|name> [--json]
   matches the current values is refused (400 `nothing_to_change`). Tell the user the card is waiting, not that the
   change is made.
 - **Defaults:** avatar 🤖, and Pocket's default engine, model and reasoning level.
-- **After creating it,** prepare the assignments with `pocket-agent prepare --file` and show the conversation reply Pocket returns. The owner can activate them from chat.
+- **After creating it,** prepare the assignments with `pocket-agent prepare --file` and tell the owner the approval card is ready in this conversation. Choosing **Approve & assign** creates the work.
 - Exit codes: 0 done, 1 refused or failed, 2 no reply running or a limit, 4 not authorized, 5 Agents is off.
 
 ### Control Chrome

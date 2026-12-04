@@ -94,8 +94,8 @@ test('service worker answers agentProposal push actions and never a job key', as
   assert.equal(opened.at(-1), origin + '/#/chat/s1');
 
   await click({ url: '/#/chat/s1', agentProposal: { kind: 'assignment', id: 'abcd1234', session: 's1' } }, 'allow');
-  assert.equal(fetches.at(-1).url, '/api/specialists/proposals/abcd1234/answer');
-  assert.deepEqual(fetches.at(-1).body, { session: 's1', decision: 'allow' });
+  assert.equal(fetches.length, 0);
+  assert.equal(opened.at(-1), origin + '/#/chat/s1');
 
   await click({ url: '/#/chat/s1', agentProposal: { kind: 'change', id: 'ac-1', session: 's1' } }, 'deny');
   assert.equal(fetches.at(-1).url, '/api/specialists/changes/ac-1/answer');
@@ -235,7 +235,7 @@ test('HTTP end-to-end: /api/changelog + inline agent assignment and change propo
     body: { assignments: [{ agent: agentId, task: 'Check nightly runs', repeat: 'once', next: new Date(Date.now() + 3600_000).toISOString() }] },
   });
   assert.equal(prep.status, 200, JSON.stringify(prep.body));
-  const code = prep.body.reply.split(' ').at(-1);
+  const code = prep.body.proposal;
 
   const pending1 = await req(`/api/session/${encodeURIComponent(sid)}/pending-approvals`, { cookie });
   assert.equal(pending1.status, 200);
@@ -245,10 +245,10 @@ test('HTTP end-to-end: /api/changelog + inline agent assignment and change propo
 
   // Verify push notification for agent assignment
   const assignPush = await until(() => gotPushes.find(p => p.tag === 'agent-assign:' + code), 5000, 'assign push');
-  assert.equal(assignPush.title, 'Approve assignment for Supervisor?');
+  assert.equal(assignPush.title, 'Review autonomous assignment');
   assert.equal(assignPush.url, '/#/chat/' + encodeURIComponent(sid));
-  assert.deepEqual(assignPush.agentProposal, { kind: 'assignment', id: code, session: sid });
-  assert.deepEqual(assignPush.actions, [{ action: 'allow', title: 'Allow' }, { action: 'deny', title: 'Deny' }]);
+  assert.equal(assignPush.agentProposal, undefined);
+  assert.equal(assignPush.actions?.length || 0, 0);
 
   // Verify CLI token cannot approve its own proposal
   const cliApprove = await req(`/api/specialists/proposals/${encodeURIComponent(code)}/answer`, {
@@ -532,7 +532,7 @@ test('Antigravity and OpenRouter conversations can inspect agents and surface in
       { agent: agentId, task: `Follow-up from ${cfg.name}`, repeat: 'once', next: new Date(Date.now() + 7200_000).toISOString() },
     ]));
     assert.equal(prepRes.code, 0, `${cfg.name} prepare: ${prepRes.err}`);
-    const prepCode = JSON.parse(prepRes.out).reply.split(' ').at(-1);
+    const prepCode = JSON.parse(prepRes.out).proposal;
     const pendingPrep = await req(`/api/session/${encodeURIComponent(sid)}/pending-approvals`, { cookie });
     assert.ok(pendingPrep.body.items.some(i => i.kind === 'agent-assignment' && i.id === prepCode), `${cfg.name} inline assignment card`);
     const declinePrep = await req(`/api/specialists/proposals/${encodeURIComponent(prepCode)}/answer`, {

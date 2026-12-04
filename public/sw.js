@@ -1,6 +1,6 @@
 /* Pocket Code SW — cache the shell, never the API; handle push notifications */
-const V = 'pc-v271';
-const SHELL = ['/theme.js?v=271', '/', '/release.json?v=271', '/app.css?v=271', '/app.js?v=271', '/specialists.js?v=271', '/chrome-updates.js?v=271', '/cli-updates.js?v=271', '/workspace.js?v=271', '/sidechat.js?v=271', '/projects.js?v=271', '/documents.js?v=271', '/links.js?v=271', '/listtools.js?v=271', '/tasks.js?v=271', '/coordination.js?v=271', '/conversation-notes.js?v=271', '/inbox.js?v=271', '/vault.js?v=271', '/secret-detect.js?v=271', '/phrases.js?v=271', '/approvals.js?v=271', '/session-approvals.js?v=271', '/automation.js?v=271', '/checkbacks.js?v=271', '/jobs.js?v=271', '/bridge.js?v=271', '/chrome-tabs.js?v=271', '/split.js?v=271', '/tips.js?v=271', '/format.js?v=271', '/voice-text.js?v=271', '/voice.js?v=271', '/voice-worklet.js?v=271', '/vendor/marked.js?v=271', '/vendor/purify.js?v=271', '/manifest.webmanifest', '/icon-192.png'];
+const V = 'pc-v272';
+const SHELL = ['/theme.js?v=272', '/', '/release.json?v=272', '/app.css?v=272', '/app.js?v=272', '/specialists.js?v=272', '/chrome-updates.js?v=272', '/cli-updates.js?v=272', '/workspace.js?v=272', '/sidechat.js?v=272', '/projects.js?v=272', '/documents.js?v=272', '/links.js?v=272', '/listtools.js?v=272', '/tasks.js?v=272', '/coordination.js?v=272', '/conversation-notes.js?v=272', '/inbox.js?v=272', '/vault.js?v=272', '/secret-detect.js?v=272', '/phrases.js?v=272', '/approvals.js?v=272', '/session-approvals.js?v=272', '/automation.js?v=272', '/checkbacks.js?v=272', '/jobs.js?v=272', '/bridge.js?v=272', '/chrome-tabs.js?v=272', '/split.js?v=272', '/tips.js?v=272', '/format.js?v=272', '/voice-text.js?v=272', '/voice.js?v=272', '/voice-worklet.js?v=272', '/vendor/marked.js?v=272', '/vendor/purify.js?v=272', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -74,10 +74,8 @@ const answerDoc = (request, action) => fetch('/api/documents/requests/' + encode
 // 1.149: Pocket Agent proposals answered from the notification; fallback opens the conversation's inline card.
 // (A job key is never answered here: its push has no buttons, so the owner reads the instruction first.)
 const answerAgentProposal = (p, action, url) => {
-  if (!p || typeof p.id !== 'string' || !p.id) return openUrl(url);
-  const endpoint = p.kind === 'change'
-    ? '/api/specialists/changes/' + encodeURIComponent(p.id) + '/answer'
-    : '/api/specialists/proposals/' + encodeURIComponent(p.id) + '/answer';
+  if (p?.kind !== 'change' || typeof p.id !== 'string' || !p.id) return openUrl(url);
+  const endpoint = '/api/specialists/changes/' + encodeURIComponent(p.id) + '/answer';
   return fetch(endpoint, {
     method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ session: p.session || undefined, decision: action === 'allow' ? 'allow' : 'deny' }),

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.152.0
+checked: 1.153.0
 sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
@@ -118,9 +118,10 @@ to the agent while it works.
 
 You can set up work directly in an open conversation. Ask the session to arrange the assignments.
 It can group up to three (`pocket-agent prepare`), which renders an inline approval card directly inside
-the conversation (with **Approve & assign** and **Deny** right in place) and sends a push notification
-with **Allow** and **Deny** buttons. Sending the **Assign work** reply button (or typing "set this up")
-remains available as well.
+the conversation. The card names each agent, its work, the schedule or event that starts it, and the
+permissions for the run. Check the first run, time zone and any window or end date on scheduled work.
+Click **Approve & assign** once to create the work. Pocket starts it automatically on those terms.
+**Deny** discards the proposal. The phone notification opens the same card.
 
 To change an existing agent's profile or assignment when owner approval is required — including editing
 a Full-access agent from a Review actions conversation or changing an assignment's permissions, task, or
@@ -141,7 +142,7 @@ the original conversation to reconnect the assignment, or give another conversat
 This replaces the old address and preserves the assignment and its history. Each Vault item keeps
 the installation’s normal command-use policy.
 
-For a single task in an open conversation, you can also give the complete instruction in one
+A direct request also opens the approval card. You can give the complete instruction in one
 message, such as "Have Sam review the incoming report when a webhook arrives." If two existing
 agents share a name, use the agent ID in place of the name. For a webhook, Pocket picks a Vault
 name and the session can look it up. For example, `Assign Sam now: Review last week’s search traffic.`
@@ -252,8 +253,7 @@ pocket-agent prepare --file <path|->
   cannot edit an agent whose profile or assignments use Full access.
 - **Prepare assignments in chat.** Write a JSON array of 1–3 assignments to a file and run
   `pocket-agent prepare --file <path>`, giving each webhook a unique `vaultName` (or `reconnect` /
-  `reconnectTask` to rotate an existing webhook while keeping its history). Present the returned
-  confirmation text as a suggested-reply button so the owner activates it with one tap.
+  `reconnectTask` to rotate an existing webhook while keeping its history). Tell the owner to review and approve the card in the conversation.
 - **Good standing instructions** put the role and hard limits first (what never happens without
   owner approval), list exact tools/folders/state files, specify a scannable report format whose
   first line works as a push notification, and remind the agent that emails, tickets and webhook

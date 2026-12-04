@@ -1,6 +1,8 @@
 // Unified inline session approvals (1.149): aggregates pending approvals owned by a conversation
 // (Vault requests, File share/publish requests, Job key proposals, Pocket Agent assignment proposals,
 // and Pocket Agent profile/assignment change proposals) and manages agent change proposals.
+import { chatAssignment } from './chat-assignments.mjs';
+import { describeSchedule } from './schedule.mjs';
 import { randomUUID } from 'node:crypto';
 
 export const CHANGE_TTL_MS = 7 * 86400_000;
@@ -114,17 +116,35 @@ const formatVaultCmd = argv => Array.isArray(argv)
 
 const ACCESS_WORD = { full: 'Full access', review: 'Review actions', ask: 'Ask first', '': 'Default' };
 
-function assignmentScheduleLine(spec, describeSchedule) {
-  if (spec.repeat === 'now') return 'Run now';
-  if (spec.repeat === 'once') return spec.next ? `Once at ${spec.next}` : 'Once';
-  if (spec.repeat === 'webhook') return spec.vaultName ? `Webhook (Vault: ${spec.vaultName})` : 'Webhook';
-  if (spec.repeat === 'email') return 'When a matching email arrives';
-  if (spec.repeat === 'inbox') return spec.eventMatch ? `Inbox Watch: ${spec.eventMatch}` : 'Inbox Watch match';
-  if (spec.repeat === 'after') return `After another assignment (${spec.afterOutcome || 'done'})`;
-  if (spec.repeat === 'schedule' && spec.schedule && typeof describeSchedule === 'function') {
-    try { return describeSchedule(spec.schedule, spec.timeZone); } catch { return 'Repeating schedule'; }
+// Session lists poll these cards. Resolve an immutable draft's calendar only once per loaded spec.
+const assignmentPreviews = new WeakMap();
+function previewAssignment(spec, draft) {
+  if (!assignmentPreviews.has(spec)) assignmentPreviews.set(spec, chatAssignment(spec, draft.session, draft.created));
+  return assignmentPreviews.get(spec);
+}
+
+function assignmentScheduleLine(item, store) {
+  const { repeat, timeZone } = item;
+  if (repeat === 'now') return 'Runs once after approval';
+  if (repeat === 'webhook') return 'Runs each time the webhook receives a request';
+  if (repeat === 'inbox') return `With each Inbox Watch ${item.eventKind} matching “${item.eventMatch}”`;
+  if (repeat === 'email') {
+    const filters = Object.entries(item.mail).map(([key, values]) =>
+      Array.isArray(values) ? `${key}: ${values.join(' or ')}` : key === 'sent' ? 'include sent mail' : 'has an attachment');
+    return 'On each matching email · ' + filters.join(' · ');
   }
-  return spec.repeat || 'Scheduled';
+  if (repeat === 'after') {
+    const agent = store.get(item.afterAgent);
+    const prior = agent?.assignments.find(a => a.id === item.afterAssignment);
+    const outcome = { done: 'succeeds', failed: 'fails', any: 'finishes with any outcome' }[item.afterOutcome];
+    return `Each time ${agent?.profile.name || item.afterAgent}’s assignment “${prior?.task || item.afterAssignment}” ${outcome}`;
+  }
+  const clock = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium', timeStyle: 'short' });
+  const first = clock.format(new Date(item.next));
+  if (repeat === 'once') return `Once on ${first} (${timeZone})`;
+  const cadence = repeat === 'daily' ? 'Daily' : describeSchedule({ ...item.schedule, until: null }, timeZone);
+  const end = item.schedule?.until ? ' · Ends ' + clock.format(new Date(item.schedule.until)) : '';
+  return `${cadence} · First run ${first}${end} (${timeZone})`;
 }
 
 export function collectSessionApprovals({
@@ -137,7 +157,6 @@ export function collectSessionApprovals({
   jobsOn = false,
   specialistStore = null,
   specialistsOn = false,
-  describeSchedule = null,
   now = Date.now(),
 }) {
   const items = [];
@@ -222,21 +241,20 @@ export function collectSessionApprovals({
     for (const d of drafts) {
       const specs = (d.specs || []).map(spec => {
         const ag = specialistStore.get(spec.agent);
+        const item = previewAssignment(spec, d);
         return {
           agent: spec.agent,
           agentName: ag?.profile?.name || spec.agent,
-          task: spec.task || '',
-          repeat: spec.repeat || 'once',
-          when: assignmentScheduleLine(spec, describeSchedule),
+          task: item.task || `Check search rankings for ${item.property} · ${item.keywords.join(', ')}`,
+          when: assignmentScheduleLine(item, specialistStore),
           vaultName: spec.vaultName || null,
           reconnect: Boolean(spec.reconnect),
-          next: spec.repeat === 'once' && spec.next ? spec.next : null,
         };
       });
       const first = specs[0];
       const title = specs.length === 1
-        ? `Approve assignment for ${first?.agentName || 'agent'}?`
-        : `Approve ${specs.length} agent assignments?`;
+        ? `Approve autonomous assignment for ${first?.agentName || 'agent'}?`
+        : `Approve ${specs.length} autonomous assignments?`;
       const summary = specs.length === 1
         ? `${first.when} — ${first.task}`
         : specs.map(s => `${s.agentName}: ${s.when}`).join(' · ');
