@@ -318,3 +318,228 @@ test('HTTP end-to-end: /api/changelog + inline agent assignment and change propo
   // Stop the hanging turn
   await req(`/api/session/${encodeURIComponent(sid)}/stop`, { method: 'POST', cookie, headers: ownerHeaders, body: {} });
 });
+
+test('Antigravity and OpenRouter conversations can inspect agents and surface inline approval cards', { timeout: 120_000 }, async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-sa-engines-')));
+  const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data'), docsDir = path.join(dir, 'docs');
+  const acpStore = path.join(dir, 'acp-store'), agyStore = path.join(dir, 'agy-store');
+  for (const d of [home, cwd, data, docsDir, path.join(dir, 'sessions'), acpStore, agyStore]) fs.mkdirSync(d, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+
+  const key = path.join(dir, 'key.pem'), cert = path.join(dir, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=127.0.0.1'], { stdio: 'ignore' });
+  const device = createECDH('prime256v1'); device.generateKeys();
+  const authSecret = randomBytes(16).toString('base64url'), gotPushes = [];
+  const pushSrv = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (req, res) => {
+    const chunks = []; req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      try { gotPushes.push(JSON.parse(ece.decrypt(Buffer.concat(chunks), { version: 'aes128gcm', privateKey: device, authSecret }).toString('utf8'))); }
+      catch (err) { gotPushes.push({ error: err.message }); }
+      res.writeHead(201); res.end();
+    });
+  });
+  await new Promise(r => pushSrv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => pushSrv.close(r)));
+  const vapid = webpush.generateVAPIDKeys();
+  const sub = { endpoint: `https://127.0.0.1:${pushSrv.address().port}/push/device`, keys: { p256dh: device.getPublicKey('base64url'), auth: authSecret } };
+  fs.writeFileSync(path.join(data, 'push-subs.json'), JSON.stringify([sub]));
+
+  const probe = http.createServer();
+  await new Promise(r => probe.listen(0, '127.0.0.1', r));
+  const port = probe.address().port;
+  await new Promise(r => probe.close(r));
+
+  const env = {
+    ...cleanEnv(),
+    HOME: home,
+    PORT: String(port),
+    POCKET_DATA_DIR: data,
+    POCKET_DOCUMENTS_DIR: docsDir,
+    POCKET_SESSION_ROOT: path.join(dir, 'sessions'),
+    POCKET_PASSWORD: 'test-password-123',
+    POCKET_SECRET: 'test-secret-engines-0123456789',
+    POCKET_SPECIALISTS: '1',
+    POCKET_CODEX: '0',
+    POCKET_SKILLS: '0',
+    POCKET_AUTO_TITLES: '0',
+    POCKET_ALLOW_FULL_ACCESS: '1',
+    POCKET_DEFAULT_APPROVAL_MODE: 'review',
+    CLAUDE_BIN: path.join(ROOT, 'test/fake-claude.mjs'),
+    POCKET_ACP_ENABLE: '1',
+    POCKET_ACP_CMD: process.execPath,
+    POCKET_ACP_ARGS: path.join(ROOT, 'test/fake-acp.mjs'),
+    POCKET_ACP_STORE: acpStore,
+    FAKE_ACP_NO_ASK: '1',
+    POCKET_AGY_ENABLE: '1',
+    POCKET_AGY_CMD: path.join(ROOT, 'test/fake-agy.mjs'),
+    FAKE_AGY_STORE: agyStore,
+    POCKET_ENV_FILE: '',
+    VAPID_PUBLIC: vapid.publicKey,
+    VAPID_PRIVATE: vapid.privateKey,
+    NODE_TLS_REJECT_UNAUTHORIZED: '0',
+  };
+  const proc = spawn(process.execPath, [path.join(ROOT, 'server.mjs')], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const base = `http://127.0.0.1:${port}`;
+  let logs = '';
+  proc.stdout.on('data', d => { logs += d; });
+  proc.stderr.on('data', d => { logs += d; });
+  t.after(async () => { proc.kill('SIGKILL'); await new Promise(r => proc.once('exit', r)); });
+
+  const req = async (p, { method = 'GET', body, headers = {}, cookie = '' } = {}) => {
+    const h = { ...headers };
+    if (body !== undefined) h['content-type'] = 'application/json';
+    if (cookie) h.cookie = cookie;
+    const r = await fetch(base + p, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const text = await r.text();
+    let json = null; try { json = JSON.parse(text); } catch {}
+    return { status: r.status, headers: r.headers, body: json, text };
+  };
+  const until = async (fn, ms = 15000, what = 'condition') => {
+    const t0 = Date.now();
+    for (;;) {
+      const v = await fn();
+      if (v) return v;
+      if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}; logs: ${logs.slice(-1500)}`);
+      await sleep(50);
+    }
+  };
+  const cli = (args, token, input = null) => new Promise(resolve => {
+    const c = spawn(process.execPath, [path.join(ROOT, 'scripts/pocket-agent.mjs'), ...args], {
+      cwd, stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      env: { PATH: process.env.PATH, HOME: home, POCKET_DATA_DIR: data, POCKET_ENV_FILE: '', ...(token ? { POCKET_RUNNER_TOKEN: token } : {}) },
+    });
+    let out = '', err = '';
+    c.stdout.on('data', d => out += d); c.stderr.on('data', d => err += d);
+    if (input != null) c.stdin.end(input);
+    c.on('exit', code => resolve({ code, out, err }));
+  });
+
+  await until(async () => { try { return (await fetch(base + '/api/health')).ok; } catch { return false; } }, 15000, 'health');
+  const login = await req('/api/login', { method: 'POST', body: { password: 'test-password-123' } });
+  assert.equal(login.status, 200, logs);
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  const ownerHeaders = { origin: base };
+
+  // Create a specialist with a Review-actions scheduled assignment
+  const created = await req('/api/specialists', {
+    method: 'POST', cookie, headers: ownerHeaders,
+    body: { name: 'Supervisor', duty: 'Audit agents', instructions: 'Read-only nightly audit', avatar: '🔍', approvalMode: 'review' },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const agentId = created.body.id;
+  const asgRes = await req(`/api/specialists/${encodeURIComponent(agentId)}/assignments`, {
+    method: 'POST', cookie, headers: ownerHeaders,
+    body: { type: 'task', task: 'Run nightly audit', repeat: 'schedule', timeZone: 'America/New_York', next: new Date(Date.now() + 3600_000).toISOString(), cron: '0 18 * * *', approvalMode: 'review' },
+  });
+  assert.equal(asgRes.status, 201, JSON.stringify(asgRes.body));
+  const asgId = asgRes.body.id;
+
+  const readStoreToken = (storeDir, filePrefix) => {
+    for (const f of fs.readdirSync(storeDir)) {
+      if (!f.endsWith('.json') || (filePrefix && !f.startsWith(filePrefix))) continue;
+      try {
+        const j = JSON.parse(fs.readFileSync(path.join(storeDir, f), 'utf8'));
+        if (j.runnerToken) return j;
+      } catch {}
+    }
+    return null;
+  };
+
+  for (const cfg of [
+    { name: 'antigravity', provider: 'antigravity', text: 'switch supervisor __HANG__ __NOASK__', store: agyStore, prefix: 'session-', targetMode: 'full', expectedLabel: 'Full access' },
+    { name: 'openrouter', provider: 'acp', text: 'switch supervisor back __HANG__', store: acpStore, prefix: '', targetMode: 'review', expectedLabel: 'Review actions' },
+  ]) {
+    const started = await req('/api/new', {
+      method: 'POST', cookie, headers: ownerHeaders,
+      body: { provider: cfg.provider, text: cfg.text, cwd, approvalMode: 'review' },
+    });
+    assert.equal(started.status, 202, `${cfg.name} start: ${JSON.stringify(started.body)}`);
+    const sid = started.body.id;
+
+    const record = await until(() => readStoreToken(cfg.store, cfg.prefix), 15000, `${cfg.name} runnerToken`);
+    const token = record.runnerToken;
+    const seenInst = record.append || record.seen?.instructions || '';
+    assert.match(seenInst, /propose-change/, `${cfg.name} receives pocket-agent inline-card instructions`);
+
+    // Open SSE stream to confirm live approval event fires when propose-change runs
+    const sseCtrl = new AbortController();
+    let gotApprovalsEvent = false;
+    const sseTask = (async () => {
+      try {
+        const r = await fetch(`${base}/api/session/${encodeURIComponent(sid)}/events`, { headers: { cookie }, signal: sseCtrl.signal });
+        let buf = '';
+        for await (const chunk of r.body) {
+          buf += Buffer.from(chunk).toString();
+          let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const block = buf.slice(0, i); buf = buf.slice(i + 2);
+            const line = block.split('\n').find(l => l.startsWith('data:'));
+            if (!line) continue;
+            try { if (JSON.parse(line.slice(5).trim()).type === 'approvals') gotApprovalsEvent = true; } catch {}
+          }
+        }
+      } catch {}
+    })();
+    await sleep(150);
+
+    // pocket-agent show lists assignments (including assignment IDs from other sessions)
+    const showJson = await cli(['show', agentId, '--json'], token);
+    assert.equal(showJson.code, 0, `${cfg.name} show --json: ${showJson.err}`);
+    const shownAgent = JSON.parse(showJson.out);
+    assert.ok(shownAgent.assignmentList.some(a => a.id === asgId), `${cfg.name} show --json includes assignmentList`);
+
+    const showText = await cli(['show', agentId], token);
+    assert.equal(showText.code, 0, `${cfg.name} show text: ${showText.err}`);
+    assert.match(showText.out, new RegExp(asgId), `${cfg.name} show text lists assignment ID`);
+
+    // Propose an assignment permission change via CLI -> inline approval card + SSE + push
+    const propRes = await cli(['propose-change', agentId, '--assignment', asgId, '--access', cfg.targetMode, '--json'], token);
+    assert.equal(propRes.code, 0, `${cfg.name} propose-change: ${propRes.err}`);
+    const proposal = JSON.parse(propRes.out).proposal;
+
+    await until(() => gotApprovalsEvent, 5000, `${cfg.name} live SSE approvals event`);
+    sseCtrl.abort();
+    await sseTask;
+
+    const pending = await req(`/api/session/${encodeURIComponent(sid)}/pending-approvals`, { cookie });
+    assert.equal(pending.status, 200);
+    assert.equal(pending.body.items.length, 1, `${cfg.name} pending card count`);
+    assert.equal(pending.body.items[0].kind, 'agent-change');
+    assert.equal(pending.body.items[0].id, proposal.id);
+    assert.equal(pending.body.items[0].changes[0].to, cfg.expectedLabel);
+
+    const changePush = await until(() => gotPushes.find(p => p.tag === 'agent-change:' + proposal.id), 5000, `${cfg.name} change push`);
+    assert.equal(changePush.url, '/#/chat/' + encodeURIComponent(sid));
+    assert.deepEqual(changePush.actions, [{ action: 'allow', title: 'Allow' }, { action: 'deny', title: 'Deny' }]);
+
+    // CLI token cannot approve its own proposal
+    const cliToken = fs.readFileSync(path.join(data, 'cli-token'), 'utf8').trim();
+    const selfApprove = await req(`/api/specialists/changes/${encodeURIComponent(proposal.id)}/answer`, {
+      method: 'POST', headers: { authorization: 'Bearer ' + cliToken, 'x-pocket-runner': token }, body: { decision: 'allow' },
+    });
+    assert.equal(selfApprove.status, 401);
+
+    // Owner approves inline -> assignment access updates
+    const approved = await req(`/api/specialists/changes/${encodeURIComponent(proposal.id)}/answer`, {
+      method: 'POST', cookie, headers: ownerHeaders, body: { decision: 'allow' },
+    });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    const detail = await req(`/api/specialists/${encodeURIComponent(agentId)}`, { cookie });
+    assert.equal(detail.body.assignments.find(a => a.id === asgId).approvalMode, cfg.targetMode);
+
+    // pocket-agent prepare also works and creates an inline agent-assignment card
+    const prepRes = await cli(['prepare', '--file', '-'], token, JSON.stringify([
+      { agent: agentId, task: `Follow-up from ${cfg.name}`, repeat: 'once', next: new Date(Date.now() + 7200_000).toISOString() },
+    ]));
+    assert.equal(prepRes.code, 0, `${cfg.name} prepare: ${prepRes.err}`);
+    const prepCode = JSON.parse(prepRes.out).reply.split(' ').at(-1);
+    const pendingPrep = await req(`/api/session/${encodeURIComponent(sid)}/pending-approvals`, { cookie });
+    assert.ok(pendingPrep.body.items.some(i => i.kind === 'agent-assignment' && i.id === prepCode), `${cfg.name} inline assignment card`);
+    const declinePrep = await req(`/api/specialists/proposals/${encodeURIComponent(prepCode)}/answer`, {
+      method: 'POST', cookie, headers: ownerHeaders, body: { session: sid, decision: 'deny' },
+    });
+    assert.equal(declinePrep.status, 200);
+
+    await req(`/api/session/${encodeURIComponent(sid)}/stop`, { method: 'POST', cookie, headers: ownerHeaders, body: {} });
+  }
+});

@@ -40,7 +40,7 @@ reply creates at most three agents.
 5. **Propose profile or assignment edits inline.** Whenever a change needs owner approval — including editing a Full-access agent from a Review actions chat, raising access, or updating an existing assignment's permissions, task, or pause state — run `pocket-agent propose-change <id> [--assignment <aid>] [--access review|full|default] [--paused true|false] [--task …] [--duty …]`. Pass new standing instructions with `--instructions-file <path>`. Pocket renders an inline approval card right in this conversation (new instructions as a line diff plus the full text) and pushes an approval notification so the user never has to open **Agents** to approve it. `propose-change` also works in a conversation an assignment or job ran in, where `update` is refused; nothing changes until the owner approves the card. Tell the user the card is waiting; don't say the change is made.
 6. **Tell the user** the agent's name, what it will do, its access, and the link.
 
-`pocket-agent show <id>` prints one agent with its instructions. `pocket-agent update <id> --instructions-file f`
+`pocket-agent show <id>` prints one agent with its assignments and instructions (`--json` includes all assignments in `assignmentList` with their IDs, access and pause state, plus `sessionAssignments` for webhooks created in this session). `pocket-agent update <id> --instructions-file f`
 replaces the standing instructions. Other profile details such as name and role keep their values unless you change them. A Review actions reply saves Review actions and can edit only agents whose profile and assignments run with Review actions. In a Full access reply, `--access default` restores the installation default.
 Archiving and deleting stay with the user.
 
