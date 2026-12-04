@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn,execFile} from 'node:child_process';
 import {createHmac,randomUUID} from 'node:crypto';
-import {linkKeyFrom,DocumentStore,safeName,titleFor,kindOf,LIMITS} from '../documents.mjs';
+import {linkKeyFrom,DocumentStore,safeName,titleFor,kindOf,LIMITS,versionOf} from '../documents.mjs';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const repo=path.resolve(import.meta.dirname,'..');
 const cleanEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(POCKET|VAPID|CODEX)_/.test(k)));
@@ -282,6 +282,22 @@ test('HTTP: documents are off until Settings turns them on; raw is sandboxed; pu
   assert.equal((await cli(['set',memoId,'--project',''])).code,0,'clearing the project is always allowed');
   out=await cli(['set',memoId,'--visibility','private']);assert.equal(out.code,0,out.stderr);assert.equal((await raw('/share/'+url2)).status,404);
   out=await cli(['trash',memoId]);assert.match(out.stdout,/Moved to the trash/);out=await cli(['restore',memoId]);assert.match(out.stdout,/Restored: Memo to staff/);
+  // Clean up: a newer version stacks over the one it replaces, cleanup says what could go and removes nothing, and the owner's open is recorded.
+  fs.writeFileSync(path.join(okDir,'memo-two.txt'),'memo two');
+  out=await cli(['add','memo-two.txt','--title','Memo to staff, second go','--replaces',memoId,'--working','--keep-days','3']);assert.equal(out.code,0,out.stderr);
+  const twoId=/\n([0-9a-f]{12})  private/.exec(out.stdout)[1];
+  let shelf=(await call('/api/documents')).body.documents;assert.equal(shelf.find(d=>d.id===memoId).replacedBy,twoId);
+  assert.deepEqual((({older,working,replaces,opened})=>[older,working,replaces,opened])(shelf.find(d=>d.id===twoId)),[1,true,memoId,undefined]);assert.ok(shelf.find(d=>d.id===twoId).keepUntil);
+  out=await cli(['cleanup']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,new RegExp('Replaced by a newer version \\(1\\):\\n  '+memoId+' .*Memo to staff  \\(newer: Memo to staff, second go\\)'));assert.match(out.stdout,/Nothing was removed/);
+  assert.ok((await call('/api/documents')).body.documents.some(d=>d.id===memoId),'cleanup only lists');assert.deepEqual((await call('/api/documents')).body.cleanup,{count:1,shared:0});
+  const clean=(await call('/api/documents/cleanup?days=0',null,bearer)).body;assert.equal(clean.groups[0].reason,'replaced');assert.equal(clean.groups[0].files[0].by,twoId);
+  assert.equal((await call('/api/documents/cleanup?days=x')).status,400);assert.equal((await call('/api/documents/cleanup',null,{})).status,401);
+  out=await cli(['add','memo.txt','--replaces','000000000000']);assert.equal(out.code,1);assert.match(out.stderr,/not in the library/);
+  out=await cli(['set',memoId,'--replaces',twoId]);assert.equal(out.code,1);assert.match(out.stderr,/cannot replace itself/);
+  assert.equal((await raw('/api/documents/'+twoId+'/raw',{cookie:headers.cookie})).text,'memo two');assert.ok((await call('/api/documents')).body.documents.find(d=>d.id===twoId).opened,'the owner opening a file is recorded');
+  out=await cli(['set',twoId,'--replaces','none','--no-working','--keep-days','none']);assert.equal(out.code,0,out.stderr);
+  shelf=(await call('/api/documents')).body.documents;assert.deepEqual((({older,working,replaces,keepUntil})=>[older,working,replaces,keepUntil])(shelf.find(d=>d.id===twoId)),[undefined,undefined,undefined,undefined]);assert.equal(shelf.find(d=>d.id===memoId).replacedBy,undefined);
+  assert.equal((await cli(['trash',twoId])).code,0);
   assert.equal((await call('/api/settings',{documents:false})).body.documents,false);
   out=await cli(['list']);assert.equal(out.code,3);assert.equal((await raw('/files/old-public.html')).status,404,'off again: nothing public');
 });
@@ -317,5 +333,70 @@ test('DocumentStore (1.124.2): a documents.json that does not parse is kept asid
   b.list();
   assert.equal(b.documents.length,1,'the folder is adopted again, as on a new library');
   assert.equal(fs.readFileSync(kept,'utf8'),torn,'and the kept copy is not replaced');
+  fs.rmSync(dir,{recursive:true,force:true});
+});
+// Clean up: version stacks, working files, kept days and last opened; cleanup() suggests and never removes.
+test('DocumentStore Clean up: stacks fold older versions, and cleanup lists what could go by reason, never a shared file',()=>{
+  const dir=tmp(),docsDir=path.join(dir,'documents'),day=86400000,S2='22222222-2222-4222-8222-222222222222',S3='33333333-3333-4333-8333-333333333333';let clock=Date.parse('2026-11-01T12:00:00Z');
+  const s=new DocumentStore(docsDir,path.join(dir,'documents.json'),{now:()=>clock});
+  const add=(name,opts={})=>{clock+=60000;return s.addFromBuffer(name,Buffer.from(name),{addedBy:'cli',...opts});};
+  assert.deepEqual(versionOf('AI Spokesperson promo v4 (1:38, longer script)'),{stem:'ai spokesperson promo',version:[4]});assert.deepEqual(versionOf('Plan: Draft V3.2 (PDF)'),{stem:'plan',version:[3,2]});
+  assert.deepEqual(versionOf('Table read (revision 2)'),{stem:'table read',version:[2]});assert.deepEqual(versionOf('Preview of Nov 24'),{stem:'preview of nov 24',version:null},'a date or a word ending in v is no version');
+  // A stack: each new version names the one before it.
+  const v1=add('promo.mp4',{title:'Promo',session:S1}),v2=add('promo-b.mp4',{title:'Promo, recut',session:S1,replaces:v1.id}),v3=add('promo-c.mp4',{title:'Promo with music',session:S1,replaces:v2.id});
+  const by=id=>s.list().find(d=>d.id===id);
+  assert.equal(by(v1.id).replacedBy,v3.id,'through the version between');assert.equal(by(v2.id).replacedBy,v3.id);assert.equal(by(v3.id).older,2);assert.equal(by(v3.id).replacedBy,undefined);
+  assert.throws(()=>add('x.mp4',{replaces:'000000000000'}),/not in the library/);assert.ok(!fs.existsSync(path.join(docsDir,'x.mp4')),'a refused add copies nothing');
+  assert.throws(()=>s.update(v1.id,{replaces:v3.id}),/cannot replace itself/);assert.throws(()=>s.update(v1.id,{replaces:v1.id}),/cannot replace itself/);
+  assert.throws(()=>add('y.mp4',{keepDays:0}),/whole number/);assert.throws(()=>s.update(v1.id,{working:'yes'}),/true or false/);
+  // Versions by title: the same kind and conversation, a lower number; the highest number keeps every file that has it.
+  const d1=add('deck-1.pdf',{title:'Sales deck: Draft V1 (PDF)',session:S1}),d31=add('deck-31.pdf',{title:'Sales deck: Draft V3.1 (PDF)',session:S1}),d32=add('deck-32.pdf',{title:'Sales deck: Draft V3.2 (PDF)',session:S1}),d32b=add('deck-32b.pdf',{title:'Sales deck: Draft V3.2 (internal)',session:S1});
+  const elsewhere=add('deck-o.pdf',{title:'Sales deck: Draft V1 (PDF)',session:S2}),page=add('deck-1.html',{title:'Sales deck: Draft V1 (web page)',session:S1});
+  const q1=add('qa.html',{title:'Testing report',session:S1}),q2=add('qa-b.html',{title:'Testing report',session:S1});
+  // Working files: suggested once a file that is not one was kept later from the same work.
+  const stills=add('stills.jpg',{title:'Scene stills',session:S1,working:true}),lone=add('lone.jpg',{title:'Mood board',session:S2,working:true}),poster=add('poster.png',{title:'Poster',session:S1});
+  clock-=60000;const batch=add('batch.png',{title:'Batch of stills',session:S3,working:true});clock-=60000;const cut=add('cut.png',{title:'Final cut frame',session:S3}); // kept in the same second: the order kept settles it
+  const digest=add('digest.md',{title:'Morning digest',keepDays:7});assert.equal(by(digest.id).keepUntil,new Date(clock+7*day).toISOString().replace('.000Z','Z'));
+  const ids=(c,r)=>(c.groups.find(g=>g.reason===r)?.files.map(f=>f.id)||[]).sort(),sorted=(...rows)=>rows.map(r=>r.id).sort();
+  let c=s.cleanup();
+  assert.deepEqual(c.groups.map(g=>g.reason),['replaced','version','working']);
+  assert.deepEqual(ids(c,'replaced'),sorted(v1,v2));assert.deepEqual(ids(c,'version'),sorted(d1,d31,q1),'not the other conversation\'s, another kind, or either file of the highest version');assert.deepEqual(ids(c,'working'),sorted(stills,batch),'the lone working file has nothing after it');assert.equal(c.groups[2].files.find(f=>f.id===batch.id).by,cut.id);
+  assert.equal(c.groups[0].files.find(f=>f.id===v1.id).byTitle,'Promo with music');assert.equal(c.groups[1].files.find(f=>f.id===d1.id).by,d32b.id);assert.equal(c.count,7);assert.equal(c.size,[v1,v2,d1,d31,q1,stills,batch].reduce((a,r)=>a+r.size,0));
+  assert.equal(s.list().length,17,'cleanup removes nothing');
+  // A shared file is never suggested: it is listed as left out.
+  s.update(v1.id,{visibility:'link'});s.update(q1.id,{visibility:'public'});c=s.cleanup();
+  assert.deepEqual(ids(c,'replaced'),sorted(v2));assert.deepEqual(ids(c,'version'),sorted(d1,d31));assert.deepEqual(c.held.map(f=>[f.id,f.reason]).sort(),[[v1.id,'replaced'],[q1.id,'version']].sort());
+  assert.deepEqual(s.cleanupSummary(),{count:5,shared:2},'the library\'s count: what a reason fits, and the shared files that wait for the owner');
+  s.update(v1.id,{visibility:'private'});s.update(q1.id,{visibility:'private'});
+  // Kept days pass; not opened lately is asked for by a number of days, and an open counts.
+  clock+=8*day;assert.deepEqual(ids(s.cleanup(),'expired'),sorted(digest));
+  const stat=()=>fs.statSync(path.join(dir,'documents.json')).mtimeMs,updated=by(poster.id).updated;
+  assert.equal(s.markOpened(poster.id),true);assert.equal(by(poster.id).opened,new Date(clock).toISOString().replace('.000Z','Z'));assert.equal(by(poster.id).updated,updated,'an open is not a change');
+  const at=stat();clock+=5*60000;assert.equal(s.markOpened(poster.id),false,'at most once in ten minutes');assert.equal(stat(),at);assert.equal(s.markOpened('nope'),false);
+  c=s.cleanup({days:3});assert.deepEqual(ids(c,'unused'),sorted(v3,d32,d32b,elsewhere,page,q2,lone,cut),'what no other reason took, less the file opened today');
+  assert.deepEqual(ids(s.cleanup({days:30}),'unused'),[]);assert.throws(()=>s.cleanup({days:-1}),/whole number/);assert.throws(()=>s.cleanup({days:1.5}),/whole number/);
+  // The marks come off, they survive a restart, and a stack closes over a version that goes to the trash.
+  s.update(stills.id,{working:false});s.update(digest.id,{keepDays:null});c=s.cleanup();assert.deepEqual(ids(c,'working'),sorted(batch));assert.deepEqual(ids(c,'expired'),[]);
+  const again=new DocumentStore(docsDir,path.join(dir,'documents.json'),{now:()=>clock});assert.equal(again.list().find(d=>d.id===v3.id).older,2);assert.ok(again.list().find(d=>d.id===poster.id).opened);
+  s.trash(v2.id);assert.equal(by(v1.id).replacedBy,undefined,'the version between went: the link through it is no link');assert.equal(by(v3.id).older,undefined);
+  s.restore(v2.id);assert.equal(by(v1.id).replacedBy,v3.id);s.update(v2.id,{replaces:''});assert.equal(by(v1.id).replacedBy,undefined);assert.equal(by(v2.id).replacedBy,v3.id);
+  fs.rmSync(dir,{recursive:true,force:true});
+});
+// Clean up, takeover review: a title says nothing about two files that share no project or conversation, and a private
+// file whose share request waits for the owner is left out, marked, and not counted on the library's button.
+test('DocumentStore Clean up: titles are compared only inside one project or conversation, and a waiting share request holds a file back',async()=>{
+  const dir=tmp(),docsDir=path.join(dir,'documents');let clock=Date.parse('2026-11-01T12:00:00Z');
+  const s=new DocumentStore(docsDir,path.join(dir,'documents.json'),{now:()=>clock});
+  const add=(name,opts={})=>{clock+=60000;return s.addFromBuffer(name,Buffer.from(name),{addedBy:'ui',...opts});};
+  add('scan.pdf',{title:'Scan'});add('scan-b.pdf',{title:'Scan'});add('quote-1.pdf',{title:'Quote v1'});add('quote-2.pdf',{title:'Quote v2'});
+  assert.deepEqual(s.cleanup().groups,[],'uploads that share a name, or differ by a number, are not versions of each other');assert.deepEqual(s.cleanupSummary(),{count:0,shared:0});
+  const a=add('plan-1.pdf',{title:'Plan v1',session:S1}),b=add('plan-2.pdf',{title:'Plan v2',session:S1});
+  const p1=add('brief-1.pdf',{title:'Brief',project:'warehouse-stock-report'}),p2=add('brief-2.pdf',{title:'Brief',project:'warehouse-stock-report',session:S1});
+  let c=s.cleanup();assert.deepEqual(c.groups.map(g=>[g.reason,g.files.map(f=>f.id).sort()]),[['version',[a.id,p1.id].sort()]],'one conversation, and one project across conversations');
+  assert.equal(c.groups[0].files.find(f=>f.id===a.id).by,b.id);assert.equal(c.groups[0].files.find(f=>f.id===p1.id).by,p2.id);
+  await s.raiseRequest(a.id,{to:'link'});c=s.cleanup();
+  assert.deepEqual(c.groups[0].files.map(f=>f.id),[p1.id]);assert.deepEqual(c.held.map(f=>[f.id,f.reason,f.waiting,f.visibility]),[[a.id,'version',true,'private']]);
+  assert.deepEqual(s.cleanupSummary(),{count:1,shared:0},'a file held for an answer is not something to look at yet');
+  s.update(p1.id,{visibility:'link'});c=s.cleanup();assert.equal(c.held.find(f=>f.id===p1.id).waiting,undefined);assert.deepEqual(s.cleanupSummary(),{count:0,shared:1});
   fs.rmSync(dir,{recursive:true,force:true});
 });

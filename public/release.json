@@ -1,7 +1,8 @@
 {
- "version": "1.153.1",
- "assetV": 273,
+ "version": "1.154.0",
+ "assetV": 274,
  "notes": [
+  "Files has a Clean up button. It lists files that look finished with (older versions, working files, automatic reports past their days) and moves the ones you leave ticked to the trash for 30 days. A newer version now folds the older ones under it. A shared file is never ticked for you, and nothing is removed by itself. Built by a colleague. The notice that a newer build is ready, and the line that says Pocket updated, each have a close button now, so you can leave them without opening anything.",
   "A Vault intake link clicked in a conversation opens in a new browser tab. Before, it opened in Pocket's link view and showed a blank page, because the intake page refuses to be shown inside another page. The link itself always worked for the person it was sent to. Proposed by a colleague.",
   "Approve autonomous assignments once in the conversation. The card shows the work, timing and permissions before Pocket creates it. Assignment notifications open that card.",
   "Message a conversation opens on the conversation you picked. Tapping the note strip above the message box (Your note · To …) now opens the sheet with that conversation already chosen, instead of the first one listed. From Conversation options nothing is chosen for you. The empty box is labelled New note, and the notes already sent sit under Earlier notes. Reported by a colleague.",

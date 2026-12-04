@@ -1610,3 +1610,44 @@ without opening them.
   icon (`role="img"`, keeping link `textContent` strictly the title). Conversation rows in **Chats** take
   `.session-item.agent-session` with `.session-agent` (*Agent · Name*) below the title — the sibling slot to
   `.session-project`, never an eyebrow — and omit the raw agent UUID folder basename from `.meta` and `#cproj`.
+
+## Files: Clean up (1.154)
+
+Pinned Operate refinement (design-studio → impeccable): variance 3, motion 2, density 6; existing tokens, no new colour.
+Built by a colleague; the takeover pass kept the build and brought it onto the system. Read: an owner tidying their own
+library, who must see why each file is listed before anything moves.
+
+**Clean up** is a chip beside Select with one new 24px glyph in the one stroke weight, `sweep` (a broom; the spark stays
+*Choose a skill*). Its count is in the filter chips' voice, a `--faint` tabular numeral, and the button's name says it in
+full (*Clean up: 5 files look finished with, 1 of them shared*). It is a count to act on when wanted, not an alert, so it
+takes no clay. The sheet is the existing sheet (the drawer on a phone, the 560px dialog on a desktop): a help line, the
+`.voice-field` select *Also list files not opened in*, then one group per reason. A group's heading is a 16px/600 label
+for its own checkbox (it ticks or clears the group and reads mixed when some are ticked; 44px tall), with the count and
+size beside it in `--faint`, dropping flush under the name when a phone has no room, and a help line bound 2px under
+it. Rows are the library's pickable rows at 15px with one 13px `--faint` line: size, age and why. The select bar sticks
+to the sheet's foot: the count as status text, then **Move N to the trash** as a plain chip. It takes `--err` only when
+a shared file is ticked and it reads **Unshare N and move M to the trash**, because a link that stops cannot be brought
+back; that case confirms once more, by name, in the existing sheet. A shared file is never ticked for the owner. In the
+library a row carries *N older versions*, *older version* or *working file* as `--faint` marks in its status line, and
+**Older versions** is a filter chip in the pressed-filter clay state.
+
+Rendered checks, on a server with its own temporary data and files folders, at 390 and 1280, light and dark: no
+horizontal overflow; axe clean on the library and the sheet; the 2px clay focus ring on every checkbox. The detector
+reports `heading-rhythm` on a group whose help line runs to two lines or more (it measures the heading's own help line
+as space below it; the name sits 30px under the row above and 2px over its help line) and the advisory
+`flat-type-hierarchy` (the app's sheet scale, Operate density). Both are waived.
+
+## Update notices (1.154)
+
+Two notices tell the owner about a new build, and neither may hold the screen until it is acted on.
+
+- **Newer build on the server** (`.stale-banner`). A clay bar above the new-conversation button, the one place `--clay`
+  fills a notice, because it asks for the one thing that changes the running app. It is a group of two buttons, not one:
+  the sentence reloads, and **×** (`aria-label` **Not now**) removes the bar. Both are 44px targets at every pointer, and
+  the focus ring is `--on-accent`, inset, since a clay ring would vanish on the clay bar. Closing remembers the build for
+  as long as the window stays open; a later build asks again. No confirmation and no toast after closing: Settings → Help
+  & updates → About & updates keeps the refresh.
+- **Updated to Pocket Code N** is the action toast with **What's new**, plus **Close** (`.toast-x`, the `x` glyph in
+  `--dim`, 44px). An action toast takes its own width up to 88vw; before, the centred box could only be half the screen
+  wide and a phone broke the sentence into single words. Other action toasts (Undo) carry no Close: they leave by
+  themselves in ten seconds and there is nothing to ignore.

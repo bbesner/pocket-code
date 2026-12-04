@@ -8,6 +8,8 @@ const documentsOn=()=>Boolean(window.pocketFeatures?.documents);
 let docsSnap=null,docsAt=0,docsLoading=null,docView=null,docFilterProject='',docFilterVis='',docFilterKind='',docQuery='',railDocQuery='';
 // 1.45: select mode in the library (null when off, else the picked ids) and whether the Trash group is open.
 let docPicked=null,docTrashOpen=false;
+// Clean up: a file a newer one replaces is folded under it; the Older versions chip (or a search) shows them.
+let docShowOlder=false;
 // 1.32: the library is a grid of previews on a wide screen (remembered per browser), a list on a phone.
 // A split pane is a narrow frame on a desktop, not a phone, so it keeps the grid (with smaller cards).
 const gridOn=()=>(PANE||matchMedia('(min-width: 700px)').matches)&&readLocal('pc-documents-layout','grid')==='grid';
@@ -124,17 +126,18 @@ function paintDocumentsView(){
  if(typeof paintOpenSessions==='function')paintOpenSessions();
 }
 // opt.pick (the library in select mode): the row is a label for its checkbox, with no links or options.
+const docMarks=d=>(d.older?`<span aria-hidden="true">·</span><span class="doc-mark">${d.older===1?'1 older version':d.older+' older versions'}</span>`:'')+(d.replacedBy?'<span aria-hidden="true">·</span><span class="doc-mark">older version</span>':'')+(d.working?'<span aria-hidden="true">·</span><span class="doc-mark">working file</span>':'');
 const docPickBox=d=>`<input type="checkbox" class="doc-pick-box" data-pick="${esc(d.id)}" ${docPicked?.has(d.id)?'checked':''}>`;
 function docRowHTML(d,opt){
  const where=docWhere(d),url=docCanCopy(d),pick=opt?.pick===true,on=pick&&docPicked.has(d.id);
  if(pick)return `<div class="session-item document-item doc-pickable ${on?'picked':''}" data-item="${esc(d.id)}">
   <label class="row">${docPickBox(d)}<span class="body"><span class="title"><span class="doc-kind">${KIND_WORD[d.kind]||'FILE'}</span>${esc(d.title)}${d.missing?' <span class="due-label">(file missing)</span>':''}</span>
    <span class="meta">${esc(where||d.file)}</span>
-   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span></span></span></label></div>`;
+   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span>${docMarks(d)}</span></span></label></div>`;
  return `<div class="session-item document-item ${docView==='documents/'+d.id?'cur':''}" data-item="${esc(d.id)}">
   <a class="row" href="${viewHref('documents/'+d.id)}" data-document="${esc(d.id)}"><span class="body"><span class="title"><span class="doc-kind">${KIND_WORD[d.kind]||'FILE'}</span>${esc(d.title)}${d.missing?' <span class="due-label">(file missing)</span>':''}</span>
    <span class="meta">${esc(where||d.file)}</span>
-   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span>${d.addedBy==='session'||d.session?'<span aria-hidden="true">·</span><span>from a conversation</span>':''}</span></span></a>
+   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span>${d.addedBy==='session'||d.session?'<span aria-hidden="true">·</span><span>from a conversation</span>':''}${docMarks(d)}</span></span></a>
   ${url?`<button class="session-more icon" data-copy-link="${esc(d.id)}" aria-label="Copy the ${d.visibility==='link'?'share':'public'} link for ${esc(d.title)}" title="Copy link">${IC.link}</button>`:''}
   <button class="session-more icon" data-document-more="${esc(d.id)}" aria-label="Options for ${esc(d.title)}">${IC.more}</button></div>`;
 }
@@ -143,14 +146,14 @@ function docCardHTML(d,opt){
  if(pick)return `<div class="doc-card doc-pickable ${docPicked.has(d.id)?'picked':''}" data-item="${esc(d.id)}">
   <label class="doc-card-link"><span class="doc-thumb" data-kind="${esc(d.kind)}">${pic?`<img src="/api/documents/${esc(d.id)}/thumb" alt="" loading="lazy" decoding="async">`:''}<span class="doc-thumb-kind"><span class="doc-kind">${KIND_WORD[d.kind]||'FILE'}</span></span><span class="doc-card-pick">${docPickBox(d)}</span></span>
    <span class="doc-card-body"><span class="doc-card-title">${esc(d.title)}${d.missing?' <span class="due-label">(file missing)</span>':''}</span><span class="doc-card-meta">${esc(where||d.file)}</span>
-   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span></span></span></label></div>`;
+   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span>${docMarks(d)}</span></span></label></div>`;
  return `<div class="doc-card ${docView==='documents/'+d.id?'cur':''}" data-item="${esc(d.id)}">
   <a class="doc-card-link" href="${viewHref('documents/'+d.id)}" data-document="${esc(d.id)}"><span class="doc-thumb" data-kind="${esc(d.kind)}">${pic?`<img src="/api/documents/${esc(d.id)}/thumb" alt="" loading="lazy" decoding="async">`:''}<span class="doc-thumb-kind"><span class="doc-kind">${KIND_WORD[d.kind]||'FILE'}</span></span></span>
    <span class="doc-card-body"><span class="doc-card-title">${esc(d.title)}${d.missing?' <span class="due-label">(file missing)</span>':''}</span><span class="doc-card-meta">${esc(where||d.file)}</span>
-   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span></span></span></a>
+   <span class="session-status"><span class="doc-vis vis-${esc(d.visibility)}">${visWord[d.visibility]}</span><span>${esc(rel(Date.parse(d.added)))}</span>${docMarks(d)}</span></span></a>
   <span class="doc-card-actions">${url?`<button class="session-more icon" data-copy-link="${esc(d.id)}" aria-label="Copy the ${d.visibility==='link'?'share':'public'} link for ${esc(d.title)}" title="Copy link">${IC.link}</button>`:''}<button class="session-more icon" data-document-more="${esc(d.id)}" aria-label="Options for ${esc(d.title)}">${IC.more}</button></span></div>`;
 }
-const docShownRows=()=>{const q=docQuery.trim().toLowerCase();return docsSnap.documents.filter(d=>(!docFilterProject||d.project===docFilterProject)&&(!docFilterVis||d.visibility===docFilterVis)&&(!docFilterKind||KIND_GROUP[d.kind]===docFilterKind)&&(!q||docSearchText(d).includes(q)));};
+const docShownRows=()=>{const q=docQuery.trim().toLowerCase();return docsSnap.documents.filter(d=>(docShowOlder||q||!d.replacedBy)&&(!docFilterProject||d.project===docFilterProject)&&(!docFilterVis||d.visibility===docFilterVis)&&(!docFilterKind||KIND_GROUP[d.kind]===docFilterKind)&&(!q||docSearchText(d).includes(q)));};
 // The selection is only ever files that are shown: a filter or search drops the rest, so Remove never reaches a file out of sight.
 function docKeepShownPicks(rows){if(!docPicked)return;const shown=new Set(rows.map(d=>d.id));for(const id of docPicked)if(!shown.has(id))docPicked.delete(id);}
 function docSelectBarHTML(rows){
@@ -212,16 +215,17 @@ function libraryHTML(){
  const projects=typeof boardSnap!=='undefined'&&boardSnap?boardSnap.projects:[];
  const count=v=>all.filter(d=>d.visibility===v).length;
  const chip=(v,label,n)=>`<button class="chip" data-vis="${v}" aria-pressed="${docFilterVis===v}">${label} <span>${n}</span></button>`;
- const filtered=docFilterProject||docFilterVis||docFilterKind||q;
+ const filtered=docFilterProject||docFilterVis||docFilterKind||q,older=all.filter(d=>d.replacedBy).length,cleanN=(docsSnap.cleanup?.count||0)+(docsSnap.cleanup?.shared||0);
+ const cleanSays=cleanN?`${cleanN===1?'1 file looks':cleanN+' files look'} finished with${docsSnap.cleanup.shared?', '+docsSnap.cleanup.shared+' of them shared':''}`:'';
  const heading=docFilterProject?projects.find(p=>p.id===docFilterProject)?.name||'Project':docFilterVis?visLong[docFilterVis]:docFilterKind?KIND_GROUPS.find(g=>g[0]===docFilterKind)[1]:q?'Matching':'All';
  const grid=gridOn();
- return keptAsideHTML(docsSnap.keptAside)+`<div class="session-home-head"><h2>Files</h2><span class="project-head-actions"><span class="doc-layout" role="group" aria-label="Layout"><button class="icon" data-layout="list" aria-pressed="${!grid}" aria-label="List" title="List">${IC.list}</button><button class="icon" data-layout="grid" aria-pressed="${grid}" aria-label="Grid with previews" title="Grid with previews">${IC.grid}</button></span>${all.length||pick?`<button class="chip" id="doc-select" aria-pressed="${pick}">${pick?IC.tick+'Done':IC.task+'Select'}</button>`:''}${pick?'':`<button class="chip" id="doc-upload">${IC.up}Upload</button>`}${pick?'':'<input type="file" id="doc-file" multiple hidden>'}</span></div>
+ return keptAsideHTML(docsSnap.keptAside)+`<div class="session-home-head"><h2>Files</h2><span class="project-head-actions"><span class="doc-layout" role="group" aria-label="Layout"><button class="icon" data-layout="list" aria-pressed="${!grid}" aria-label="List" title="List">${IC.list}</button><button class="icon" data-layout="grid" aria-pressed="${grid}" aria-label="Grid with previews" title="Grid with previews">${IC.grid}</button></span>${all.length||pick?`<button class="chip" id="doc-select" aria-pressed="${pick}">${pick?IC.tick+'Done':IC.task+'Select'}</button>`:''}${all.length&&!pick?`<button class="chip" id="doc-cleanup" ${cleanN?`title="${esc(cleanSays)}" aria-label="Clean up: ${esc(cleanSays)}"`:''}>${IC.sweep}Clean up${cleanN?` <span class="chip-count">${cleanN}</span>`:''}</button>`:''}${pick?'':`<button class="chip" id="doc-upload">${IC.up}Upload</button>`}${pick?'':'<input type="file" id="doc-file" multiple hidden>'}</span></div>
   ${pick?'':docRequestsHTML()}
   <div class="documents-tools"><div class="session-search">${IC.search}<input type="search" id="doc-query" placeholder="Search files" aria-label="Search files by title, file name, project or conversation" value="${esc(docQuery)}" autocomplete="off"></div>
    ${projects.length?`<label class="voice-field doc-project-filter">Project<select id="doc-project"><option value="">All projects</option>${projects.map(p=>`<option value="${esc(p.id)}" ${docFilterProject===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`:''}
    <label class="voice-field doc-kind-filter">Kind<select id="doc-kind"><option value="">All kinds</option>${KIND_GROUPS.map(([v,label])=>`<option value="${v}" ${docFilterKind===v?'selected':''}>${label}</option>`).join('')}</select></label></div>
-  <div class="doc-filters" role="group" aria-label="Show files by visibility">${chip('','All',all.length)}${chip('private','Private',count('private'))}${chip('link','Link',count('link'))}${chip('public','Public',count('public'))}${filtered?'<button class="chip" id="doc-clear">Clear</button>':''}</div>
-  ${rows.length?`<section class="session-group document-group"><h2>${esc(heading)} <span>${rows.length}${rows.length!==all.length?' of '+all.length:''}</span></h2>${grid?`<div class="doc-grid">${rows.map(d=>docCardHTML(d,opt)).join('')}</div>`:rows.map(d=>docRowHTML(d,opt)).join('')}</section>`
+  <div class="doc-filters" role="group" aria-label="Show files by visibility">${chip('','All',all.length)}${chip('private','Private',count('private'))}${chip('link','Link',count('link'))}${chip('public','Public',count('public'))}${older?`<button class="chip" id="doc-older" aria-pressed="${docShowOlder}" title="Files a newer version replaced">Older versions <span>${older}</span></button>`:''}${filtered?'<button class="chip" id="doc-clear">Clear</button>':''}</div>
+  ${rows.length?`<section class="session-group document-group"><h2>${esc(heading)} <span>${rows.length}${rows.length!==all.length-(docShowOlder||q?0:older)?' of '+all.length:''}</span></h2>${grid?`<div class="doc-grid">${rows.map(d=>docCardHTML(d,opt)).join('')}</div>`:rows.map(d=>docRowHTML(d,opt)).join('')}</section>`
    :`<p class="sheet-help project-empty">${filtered?'No files match.':'No files yet. Upload one, keep a result from a conversation\'s Results panel, or let an agent keep one with <code>pocket-docs add</code>. Files placed in the library\'s folder on the server appear here too.'}</p>`}
   ${pick?docSelectBarHTML(rows):''}
   ${docTrashHTML()}`;
@@ -243,6 +247,8 @@ function bindLibrary(main){
  main.querySelector('#doc-upload')?.addEventListener('click',()=>main.querySelector('#doc-file').click());
  main.querySelector('#doc-file')?.addEventListener('change',e=>uploadDocuments([...e.target.files]));
  main.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>docAct(b.dataset.restore,{action:'restore'},'Restored'));
+ main.querySelector('#doc-older')?.addEventListener('click',()=>{docShowOlder=!docShowOlder;paintDocumentsView();main.querySelector('#doc-older')?.focus({preventScroll:true});});
+ main.querySelector('#doc-cleanup')?.addEventListener('click',()=>cleanupSheet());
  main.querySelector('#doc-select')?.addEventListener('click',()=>{docPicked=docPicked?null:new Set();paintDocumentsView();main.querySelector('#doc-select')?.focus({preventScroll:true});});
  main.querySelectorAll('[data-pick]').forEach(b=>b.onchange=()=>{if(!docPicked)return;b.checked?docPicked.add(b.dataset.pick):docPicked.delete(b.dataset.pick);b.closest('.doc-pickable')?.classList.toggle('picked',b.checked);updateSelectBar(main);});
  bindSelectBar(main);
@@ -334,6 +340,8 @@ function documentOptions(id){
   +optGroup('Organize',[
    typeof projectsOn==='function'&&projectsOn()?`<button class="opt" data-project>${IC.folder}<span>${d.project?'Project: '+esc(docProjectName(d)):'Add to a project'}</span></button>`:'',
    `<button class="opt" data-rename>${IC.pen}<span>Rename</span></button>`,
+   `<button class="opt" data-replaces>${IC.doc}<span>${d.replaces&&docById(d.replaces)&&!docById(d.replaces).trashedAt?'Replaces: '+esc(docById(d.replaces).title):'Newer version of…'}<span class="sub">${d.replacedBy?'A newer file replaces this one: '+esc(docById(d.replacedBy)?.title||''):'Pick the older file this one replaces; it folds under this one'}</span></span></button>`,
+   `<button class="opt" data-working>${IC.task}<span>${d.working?'Working file: on':'Mark as a working file'}<span class="sub">${d.working?'Clean up suggests it once a later file is kept from the same work. Tap to turn off':'A still, a test or a draft made on the way to something else'}</span></span></button>`,
    `<button class="opt" data-trash>${IC.x}<span>Remove<span class="sub">To the trash for ${docsSnap?.limits?.trashDays||30} days; links stop working</span></span></button>`])}`;
  const close=()=>closeCurrentSheet?.();
  sh.querySelector('[data-open]')?.addEventListener('click',()=>{close();location.hash=viewHref('documents/'+id);});
@@ -345,6 +353,8 @@ function documentOptions(id){
  sh.querySelector('[data-share]')?.addEventListener('click',()=>{close();shareSheet(id);});
  sh.querySelector('[data-project]')?.addEventListener('click',()=>{close();docProjectSheet(id);});
  sh.querySelector('[data-rename]')?.addEventListener('click',()=>{close();textSheet('Rename file',d.title,200,title=>docAct(id,{title},'Renamed'));});
+ sh.querySelector('[data-replaces]')?.addEventListener('click',()=>{close();docReplacesSheet(id);});
+ sh.querySelector('[data-working]')?.addEventListener('click',()=>{close();docAct(id,{working:!d.working},d.working?'No longer a working file':'Marked as a working file');});
  sh.querySelector('[data-trash]')?.addEventListener('click',()=>{close();confirmSheet('Remove this file?',`It moves to the trash for ${docsSnap?.limits?.trashDays||30} days and any share or public link stops working. Restore it from the library's Trash.`,'Remove',async()=>{const r=await docAct(id,{action:'trash'},'Moved to the trash');if(r&&docView==='documents/'+id)location.hash=viewHref('documents');});});
  mountSheet(scrim,sh);
 }
@@ -395,6 +405,66 @@ function docProjectSheet(id){
   sheet('Project for this file',rows,d.project||'',v=>{if(v==='__open')return void(location.hash=viewHref('projects/'+d.project));if(v===(d.project||''))return;docAct(id,{project:v},v?'Added to '+(projectById(v)?.name||v):'Removed from the project');});};
  if(boardSnap)go();else loadBoard().then(go).catch(()=>toast('Projects could not load.'));
 }
+// The older file this one replaces: the same kind, newest first, the same conversation's files ahead of the rest.
+function docReplacesSheet(id){
+ const d=docById(id);if(!d||!docsSnap)return;
+ const others=docsSnap.documents.filter(x=>x.id!==id&&x.kind===d.kind).sort((a,b)=>(Number(Boolean(d.session)&&b.session===d.session)-Number(Boolean(d.session)&&a.session===d.session))||Date.parse(b.added)-Date.parse(a.added));
+ const rows=[['','Nothing','It is not a newer version of another file'],...others.map(x=>[x.id,x.title,[docWhere(x),rel(Date.parse(x.added))].filter(Boolean).join(' · ')])];
+ sheet('This file replaces',rows,d.replaces||'',async v=>{if(v===(d.replaces||''))return;if(await docAct(id,{replaces:v},v?'Stacked over the older version':'No longer a newer version'))loadDocs(true).then(()=>{paintDocumentsView();paintRailDocuments();}).catch(()=>{});},{search:others.length>8?'files':'',note:'The older file folds under this one in the library, and Clean up offers to remove it.'});
+}
+/* ---------- Clean up: what could go, by reason; the owner unticks what to keep and the rest moves to the trash ---------- */
+const CLEAN_REASONS={replaced:['Replaced by a newer version','A newer file was kept as its replacement.'],version:['Older versions, by their titles','The same title with a lower version number, or the same title kept earlier.'],working:['Working files with a later result','Stills, tests and drafts, with a later file kept from the same work.'],expired:['Automatic reports past their days','Kept for a set number of days, which have passed.'],unused:['Not opened or changed lately','Nothing else says these are finished with, so none is ticked.'],shared:['Shared, and look finished with','A reason above fits these, but each has a link or a public address, so none is ticked. Ticking one ends its sharing: the link stops working for good when the file moves to the trash.']};
+const CLEAN_WHY={replaced:'Replaced by a newer version',version:'An older version by its title',working:'A working file with a later result',expired:'An automatic report past its days'};
+const CLEAN_DAYS=[[0,'Off'],[3,'3 days'],[7,'7 days'],[30,'30 days'],[90,'90 days']];
+// A shared file a reason fits is put to the owner in a group of its own, never ticked for them: removing it ends its link,
+// and that is theirs to choose. The shared files only "not opened lately" fits are counted and left out, since a shared
+// file sitting unopened is what sharing looks like.
+// A private file with a share request waiting for the owner's answer is left out the same way, until they have answered.
+const cleanupShared=held=>held.filter(f=>f.reason!=='unused'&&f.visibility!=='private');
+function cleanupHeldHTML(held){
+ const asked=held.filter(f=>f.visibility==='private').length,quiet=held.length-asked-cleanupShared(held).length;
+ return (quiet?`<p class="sheet-help cleanup-held">Left out: ${nFiles(quiet)} you have shared and not opened lately. Make a file private first if you want it removed.</p>`:'')
+  +(asked?`<p class="sheet-help cleanup-held">Left out: ${nFiles(asked)} with a share request waiting for your answer.</p>`:'');
+}
+async function cleanupSheet(){
+ const scrim=document.createElement('div');scrim.className='scrim';const sh=document.createElement('div');sh.className='sheet cleanup-sheet';
+ let days=Number(readLocal('pc-documents-cleanup-days',0))||0,snap=null,picked=new Set();
+ sh.innerHTML=`<h2>Clean up files</h2><p class="sheet-help">Files that look finished with. Untick any you want to keep; the rest move to the trash, where they stay for ${docsSnap?.limits?.trashDays||30} days. A file you have shared is never ticked for you.</p>
+  <label class="voice-field cleanup-days">Also list files not opened in<select id="cleanup-days">${CLEAN_DAYS.map(([v,l])=>`<option value="${v}" ${v===days?'selected':''}>${l}</option>`).join('')}</select></label>
+  <div id="cleanup-body"><p class="sheet-help" role="status">Looking…</p></div>
+  <div class="doc-selectbar cleanup-bar" role="group" aria-label="Files to remove"><span class="doc-selectcount" role="status"></span><span class="doc-selectactions"><button class="chip" id="cleanup-go" disabled>${IC.x}Move to the trash</button></span></div>`;
+ const body=sh.querySelector('#cleanup-body'),go=sh.querySelector('#cleanup-go'),count=sh.querySelector('.doc-selectcount');
+ const all=()=>snap?snap.groups.flatMap(g=>g.files):[];
+ const bar=()=>{const rows=all().filter(f=>picked.has(f.id)),size=rows.reduce((a,f)=>a+f.size,0),links=rows.filter(f=>f.visibility!=='private').length;count.textContent=rows.length?`${nFiles(rows.length)} ticked · ${fmtSize(size)}${links?` · ${links} shared`:''}`:all().length?'Tick the files to remove':'';go.disabled=!rows.length;go.classList.toggle('doc-danger',links>0);go.innerHTML=IC.x+(rows.length?`${links?`Unshare ${links} and move`:'Move'} ${rows.length} to the trash`:'Move to the trash');
+  sh.querySelectorAll('[data-clean-group]').forEach(b=>{const g=snap.groups.find(x=>x.reason===b.dataset.cleanGroup),n=g.files.filter(f=>picked.has(f.id)).length;b.checked=n===g.files.length;b.indeterminate=n>0&&n<g.files.length;});};
+ const why=f=>f.visibility!=='private'?`${visLong[f.visibility]} · ${CLEAN_WHY[f.reason]||''}${f.byTitle?' ('+f.byTitle+')':''}`:f.reason==='unused'?'Last used '+rel(Date.parse(f.last)):f.reason==='expired'?'Kept until '+new Date(f.keepUntil).toLocaleDateString('en-US',{dateStyle:'medium'}):f.byTitle?'Newer: '+f.byTitle:'';
+ const paint=()=>{
+  body.innerHTML=(snap.groups.length?'':`<p class="sheet-help project-empty">Nothing to clean up${days?'':'. Choose a number of days above to list files you have not opened'}.</p>`)+snap.groups.map(g=>`<section class="cleanup-group"><h3><label><input type="checkbox" class="doc-pick-box" data-clean-group="${esc(g.reason)}"><span class="cleanup-head"><span>${esc(CLEAN_REASONS[g.reason]?.[0]||g.reason)}</span> <span class="cleanup-n">${g.files.length} · ${esc(fmtSize(g.files.reduce((a,f)=>a+f.size,0)))}</span></span></label></h3><p class="sheet-help">${esc(CLEAN_REASONS[g.reason]?.[1]||'')}</p>
+   ${g.files.map(f=>`<label class="cleanup-row"><input type="checkbox" class="doc-pick-box" data-clean="${esc(f.id)}" ${picked.has(f.id)?'checked':''}><span class="body"><span class="title"><span class="doc-kind">${KIND_WORD[f.kind]||'FILE'}</span>${esc(f.title)}</span><span class="meta">${esc([fmtSize(f.size),'added '+rel(Date.parse(f.added)),why(f)].filter(Boolean).join(' · '))}</span></span></label>`).join('')}</section>`).join('')
+   +cleanupHeldHTML(snap.held);
+  body.querySelectorAll('[data-clean]').forEach(b=>b.onchange=()=>{b.checked?picked.add(b.dataset.clean):picked.delete(b.dataset.clean);bar();});
+  body.querySelectorAll('[data-clean-group]').forEach(b=>b.onchange=()=>{snap.groups.find(g=>g.reason===b.dataset.cleanGroup).files.forEach(f=>b.checked?picked.add(f.id):picked.delete(f.id));body.querySelectorAll('[data-clean]').forEach(x=>{x.checked=picked.has(x.dataset.clean);});bar();});
+  bar();
+ };
+ // Every reason but "not opened lately" starts ticked; a change of days keeps what the owner has already unticked.
+ const load=async()=>{
+  const before=new Set(all().map(f=>f.id)),was=picked;
+  try{snap=await api('/documents/cleanup?days='+days);}catch(e){snap=null;picked=new Set();body.innerHTML=`<p class="sheet-help" role="alert">The list could not load${e.message?': '+esc(e.message):''}. Close this and open Clean up again.</p>`;bar();return;} // nothing stays ticked behind a list that is not shown
+  const shared=cleanupShared(snap.held);if(shared.length)snap.groups.push({reason:'shared',files:shared});
+  picked=new Set(all().filter(f=>before.has(f.id)?was.has(f.id):f.reason!=='unused'&&f.visibility==='private'&&!shared.includes(f)).map(f=>f.id));
+  if(sh.isConnected)paint();
+ };
+ sh.querySelector('#cleanup-days').onchange=e=>{days=Number(e.target.value)||0;writeLocal('pc-documents-cleanup-days',days);load();};
+ // Shared files among the ticked are asked about once more, by name: a link that stops cannot be brought back.
+ go.onclick=()=>{const rows=all().filter(f=>picked.has(f.id)),ids=rows.map(f=>f.id),links=rows.filter(f=>f.visibility!=='private');if(!ids.length)return;
+  const run=async()=>{go.disabled=true;const r=await docBulk('/documents/bulk',{action:'trash',ids},k=>`Moved ${nFiles(k)} to the trash`);
+   if(!r){if(go.isConnected)go.disabled=false;return;}
+   if(sh.isConnected)closeCurrentSheet?.();loadDocs(true).then(()=>{paintDocumentsView();paintRailDocuments();}).catch(()=>{});};
+  if(!links.length)return run();
+  confirmSheet(`Unshare and remove ${nFiles(links.length)}?`,`${links.map(f=>f.title).join('; ')}. ${links.length===1?'Its link stops':'Their links stop'} working at once and cannot be brought back; a restored file comes back private. ${ids.length>links.length?`${nFiles(ids.length-links.length)} that ${ids.length-links.length===1?'is':'are'} not shared ${ids.length-links.length===1?'moves':'move'} to the trash with ${links.length===1?'it':'them'}.`:''}`,`Unshare and move ${ids.length} to the trash`,run);};
+ mountSheet(scrim,sh);
+ load();
+}
 /* ---------- from a session: Keep as document ---------- */
 async function keepResult(sessionId,target,button){
  if(button)button.disabled=true;
@@ -423,7 +493,7 @@ function bindProjectDocuments(main,projectId){
 function railDocumentsHTML(){
  if(!docsSnap)return '<p class="sheet-help">Loading files…</p>';
  const q=railDocQuery.trim().toLowerCase();
- const rows=(q?docsSnap.documents.filter(d=>docSearchText(d).includes(q)):docsSnap.documents).slice(0,q?40:20);
+ const rows=docRailRows(q);
  return `<div class="rail-projects rail-documents"><div class="rail-project-actions"><button class="chip" id="rail-doc-upload">${IC.up}Upload</button><span class="rail-open-library"><button class="chip desk" data-open-library="beside" aria-label="Open the file library in split view" title="Open the file library in split view">${IC.columns}Split</button><a class="chip" href="${viewHref('documents')}" data-open-library="tab" aria-label="Open the file library in a tab" title="Open the file library in a tab">${IC.tab}Tab</a></span><input type="file" id="rail-doc-file" multiple hidden></div>
   <div class="session-search rail-doc-search">${IC.search}<input type="search" id="rail-doc-query" placeholder="Search files" aria-label="Search files" value="${esc(railDocQuery)}" autocomplete="off"></div>
   ${docRequests().length?`<section class="vault-requests" aria-label="Requests waiting">${docRequests().map(r=>docRequestHTML(r,'rail')).join('')}</section>`:''}
@@ -437,11 +507,12 @@ function openLibrary(where){
  }
  location.hash=viewHref('documents');
 }
+const docRailRows=q=>(q?docsSnap.documents.filter(d=>docSearchText(d).includes(q)):docsSnap.documents.filter(d=>!d.replacedBy)).slice(0,q?40:20);
 const railDocListHTML=(rows,q)=>rows.length?rows.map(docRowHTML).join(''):`<p class="sheet-help">${q?'No files match.':'No files yet.'}</p>`;
 function paintRailDocuments(){
  const el=document.getElementById('rail');if(!el||railView()!=='documents')return;
  const typing=document.activeElement?.id==='rail-doc-query';
- if(typing){const list=el.querySelector('#rail-doc-list');if(list){const q=railDocQuery.trim().toLowerCase();list.innerHTML=railDocListHTML((q?docsSnap.documents.filter(d=>docSearchText(d).includes(q)):docsSnap.documents).slice(0,q?40:20),q);bindDocRows(list);}return;}
+ if(typing){const list=el.querySelector('#rail-doc-list');if(list){const q=railDocQuery.trim().toLowerCase();list.innerHTML=railDocListHTML(docRailRows(q),q);bindDocRows(list);}return;}
  el.innerHTML=railDocumentsHTML();
  el.querySelector('#rail-doc-upload')?.addEventListener('click',()=>el.querySelector('#rail-doc-file').click());
  el.querySelector('#rail-doc-file')?.addEventListener('change',e=>uploadDocuments([...e.target.files]).then(paintRailDocuments));

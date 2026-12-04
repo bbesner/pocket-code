@@ -209,7 +209,7 @@ schedule sheet decides which of them also push:
 
 Your rules can steer it ("Always push: emergency dispatch requests", "Never push: marketplace job offers"); they win, as
 everywhere. Quiet hours still hold everything but critical alerts.
-Digests and look-aheads are also saved to **Files** when Files is on.
+Digests and look-aheads are also saved to **Files** when Files is on. Each is kept for 14 days; after that Files' [Clean up](files.md#clean-up) offers to remove it.
 
 ### Read the Inbox
 

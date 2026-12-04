@@ -341,12 +341,13 @@ class PocketPush(Delivery):
         return f"push={d.get('push')} mail={d.get('mail')}"
 
     def _keep(self, title: str, markdown: str, name: str) -> str | None:
-        """A digest or look-ahead goes into Files, where it renders; returns the Files id."""
+        """A digest or look-ahead goes into Files, where it renders; returns the Files id. It is an automatic report, wanted for
+        two weeks: after that Files' Clean up suggests removing it (it removes nothing by itself)."""
         folder = self.docs_dir or Path("/tmp")
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / name
         path.write_text(markdown)
-        r = self._node("pocket-docs.mjs", ["add", str(path), "--title", title[:120]])
+        r = self._node("pocket-docs.mjs", ["add", str(path), "--title", title[:120], "--keep-days", "14"])
         if r.returncode != 0:
             self.log(f"pocket-docs failed: {r.stderr.strip()[:200]}")
             return None
