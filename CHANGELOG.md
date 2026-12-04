@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.153.1] — 2026-12-04 · build 273
+
+- **A Vault intake link clicked in a conversation opens in a new browser tab.** When an agent makes a one-time link for someone to hand over a credential and shows it in its reply, clicking it used to open Pocket's link view, which stayed blank. Proposed by a colleague.
+- **Why it was blank.** The intake page refuses to be shown inside another page, and the link view is a frame. The link always worked for the person it was sent to, so nothing about the intake page or its protections has changed.
+- **Every Open files and links setting behaves the same for these links:** as a tab, beside the conversation or in a new window, an intake link goes to the browser, the way a link to an outside website does.
+
 ## [1.153.0] — 2026-12-04 · build 272
 
 - Direct assignment requests now open an approval card in the conversation, including requests to run immediately.
