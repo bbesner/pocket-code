@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { parseWhen } from './projects.mjs';
 import { shellArg } from './skills.mjs';
 import { readStore } from './store-file.mjs';
-import { similarTasks, pageKey, MATCH, EXACT } from './task-match.mjs';
+import { similarTasks, pageKey, MATCH, plain } from './task-match.mjs';
 
 export const LIMITS = { text: 600, summary: 2000, tasks: 500, title: 160 };
 export const ACTIONS = ['add', 'update', 'remove'];
@@ -81,7 +81,8 @@ export class TaskStore {
   // the task's id back as `join` when what is new fits under it (room).
   joinTarget({ text = '', page = '' } = {}) {
     const key = page ? pageKey(page) || page : '';
-    return (key ? this.tasks.find(x => !x.done && pageOf(x) === key) : similarTasks(str(text, LIMITS.text), this.tasks, { limit: 1 }).find(s => s.score >= EXACT)?.task) || null; // no one is asked, so the words must be the same
+    const said = key ? '' : plain(str(text, LIMITS.text)); // no one is asked, so with no page the sentence must be the same
+    return (key ? this.tasks.find(x => !x.done && pageOf(x) === key) : said ? this.tasks.find(x => !x.done && plain(x.text) === said) : null) || null;
   }
   // The day, in the owner's zone, for a line added to a task's context.
   day(at = this.now()) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: this.zone() || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at); } catch { return iso(at).slice(0, 10); } }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { taskWords, likeness, similarTasks, pageKey, MATCH } from '../task-match.mjs';
+import { taskWords, likeness, similarTasks, pageKey, plain, MATCH } from '../task-match.mjs';
 import { TaskStore, LIMITS, taskInstructions } from '../tasks.mjs';
 import { taskMore } from '../bridge.mjs';
 
@@ -45,6 +45,19 @@ test('levels: the same sentence, a related one, and tasks that only share a clie
   assert.equal(likeness(taskWords('Pay 2041'), taskWords('Pay 2042')).miss, 1); assert.equal(likeness(taskWords('Pay 2041'), taskWords('Pay 2041 today')).miss, 0);
   for (const [a, b] of [['Call Litware about the aisle 4 count', 'Call Litware about the dock schedule'], ['Follow up with Contoso about the camera quote', 'Follow up with Fabrikam about the camera quote'],
     ['Pay invoice 2041', 'Pay invoice 2042'], ['Call Bob Monday', 'Call Bob Tuesday'], ['Review', 'Review the NVR report'], ['Book the forklift', 'Send the recount']]) assert.equal(level(a, b), null, `${a} | ${b}`);
+  // A letter is a word, and so are the small words that turn a to-do round: none of these is the other.
+  for (const [a, b] of [['Item A', 'Item B'], ['Item B', 'Item C'], ['Item A', 'Item C'], ['Label rack B', 'Label rack C'], ['Call Dana before the meeting', 'Call Dana after the meeting'],
+    ['Turn the lobby heating on', 'Turn the lobby heating off'], ['Sign Dana up for the portal', 'Sign Dana out of the portal'], ['Tell Dana the order shipped', 'Tell Dana the order has not shipped'],
+    ['Leave the dock gate open', 'Do not leave the dock gate open']]) {
+    assert.notEqual(level(a, b), MATCH.same, `${a} | ${b}`); assert.notEqual(level(b, a), MATCH.same, `${b} | ${a}`);
+  }
+  assert.deepEqual([...taskWords('Item B before the count, not after').keys()], ['item', 'b', 'count'], 'a letter is a word; the turning words are read apart');
+  assert.equal(level('Turn the lobby heating on', 'Turn the lobby heating off'), MATCH.related, 'an agent is still shown the opposite one');
+  assert.equal(level('Leave the dock gate open', "Don't leave the dock gate open"), MATCH.related, 'an apostrophe does not hide the not');
+  for (const [a, b] of [['Follow up with Litware about aisle 4', 'Follow with Litware about aisle 4'], ['Recheck the CrUX numbers on Dec 10', 'Recheck CrUX numbers Dec 10'],
+    ['Put the recount in the folder on Monday', 'On Monday put the recount in the folder']]) assert.equal(level(a, b), MATCH.same, 'a small word only one of them has does not part them: ' + a);
+  // The plain sentence: what a send with no page is compared by.
+  assert.equal(plain('  Renew the  DOMAIN: litware.example! '), 'renew the domain litware example'); assert.equal(plain('Café — menu'), 'cafe menu'); assert.equal(plain(' ... '), '');
 });
 
 test('similarTasks: open tasks only, the same ones first, the closest first, a limit and an exception', () => {
@@ -73,6 +86,8 @@ test('TaskStore: a second task for the same thing is refused with the open one; 
   const dir = tmp(), file = path.join(dir, 'tasks.json');
   const s = new TaskStore(file, { now: () => Date.parse('2026-10-11T02:00:00Z'), zone: () => 'America/New_York' });
   const first = s.act({ action: 'add', text: 'Call Litware about the aisle 4 count' });
+  for (const x of ['A', 'B', 'C']) assert.equal(s.act({ action: 'add', text: 'Item ' + x }, { actor: 'cli' }).text, 'Item ' + x, 'a letter apart is another task, for an agent too');
+  for (const x of ['A', 'B', 'C']) s.act({ action: 'remove', task: s.tasks.find(t => t.text === 'Item ' + x).id });
   const inv = s.act({ action: 'add', text: 'Check invoice INV-2041 was paid' });
   for (const actor of ['ui', 'cli']) assert.throws(() => s.act({ action: 'add', text: 'Call Litware about aisle 4' }, { actor }),
     e => e.status === 409 && e.code === 'similar' && e.message === 'A task like this is already open.' && e.similar.length === 1 && e.similar[0].id === first.id && e.similar[0].match === 'same' && e.similar[0].due === false);
@@ -140,10 +155,13 @@ test('TaskStore: a send from the browser goes to the open task its page made, or
   assert.deepEqual([kept.joined, kept.page], [true, 'old.example.com/a']);
   // No page: the same sentence, never a related one.
   const note = s.act({ action: 'add', allowSimilar: true, text: 'Check invoice INV-2041 was paid' }, { actor: 'bridge' });
-  assert.equal(s.joinTarget({ text: 'Check that invoice INV-2041 was paid' })?.id, note.id);
+  assert.equal(s.joinTarget({ text: 'check invoice inv-2041 was paid.' })?.id, note.id, 'capitals and punctuation aside');
   assert.equal(s.joinTarget({ text: 'Check invoice INV-2042 was paid' }), null);
-  assert.equal(s.joinTarget({ text: 'Check invoice INV-2041 was paid today' }), null, 'nobody is asked, so nearly the same is not enough: the words must be the same');
-  assert.equal(s.joinTarget({}), null);
+  for (const near of ['Check invoice INV-2041 was paid today', 'Check that invoice INV-2041 was paid', 'Check invoice INV-2041 was not paid', 'Check invoice INV-2041'])
+    assert.equal(s.joinTarget({ text: near }), null, 'nobody is asked, so nearly the same is not enough: ' + near);
+  const b = s.act({ action: 'add', allowSimilar: true, text: 'Item B' }, { actor: 'bridge' });
+  assert.equal(s.joinTarget({ text: 'Item C' }), null); assert.equal(s.joinTarget({ text: 'Item A' }), null); assert.equal(s.joinTarget({ text: 'item b' })?.id, b.id);
+  assert.equal(s.joinTarget({}), null); assert.equal(s.joinTarget({ text: ' ... ' }), null);
   // A finished task is not joined: the send is a new task.
   s.act({ action: 'update', task: made.id, done: true });
   assert.equal(s.joinTarget({ page }), null);

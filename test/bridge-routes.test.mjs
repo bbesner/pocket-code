@@ -361,7 +361,9 @@ test('send: a page or a note already on the task list goes to its open task inst
   // A note with no page: the same sentence goes to its task, with the rest of the note; a related one is a new task.
   r = await s.ext(token, '/bridge/send', { kind: 'task', note: 'Renew the litware.example domain' });
   assert.equal(r.status, 201, r.text); const note = r.body.id;
-  r = await s.ext(token, '/bridge/send', { kind: 'task', note: 'Renew litware.example domain\nIt lapses on the 14th.' });
+  r = await s.ext(token, '/bridge/send', { kind: 'task', note: 'Renew litware.example domain' });
+  assert.equal(r.status, 201, r.text); assert.equal((await s.owner('/tasks/act', { action: 'remove', task: r.body.id })).status, 200); // a word short is not the same sentence
+  r = await s.ext(token, '/bridge/send', { kind: 'task', note: 'renew the litware.example domain.\nIt lapses on the 14th.' });
   assert.equal(r.status, 200, r.text); assert.deepEqual([r.body.id, r.body.existing], [note, true]);
   assert.match((await tasks()).find(x => x.id === note).summary, /^Added \d{4}-\d\d-\d\d: It lapses on the 14th\.$/);
   r = await s.ext(token, '/bridge/send', { kind: 'task', note: 'Renew the fabrikam.example domain' });
@@ -378,7 +380,7 @@ test('send: a page or a note already on the task list goes to its open task inst
   // The audit marks a send that went to an open task, and holds nothing a page or a note said.
   const sends = s.audit().filter(l => l.event === 'send');
   assert.deepEqual(sends.map(l => [l.kind, l.site, l.withText, l.existing]), [['task', 'shop.example.com', true, undefined], ['task', 'www.shop.example.com', undefined, true], ['task', 'shop.example.com', undefined, true],
-    ['task', 'shop.example.com', undefined, true], ['task', 'shop.example.com', undefined, undefined], ['task', undefined, undefined, undefined], ['task', undefined, undefined, true], ['task', undefined, undefined, undefined],
+    ['task', 'shop.example.com', undefined, true], ['task', 'shop.example.com', undefined, undefined], ['task', undefined, undefined, undefined], ['task', undefined, undefined, undefined], ['task', undefined, undefined, true], ['task', undefined, undefined, undefined],
     ['task', 'shop.example.com', true, undefined], ['task', 'shop.example.com', true, undefined]]);
   const all = fs.readFileSync(path.join(s.data, 'automation-audit.jsonl'), 'utf8');
   for (const secret of ['SECRET', 'annual', 'Team is', 'lapses', 'litware']) assert.ok(!all.includes(secret), `the audit does not hold "${secret}"`);
