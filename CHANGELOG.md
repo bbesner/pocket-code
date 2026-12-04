@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.152.0] — 2026-12-03 · build 270
+
+- **Inline Pocket Agent approval cards in every engine.** OpenRouter and Antigravity conversations can now use `pocket-agent` (`list`, `show`, `propose-change`, `prepare`, `create` and `update`), so clickable **Approve change** and **Approve & assign** cards appear directly inside the conversation you are working in on Claude Code, Codex, OpenRouter and Antigravity alike.
+- **Instant live card updates and encoded notification links.** Proposing or answering an inline Pocket Agent approval notifies the active conversation stream immediately so the card appears without reloading, and opening a Codex, OpenRouter or Antigravity conversation from a URL-encoded notification link (`/#/chat/agy%3A…`) now decodes the conversation ID properly so its inline approval cards load reliably.
+- **Full assignment details in `pocket-agent show`.** `pocket-agent show <agent>` (and `--json` via `assignmentList`) now lists all of an agent's assignments with their IDs, triggers, permissions and pause state so any conversation can propose an assignment permission change cleanly.
+
 ## [1.151.1] — 2026-12-03 · build 269
 
 - **The working row stays readable on a phone.** Since 1.148.0, a running conversation on a narrow screen squeezed **Working on server** into a column one letter wide, so the status took most of the screen and the conversation shrank to a thin strip. The label now keeps its width and the buttons beside it (notifications, voice, project, task, Chrome) move to the next line when they don't fit. Reported by a colleague.

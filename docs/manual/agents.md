@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.151.0
+checked: 1.152.0
 sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
@@ -86,7 +86,7 @@ archived agent, resume each assignment you want to enable.
 
 ### Ask a conversation to create one
 
-In a Claude Code or Codex conversation, ask for the agent you want ("make me an accounting agent
+In any Pocket conversation (Claude Code, Codex, OpenRouter or Antigravity), ask for the agent you want ("make me an accounting agent
 that reviews past-due invoices every morning"). The conversation writes its name, role and standing
 instructions, creates it with `pocket-agent`, and prepares its first assignments for your one-tap
 confirmation (or links to the assignment form). Tap **Assign** (or send the confirmation button) to
@@ -228,20 +228,24 @@ can search and read previous runs.
 ## For agents
 
 While Agents is on (and `POCKET_LOCK_CWD` is not set), Pocket installs the `pocket-agents` skill
-for Claude Code and Codex and passes the active roster and assignment link format in conversation
-instructions. Use `pocket-agent` (`node <Pocket Code directory>/scripts/pocket-agent.mjs`):
+and passes the active roster, `pocket-agent` commands and assignment link format in conversation
+instructions across all engines (Claude Code, Codex, OpenRouter and Antigravity). Use `pocket-agent`
+(`node <Pocket Code directory>/scripts/pocket-agent.mjs`):
 
 ```text
 pocket-agent list [--json]
 pocket-agent show <id|name> [--json]
 pocket-agent create --name <name> --duty "<role>" [--instructions-file <path|->] [--avatar <emoji>] [--engine claude|codex] [--model <id>] [--effort <e>] [--access review|full] [--json]
 pocket-agent update <id> [--name …] [--duty …] [--instructions-file <path|->] [--avatar …] [--engine …] [--model …] [--effort …] [--access review|full|default] [--json]
+pocket-agent propose-change <id> [--assignment <aid>] [--name …] [--duty …] [--instructions-file <path|->] [--engine …] [--model …] [--effort …] [--access review|full|default] [--task …] [--paused true|false] [--json]
 pocket-agent prepare --file <path|->
 ```
 
 - **Create or update only when the owner asks.** Pocket enforces this: only a reply the owner
   started, in a conversation no job or assignment has ever run in, can run `create`, `update` or
-  `prepare`. Terminals, code-server, OpenRouter and Antigravity are refused.
+  `prepare`. Terminals and code-server are refused. `propose-change` works in any active Pocket
+  conversation across all engines (including one an assignment or job ran in) and presents an inline
+  approval card directly in that conversation; nothing changes until the owner approves it.
 - **Check first.** Run `pocket-agent list` before creating; update an existing agent rather than
   duplicating it. Active names must be unique; at most three agents per reply.
 - **Permissions.** A Review actions reply saves Review actions even if `--access` is omitted, and

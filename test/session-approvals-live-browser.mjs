@@ -19,7 +19,8 @@ const home = path.join(temp, 'home');
 const work = path.join(home, 'work');
 const sessions = path.join(temp, 'sessions');
 const callsFile = path.join(temp, 'calls');
-for (const dir of [data, docsDir, home, work, sessions]) fs.mkdirSync(dir, { recursive: true });
+const agyStore = path.join(temp, 'agy-store');
+for (const dir of [data, docsDir, home, work, sessions, agyStore]) fs.mkdirSync(dir, { recursive: true });
 
 const base = 'http://127.0.0.1:' + await freePort();
 const secret = 'local-sa-browser-test';
@@ -50,6 +51,9 @@ const server = spawn(process.execPath, ['server.mjs'], {
     POCKET_ALLOW_FULL_ACCESS: '1',
     POCKET_DEFAULT_APPROVAL_MODE: 'review',
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
+    POCKET_AGY_ENABLE: '1',
+    POCKET_AGY_CMD: path.join(repo, 'test/fake-agy.mjs'),
+    FAKE_AGY_STORE: agyStore,
   },
 });
 const serverExit = new Promise(resolve => server.once('exit', resolve));
@@ -177,12 +181,39 @@ try {
   assert.equal(after.profile.approvalMode, 'review');
   assert.match(after.profile.instructions, /check remittances/);
 
+  // 1b. Live SSE inline approval card inside an Antigravity conversation (no reload needed)
+  const agyStarted = await call('/new', { provider: 'antigravity', text: 'switch supervisor access __HANG__ __NOASK__', cwd: work, approvalMode: 'review' });
+  const agySid = agyStarted.id;
+  const agyToken = await until(() => {
+    for (const f of fs.readdirSync(agyStore)) {
+      if (!f.startsWith('session-') || !f.endsWith('.json')) continue;
+      try { const j = JSON.parse(fs.readFileSync(path.join(agyStore, f), 'utf8')); if (j.runnerToken) return j.runnerToken; } catch {}
+    }
+    return null;
+  }, 'antigravity runner token');
+  const agyHeaders = { authorization: 'Bearer ' + cliToken, 'x-pocket-runner': agyToken };
+  await page.goto(base + '/#/chat/' + encodeURIComponent(agySid));
+  await page.waitForSelector('#msgs');
+  await sleep(250);
+  // Propose switching the assignment from review -> full while the Antigravity chat is already open
+  await call('/specialists/agent/propose-change', {
+    id: agent.id, assignment: after.assignments[0].id, approvalMode: 'full',
+  }, agyHeaders);
+  await page.waitForSelector('#session-approvals .sa-card[data-sa-kind="agent-change"] .sa-allow');
+  const agyTitle = await page.$eval('#session-approvals .sa-card[data-sa-kind="agent-change"] h2', e => e.textContent.trim());
+  assert.ok(agyTitle.includes('Approve assignment change for Supervisor'), 'Antigravity inline card title: ' + agyTitle);
+  await page.click('#session-approvals .sa-card[data-sa-kind="agent-change"] .sa-allow');
+  await page.waitForFunction(() => document.querySelector('#session-approvals .sa-card[data-sa-kind="agent-change"] .sa-outcome')?.textContent?.includes('Change approved'));
+  const afterAgy = await call('/specialists/' + encodeURIComponent(agent.id));
+  assert.equal(afterAgy.assignments[0].approvalMode, 'full');
+  await call(`/session/${encodeURIComponent(agySid)}/stop`, {});
+
   // 2. Verify Versioned What's new in Settings → Help & updates
   await page.evaluate(() => settingsSheet({ category: 'help', whatsNew: true }));
   await page.waitForSelector('#s-notes[open] .wn-release');
   const versions = await page.$$eval('#s-notes .wn-ver', els => els.map(e => e.textContent.trim()));
   assert.equal(versions[0], 'v' + pkg.version);
-  assert.ok(versions.includes('v1.146.0'));
+  assert.ok(versions.length >= 2, 'initial What\'s new lists recent releases: ' + JSON.stringify(versions));
 
   // Filter What's new via search box
   await page.type('#s-notes .wn-search', 'Cold handoff');

@@ -1,7 +1,8 @@
 {
- "version": "1.151.1",
- "assetV": 269,
+ "version": "1.152.0",
+ "assetV": 270,
  "notes": [
+  "Inline Pocket Agent approval cards now work in every engine (Claude Code, Codex, OpenRouter and Antigravity). Conversations on OpenRouter and Antigravity can inspect agents and assignments, propose permission or setting changes with pocket-agent propose-change, and prepare assignments with pocket-agent prepare so clickable Approve/Deny cards appear live inside the conversation you are working in without switching to Agents.",
   "The working row stays readable on a phone. Since 1.148.0, a running conversation on a narrow screen squeezed \"Working on server\" into a column one letter wide, so the status took most of the screen and the conversation shrank to a strip. The label now keeps its width and the buttons beside it move to the next line. A long wait label wraps between words. Reported by a colleague.",
   "Pocket for Chrome 0.6.0: the popup fits Chrome's window without scrolling. The conversation comes first, as a dropdown of your newest six. Give control is three buttons in a row (This tab, All of Chrome, Agent browser); point at one, or tab to it, to read what it gives. Under Attach this page, New conversation and New task are separate links. What is waiting in Pocket is one line of counts at the foot: Waiting, Running, Tasks due and Inbox, each opening that place in Pocket. The Add a task box is gone from the popup; New task and the right-click menu still add one. Give control is offered while the named conversation controls nothing: to give it something else, take back control first. Proposed by a colleague. Reload the extension to update.",
   "Agents can find and message other conversations on this Pocket automatically. Idle notes arrive on the next turn, including with your next ordinary Antigravity message.",

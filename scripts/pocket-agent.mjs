@@ -117,7 +117,8 @@ switch (cmd) {
     const d = await call('/api/specialists/agent/list');
     const a = d.agents.find(x => x.id === arg || x.name.toLowerCase() === String(arg).toLowerCase());
     if (!a) die('Unknown agent. pocket-agent list shows their ids.');
-    out(a, `${line(a)}\nOpens at ${a.link}\n\nStanding instructions:\n${a.instructions || '(none)'}`);
+    const asgs = (a.assignmentList || []).map(x => `  ${x.id}  ${x.repeat}  (${ACCESS[x.access] ?? x.access}${x.paused ? '; paused' : ''})  ${x.task}`).join('\n');
+    out(a, `${line(a)}\nOpens at ${a.link}${asgs ? `\n\nAssignments:\n${asgs}` : ''}\n\nStanding instructions:\n${a.instructions || '(none)'}`);
     break;
   }
   default: die(`Unknown command: ${cmd}. Run pocket-agent help.`);
