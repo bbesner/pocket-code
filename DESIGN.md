@@ -23,6 +23,11 @@ both themes and 56 fragile flows were driven by hand. What the pass settled, so 
 - **Conflicts are explained where the edit is.** Edit project and Edit task keep the sheet open after a refused Save, take
   the other side's values for fields the owner had not touched, keep the owner's edits, and say which is which in a
   `role="status"` note at the top of the form (`.project-stale`). No second message in a toast.
+- **A task already on the list is named where it is being added (1.155).** New task keeps the sheet open when an open
+  task already says the same: the same `role="status"` note (`.project-stale`) at the top of the form, the open task
+  under it as a sheet option row (`.task-similar .opt`, the task's text and its date) that opens that task, and the
+  submit button reads **Add anyway**. Focus goes to the open task, so Enter never adds a duplicate by itself. Editing
+  the words clears the note. No toast, no second sheet, no new tokens.
 - **"Not sent" is not "not confirmed".** When the server says for certain that nothing started, the line reads
   **Not sent:** with the server's reason, and offers Retry / Edit / Discard. "Delivery not confirmed" is kept for the
   case where Pocket cannot tell. A send on its way from another window of the same browser reads **Sending from another

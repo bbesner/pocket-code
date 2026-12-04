@@ -356,7 +356,8 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname.startsWith('/api/tasks')){ // 1.36
   if(!fixtureSettings.tasks)return json({error:'Tasks is off. Turn it on in Settings → Features.',code:'tasks_off'},404);
   if(url.pathname==='/api/tasks')return tagged({...taskStore.snapshot(),push:{enabled:false},hook:false,email:Boolean(fixtureSettings.notifyEmail),...checkbackFixture.tasks(id=>rows.find(r=>r.id===id)?.title||''),...jobsFixture.tasks(),order:fixtureSettings.tasksOrder||'due'}); // 1.119: the Check-backs group (1.124: and the Jobs group)
-  if(url.pathname==='/api/tasks/act'){let raw='';for await(const c of req)raw+=c;try{return json({ok:true,task:taskStore.act(JSON.parse(raw),{actor:'ui'})});}catch(e){return json({error:e.message,...(e.task?{task:e.task}:{})},e.status||400);}}
+  if(url.pathname==='/api/tasks/act'){let raw='';for await(const c of req)raw+=c;try{return json({ok:true,task:taskStore.act(JSON.parse(raw),{actor:'ui'})});}catch(e){return json({error:e.message,...(e.task?{task:e.task}:{}),...(e.code?{code:e.code}:{}),...(e.similar?{similar:e.similar}:{})},e.status||400);}}
+  if(url.pathname==='/api/tasks/similar'){let raw='';for await(const c of req)raw+=c;return json({ok:true,similar:taskStore.similar(String(JSON.parse(raw||'{}').text||'')).filter(s=>s.match==='same')});} // 1.155
   if(url.pathname==='/api/tasks/summary'){let raw='';for await(const c of req)raw+=c;const b=JSON.parse(raw||'{}');await new Promise(r=>setTimeout(r,uiModes.slowSummary?1500:50));return json(uiModes.noSummary?{summary:null,reason:'unavailable'}:{summary:'Reviewing the warehouse stock report for '+(rows.find(r=>r.id===b.session)?.title||'a session')+'.\nAisle 4 is still 14 units short after the recount.\nThe reorder list is drafted and waiting for a decision.',model:'haiku',provider:'claude'});}
   if(url.pathname==='/api/tasks/reset'){seedTasks();return json({ok:true});}
  }

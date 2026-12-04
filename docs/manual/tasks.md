@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.133.2
-sources: tasks.mjs, checkbacks.mjs, job-keys.mjs, public/tasks.js, public/listtools.js, public/jobs.js, scripts/pocket-tasks.mjs, scripts/owner-zone.mjs, skills/pocket-tasks/SKILL.md
+sources: tasks.mjs, task-match.mjs, checkbacks.mjs, job-keys.mjs, public/tasks.js, public/listtools.js, public/jobs.js, scripts/pocket-tasks.mjs, scripts/owner-zone.mjs, skills/pocket-tasks/SKILL.md
 -->
 # Tasks
 
@@ -79,9 +79,19 @@ With the summary on, Pocket asks the helper model chosen in **Settings → Conve
 
 A task added from a conversation remembers that conversation and its workspace, so **Start** opens in the right folder.
 
+### When it is already on your list
+
+Pocket does not add a second task for something that is already open (Pocket Code 1.155).
+
+- **In the app.** When you press **Add task** and an open task already says the same thing, nothing is added and the form stays open. A note at the top says **An open task already says this. Open it to update it, or add yours anyway.**, and the open task is listed under it with its date. Click the task to open it; **Add anyway** adds yours as a separate task. Changing the words takes the note away and Pocket checks again. From a conversation, the check comes before the summary is written. The app stops you only for the same sentence, or one task's words wholly inside the other's; a task that shares a client or a few words with another is added without a question.
+- **An agent.** An agent that tries to add a task is also shown open tasks that look related (several distinctive words in common), and nothing is added until it has read them. It then adds a dated line to the open task and tells you it was already on your list, or adds a separate task when yours is a different to-do.
+- **Pocket for Chrome.** Sending a page that already made an open task adds to that task instead of making another: see [Start a new conversation or task with a page](browser-bridge.md#start-a-new-conversation-or-task-with-a-page).
+
+A finished task never stands in the way: the same words add a new one. Tasks already on the list are not merged or removed; to tidy duplicates from before, finish or remove the extra ones.
+
 ### Add a task by asking an agent
 
-Tell the agent, typed or by voice: "create a task to call the supplier", "remind me Friday to check the report", "add a to-do to update the price list, with the context". The agent runs `pocket-tasks add`. It sets a date only when you name one, writes the context itself when you ask for it, and confirms the task and its time in one sentence.
+Tell the agent, typed or by voice: "create a task to call the supplier", "remind me Friday to check the report", "add a to-do to update the price list, with the context". The agent runs `pocket-tasks add`. It sets a date only when you name one, writes the context itself when you ask for it, and confirms the task and its time in one sentence. If the task is already on your list, the agent adds what is new to that task and says so, instead of adding a second (see [When it is already on your list](#when-it-is-already-on-your-list)).
 
 ### Accept an agent's offer
 
@@ -122,6 +132,7 @@ Click a task to open its sheet: the text, the date, the conversation it came fro
 
 - **Data.** Tasks live in `tasks.json` in `POCKET_DATA_DIR`, which defaults to the Pocket Code directory. Pocket writes it atomically, mode `0600`, and keeps it in memory, so edit tasks only through Pocket or `pocket-tasks`.
 - **One writer.** The UI and `pocket-tasks` both go through the server. A change from the UI carries the task's revision; if the task changed since you loaded it, the change is refused and the current task is shown. In **Edit task** the sheet stays open: fields the other side changed and you had not touched take the new values, fields you edited keep what you typed, and a note at the top says which is which. **Save** again saves it.
+- **Already on the list.** The check reads the words of the open tasks, nothing else: filler words are dropped, common verbs (check, call, send, review) count for little, and a word with a digit in it (an invoice number, a date, a version) counts for more. Two tasks are **the same** when they have the same words, or one's words are all in the other's and there are enough of them; they are **related** when they share three or more distinctive words but each has a word of its own (another client, another number, another date). A page sent from Chrome is matched by its address instead: without the part after `#`, tracking parameters (`utm_…`, `fbclid`, `gclid` and the like), a trailing slash or `www.`. No model is asked and nothing leaves the server.
 - **Conversation facts.** When an agent adds a task with `--session`, the server fills in that conversation's title and workspace, as the **Add task** button does.
 - **Due checks.** The server checks for due tasks every minute and a few seconds after it starts. Each task is marked as announced before it is sent, so a crash never announces it twice; a failed push, email or hook is logged and not retried.
 - **Check-backs.** The group is not in `tasks.json`: the server adds the waiting and running check-backs from `checkbacks.json` to the list's response, for the app only (the `pocket-tasks` command doesn't see them). Cancelling one there is the same as cancelling it on its card.
@@ -163,6 +174,7 @@ While Tasks is on, every conversation Pocket runs gets an instruction that says,
 - Before finishing each reply, check whether the work now needs the user to come back later: waiting on time (propagation, data building up, a scheduled date), a test or measurement still to run, another person's reply or action, a step the user chose to put off, or a date they mentioned.
 - If so, and no task or reminder already covers it, offer once. When suggested replies are on, make the offer one option in the `choices` block that ends the reply, worded as the user would say it and naming what and when ("Remind me Nov 7 to recheck the numbers"). If the reply would not otherwise end with choices, ask in one short line and list that option with one to decline. With `POCKET_CHOICES=0`, offer in one short line and wait.
 - This applies even when the user only asked for a recap or a short answer. Do not offer for work about to be done in this conversation, for trivial errands, or again after the user passed.
+- If `add` answers that an open task already covers this, or lists open tasks that look related, nothing was added. When one of them is the same to-do, update it (`edit <id> --add "what is new"`, with `--due` for a new time) and tell the user it was already on the list; repeat the command with `--new` only when yours is a different to-do.
 - When the user asks or accepts, run `add "<text>" --session <id> --summary "…" [--due "YYYY-MM-DDTHH:MM"]`. The text is one clear sentence. Write the summary yourself (always for an accepted offer, and whenever the task depends on this conversation): two to four plain sentences on what is being worked on, where it stands and what finishing needs. Give `--due` only for a time the user named or agreed. Then confirm in one sentence with the task and its time.
 
 When Pocket does not know the conversation's id, the instruction asks for `--dir "<working directory>"` instead of `--session`, so **Start** opens in the right place.
@@ -183,11 +195,11 @@ A `--due` time without an offset is read in the zone the command prints times in
 
 | Command | What it does |
 |---|---|
-| `add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>]` | Adds a task. `--session` is a Claude session id, or `cx:<id>` for Codex; the server fills in its title and workspace. A relative `--dir` is taken from the current directory. `--due` also takes seconds and an offset. |
+| `add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>] [--new]` | Adds a task. `--session` is a Claude session id, or `cx:<id>` for Codex; the server fills in its title and workspace. A relative `--dir` is taken from the current directory. `--due` also takes seconds and an offset. When an open task already says the same thing or looks related, nothing is added: the command lists those tasks and exits with code 6. `--new` adds the task regardless, for a different to-do. |
 | `list [--all] [--json]` | Open tasks, due first, as `[ ] text (id) due …`. `--all` adds finished ones. |
 | `show <id> [--json]` | One task with its conversation, workspace, context and who added it. |
 | `done <id>` / `reopen <id>` | Finishes a task or reopens it. |
-| `edit <id> [--text "…"] [--due "…" \| --clear-due] [--summary "…"]` | Changes the text, due time or context. At least one is required. A new due time is announced again. |
+| `edit <id> [--text "…"] [--due "…" \| --clear-due] [--summary "…" \| --add "…"]` | Changes the text, due time or context. At least one is required. A new due time is announced again. `--add` puts a line under the context the task already has, dated in the owner's zone (`Added 2026-12-04: …`); the context holds 2,000 characters, and a line that does not fit is refused, not cut. |
 | `remove <id>` | Deletes the task. Only when the user asks. |
 | `help` | The usage summary. |
 

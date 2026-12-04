@@ -178,6 +178,27 @@ test('HTTP: tasks are off until Settings turns them on, the loopback token serve
   const zid=/\(([0-9a-f]{12})\)/.exec(out.stdout)[1];assert.equal(JSON.parse((await cli(['show',zid,'--json'])).stdout).dueAt,'2027-03-10T08:00:00Z');
   out=await cli(['edit',zid,'--due','2027-03-10T09:00-05:00']);assert.match(out.stdout,/due Mar 10, 2027, 3:00\s?PM GMT\+1/,'an explicit offset is taken as written');
   await cli(['remove',zid]);
+  // 1.155: an open task is not added a second time. The app is stopped for the same sentence and may add anyway; an agent is
+  // also shown related ones, updates the open task with --add, or says --new. Only the browser's send may join a task.
+  const dock=(await call('/tasks/act',{action:'add',text:'Call Northwind about the dock 7 camera order'})).body.task;
+  let dup=await call('/tasks/act',{action:'add',text:'Call Northwind about dock 7 camera order'});
+  assert.equal(dup.status,409);assert.deepEqual([dup.body.code,dup.body.error,dup.body.similar.length,dup.body.similar[0].id,dup.body.similar[0].match],['similar','A task like this is already open.',1,dock.id,'same']);
+  let like=await call('/tasks/similar',{text:'Call Northwind about dock 7 camera order'});assert.equal(like.status,200);assert.deepEqual(like.body.similar.map(x=>[x.id,x.match]),[[dock.id,'same']]);
+  const paid=(await call('/tasks/act',{action:'add',text:'Check invoice INV-2041 was paid'})).body.task;
+  like=await call('/tasks/similar',{text:'Check invoice INV-2042 was paid'});assert.deepEqual(like.body.similar,[],'the app is not shown tasks that are only related');
+  like=await call('/tasks/similar',{text:'Check invoice INV-2042 was paid'},bearer);assert.deepEqual(like.body.similar.map(x=>[x.id,x.match]),[[paid.id,'related']],'an agent is');
+  assert.equal((await call('/tasks/similar',{text:'x'},{})).status,401);
+  const sneak=await call('/tasks/act',{action:'add',text:'Order the conduit',join:dock.id,joinNote:'Slipped in',page:'https://a.example/x'},bearer);
+  assert.equal(sneak.status,200);assert.deepEqual([sneak.body.task.text,sneak.body.task.page,sneak.body.task.joined],['Order the conduit','',undefined],'join, joinNote and page are not taken from a request');
+  assert.equal((await call('/tasks')).body.tasks.find(x=>x.id===dock.id).summary,'');
+  out=await cli(['add','Call Northwind about dock 7 camera order','--session',S1]);
+  assert.equal(out.code,6);assert.equal(out.stdout,'');assert.match(out.stderr,/^Not added: an open task already covers this\.\n  \[ \] Call Northwind about the dock 7 camera order  \(/);
+  assert.ok(out.stderr.includes(`pocket-tasks edit ${dock.id} --add "what is new"`));assert.match(out.stderr,/repeat the command with --new\.$/m);
+  out=await cli(['add','Check invoice INV-2042 was paid']);assert.equal(out.code,6);assert.match(out.stderr,/^Not added: these open tasks look related\.\n  \[ \] Check invoice INV-2041 was paid/);assert.match(out.stderr,/edit <id> --add/);
+  out=await cli(['edit',dock.id,'--add','Northwind moved the order to Friday.','--due','2099-12-05T09:00']);
+  assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/Context: Added \d{4}-\d\d-\d\d: Northwind moved the order to Friday\./);assert.match(out.stdout,/due Dec 5, 2099/);
+  out=await cli(['add','Check invoice INV-2042 was paid','--new','--json']);assert.equal(out.code,0,out.stderr);assert.equal(JSON.parse(out.stdout).text,'Check invoice INV-2042 was paid');
+  dup=await call('/tasks/act',{action:'add',text:'Call Northwind about dock 7 camera order',allowSimilar:true});assert.equal(dup.status,200,'the app adds it once the owner says so');
   assert.equal((await call('/settings',{tasks:false})).body.tasks,false);
   out=await cli(['list']);assert.equal(out.code,3);assert.match(out.stderr,/Settings → Features/);
   assert.equal((await call('/tasks')).status,404);
