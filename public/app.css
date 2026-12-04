@@ -2952,6 +2952,8 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
 .peer-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .peer-notes-sheet label { display: block; margin: .6rem 0; }
 .peer-notes-sheet select, .peer-notes-sheet textarea { display: block; width: 100%; padding: .5rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: inherit; background: var(--bg); }
+.peer-notes-sheet textarea::placeholder { color: var(--dim); opacity: 1; }
+.peer-notes-sheet > .vault-set-head { margin: 1.4rem 0 0; } /* 1.152.1: the sent notes start clear of the Send button */
 .peer-notes-sheet article { margin-top: 1rem; overflow-wrap: anywhere; }
 .peer-notes-sheet article p { white-space: pre-wrap; margin: .25rem 0; }
 .peer-notes-sheet article button { margin-inline-start: .6rem; }
