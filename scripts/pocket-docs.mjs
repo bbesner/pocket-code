@@ -145,9 +145,11 @@ switch (cmd) {
     if (!r.count) console.log(r.held.some(f => f.reason !== 'unused') ? 'Nothing private to clean up.' : 'Nothing to clean up.');
     for (const g of r.groups) { console.log(`${REASONS[g.reason] || g.reason} (${g.files.length}):`); for (const f of g.files) console.log(`  ${f.id}  ${f.kind.padEnd(6)} ${size(f.size).padStart(8)}  ${f.title}${f.byTitle ? `  (newer: ${f.byTitle})` : ''}`); }
     if (r.count) console.log(`${r.count} file(s), ${size(r.size)}. Nothing was removed: the owner removes them with Clean up in Files, or pocket-docs trash <id> moves one to the trash.`);
-    const named = r.held.filter(f => f.reason !== 'unused'), quiet = r.held.length - named.length;
+    const asked = r.held.filter(f => f.visibility === 'private').length, shared = r.held.filter(f => f.visibility !== 'private');
+    const named = shared.filter(f => f.reason !== 'unused'), quiet = shared.length - named.length;
     if (named.length) { console.log(`Shared, and look finished with (${named.length}). The owner decides: removing one ends its link for good, so ask before you trash it.`); for (const f of named) console.log(`  ${f.id}  ${f.visibility.padEnd(6)} ${size(f.size).padStart(8)}  ${f.title}${f.byTitle ? `  (newer: ${f.byTitle})` : ''}`); }
     if (quiet) console.log(`Also left out: ${quiet} shared file(s) not opened lately.`);
+    if (asked) console.log(`Also left out: ${asked} file(s) with a share request waiting for the owner's answer.`);
     break;
   }
   case 'trash': case 'restore': { if (!rest[0]) die(`${cmd} needs a file id`); const u = await call('/api/documents/' + encodeURIComponent(rest[0]), { action: cmd }); out(u, `${cmd === 'trash' ? 'Moved to the trash (restorable for 30 days)' : 'Restored'}: ${u.title}`); break; }

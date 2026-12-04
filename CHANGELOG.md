@@ -3,6 +3,16 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.154.0] — 2026-12-04 · build 274
+
+- **Files has a Clean up button.** It lists files that look finished with, grouped by why: replaced by a newer version, an older version by its title, a working file with a later result, an automatic report past its days and, when you choose a number of days, files you have not opened. Untick what you want to keep and the rest move to the trash for 30 days. Nothing is removed by itself. Built by a colleague.
+- **A newer version folds the older ones under it.** An agent says which file a new one replaces when it keeps it (`pocket-docs add --replaces <id>`), and you can say it yourself with **Newer version of…** in a file's options. The library shows the newest, marked with how many older versions it has, and the **Older versions** chip shows the rest.
+- **Working files.** A still, a test or a draft made on the way to something else can carry the mark *working file* (`--working`, or **Mark as a working file** in a file's options). Clean up suggests it once a later file is kept from the same conversation or project.
+- **A shared file is never ticked for you.** When a reason fits a file that has a link or a public address, it is listed in a group of its own. Tick it and the button reads **Unshare … and move … to the trash**, and Pocket asks once more, by name, before the link stops.
+- **Titles are compared only inside one project or conversation.** Two uploads that happen to share a name are not treated as versions of each other.
+- **Inbox Watch digests and look-aheads saved from this version on are kept in Files for 14 days.** After that Clean up offers to remove them.
+- **For agents:** `pocket-docs cleanup [--days n]` prints the same list with the reasons and removes nothing.
+
 ## [1.153.1] — 2026-12-04 · build 273
 
 - **A Vault intake link clicked in a conversation opens in a new browser tab.** When an agent makes a one-time link for someone to hand over a credential and shows it in its reply, clicking it used to open Pocket's link view, which stayed blank. Proposed by a colleague.

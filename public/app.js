@@ -65,6 +65,7 @@ const IC = {
   spark: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1L5 10.5l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>',
   bookmark: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 011 1v16l-6-4-6 4v-16a1 1 0 011-1z"/></svg>',
   pen: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l.9-3.9L16 5a2.1 2.1 0 013 3L7.9 19.1 4 20zM13.8 7.2l3 3"/></svg>',
+  sweep: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-8 8M9.5 9.5l5 5M9.5 9.5C6.3 10.4 4.4 12.8 3.5 17l4 3.5c3.9-1 6.2-3 7-6M7.2 15.3l2 2"/></svg>', // Files: Clean up (a broom)
 };
 
 /* ---------- per-turn options: model / effort / attachments ---------- */

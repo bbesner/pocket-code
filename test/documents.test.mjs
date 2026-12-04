@@ -382,3 +382,21 @@ test('DocumentStore Clean up: stacks fold older versions, and cleanup lists what
   s.restore(v2.id);assert.equal(by(v1.id).replacedBy,v3.id);s.update(v2.id,{replaces:''});assert.equal(by(v1.id).replacedBy,undefined);assert.equal(by(v2.id).replacedBy,v3.id);
   fs.rmSync(dir,{recursive:true,force:true});
 });
+// Clean up, takeover review: a title says nothing about two files that share no project or conversation, and a private
+// file whose share request waits for the owner is left out, marked, and not counted on the library's button.
+test('DocumentStore Clean up: titles are compared only inside one project or conversation, and a waiting share request holds a file back',async()=>{
+  const dir=tmp(),docsDir=path.join(dir,'documents');let clock=Date.parse('2026-11-01T12:00:00Z');
+  const s=new DocumentStore(docsDir,path.join(dir,'documents.json'),{now:()=>clock});
+  const add=(name,opts={})=>{clock+=60000;return s.addFromBuffer(name,Buffer.from(name),{addedBy:'ui',...opts});};
+  add('scan.pdf',{title:'Scan'});add('scan-b.pdf',{title:'Scan'});add('quote-1.pdf',{title:'Quote v1'});add('quote-2.pdf',{title:'Quote v2'});
+  assert.deepEqual(s.cleanup().groups,[],'uploads that share a name, or differ by a number, are not versions of each other');assert.deepEqual(s.cleanupSummary(),{count:0,shared:0});
+  const a=add('plan-1.pdf',{title:'Plan v1',session:S1}),b=add('plan-2.pdf',{title:'Plan v2',session:S1});
+  const p1=add('brief-1.pdf',{title:'Brief',project:'warehouse-stock-report'}),p2=add('brief-2.pdf',{title:'Brief',project:'warehouse-stock-report',session:S1});
+  let c=s.cleanup();assert.deepEqual(c.groups.map(g=>[g.reason,g.files.map(f=>f.id).sort()]),[['version',[a.id,p1.id].sort()]],'one conversation, and one project across conversations');
+  assert.equal(c.groups[0].files.find(f=>f.id===a.id).by,b.id);assert.equal(c.groups[0].files.find(f=>f.id===p1.id).by,p2.id);
+  await s.raiseRequest(a.id,{to:'link'});c=s.cleanup();
+  assert.deepEqual(c.groups[0].files.map(f=>f.id),[p1.id]);assert.deepEqual(c.held.map(f=>[f.id,f.reason,f.waiting,f.visibility]),[[a.id,'version',true,'private']]);
+  assert.deepEqual(s.cleanupSummary(),{count:1,shared:0},'a file held for an answer is not something to look at yet');
+  s.update(p1.id,{visibility:'link'});c=s.cleanup();assert.equal(c.held.find(f=>f.id===p1.id).waiting,undefined);assert.deepEqual(s.cleanupSummary(),{count:0,shared:1});
+  fs.rmSync(dir,{recursive:true,force:true});
+});

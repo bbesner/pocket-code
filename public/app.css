@@ -2009,21 +2009,27 @@ button[data-accent="purple"] .accent-dot { background: var(--accent-purple); }
 /* Clean up: the marks a row carries for a version stack or a working file, and the sheet that lists what could go by
    reason. Its rows are the library's pickable rows; the bar at its foot is the select bar, inside the sheet. */
 .doc-mark { color: var(--faint); }
-#doc-older[aria-pressed="true"] { color: var(--clay); border-color: var(--clay); background: var(--clay-deep); }
 .cleanup-sheet > .cleanup-days { margin: 4px 14px 8px; }
 .cleanup-sheet > #cleanup-body { margin-inline: 14px; }
-.cleanup-group { margin-top: 14px; }
-.cleanup-group h3 { margin: 0; font-size: 15px; }
+.cleanup-group { margin-top: 20px; }
+.cleanup-group h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .cleanup-group h3 label, .cleanup-row { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
-.cleanup-group .sheet-help { margin: 2px 0 6px 32px; }
-.cleanup-n { color: var(--faint); font-weight: 400; margin-left: 6px; }
+/* The group's own checkbox is a 44px target; its help line sits back up under the title. */
+.cleanup-group h3 label { padding-block: 10px; }
+.cleanup-group .sheet-help { margin: -8px 0 6px 32px; }
+.cleanup-sheet .sheet-help { text-wrap: pretty; }
+/* The count sits beside the group's name, and drops under it, flush, when a phone has no room. */
+.cleanup-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.cleanup-n { color: var(--faint); font-weight: 400; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cleanup-row { padding: 8px 0; border-top: 1px solid var(--line); }
 .cleanup-row .body { display: grid; gap: 2px; min-width: 0; }
-.cleanup-row .title { overflow-wrap: anywhere; }
+.cleanup-row .title { font-size: 15px; overflow-wrap: anywhere; }
 .cleanup-row .meta { color: var(--faint); font-size: 13px; overflow-wrap: anywhere; }
 .cleanup-held { margin-top: 14px; }
-/* Clean up says when there is something to look at: the number of files a reason fits, shared ones included. */
-#doc-cleanup .chip-count { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--clay-deep); color: var(--clay); font-size: 12px; font-weight: 600; }
+.cleanup-held + .cleanup-held { margin-top: 0; }
+/* Clean up says when there is something to look at: the number of files a reason fits, shared ones included, in the
+   filter chips' voice (a faint tabular numeral). It is a count to act on when wanted, not an alert. */
+#doc-cleanup .chip-count { color: var(--faint); font-variant-numeric: tabular-nums; }
 /* The bar stays at the foot of the sheet while its list scrolls, so the sheet's own foot padding moves into the bar. */
 .sheet.cleanup-sheet { padding-bottom: 0; }
 .cleanup-sheet .cleanup-bar { margin: 12px -10px 0; padding: 10px 24px calc(16px + var(--sab)); }

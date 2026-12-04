@@ -138,14 +138,14 @@ Neither mark removes anything or changes who can open a file. They tell **Clean 
 | Group | What is in it |
 |---|---|
 | Replaced by a newer version | A file a newer one was kept to replace. |
-| Older versions, by their titles | Files of the same kind from the same project or conversation whose titles differ only by a lower version number (*Promo v3* beside *Promo v5*, *Draft V1* beside *Draft V3.2*), and an earlier file with exactly the same title. Every file that carries the highest number stays. |
+| Older versions, by their titles | Files of the same kind from the same project or conversation whose titles differ only by a lower version number (*Promo v3* beside *Promo v5*, *Draft V1* beside *Draft V3.2*), and an earlier file with exactly the same title. Every file that carries the highest number stays. A file with no project or conversation (one you uploaded, say) is never matched by its title. |
 | Working files with a later result | A working file, once a file that is not one was kept later from the same conversation or project. |
 | Automatic reports past their days | A file kept for a set number of days (a digest or a look-ahead from [Inbox Watch](inbox-watch.md) is kept for 14), after those days. |
 | Not opened or changed lately | Only when you choose a number of days under **Also list files not opened in**: files you have not opened, renamed or re-shared in that long. Pocket records an open from this version on; before that it goes by when the file was kept or changed. |
 
 Every group but the last starts ticked. Untick what you want to keep, then **Move to the trash**. The files go to the trash for 30 days, like any removed file.
 
-A file you have shared, by link or publicly, is never ticked for you, because removing it stops its link. When one of the reasons above fits a shared file, it appears in a last group, **Shared, and look finished with**, with who can open it and why it is listed. Tick one and the button becomes **Unshare … and move … to the trash**; Pocket then asks once more, naming each shared file, before its sharing ends. A link that has stopped cannot be brought back: a restored file comes back private. Shared files that only *Not opened or changed lately* fits are counted and left out.
+A file you have shared, by link or publicly, is never ticked for you, because removing it stops its link. When one of the reasons above fits a shared file, it appears in a last group, **Shared, and look finished with**, with who can open it and why it is listed. Tick one and the button becomes **Unshare … and move … to the trash**; Pocket then asks once more, naming each shared file, before its sharing ends. A link that has stopped cannot be brought back: a restored file comes back private. Shared files that only *Not opened or changed lately* fits are counted and left out. So is a private file with a share request waiting for your answer, until you have answered.
 
 The **Clean up** button carries a number when there is something to look at: the files a reason fits, shared ones included.
 

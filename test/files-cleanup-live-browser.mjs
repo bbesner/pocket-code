@@ -78,6 +78,7 @@ try {
   await phone.click('#doc-older'); await phone.waitForFunction(id => !document.querySelector(`#documents-main [data-item="${id}"]`), {}, test.id);
   await shot(phone, 'phone-library');
   assert.equal(await phone.$eval('#doc-cleanup .chip-count', n => n.textContent), '5', 'four private files and the shared one');
+  assert.equal(await phone.$eval('#doc-cleanup', n => n.getAttribute('aria-label')), 'Clean up: 5 files look finished with, 1 of them shared', 'the number is named for a screen reader');
   await phone.click('#doc-cleanup'); await phone.waitForSelector('.cleanup-row');
   let s = await sheet(phone);
   assert.deepEqual(s.groups.map(g => g.reason), ['replaced', 'version', 'working', 'shared']);
@@ -86,6 +87,8 @@ try {
   assert.deepEqual([s.groups[3].all, s.groups[3].files[0][1]], [false, false], 'a shared file is never ticked for the owner');
   assert.match(await phone.$eval(`[data-clean="${v3.id}"]`, n => n.closest('.cleanup-row').textContent), /Public · An older version by its title \(Promo v5 \(one voice\)\)/);
   assert.match(s.count, /^4 files ticked · /); assert.equal(s.go, 'Move 4 to the trash'); assert.equal(s.off, false);
+  assert.equal(await phone.$eval('#cleanup-go', n => n.classList.contains('doc-danger')), false, 'the trash can be undone: the button is plain');
+  assert.ok(await phone.$$eval('.cleanup-group h3 label', n => n.every(x => x.getBoundingClientRect().height >= 44)), 'a group\'s checkbox is a 44px target');
   await sleep(300); await shot(phone, 'phone-sheet'); // past the sheet's rise
   // The bar stays in view at the foot of a list longer than the screen.
   const bar = await phone.$eval('#cleanup-go', n => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }); assert.ok(bar, 'Move to the trash is on screen');
@@ -120,6 +123,7 @@ try {
   await desk.click('#doc-cleanup'); await desk.waitForSelector('.cleanup-row');
   await desk.click(`[data-clean="${first.id}"]`); await desk.click(`[data-clean="${v3.id}"]`); s = await sheet(desk);
   assert.equal(s.go, 'Unshare 1 and move 1 to the trash'); assert.match(s.count, /^1 file ticked · .* · 1 shared$/);
+  assert.equal(await desk.$eval('#cleanup-go', n => n.classList.contains('doc-danger')), true, 'ending a link cannot be undone: the button says so in its colour too');
   await shot(desk, 'desk-shared');
   await desk.click('#cleanup-go'); await desk.waitForFunction(() => /Unshare and remove 1 file\?/.test(document.querySelector('.sheet h2')?.textContent || ''));
   assert.match(await desk.$eval('.sheet .sheet-help', n => n.textContent), /Promo v3 \(voice blends\)\. Its link stops working at once and cannot be brought back/);

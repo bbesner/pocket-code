@@ -408,7 +408,8 @@ export class DocumentStore {
     const newest = rows => rows.reduce((a, b) => later(b, a) > 0 ? b : a);
     for (const r of live) if (st.replacedBy.has(r.id)) put(r, 'replaced', st.replacedBy.get(r.id));
     const stems = new Map();
-    for (const r of live) { const v = versionOf(r.title); if (v.stem.length < 3) continue; const key = [r.kind, r.project || r.session || '', v.stem].join('\0'); stems.set(key, [...(stems.get(key) || []), { r, version: v.version || [0], title: plain(r.title) }]); }
+    // A title is only compared inside one project or conversation: two uploads that happen to share a name are not versions.
+    for (const r of live) { const v = versionOf(r.title), where = r.project || r.session; if (!where || v.stem.length < 3) continue; const key = [r.kind, where, v.stem].join('\0'); stems.set(key, [...(stems.get(key) || []), { r, version: v.version || [0], title: plain(r.title) }]); }
     for (const rows of stems.values()) {
       if (rows.length < 2) continue;
       const top = rows.reduce((a, b) => versionOrder(b.version, a.version) > 0 ? b : a).version, tops = rows.filter(x => !versionOrder(x.version, top)), keep = newest(tops.map(x => x.r));
@@ -427,14 +428,15 @@ export class DocumentStore {
     for (const r of [...live].sort((a, b) => added(b) - added(a))) {
       const f = found.get(r.id); if (!f) continue;
       const row = { ...this.view(r), reason: f.reason, last: iso(last(r)), ...(f.by ? { by: f.by, byTitle: byId.get(f.by)?.title || '' } : {}) };
-      if (r.visibility !== 'private' || waiting.has(r.id)) held.push(row); else groups.find(g => g.reason === f.reason).files.push(row);
+      if (r.visibility !== 'private' || waiting.has(r.id)) held.push(waiting.has(r.id) ? { ...row, waiting: true } : row); else groups.find(g => g.reason === f.reason).files.push(row);
     }
     const files = groups.flatMap(g => g.files);
     return { days: n, groups: groups.filter(g => g.files.length), held, count: files.length, size: files.reduce((a, f) => a + (f.size || 0), 0) };
   }
   // What the library shows on its Clean up button: how many files a reason fits now, and how many more are shared and so
-  // wait for the owner to say (never "not opened lately", which is only looked for when asked).
-  cleanupSummary() { const c = this.cleanup(); return { count: c.count, shared: c.held.length }; }
+  // wait for the owner to say (never "not opened lately", which is only looked for when asked). A private file held only
+  // because a share request is waiting is not counted: Clean up leaves it out until the owner has answered.
+  cleanupSummary() { const c = this.cleanup(); return { count: c.count, shared: c.held.filter(f => f.visibility !== 'private').length }; }
   // Trash and restore move the file first, then the record (a bulk step installs each record and saves once at the end).
   trash(id, { save = true } = {}) {
     const live = this.get(id); if (live.trashedAt) return this.view(live);
