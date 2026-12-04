@@ -514,6 +514,11 @@ No scope heading: the version rows describe this browser and the server, and the
   server has a newer build, **Update available: refresh to build N** clears this browser's cached
   app and reloads.
 - **What's new**: the release notes for this build.
+- **Update notices** appear outside Settings. A window left open while the server moves to a newer
+  build shows a notice at the bottom of the screen: tap it to reload, or **×** (**Not now**) to keep
+  working on the build you have. Closed, it stays away until a later build arrives, and **About &
+  updates** still offers the refresh. After an update, **Updated to Pocket Code N** shows for ten
+  seconds with **What's new** and **Close**.
 - **Bugs & feature requests** (Developer mode): **Report a bug** and **Request a feature** open the
   project's GitHub issue forms with your version and build filled in. Security problems go through
   **Report it privately**, not a public issue.

@@ -809,14 +809,20 @@ const projName = cwd => !cwd ? '' : projShort(cwd) === '~' ? '~' : (cwd.split('/
 let toastT;
 // 1.111: a toast may carry one action (Undo). It then stays ten seconds, like the Mark all reviewed bar, and takes
 // clicks; the button leaves with the toast, so nothing invisible stays in the tab order.
-function toast(msg, { action, onAction, high } = {}) {
+// 1.154: `close` adds a Close button beside the action, for a notice the person may not want to act on (the update line).
+function toast(msg, { action, onAction, high, close } = {}) {
   if (msg === 'login') return; // 1.124.5: api()'s marker for "the sign-in screen is up"; several callers toasted the bare word
-  const t = $('#toast'), hide = () => { t.classList.remove('show', 'has-action', 'high'); t.querySelector('button')?.remove(); };
+  const t = $('#toast'), hide = () => { t.classList.remove('show', 'has-action', 'high'); t.querySelectorAll('button').forEach(b => b.remove()); };
   t.textContent = msg; t.classList.toggle('has-action', Boolean(action)); t.classList.toggle('high', Boolean(high)); // high: above the message box's chips, for a line about them
   if (action) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-act'; b.textContent = action;
     b.onclick = () => { clearTimeout(toastT); hide(); onAction?.(); };
     t.append(b);
+    if (close) {
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'toast-x'; x.setAttribute('aria-label', 'Close'); x.title = 'Close'; x.innerHTML = IC.x;
+      x.onclick = () => { clearTimeout(toastT); hide(); };
+      t.append(x);
+    }
   }
   t.classList.add('show');
   clearTimeout(toastT); toastT = setTimeout(hide, action ? 10000 : 3200);
@@ -824,18 +830,20 @@ function toast(msg, { action, onAction, high } = {}) {
 // Stale-build notice: an open window keeps running the build it loaded, even after the server updates and
 // the service worker swaps the cache. Ask the server once a minute and when the app returns to the
 // foreground; if its build is newer and nothing is mid-send, offer a reload.
-let staleBannerShown = false;
+// 1.154: the notice has a Not now button. Closing it keeps this build until the next reload; only a later build asks again.
+let staleBannerShown = false, staleDismissedV = 0;
 async function checkStaleBuild() {
   if (!APP_V || staleBannerShown || document.visibilityState !== 'visible' || document.querySelector('.login')) return;
   try {
     const r = await fetch('/api/about', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
     if (!r.ok) return;                                   // /api/about reports the build the running server started with
     const j = await r.json(); const v = Number(j?.assetV) || 0;
-    if (v > APP_V && sendsInFlight.size === 0) {
+    if (v > APP_V && v > staleDismissedV && sendsInFlight.size === 0) {
       staleBannerShown = true;
-      const b = document.createElement('button'); b.className = 'stale-banner'; b.type = 'button';
-      b.innerHTML = `New Pocket Code build ${v} is on the server (you are on ${APP_V}). Tap to reload.`;
-      b.onclick = () => location.reload();
+      const b = document.createElement('div'); b.className = 'stale-banner'; b.setAttribute('role', 'group'); b.setAttribute('aria-label', 'Pocket Code update');
+      b.innerHTML = `<button type="button" class="stale-reload">New Pocket Code build ${v} is on the server (you are on ${APP_V}). Tap to reload.</button><button type="button" class="stale-close" aria-label="Not now" title="Not now">${IC.x}</button>`;
+      b.querySelector('.stale-reload').onclick = () => location.reload();
+      b.querySelector('.stale-close').onclick = () => { staleDismissedV = v; staleBannerShown = false; b.remove(); };
       document.body.append(b);
     }
   } catch { }
@@ -5214,6 +5222,6 @@ if (!PANE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.
   setTimeout(async () => {
     const r = await loadAppRelease();
     const label = r?.version ? `Updated to Pocket Code ${r.version}` : `Updated to build ${APP_V}`;
-    toast(label, { action: "What's new", onAction: () => settingsSheet({ category: 'help', whatsNew: true }) });
+    toast(label, { action: "What's new", close: true, onAction: () => settingsSheet({ category: 'help', whatsNew: true }) });
   }, 1500);
 })();

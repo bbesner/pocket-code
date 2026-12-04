@@ -1636,3 +1636,18 @@ horizontal overflow; axe clean on the library and the sheet; the 2px clay focus 
 reports `heading-rhythm` on a group whose help line runs to two lines or more (it measures the heading's own help line
 as space below it; the name sits 30px under the row above and 2px over its help line) and the advisory
 `flat-type-hierarchy` (the app's sheet scale, Operate density). Both are waived.
+
+## Update notices (1.154)
+
+Two notices tell the owner about a new build, and neither may hold the screen until it is acted on.
+
+- **Newer build on the server** (`.stale-banner`). A clay bar above the new-conversation button, the one place `--clay`
+  fills a notice, because it asks for the one thing that changes the running app. It is a group of two buttons, not one:
+  the sentence reloads, and **×** (`aria-label` **Not now**) removes the bar. Both are 44px targets at every pointer, and
+  the focus ring is `--on-accent`, inset, since a clay ring would vanish on the clay bar. Closing remembers the build for
+  as long as the window stays open; a later build asks again. No confirmation and no toast after closing: Settings → Help
+  & updates → About & updates keeps the refresh.
+- **Updated to Pocket Code N** is the action toast with **What's new**, plus **Close** (`.toast-x`, the `x` glyph in
+  `--dim`, 44px). An action toast takes its own width up to 88vw; before, the centred box could only be half the screen
+  wide and a phone broke the sentence into single words. Other action toasts (Undo) carry no Close: they leave by
+  themselves in ten seconds and there is nothing to ignore.

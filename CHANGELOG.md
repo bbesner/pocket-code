@@ -12,6 +12,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - **Titles are compared only inside one project or conversation.** Two uploads that happen to share a name are not treated as versions of each other.
 - **Inbox Watch digests and look-aheads saved from this version on are kept in Files for 14 days.** After that Clean up offers to remove them.
 - **For agents:** `pocket-docs cleanup [--days n]` prints the same list with the reasons and removes nothing.
+- **The update notices can be closed.** The notice that a newer build is on the server has a **Not now** button (×) beside it: closing it keeps the build you are on until you reload, and it comes back only for a later build. Before, the only way to clear it was to tap it, which reloaded. The **Updated to Pocket Code …** line has **Close** beside **What's new**, and on a phone it no longer breaks into a column of single words.
 
 ## [1.153.1] — 2026-12-04 · build 273
 
