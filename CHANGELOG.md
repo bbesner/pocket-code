@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.152.1] — 2026-12-04 · build 271
+
+- **Message a conversation opens on the conversation you picked.** Tapping the strip above the message box (**Your note · To …**) used to open the sheet on whichever conversation was listed first, often a different one, so the box looked like a reply that would not send. The sheet now opens with the conversation the strip names already chosen. Reported by a colleague.
+- **From Conversation options, nothing is chosen for you.** The dropdown reads **Choose a conversation** until you pick one, so a note can't go to the wrong place by default.
+- **The empty box is labelled New note**, and the notes already sent are listed under **Earlier notes**, so the box no longer reads as a blank reply to the note above it.
+
 ## [1.152.0] — 2026-12-03 · build 270
 
 - **Inline Pocket Agent approval cards in every engine.** OpenRouter and Antigravity conversations can now use `pocket-agent` (`list`, `show`, `propose-change`, `prepare`, `create` and `update`), so clickable **Approve change** and **Approve & assign** cards appear directly inside the conversation you are working in on Claude Code, Codex, OpenRouter and Antigravity alike.

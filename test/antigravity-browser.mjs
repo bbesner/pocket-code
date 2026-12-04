@@ -226,6 +226,9 @@ try {
   await page.locator('#chatmore').click();
   await page.locator('#so-peer-notes').click();
   await page.waitForFunction(id => [...document.querySelectorAll('.peer-notes-sheet form option')].some(o => o.value === id), {}, id);
+  // 1.152.1: from the options menu nothing is chosen for you, and the box is labelled as a new note.
+  assert.equal(await page.$eval('.peer-notes-sheet form select', s => s.value), '');
+  assert.match(await page.$eval('.peer-notes-sheet textarea', t => t.closest('label').textContent), /^New note/);
   await page.select('.peer-notes-sheet form select', id);
   await page.type('.peer-notes-sheet textarea', 'The release fixture passed.');
   const checkNotes = async (name, selector) => {
@@ -247,6 +250,24 @@ try {
   };
   await checkNotes('peer-note-compose', '.peer-notes-sheet');
   await page.locator('.peer-notes-sheet form button').click();
+  await page.waitForSelector('.peer-notes-sheet', { hidden: true });
+  // 1.152.1: the strip above the composer opens the sheet on the conversation it names, under the earlier notes heading.
+  await page.waitForFunction(() => document.querySelector('#conversation-notes button')?.textContent.startsWith('Your note · To '));
+  // A newer conversation lists ahead of the recipient, so only a real preselect picks the recipient.
+  await page.evaluate(async cwd => {
+    const post = async (route, body) => { const r = await fetch('/api' + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw Error('Fixture request failed: ' + r.status); return r.json(); };
+    const { id } = await post('/new', { provider: 'antigravity', cwd, text: 'Unrelated work __NOASK__', approvalMode: 'full' });
+    await post('/session/' + encodeURIComponent(id) + '/pin', { pinned: true });
+  }, cwd);
+  // The closing sheet's scrim and the sent toast sit over the strip on a phone for a moment; click once it is uncovered.
+  await page.waitForFunction(() => { const b = document.querySelector('#conversation-notes button'), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }, { timeout: 15000 });
+  await page.locator('#conversation-notes button').click();
+  await page.waitForFunction(id => document.querySelector('.peer-notes-sheet form select')?.value === id, {}, id);
+  assert.notEqual(await page.$eval('.peer-notes-sheet form select', s => s.options[1].value), id, 'the recipient is not simply the first conversation listed');
+  assert.equal(await page.$eval('.peer-notes-sheet textarea', t => t.value), '');
+  assert.equal(await page.$eval('.peer-notes-sheet h3', h => h.textContent), 'Earlier notes');
+  await view('peer-note-from-strip');
+  await page.keyboard.press('Escape');
   await page.waitForSelector('.peer-notes-sheet', { hidden: true });
   await page.goto(base + '/#/chat/' + id);
   await page.waitForSelector('#conversation-notes button', { visible: true });

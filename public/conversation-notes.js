@@ -23,13 +23,13 @@ const ConversationNotesUI = (() => {
       const peer = incoming ? n.source : n.recipient;
       area.innerHTML = '<button type="button" class="chip" data-open></button><span class="peer-preview"></span>';
       area.querySelector('button').textContent = (n.author === 'owner' ? 'Your note · ' : '') + (incoming ? 'From ' : 'To ') + label(peer) + ' · ' + statuses[n.status];
-      area.querySelector('button').onclick = () => open(id, incoming ? n : null);
+      area.querySelector('button').onclick = () => open(id, { reply: incoming ? n : null, to: peer.id }); // 1.152.1: the sheet opens on the conversation the strip names
       area.querySelector('span').textContent = n.text;
     } catch { /* Temporary disconnect: retain the last confirmed status. */ }
     finally { if (outstanding === area) outstanding = null; }
   }
 
-  async function open(id, reply = null) {
+  async function open(id, { reply = null, to = '' } = {}) {
     const scrim = document.createElement('div'); scrim.className = 'scrim';
     const sh = document.createElement('div'); sh.className = 'sheet peer-notes-sheet';
     sh.innerHTML = '<h2>Message a conversation</h2><p role="status">Loading conversations…</p>';
@@ -40,13 +40,14 @@ const ConversationNotesUI = (() => {
       if (!sh.isConnected) return;
       status.textContent = '';
       const form = document.createElement('form');
-      form.innerHTML = '<label>Conversation<select required></select></label><label>Note<textarea rows="3" maxlength="1600" required></textarea></label><button class="primary">Send note</button>';
+      // 1.152.1: no silent first pick; the box is plainly a new note, apart from the notes already sent.
+      form.innerHTML = '<label>Conversation<select required><option value="" disabled>Choose a conversation</option></select></label><label>New note<textarea rows="3" maxlength="1600" required placeholder="Write a new note to send"></textarea></label><button class="primary">Send note</button>';
       sh.append(form);
       const dest = form.querySelector('select'), input = form.querySelector('textarea'), send = form.querySelector('button');
       const option = (sel, p) => sel.add(new Option(label(p) + ' · ' + p.id.slice(-8), p.id));
       for (const p of data.peers) option(dest, p);
       let requestKey, signature, replyTo = reply?.id;
-      if (reply) dest.value = reply.from;
+      dest.value = reply ? reply.from : data.peers.some(p => p.id === to) ? to : '';
       dest.onchange = () => { replyTo = null; };
       send.disabled = !data.peers.length;
       if (send.disabled) status.textContent = 'No other conversations are available yet.';
@@ -59,6 +60,7 @@ const ConversationNotesUI = (() => {
         try { await post(id, 'send', { ...payload, key: requestKey }); if (sh.isConnected) closeCurrentSheet?.(); refresh(id); }
         catch (e) { status.textContent = e.message; send.disabled = false; }
       };
+      if (data.notes.length) { const head = document.createElement('h3'); head.className = 'vault-set-head'; head.textContent = 'Earlier notes'; sh.append(head); }
       for (const n of data.notes.slice().reverse()) {
         const incoming = n.to === id, peer = incoming ? n.source : n.recipient;
         const article = document.createElement('article');
