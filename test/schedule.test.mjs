@@ -82,6 +82,7 @@ test('schedules read in plain words', () => {
   assert.equal(describeSchedule({ cron: ['0 10 * * 2#2'] }, NY), '10:00 AM on the second Tuesday');
   assert.equal(describeSchedule({ cron: ['0 16 * * 5L'] }, NY), '4:00 PM on the last Friday');
   assert.equal(describeSchedule({ cron: ['0 7 1,15 * *'] }, NY), '7:00 AM on the 1st and 15th of the month');
+  assert.equal(describeSchedule({ cron: ['*/30 8,17 * * 1-5'] }, NY), 'Every 30 minutes during the hours beginning at 8:00 AM and 5:00 PM, weekdays');
   assert.equal(describeSchedule({ cron: ['*/30 8-17 * * 1-5'] }, NY), 'Every 30 minutes from 8:00 AM to 5:59 PM, weekdays');
   assert.equal(describeSchedule({ every: 2, unit: 'hour', anchor: '2026-12-01T13:00:00Z', window: { from: '08:00', to: '18:00' }, days: [1, 2, 3, 4, 5] }, NY),
     'Every 2 hours, 8:00 AM to 6:00 PM, weekdays');

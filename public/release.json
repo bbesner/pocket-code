@@ -1,7 +1,8 @@
 {
- "version": "1.152.1",
- "assetV": 271,
+ "version": "1.153.0",
+ "assetV": 272,
  "notes": [
+  "Approve autonomous assignments once in the conversation. The card shows the work, timing and permissions before Pocket creates it. Assignment notifications open that card.",
   "Message a conversation opens on the conversation you picked. Tapping the note strip above the message box (Your note · To …) now opens the sheet with that conversation already chosen, instead of the first one listed. From Conversation options nothing is chosen for you. The empty box is labelled New note, and the notes already sent sit under Earlier notes. Reported by a colleague.",
   "Inline Pocket Agent approval cards now work in every engine (Claude Code, Codex, OpenRouter and Antigravity). Conversations on OpenRouter and Antigravity can inspect agents and assignments, propose permission or setting changes with pocket-agent propose-change, and prepare assignments with pocket-agent prepare so clickable Approve/Deny cards appear live inside the conversation you are working in without switching to Agents.",
   "The working row stays readable on a phone. Since 1.148.0, a running conversation on a narrow screen squeezed \"Working on server\" into a column one letter wide, so the status took most of the screen and the conversation shrank to a strip. The label now keeps its width and the buttons beside it move to the next line. A long wait label wraps between words. Reported by a colleague.",

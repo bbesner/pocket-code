@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.153.0] — 2026-12-04 · build 272
+
+- Direct assignment requests now open an approval card in the conversation, including requests to run immediately.
+- The card shows the agent, task, run permissions and the schedule or event that starts the work. Scheduled assignments show the first run and time zone.
+- Approve once to create the assignment. Its notification opens the same card.
+
 ## [1.152.1] — 2026-12-04 · build 271
 
 - **Message a conversation opens on the conversation you picked.** Tapping the strip above the message box (**Your note · To …**) used to open the sheet on whichever conversation was listed first, often a different one, so the box looked like a reply that would not send. The sheet now opens with the conversation the strip names already chosen. Reported by a colleague.

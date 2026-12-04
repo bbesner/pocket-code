@@ -1,6 +1,13 @@
-// Assignment setup is prepared by a runner. Only the signed-in owner's message commits it.
+// Assignment setup is prepared by a runner. Only the signed-in owner's card approval commits it.
 // The confirmation identifies immutable terms, so a later draft cannot change what a reply means.
+import { newAssignment } from './specialist.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+
+// Both the card and the scheduler use the same validated fields and local-time conversion.
+export function chatAssignment(spec, session, now) {
+  return newAssignment({ ...spec, ...(spec.hoursFrom && { from: spec.hoursFrom }),
+    ...(spec.hoursTo && { to: spec.hoursTo }), source: session }, now);
+}
 
 export function assignmentReply(text) {
   return /^Assign work ([0-9a-f]{16})[.!]?$/i.exec(text.trim())?.[1].toLowerCase();
@@ -97,17 +104,4 @@ export function applyAssignments({ store, draft, make, vault, hookUrl, now = Dat
     }
     state.setupDrafts.find(x => x.session === draft.session && x.code === draft.code).done = true;
   });
-}
-
-// Assignment storage already committed. A subsequent conversation-delivery failure
-// must still acknowledge the assignment to the outbox and its delivery receipt.
-export async function confirmedAssignmentDelivery(send) {
-  const response = {
-    statusCode: 200,
-    status(n) { this.statusCode = n; return this; },
-    json(body) { this.body = body; },
-  };
-  try { await send(response); } catch { /* Delivery may already have reached the provider. */ }
-  if (response.statusCode < 300 && response.body) return { ...response.body, assigned: true };
-  return { ok: true, assigned: true, replyUnconfirmed: true };
 }

@@ -225,24 +225,30 @@ test('1.149: a conversation a job ran in may propose a change; only the owner ap
   await s.stopTurn(id);
 });
 
-test('An assignment stays confirmed and receipted after its conversation reply cannot start', {timeout: 30_000}, async t => {
+test('A direct instruction waits for one card click, including after a message retry', async t => {
   const s = await boot(t, 19839, { POCKET_SPECIALISTS: '1' });
-  const id = await s.start('Review assignment confirmation __HANG__', 'review');
+  const id = await s.start('Prepare an assignment __HANG__', 'review');
   await s.tokenFor(id);
   await s.stopTurn(id);
-  const turnLogs = path.join(s.data, 'turnlogs');
-  fs.renameSync(turnLogs, turnLogs + '-fixture');
-  fs.writeFileSync(turnLogs, 'Fixture cannot start a reply');
   const message = { text: 'Assign Sam now: review the fixture.', approvalMode: 'review', clientMessageId: 'assignment-receipt-01' };
   const route = '/session/' + id + '/message';
   const result = await s.call(route, message);
   assert.equal(result.status, 202, result.text);
-  assert.deepEqual(result.body, { ok: true, assigned: true, replyUnconfirmed: true });
-  fs.unlinkSync(turnLogs);
-  fs.renameSync(turnLogs + '-fixture', turnLogs);
+  assert.equal(result.body.assignmentStatus, 'pending');
   assert.deepEqual((await s.call(route, message)).body, result.body);
-  const assignments = (await s.call('/specialists/sam-seo')).body.assignments;
-  assert.equal(assignments.filter(a => a.task === 'review the fixture.').length, 1);
+  const pending = (await s.call('/session/' + id + '/pending-approvals')).body.items;
+  assert.deepEqual(pending.map(p => p.id), [result.body.proposal]);
+  const list = async () => (await s.call('/specialists/sam-seo')).body.assignments.filter(a => a.task === 'review the fixture.');
+  assert.equal((await list()).length, 0);
+  const answer = '/specialists/proposals/' + result.body.proposal + '/answer';
+  assert.equal((await s.call(answer, { decision: 'allow', session: id })).status, 200);
+  assert.equal((await s.call(answer, { decision: 'allow', session: id })).status, 409);
+  assert.equal((await list()).length, 1);
+  const second = await s.call(route, { ...message, text: 'Assign Sam now: another task.', clientMessageId: 'assignment-receipt-02' });
+  const denied = second.body.proposal;
+  assert.equal((await s.call('/specialists/proposals/' + denied + '/answer', { decision: 'deny', session: id })).status, 200);
+  assert.equal((await s.call(route, { text: 'Assign work ' + denied })).status, 400);
+  assert.equal((await s.call('/specialists/sam-seo')).body.assignments.some(a => a.task === 'another task.'), false);
 });
 
 test('Signed-in chat activates a batch, rotates an existing webhook and keeps the URLs in Vault', {timeout: 90_000}, async t => {
@@ -257,8 +263,8 @@ test('Signed-in chat activates a batch, rotates an existing webhook and keeps th
     { agent: 'sam-seo', repeat: 'webhook', task: 'Review the new batch', vaultName: 'new-review' }];
   const prep = await s.cli(['prepare', '--file', '-'], token, JSON.stringify(rows));
   assert.equal(prep.code, 0, prep.err);
-  const { reply } = JSON.parse(prep.out);
-  assert.match(reply, /^Assign work [a-f0-9]{16}$/);
+  const { proposal } = JSON.parse(prep.out);
+  const reply = "Assign work " + proposal;
   assert.ok(!prep.out.includes(old.body.hook.secret));
   const list = () => s.call('/specialists/sam-seo').then(r => r.body.assignments);
   assert.equal((await list()).length, 1);
@@ -267,6 +273,8 @@ test('Signed-in chat activates a batch, rotates an existing webhook and keeps th
   assert.equal((await s.call('/session/' + id + '/message', message, s.bearer())).status, 401);
   const sent = await s.call('/session/' + id + '/message', message);
   assert.equal(sent.status, 202, sent.text);
+  assert.equal((await list()).length, 1);
+  assert.equal((await s.call("/specialists/proposals/" + proposal + "/answer", { decision: "allow", session: id })).status, 200);
   const all = await list();
   assert.equal(all.length, 2);
   assert.equal(all.find(a => a.task === rows[1].task).approvalMode, 'review');
@@ -279,6 +287,8 @@ test('Signed-in chat activates a batch, rotates an existing webhook and keeps th
   assert.equal((await list()).length, 2);
   const direct = await s.call('/session/' + id + '/message', { text: 'Have Sam check the forecast when a webhook arrives.', approvalMode: 'review' });
   assert.equal(direct.status, 202, direct.text);
+  assert.equal((await list()).length, 2);
+  assert.equal((await s.call("/specialists/proposals/" + direct.body.proposal + "/answer", { decision: "allow", session: id })).status, 200);
   const added = (await list()).find(a => a.task === 'check the forecast');
   assert.match(added.webhookVaultName, /^assignment-[a-f0-9]{16}$/);
   assert.equal(added.source, id);

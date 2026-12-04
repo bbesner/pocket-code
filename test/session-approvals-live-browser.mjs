@@ -103,7 +103,7 @@ try {
 
   // Propose one assignment and one profile change on the Full-access agent
   await call('/specialists/agent/prepare', {
-    assignments: [{ agent: agent.id, task: 'Verify nightly backups', repeat: 'once', next: new Date(Date.now() + 3600_000).toISOString() }],
+    assignments: [{ agent: agent.id, task: 'Verify nightly backups', repeat: 'schedule', every: 2, unit: 'hour', hoursFrom: '08:00', hoursTo: '18:00', days: '1,2,3,4,5', timeZone: 'America/New_York', next: new Date(Date.now() + 3600_000).toISOString() }],
   }, agentHeaders);
   await call('/specialists/agent/propose-change', {
     id: agent.id, duty: 'Nightly fleet audit', approvalMode: 'review',
@@ -128,8 +128,11 @@ try {
   await page.waitForSelector('#session-approvals .sa-card');
   const cardTitles = await page.$$eval('#session-approvals .sa-card h2', els => els.map(e => e.textContent.trim()));
   assert.equal(cardTitles.length, 2, 'both inline cards visible: ' + JSON.stringify(cardTitles));
-  assert.ok(cardTitles.some(t => t.includes('Approve assignment for Supervisor')));
+  assert.ok(cardTitles.some(t => t.includes('Approve autonomous assignment for Supervisor')));
   assert.ok(cardTitles.some(t => t.includes('Approve change to Supervisor')));
+  const terms = await page.$eval('[data-sa-kind="agent-assignment"]', el => el.innerText);
+  for (const part of ['Verify nightly backups', 'Every 2 hours', '8:00 AM to 6:00 PM', 'weekdays', 'First run', 'America/New_York', 'Review actions', 'Approve once'])
+    assert.ok(terms.includes(part), part + ' missing from ' + terms);
   // 1.149: new instructions show whole, as a line diff plus the full text
   const diff = await page.$$eval('#session-approvals .sa-card[data-sa-kind="agent-change"] .sa-diff > span', els => els.map(e => [e.className, e.textContent]));
   assert.ok(diff.some(([c, s]) => c === 'sa-diff-add' && s.includes('leave it out of the email and escalate it.')), 'the added line is shown whole: ' + JSON.stringify(diff));

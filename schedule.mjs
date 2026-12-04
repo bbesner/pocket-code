@@ -287,7 +287,12 @@ function describeCron(lines) {
       // Several runs an hour: describe the minute and hour fields as written.
       const spec = parseCron(line);
       const minutes = parts[0].startsWith('*/') ? `every ${parts[0].slice(2)} minutes` : parts[0] === '*' ? 'every minute' : `at minute ${list(spec.minutes.map(String))}`;
-      const hours = parts[1] === '*' ? '' : ` from ${clockTime(spec.hours[0], 0)} to ${clockTime(spec.hours.at(-1), 59)}`;
+      const contiguous = spec.hours.at(-1) - spec.hours[0] + 1 === spec.hours.length;
+      let hours = '';
+      if (parts[1] !== '*') {
+        hours = contiguous ? ` from ${clockTime(spec.hours[0], 0)} to ${clockTime(spec.hours.at(-1), 59)}`
+          : ' during the hours beginning at ' + list(spec.hours.map(h => clockTime(h, 0)));
+      }
       const key = dayPhrase(parts);
       groups.set(key + '#' + line, `${minutes[0].toUpperCase()}${minutes.slice(1)}${hours}, ${key}`);
       continue;

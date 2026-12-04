@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.149.0
+checked: 1.153.0
 sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs
 -->
 # Questions and approvals
@@ -10,7 +10,7 @@ Since 1.149.0, other approvals triggered from a conversation — **Vault secret 
 **Job key proposals**, and **Pocket Agent assignment or change proposals** — also appear as interactive inline approval
 cards directly inside that conversation (with **Allow / Approve** and **Deny** right in place) and send high-priority
 push notifications. A notification carries **Allow** and **Deny** only when it can show the whole request in plain
-characters: a job key request, an agent change to instructions or a task, and any agent change proposed in a
+characters. An autonomous assignment notification opens its in-session card. For other approvals, a job key request, an agent change to instructions or a task, and any agent change proposed in a
 conversation a job ran in have no buttons, and tapping them opens the card to read in full. The
 permission mode you pick for each reply decides how often the agent has to ask. There is nothing to turn on, except
 answering native tool approvals from the notification, which is off until the owner turns it on.
