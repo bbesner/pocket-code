@@ -4566,7 +4566,7 @@ function validateTurnModel(req, res, next) {
 // is refused before a delivery receipt is recorded, so the composer can offer to store it in the Vault and send a
 // placeholder instead, or the owner can send it anyway with allowSecrets. The log names kinds and counts, never text.
 function secretGuard(req, res, next) {
-  if (settings.secretGuard === false || req.body?.allowSecrets === true) return next();
+  if (!req.voiceWrite && (settings.secretGuard === false || req.body?.allowSecrets === true)) return next();
   const text = String(req.body?.text || ''); if (!text) return next();
   let hits = []; try { hits = globalThis.PocketSecrets.scan(text, { mode: 'message' }); } catch (e) { log(`secret check failed: ${e.message}`); return next(); }
   if (!hits.length) return next();
@@ -4583,7 +4583,7 @@ const deliverMessage = withDeliveryReceipt(deliveryReceipts, async (req, res) =>
   const stillWaiting = () => decisionCurrent(id, decisionAt);
   const changed = () => res.status(409).json({ error: 'This decision has changed. Open the latest reply.' });
   if (!stillWaiting()) return changed();
-  vaultAnswerFromMessage(id, text); // 1.41: "Allow zeta-books for this command" answers that session's pending Vault request
+  if (!req.voiceWrite) vaultAnswerFromMessage(id, text); // 1.41: "Allow zeta-books for this command" answers that session's pending Vault request
   const mode=req.body.mode || 'auto';
   if(!['auto','steer','queue'].includes(mode))return res.status(400).json({error:'Invalid delivery mode'});
   if (req.route?.path === '/api/session/:id/message') {
@@ -4595,6 +4595,7 @@ const deliverMessage = withDeliveryReceipt(deliveryReceipts, async (req, res) =>
   return sendToConversation(req, res, id, text, mode, stillWaiting);
 });
 async function sendToConversation(req, res, id, text, mode, stillWaiting) {
+  if (req.voiceWrite && ownedTurn(id)) return res.status(409).json({error:'This session is already running. Check its current status or answer its active question.'});
   const changed = () => res.status(409).json({ error: 'This decision has changed. Open the latest reply.' });
   if(mode==='steer'&&!ownedTurn(id))return res.status(409).json({error:'The reply has ended. Review the conversation, then send a new message.'});
   if(mode==='queue'&&!takesUnattended(engineForSessionId(id)))return res.status(409).json({error:noQueueText(id)});
@@ -4772,7 +4773,7 @@ function linkProjectStart(ps, id) {
   linkStartedSession(ps.project, id);
   if (ps.project && settings.projects && board.projects.some(p => p.id === ps.project && p.mode === 'conductor')) setSmeta(id, { projectMode: { project: ps.project, start: ps.start } });
 }
-app.post('/api/new', requireAuth, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard, withDeliveryReceipt(deliveryReceipts, handoffOnce(async (req, res) => {
+async function newConversation(req, res) {
   let cwd = String(req.body?.cwd || '').trim();
   if (LOCK_CWD && cwd !== DEFAULT_CWD) { if (cwd) log(`new session asked for ${cwd}; this Pocket starts every session in ${DEFAULT_CWD}`); cwd = DEFAULT_CWD; } // 1.55
   const text = String(req.body?.text || '').trim();
@@ -4829,7 +4830,96 @@ app.post('/api/new', requireAuth, ownerSendGate, validateApprovalMode, validateT
     if (smeta[id]?.projectMode) setSmeta(id, { projectMode: undefined });
     res.status(e.code === 409 ? 409 : e.notStarted ? 503 : 500).json({ error: String(e.message), ...(e.code !== 409 && e.notStarted && { code: 'not_started' }) }); // 1.124.3
   }
-})));
+}
+app.post('/api/new', requireAuth, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard,
+  withDeliveryReceipt(deliveryReceipts, handoffOnce(newConversation)));
+
+// Voice clients have a dedicated loopback capability. It cannot answer action
+// approvals, see cookies or use the normal CLI or owner routes.
+const voiceKeyHash = process.env.POCKET_VOICE_KEY_SHA256 || '';
+function requireVoiceWrite(req, res, next) {
+  const token = /^Bearer ([0-9a-f]{64})$/.exec(req.get('authorization') || '')?.[1];
+  if (!directLoopback(req) || !/^[0-9a-f]{64}$/.test(voiceKeyHash) || !token ||
+      !timingSafeEqual(createHash('sha256').update(token).digest(), Buffer.from(voiceKeyHash, 'hex'))) {
+    return res.status(404).json({error:'Voice write bridge unavailable'});
+  }
+  res.setHeader('Cache-Control','private, no-store');
+  req.voiceWrite = true;
+  next();
+}
+function voiceWorkspaces() {
+  try {
+    const config = JSON.parse(process.env.POCKET_VOICE_WORKSPACES || '{}');
+    return new Map(Object.entries(config).flatMap(([alias, folder]) => {
+      if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias) || typeof folder !== 'string' || !path.isAbsolute(folder)) return [];
+      const real = fs.realpathSync(folder, {throwIfNoEntry:false});
+      return real && fs.statSync(real).isDirectory() ? [[alias, real]] : [];
+    }));
+  } catch { return new Map(); }
+}
+async function voiceModels(provider) {
+  if (provider === 'claude') {
+    const efforts = [...EFFORTS].filter(e => capEffort(e, maxEffort()) === e);
+    return claudeOffer().models.filter(m => m.offered).map(({id, label}) => ({id, label, efforts}));
+  }
+  if (provider === 'codex' && CODEX_ON) return codex.latestCodexModels(await codex.codexModels()).models;
+  return [];
+}
+app.get('/api/voice/options', requireVoiceWrite, async (_req, res) => {
+  res.json({ workspaces:[...voiceWorkspaces().keys()], claude:await voiceModels('claude'), codex:await voiceModels('codex') });
+});
+
+async function voiceTurn(req, res, next) {
+  if (pausedNow()) return res.status(409).json({error:'Pocket is paused. Resume it before starting work by voice.'});
+  const { id, text, workspace, model, effort, clientMessageId } = req.body || {};
+  if (typeof text !== 'string' || !text.trim() || text.length > 12000 ||
+      typeof clientMessageId !== 'string' || !UUID_RE.test(clientMessageId)) {
+    return res.status(400).json({error:'A message and delivery identifier are required.'});
+  }
+  const options = voiceWorkspaces();
+  const isNew = req.path === '/api/voice/start';
+  if (!isNew && !anyId(id)) return res.status(400).json({error:'Invalid Pocket conversation.'});
+  const provider = isNew ? req.body.provider : engineForSessionId(id);
+  if (!['claude', 'codex'].includes(provider)) return res.status(400).json({error:'Choose Claude Code or Codex.'});
+  const picked = (await voiceModels(provider)).find(m => m.id === model);
+  if (!picked || !(picked.efforts || ['low','medium','high','xhigh']).includes(effort)) {
+    return res.status(400).json({error:'Choose a current Pocket model and one of its offered reasoning efforts.'});
+  }
+  const cwd = isNew ? options.get(workspace) : await engineOf(id).cwd(id).catch(() => null);
+  const real = cwd && fs.realpathSync(cwd, {throwIfNoEntry:false});
+  if (!real || ![...options.values()].includes(real) || (LOCK_CWD && isNew && real !== DEFAULT_CWD)) {
+    return res.status(403).json({error:'This workspace is not enabled for voice writes.'});
+  }
+  if (!isNew) req.params.id = id;
+  req.body = {text, model, effort, cwd:real, provider, clientMessageId, approvalMode:'review'};
+  next();
+}
+app.post('/api/voice/start', requireVoiceWrite, voiceTurn, ownerSendGate, secretGuard,
+  withDeliveryReceipt(deliveryReceipts, newConversation));
+app.post('/api/voice/message', requireVoiceWrite, voiceTurn, ownerSendGate, secretGuard, deliverMessage);
+app.post('/api/voice/answer', requireVoiceWrite, ownerSendGate, async (req, res) => {
+  const { id, request, answers } = req.body || {};
+  if (!anyId(id) || typeof request !== 'string' || !UUID_RE.test(request) ||
+      !answers || typeof answers !== 'object' || Array.isArray(answers)) {
+    return res.status(400).json({error:'Specify the waiting conversation, question request and your answers.'});
+  }
+  const cwd = await engineOf(id).cwd(id).catch(() => null);
+  const real = cwd && fs.realpathSync(cwd, {throwIfNoEntry:false});
+  if (!real || ![...voiceWorkspaces().values()].includes(real)) {
+    return res.status(403).json({error:'This workspace is not enabled for voice writes.'});
+  }
+  const turn = ownedTurn(id);
+  const current = turn?.questions?.list().find(item => item.id === request);
+  if (!current || turn.done) return res.status(409).json({error:'This question is no longer waiting. Check its current status.'});
+  if (pausedNow()) return res.status(409).json({error:'Pocket is paused. Resume it before answering by voice.'});
+  const texts = Object.values(answers).flatMap(value => Array.isArray(value) ? value : []);
+  if (current.questions.some(question => question.isSecret) ||
+      texts.some(value => typeof value === 'string' && globalThis.PocketSecrets.scan(value, {mode:'message'}).length)) {
+    return res.status(422).json({error:'Answer this sensitive question in Pocket Code.'});
+  }
+  try { res.json({ ...turn.questions.answer(request, answers), id }); }
+  catch (e) { res.status(e.status || 503).json({error:e.status ? e.message : 'Answer could not be confirmed. Check Pocket Code.'}); }
+});
 
 // Reviewed markers: the newest reply or failure time each session was opened or marked reviewed at.
 // Stored here so every device agrees on what is still waiting. `seen` only moves forward; `restore`
@@ -5746,7 +5836,8 @@ function cliApprovalSummary(turn) {
 function cliQuestionSummary(turn) {
   return (turn?.questions?.list() || []).map(({ id, blocking, createdAt, agent, questions }) => ({
     id, blocking, createdAt, ...(agent ? { agent } : {}),
-    questions: (questions || []).map(q => ({
+    questions: (questions || []).filter(q => !q.isSecret).map(q => ({
+      id: q.id,
       header: q.header || '',
       question: q.question,
       options: (q.options || []).map(o => o.label),

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import {spawn} from 'node:child_process';
-import {createHmac,createECDH,randomBytes,randomUUID} from 'node:crypto';
+import {createHash,createHmac,createECDH,randomBytes,randomUUID} from 'node:crypto';
 import webpush from 'web-push';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const repo=path.resolve(import.meta.dirname,'..');
@@ -24,7 +24,7 @@ async function fixture(t,port,env={}){
   throw Error('Test server failed: '+logs);
  };
  const stop=async()=>{if(child&&child.exitCode===null){const exit=new Promise(r=>child.once('exit',r));child.kill();await exit;}};
- const call=async(p,body)=>{const r=await fetch(`http://127.0.0.1:${port}/api${p}`,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined});return {status:r.status,body:await r.json().catch(()=>null)}};
+ const call=async(p,body,auth=headers)=>{const r=await fetch(`http://127.0.0.1:${port}/api${p}`,{method:body?'POST':'GET',headers:auth,body:body?JSON.stringify(body):undefined});return {status:r.status,body:await r.json().catch(()=>null)}};
  const calls=()=>{try{return fs.readFileSync(path.join(dir,'calls.codex'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)}catch{return []}};
  const until=async(fn,ms=5000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await fn())return true;await sleep(50)}return false;};
  const procs=async()=>(await call('/health')).body.codexProcesses;
@@ -421,4 +421,47 @@ test('a watched GitHub check clears when its command finishes inside a still-run
   fs.writeFileSync(path.join(f.dir, 'calls.checks-finished'), '');
   assert.ok(await f.until(async () => (await state())?.label === 'Running'));
   await f.call(`/session/${id}/stop`, {});
+});
+
+test('voice capability is loopback only and starts or continues work with an explicit model and effort', async t => {
+ const key = randomBytes(32).toString('hex');
+ const auth = {'content-type':'application/json', authorization:'Bearer '+key};
+ const f = await fixture(t, 18488, {
+  POCKET_VOICE_KEY_SHA256: createHash('sha256').update(key).digest('hex'),
+  POCKET_VOICE_WORKSPACES: JSON.stringify({test: repo}),
+  FAKE_CODEX_MODELS: JSON.stringify([{id:'gpt-6-astra', supportedReasoningEfforts:[{reasoningEffort:'high'}]}]),
+ });
+ const request = {workspace:'test', provider:'codex', model:'gpt-6-astra', effort:'high', ...msg('voice launch')};
+ assert.equal((await f.call('/voice/start', request)).status, 404, 'a browser cookie does not confer the capability');
+ assert.equal((await f.call('/voice/start', request, {...auth, 'x-forwarded-for':'192.0.2.1'})).status, 404);
+ assert.equal((await f.call('/voice/start', {...request, effort:undefined}, auth)).status, 400);
+ assert.equal((await f.call('/voice/start', {...request, effort:'low'}, auth)).status, 400);
+ assert.equal((await f.call('/voice/start', {...request, workspace:'/etc'}, auth)).status, 403);
+ const created = await f.call('/voice/start', {...request, approvalMode:'full'}, auth);
+ assert.equal(created.status, 202, JSON.stringify(created.body));
+ const id = created.body.id;
+ assert.equal((await f.call('/voice/start', request, auth)).body.id, id, 'retry keeps the original session');
+ assert.ok(await f.until(async () => f.calls().length === 1 && await f.idle(id)));
+ assert.equal(f.calls()[0].model, 'gpt-6-astra');
+ assert.equal(f.calls()[0].effort, 'high');
+ assert.equal((await f.call('/session/'+id+'/message', msg('ordinary route'), auth)).status, 401);
+ const follow = await f.call('/voice/message', {id, model:'gpt-6-astra', effort:'high', ...msg('voice follow-up')}, auth);
+ assert.equal(follow.status, 202, JSON.stringify(follow.body));
+ assert.ok(await f.until(async () => f.calls().length === 2 && await f.idle(id)));
+ const prompt = '__CXREQ__ ' + JSON.stringify({method:'item/tool/requestUserInput',
+   params:{questions:[{id:'q', question:'Which site?', options:[{label:'Test', description:'Use the test site'}]}]}});
+ const paused = await f.call('/voice/message', {id, model:'gpt-6-astra', effort:'high', ...msg(prompt)}, auth);
+ assert.equal(paused.status, 202, JSON.stringify(paused.body));
+ let wanted;
+ assert.ok(await f.until(async () => {
+   wanted = (await f.call('/cli/session/'+id)).body?.questions?.[0];
+   return Boolean(wanted);
+ }));
+ assert.equal(wanted.questions[0].id, 'q');
+ assert.equal((await f.call('/voice/answer', {id, request:randomUUID(), answers:{q:['yes']}}, auth)).status, 409);
+ assert.equal((await f.call('/voice/message', {id, model:'gpt-6-astra', effort:'high', ...msg('skip the question')}, auth)).status, 409);
+ assert.equal((await f.call('/voice/answer', {id, request:wanted.id, answers:{q:['Test']}}, auth)).status, 200);
+ assert.ok(await f.until(async () => await f.idle(id)));
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.cxapprovals'),'utf8')).result.answers.q.answers, ['Test']);
+
 });

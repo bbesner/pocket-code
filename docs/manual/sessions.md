@@ -686,6 +686,12 @@ full path; `--provider` is `claude` or `codex`. Pair it with `pocket-notify --ur
 opens the briefing. The same request is `POST /api/start` with `{text, directory, provider, title,
 ttlDays}` over loopback with `Authorization: Bearer <cli-token>`.
 
+**Voice pilot.** An operator may configure an owner-approved integration using a
+dedicated loopback capability and named workspaces. It requires a model and effort
+for new work and starts in **Review actions**. If a live non-secret question needs
+an answer, the integration can submit that answer to the waiting turn. Native
+approval requests continue through [Questions and approvals](approvals.md).
+
 **Explain where a conversation is.** A Claude conversation's transcript is
 `~/.claude/projects/<folder>/<id>.jsonl`, where `<id>` is the id in the Pocket link; a Codex
 conversation's id in Pocket is `cx:` plus the thread id. Link the user to `/#/chat/<id>`.
