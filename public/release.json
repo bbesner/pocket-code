@@ -1,7 +1,8 @@
 {
- "version": "1.157.1",
- "assetV": 279,
+ "version": "1.157.2",
+ "assetV": 280,
  "notes": [
+  "The desktop conversation header, tabs and message composer take up less height when using a mouse or trackpad. The time until a chat goes cold stays on one line, including during a reply.",
   "Start a Pocket Code session from the enabled ChatGPT voice pilot after Telegram approval. Choose the model and reasoning effort for the session.",
   "Use the voice pilot to send a follow-up or answer a question that Pocket Code is waiting on.",
   "Pocket Code turns started by the voice pilot run in Review actions.",

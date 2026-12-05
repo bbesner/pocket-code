@@ -1,6 +1,6 @@
 {
   "name": "pocket-code",
-  "version": "1.157.1",
+  "version": "1.157.2",
   "private": true,
   "type": "module",
   "bin": {
