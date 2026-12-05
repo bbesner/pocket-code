@@ -116,6 +116,7 @@ export async function runUiTestFixes({browser,base,rows,out,settingsState=()=>({
 
  await check('On a 344px phone the header keeps the state word whole, in the working colour, and the counts stay readable',COVER,async page=>{
   await openChat(page,running.id);await page.waitForFunction(()=>/^Running/.test(document.querySelector('#run-confirmed-state')?.textContent||''));
+  if (await page.$('#header-toggle[aria-expanded="false"]')) await page.click('#header-toggle');
   const head=await page.evaluate(()=>{const s=document.querySelector('.run-confirmation'),st=document.querySelector('#run-confirmed-state'),probe=document.createElement('i');probe.style.color='var(--clay)';document.body.append(probe);const clay=getComputedStyle(probe).color;probe.remove();
    const counts=document.querySelector('#session-switch .ss-counts'),sw=document.querySelector('#session-switch');
    return {cut:s.scrollWidth>s.clientWidth+1,color:getComputedStyle(st).color,clay,counts:counts?.textContent||'',countsWidth:counts?counts.getBoundingClientRect().width:0,name:sw.getAttribute('aria-label'),text:sw.textContent};});

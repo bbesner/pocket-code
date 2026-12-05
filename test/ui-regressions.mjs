@@ -1813,7 +1813,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     assert.equal(await page.$eval(`[data-handoff="${hid}"] [data-handoff-open]`,e=>e.getBoundingClientRect().height>=44),true,'a 44px target');
     await scan('handoff-card-mobile');await (await page.$(`[data-handoff="${hid}"]`)).evaluate(e=>e.scrollIntoView({block:'center'}));await pause(150);await page.screenshot({path:path.join(out,'handoff-card-mobile.png')});
     // Open draft lands on New conversation with the prompt prefilled so the user picks model & permissions before sending.
-    await page.setViewport({width:1440,height:900});await clickControl(page,`[data-handoff="${hid}"] [data-handoff-open]`);await page.waitForFunction(id=>location.hash==='#/new/'+id,{},hid);
+    await page.setViewport({width:1440,height:900});await clickControl(page,`[data-handoff="${hid}"] [data-handoff-open]`);await page.waitForFunction(id=>location.hash==='#/new/'+id && document.querySelector('#first')?.value.includes('Elmstead schedule'),{},hid);
     assert.match(await page.$eval('#first',e=>e.value),/Elmstead schedule/);
     await clickControl(page,'#start');await page.waitForFunction(id=>location.hash==='#/chat/'+id,{},rows[1].id);
     await page.goto(base+'/#/chat/'+rows[0].id);await page.waitForFunction(id=>document.querySelector(`[data-handoff="${id}"]`)?.textContent.includes('Started:'),{},hid);
