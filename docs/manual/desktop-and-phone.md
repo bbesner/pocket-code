@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.149.0
+checked: 1.156.0
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -161,11 +161,16 @@ app icon works only in the installed app.
 
 ## Collapse controls for more room
 
-These work at every width and are saved on this browser:
+On touch screens under 900 px wide, conversations start with the header and message settings folded. The
+chevron and sliders remember an explicit choice in this browser. Open **⋯ → Subagents** for background
+activity and **⋯ → Review update** for routine update notices. Questions, approvals and delivery problems
+stay visible. A successful send confirmation clears after four seconds.
+
+These controls work at every width:
 
 - **The header chevron** (**Collapse conversation header** / **Expand conversation header**). Collapsed,
-  the header keeps the title, a short run status, the options and the chevron; the Subagents button and
-  question and approval banners below it stay too. It hides the project name, the tabs,
+  the header keeps the title, a short run status, the options and the chevron; question and approval
+  banners below it stay too. On a computer the Subagents button stays visible. It hides the project name, the tabs,
   **Conversations**, **Results**, **Queue**, **Git**, **Find**, **Changed files** and the age of the last
   status check. Ctrl/⌘ F still opens Find. When Pocket is embedded in another page that allows it
   (`POCKET_FRAME_ANCESTORS`), the page around it is told so it can fold its own header too.

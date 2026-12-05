@@ -4,6 +4,7 @@
 // did: New conversation, OpenRouter, pick an effort, send, answer the approval from the banner, read the reply.
 // Before 1.84.1 the conversation said "Recent" with Stop showing and no Allow card (the server never reported the
 // waiting approval), there was no effort chip, and the reply ran on OpenCode's own default model.
+import { clickControl } from './ui-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -142,7 +143,7 @@ try {
   assert.equal((await page.$$('#msgs .ledger')).length, 2, 'the tool lines are there after a reload too');
 
   console.log('OpenRouter: Full access runs the next reply without asking');
-  await page.click('#c-approval'); await page.waitForSelector('.sheet .opt[data-v="full"]'); await page.click('.sheet .opt[data-v="full"]'); await sleep(200);
+  await clickControl(page, '#c-approval'); await page.waitForSelector('.sheet .opt[data-v="full"]'); await page.click('.sheet .opt[data-v="full"]'); await sleep(200);
   await page.evaluate(() => { window.__askedFull = false; new MutationObserver(() => { const b = document.querySelector('#approvals-open'); if (b && !b.hidden) window.__askedFull = true; }).observe(document.body, { subtree: true, childList: true, attributes: true }); });
   await page.type('#box', 'and again'); await page.click('#send');
   await page.waitForFunction(() => [...document.querySelectorAll('#msgs .m-asst')].some(e => /echo of and again/.test(e.textContent)), { timeout: 15000 });

@@ -16,6 +16,7 @@ function paintCliUpdateNotice(){
   const names=[...(s?.pocket?.available?['Pocket Code']:[]),...available.map(p=>p.name),...(chromeDevices.length?['Pocket for Chrome']:[])];
   const listed=names.length>1?names.slice(0,-1).join(', ')+' and '+names.at(-1):names[0];
   const text=completed?'CLI upgrade complete. View results':s?.job?.running?'CLI upgrade in progress. View progress':failed?'CLI upgrade needs attention. View details':older?`${older} conversation${older===1?'':'s'} still using an older CLI. Review`:chromeOnly?`Pocket for Chrome update available on ${chromeWhere}. Review`:names.length?`${listed} update${names.length>1?'s':''} available. Review`:'';
+  cliUpdateNotice.classList.toggle('routine-update', !failed && !s?.job?.running);
   cliUpdateNotice.textContent=text;cliUpdateNotice.hidden=!text;
   if(text&&!cliUpdateNotice.isConnected&&app?.isConnected)app.prepend(cliUpdateNotice);
 }

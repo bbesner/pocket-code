@@ -591,6 +591,11 @@ try{
   await clickControl(p,'[data-filter="all"]');await p.screenshot({path:path.join(out,`sessions-${width}.png`)});
   if([390,1440].includes(width))await scan('sessions-'+width);
   await clickControl(p,`[data-id="${idle.id}"]`);await p.waitForSelector('#box');
+  if (width === 360) {
+   for (const button of ['#header-toggle','#composer-toggle']) {
+    assert.equal(await p.$eval(button,e=>e.getAttribute('aria-expanded')), 'false', 'phone starts compact');
+   }
+  }
   await p.type('#box','Keep this draft while switching sessions.');
   await clickControl(p,'#session-switch');await p.waitForSelector('[role="dialog"]');
   assert.equal(await p.evaluate(()=>document.querySelector('[role="dialog"]').contains(document.activeElement)),true);

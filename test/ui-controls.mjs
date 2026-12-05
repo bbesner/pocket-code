@@ -1,7 +1,12 @@
 // Follow the visible Settings category or session-setup disclosure before using a
 // control. Existing behavior tests exercise the same controls through the new UI.
 export async function clickControl(page, selector, options) {
- const section=await page.$eval(selector,e=>({category:e.closest('[data-settings-panel]')?.dataset.settingsPanel,setup:Boolean(e.closest('#new-setup')&&!e.closest('summary')&&!e.closest('#new-setup').open)})).catch(()=>null);
+ const section=await page.$eval(selector,e=>{
+  const inFoldedRow = !e.getClientRects().length && e.closest('.phone-conversation');
+  const disclosure = inFoldedRow && (e.closest('#tbar') ? '#composer-toggle' : e.closest('.chat-statebar') || e.id==='findb' ? '#header-toggle' : null);
+  return {disclosure,category:e.closest('[data-settings-panel]')?.dataset.settingsPanel,setup:Boolean(e.closest('#new-setup')&&!e.closest('summary')&&!e.closest('#new-setup').open)};
+ }).catch(()=>null);
+ if (section?.disclosure && await page.$(section.disclosure+'[aria-expanded="false"]')) await page.click(section.disclosure);
  if(section?.category){
   const hidden=await page.$eval(`[data-settings-panel="${section.category}"]`,e=>e.hidden);
   if(hidden)await openSettingsPage(page,section.category);

@@ -1,12 +1,12 @@
 <!-- manual
-checked: 1.152.1
+checked: 1.156.0
 sources: conversation-notes.mjs, conversation-note-routes.mjs, scripts/pocket-note.mjs, public/conversation-notes.js
 -->
 # Conversation notes
 
 Claude Code, Codex, Antigravity and OpenRouter can find and message each other in the same Pocket installation. Each agent gets a directory of conversations with titles, engines, workspaces and running status. An agent can send a note when its work affects another session, or you can ask, “Tell the Codex session working on the release that the migration passed.” There is no setup, project enrollment or pairing step.
 
-To read the exchange or send a note yourself, open **Conversation options → Message a conversation**. Choose the conversation, write in **New note** and tap **Send note**; the notes already exchanged are listed under **Earlier notes**. The latest note also appears above the composer, and tapping it opens the sheet with the conversation it names already chosen. Each note identifies its sender and recipient and shows its receipt. **Reply** addresses the original sender.
+To read the exchange or send a note yourself, open **Conversation options → Message a conversation**. Choose the conversation, write in **New note** and tap **Send note**; the notes already exchanged are listed under **Earlier notes**. On a phone the latest note appears above the composer for six seconds after it is sent. An unconfirmed delivery stays visible. On a computer the latest note stays above the composer. While the preview is visible, tapping it opens the sheet with the conversation it names already chosen. Each note identifies its sender and recipient and shows its receipt. **Reply** addresses the original sender.
 
 | Status | Meaning |
 |---|---|

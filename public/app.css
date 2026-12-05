@@ -1234,6 +1234,9 @@ header.bar { gap: 2px; padding-inline: 8px; }
 .agents-open { flex: none; min-height: 44px; padding: 8px 16px; text-align: left; color: var(--clay); font-size: 13px; border-bottom: 1px solid var(--line); }
 .agents-open[hidden] { display: none; }
 .agents-open:hover { background: var(--raised); }
+.phone-conversation.compact-header #agents-open,
+.phone-conversation .quiet-note,
+#app:has(.phone-conversation) > .routine-update { display: none; }
 .agents-sheet { overflow-y: auto; padding-inline: 16px; }
 .agents-retry[hidden], .agents-limit[hidden] { display: none; }
 .agent-row { border-top: 1px solid var(--line); }

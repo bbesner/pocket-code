@@ -1,7 +1,8 @@
 {
- "version": "1.155.2",
- "assetV": 277,
+ "version": "1.156.0",
+ "assetV": 278,
  "notes": [
+  "Phone conversations open with the header and message settings folded. Conversation options holds routine updates, subagent activity and earlier notes. Successful sends and recent note previews clear themselves. Questions, approvals and unconfirmed deliveries stay visible.",
   "Handoff cards now open a pre-filled draft on New conversation (Open draft) instead of launching immediately with a fixed model and permission mode. The handoff fills your prompt and workspace, and you choose the agent, model, effort and permissions before pressing Send.",
   "Handoff cards now inherit the conversation's own permissions across every engine (Claude Code, Codex, OpenRouter and Antigravity) instead of dropping back to Review actions whenever the server default is Review. A permissions chip right on the handoff card also lets you switch between Review actions and Full access before pressing Start.",
   "A task that is already open is no longer added a second time: New task names the open one and offers Add anyway, an agent adds what is new to it, and a page sent again from Chrome goes to the task it already made.",

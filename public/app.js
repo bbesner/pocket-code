@@ -589,13 +589,15 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
     ${s.state?.kind==='input' && s.state.card ? '<button class="opt" id="so-dismiss-decision">'+IC.x+'<span>Dismiss decision</span></button>' : ''}
     ${s.id!==chatId&&canMarkReviewed(allSessions.find(r=>r.id===s.id)||s)?'<button class="opt" id="so-reviewed">'+IC.tick+'<span>Mark as reviewed<span class="sub">Clear '+(s.state?.kind==='failed'?'the failed reply':'Response ready')+' on all your devices without opening it</span></span></button>':''}
     ${optGroup('This conversation', [
+      s.id===chatId && phoneConversation() && typeof cliUpdateNotice !== 'undefined' && !cliUpdateNotice.hidden
+        ? '<button class="opt" id="so-update">'+IC.info+'<span>Review update<span class="sub">'+esc(cliUpdateNotice.textContent)+'</span></span></button>' : '',
       s.id===chatId?'<button class="opt" id="so-find">'+IC.search+'<span>Find in conversation</span></button><button class="opt" id="so-changes">'+IC.diff+'<span>Changed files</span></button>':'',
       !PANE && chatId && s.id !== chatId && isWide() ? '<button class="opt" id="so-beside">'+IC.columns+'<span>Open beside<span class="sub">Show it next to the current conversation</span></span></button>' : '',
       '<button class="opt" id="so-peer-notes">'+IC.chat+'<span>Message a conversation</span></button>',
       s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button><button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':'',
       Handoff.isCold(s.id)?'<button class="opt" id="so-cold-handoff">'+IC.hand+'<span>Cold handoff<span class="sub">'+COLD_HANDOFF_WHAT+'</span></span></button>':'',
       s.id===chatId?'<button class="opt" id="so-handoff">'+IC.hand+'<span>Handoff<span class="sub">'+HANDOFF_WHAT+'</span></span></button>':'',
-      `<button class="opt" id="so-agents">${IC.columns}<span>Subagents<span class="sub">What each one is doing, and work in the background</span></span></button>`,
+      `<button class="opt" id="so-agents">${IC.columns}<span>Subagents${agentCache.get(s.id)?.total ? ' ('+agentCache.get(s.id).total+')' : ''}<span class="sub">What each one is doing, and work in the background</span></span></button>`,
       s.id===chatId?'<button class="opt" id="so-usage">'+IC.gauge+'<span>Plan usage<span class="sub">Usage for this conversation’s agent</span></span></button>':''])}
     ${optGroup('Organize', [
       s.pinned && pinnedIds().indexOf(s.id) > 0 ? '<button class="opt" id="so-pin-up">'+IC.up+'<span>Move pin up<span class="sub">Earlier among pinned conversations, in the list and the tabs, on every device</span></span></button>' : '',
@@ -628,6 +630,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
   sh.querySelector('#so-changes')?.addEventListener('click',()=>{close();openChanges();});
   sh.querySelector('#so-beside')?.addEventListener('click',()=>{close();openBeside(s.id);});
   sh.querySelector('#so-close')?.addEventListener('click',()=>{close();closeMainPane();});
+  sh.querySelector('#so-update')?.addEventListener('click',()=>{close();openCliUpdates();});
   sh.querySelector('#so-agents').onclick=()=>openAgentsPanel(s.id);
   sh.querySelector('#so-peer-notes')?.addEventListener('click',()=>ConversationNotesUI.open(s.id));
   sh.querySelector('#so-side')?.addEventListener('click',()=>{close();SideChat.open(s.id);});
@@ -4312,6 +4315,20 @@ function setComposer(working) {
 }
 
 const sendsInFlight = new Set(), deliveryNotices = new Map();
+function confirmDelivery(id) {
+  if (!phoneConversation()) {
+    deliveryNotices.set(id, 'Message delivered.');
+    return;
+  }
+  // Compare the receipt itself so an older timer cannot clear a newer send or an error.
+  const receipt = { text: 'Message delivered.' };
+  deliveryNotices.set(id, receipt);
+  setTimeout(() => {
+    if (deliveryNotices.get(id) !== receipt) return;
+    deliveryNotices.delete(id);
+    paintDelivery(id);
+  }, 4000);
+}
 // 1.124.5: the box stays open while a message is being sent (it was read-only for the whole send, so keys typed then
 // were dropped). While an unsent message is in the outbox, the saved draft holds only what was typed after it; when the
 // send fails the box shows the unsent message again and those newer words wait in the draft until it is retried,
@@ -4367,10 +4384,10 @@ function paintDelivery(id = chatId) {
     el.innerHTML = `<p>${esc(notice.text)}</p><div class="delivery-actions"><button class="chip" id="stop-jobs-now">Stop background jobs and send now</button></div>`;
     const stop = $('#stop-jobs-now'); stop.onclick = async () => {
       stop.disabled = true;
-      try { await api('/session/' + id + '/queue/start', { method: 'POST', body: JSON.stringify({ itemId: notice.itemId, replaceStaleLogin: true }) }); deliveryNotices.set(id, 'Message delivered.'); paintDelivery(id); if (chatId === id) renderChat(id); }
+      try { await api('/session/' + id + '/queue/start', { method: 'POST', body: JSON.stringify({ itemId: notice.itemId, replaceStaleLogin: true }) }); confirmDelivery(id); paintDelivery(id); if (chatId === id) renderChat(id); }
       catch (e) { deliveryNotices.delete(id); paintDelivery(id); toast(e.message); }
     };
-  } else el.textContent = notice || '';
+  } else el.textContent = notice?.text || notice || '';
   const box = $('#box'), send = $('#send');
   if (box) box.readOnly = Boolean(pending && !sending); // 1.124.5: open while sending, closed only while an unsent message waits for Retry
   document.querySelectorAll('#c-att,#c-model,#attrow button,[data-mode]').forEach(b => { b.disabled = Boolean(pending); });
@@ -4439,7 +4456,8 @@ async function submitPending(id) {
     if (result.steered) steeredEchoes.set(id, [...(steeredEchoes.get(id) || []), { text: pending.text.trim(), at: Date.now() }]);
     // 1.89.2: held for background jobs on the earlier Claude login: it sends by itself when they finish, or now with Stop
     if (result.afterJobs) deliveryNotices.set(id, { text: heldForJobsText(result.jobs), itemId: result.itemId });
-    else deliveryNotices.set(id, result.queued ? result.paused ? 'Saved in Queue. Open Queue to start it when ready.' : 'Queued after the current reply.' : result.steered ? (result.skippedQuestions ? 'Questions skipped. Your message went to the running reply.' : 'Sent to the running reply.') : 'Message delivered.');
+    else if (!result.queued && !result.steered) confirmDelivery(id);
+    else deliveryNotices.set(id, result.queued ? result.paused ? 'Saved in Queue. Open Queue to start it when ready.' : 'Queued after the current reply.' : (result.skippedQuestions ? 'Questions skipped. Your message went to the running reply.' : 'Sent to the running reply.'));
     if (result.carriedOn) deliveryNotices.set(id, 'This conversation’s folder is gone, so it carries on from your home folder.'); // 1.98
     if (result.assignmentStatus === 'pending') deliveryNotices.set(id, 'Review the assignment card to create this work.');
     if (result.assignmentStatus === 'assigned') deliveryNotices.set(id, 'This assignment was already created.');

@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.156.0] — 2026-12-05 · build 278
+
+- Phone conversations open with the header and message settings folded. Conversation options holds routine updates, subagent activity and earlier notes. Successful sends and recent note previews clear themselves. Questions, approvals and unconfirmed deliveries stay visible.
+
 ## [1.155.2] — 2026-12-04 · build 277
 
 - **Handoffs open as an editable draft first.** Clicking **Open draft** on a handoff card opens New conversation with the briefing and workspace pre-filled, without launching right away.
