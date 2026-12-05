@@ -3157,7 +3157,12 @@ app.post('/api/logout/everywhere', ownPageJson, requireAuth, (_req, res) => {
 
 // 1.20.1: a signed-out browser asks this first; answering 200 { ok: false } keeps the console free of a 401 error.
 // 1.73.3: signed out, the reply names only the mode (the sign-in page says Pocket Assistant or Pocket Code); which modules are on is for the owner.
-app.get('/api/me', async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), bridge: bridgeOn() } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
+const sessionStatusLimit = rateLimit({
+  windowMs: 60_000, limit: 240,
+  keyGenerator: req => ipKeyGenerator((TRUSTED_PROXY && req.get('cf-connecting-ip')) || req.socket.remoteAddress || 'unknown'),
+  message: { error: 'Too many sign-in status checks. Try again in a minute.' },
+});
+app.get('/api/me', sessionStatusLimit, async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), bridge: bridgeOn() } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
 
 // One list, both providers. Codex threads carry their own recency and titles, so the
 // merge is just a sort — pins still float, and a Codex failure never costs the Claude
