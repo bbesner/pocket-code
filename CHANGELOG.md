@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.3] — 2026-12-05 · build 280
+
+- The ChatGPT voice pilot can start Pocket Code sessions with Full access when the owner enables it and authorizes a fresh Telegram grant.
+- Voice follow-ups can keep Full access in sessions that already use it. Sessions in Review actions keep their approval prompts.
+- The voice pilot offers Full access only on Pocket installs that explicitly enable it and allow it for the instance.
+
 ## [1.157.2] — 2026-12-05 · build 280
 
 - The time until a chat goes cold stays on one line while a reply is running.

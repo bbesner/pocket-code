@@ -1,7 +1,10 @@
 {
- "version": "1.157.2",
+ "version": "1.157.3",
  "assetV": 280,
  "notes": [
+  "The ChatGPT voice pilot can start Pocket Code sessions with Full access when the owner enables it and authorizes a fresh Telegram grant.",
+  "Voice follow-ups can keep Full access in sessions that already use it. Sessions in Review actions keep their approval prompts.",
+  "The voice pilot offers Full access only on Pocket installs that explicitly enable it and allow it for the instance.",
   "The desktop conversation header, tabs and message composer take up less height when using a mouse or trackpad. The time until a chat goes cold stays on one line, including during a reply.",
   "Start a Pocket Code session from the enabled ChatGPT voice pilot after Telegram approval. Choose the model and reasoning effort for the session.",
   "Use the voice pilot to send a follow-up or answer a question that Pocket Code is waiting on.",
