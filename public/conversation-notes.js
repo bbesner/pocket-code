@@ -4,7 +4,7 @@ const ConversationNotesUI = (() => {
   const label = p => (p.title || 'Untitled conversation') + ' · ' + (ENGINE_LABELS[p.engine || providerOf(p.id)] || p.engine);
   const endpoint = id => '/conversation-notes/' + encodeURIComponent(id);
   const post = (id, action, data) => api(endpoint(id) + '/' + action, { method: 'POST', body: JSON.stringify(data) });
-  let outstanding = null;
+  let outstanding = null, previewTimer;
 
   async function refresh(id) {
     const area = document.getElementById('conversation-notes');
@@ -17,9 +17,16 @@ const ConversationNotesUI = (() => {
       if (area.dataset.session === id && area.noteContent === content) return;
       area.dataset.session = id;
       area.noteContent = content;
+      clearTimeout(previewTimer);
       area.hidden = !view.latest;
       if (!view.latest) return;
       const n = view.latest, incoming = n.to === id;
+      // Age from the note itself: polling and reopening a conversation must not revive old previews.
+      const remaining = Math.min(6000, n.at + 6000 - Date.now());
+      area.classList.toggle('quiet-note', n.status !== 'unconfirmed' && !(remaining > 0));
+      if (n.status !== 'unconfirmed' && remaining > 0) {
+        previewTimer = setTimeout(() => area.classList.add('quiet-note'), remaining);
+      }
       const peer = incoming ? n.source : n.recipient;
       area.innerHTML = '<button type="button" class="chip" data-open></button><span class="peer-preview"></span>';
       area.querySelector('button').textContent = (n.author === 'owner' ? 'Your note · ' : '') + (incoming ? 'From ' : 'To ') + label(peer) + ' · ' + statuses[n.status];

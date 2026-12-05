@@ -164,13 +164,24 @@ function syncAppearanceControls(){
  const select=document.getElementById('s-theme');if(select)select.value=PocketTheme.preference;
 }
 window.addEventListener('pocket-appearance-change',syncAppearanceControls);
-let headerCollapsed=readLocal('pc-header-collapsed',false)===true;
-let composerCollapsed=readLocal('pc-composer-collapsed',false)===true;
+const phoneLayout = matchMedia('(max-width: 899px) and (pointer: coarse)');
+function phoneConversation() {
+ return phoneLayout.matches && !PANE && Boolean(document.getElementById('header-toggle'));
+}
+let headerPreference = readLocal('pc-header-collapsed', null);
+let composerPreference = readLocal('pc-composer-collapsed', null);
+const headerIsCollapsed = () => headerPreference ?? phoneConversation();
+phoneLayout.addEventListener('change', () => preserveConversationView(() => {
+ paintWorkspaceDensity();
+ paintComposerDensity();
+}));
 let railFiltersCollapsed=readLocal('pc-rail-filters-collapsed',false)===true;
 // 1.19: the run status sits in the title bar beside the project name instead of its own 28px strip;
 // 1.35: at every width, with the session links in the same header (one header, not three rows).
 function paintWorkspaceDensity(){
  const split=document.querySelector('.split');
+ const headerCollapsed = headerIsCollapsed();
+ split?.classList.toggle('phone-conversation',phoneConversation());
  split?.classList.toggle('compact-header',headerCollapsed);
  const statusInHeader=true;
  split?.classList.toggle('status-in-header',statusInHeader);
@@ -216,21 +227,22 @@ function preserveConversationView(change){
  if(scroller)scroller.scrollTop=bottom?scroller.scrollHeight:top;
 }
 function setHeaderCollapsed(value){
- preserveConversationView(()=>{headerCollapsed=value;writeLocal('pc-header-collapsed',value);paintWorkspaceDensity();});
+ preserveConversationView(()=>{headerPreference=value;writeLocal('pc-header-collapsed',value);paintWorkspaceDensity();});
 }
 function paintComposerDensity(){
  const comp=document.getElementById('comp'),button=document.getElementById('composer-toggle');
+ const composerCollapsed = composerPreference ?? phoneConversation();
  comp?.classList.toggle('compact-composer',composerCollapsed);
  if(button){
   const label=(composerCollapsed?'Show':'Hide')+' message settings';
   button.setAttribute('aria-expanded',String(!composerCollapsed));button.setAttribute('aria-label',label);button.title=label;
-  button.onclick=()=>preserveConversationView(()=>{composerCollapsed=!composerCollapsed;writeLocal('pc-composer-collapsed',composerCollapsed);paintComposerDensity();});
+  button.onclick=()=>preserveConversationView(()=>{composerPreference=!composerCollapsed;writeLocal('pc-composer-collapsed',composerPreference);paintComposerDensity();});
  }
 }
 // The embedder may coordinate chrome only; never share session data or credentials.
 const workspaceParentOrigin=(()=>{try{return !PANE&&parent!==window?new URL(document.referrer).origin:null;}catch{return null;}})();
 function reportWorkspaceChrome(){
- if(workspaceParentOrigin)parent.postMessage({pocketWorkspace:'state',active:Boolean(document.getElementById('header-toggle')),collapsed:headerCollapsed},workspaceParentOrigin);
+ if(workspaceParentOrigin)parent.postMessage({pocketWorkspace:'state',active:Boolean(document.getElementById('header-toggle')),collapsed:headerIsCollapsed()},workspaceParentOrigin);
 }
 addEventListener('message',event=>{
  if(!workspaceParentOrigin||event.source!==parent||event.origin!==workspaceParentOrigin)return;
@@ -239,7 +251,7 @@ addEventListener('message',event=>{
 });
 function bindWorkspaceDensity(){
  const header=document.getElementById('header-toggle');
- if(header)header.onclick=()=>setHeaderCollapsed(!headerCollapsed);
+ if(header)header.onclick=()=>setHeaderCollapsed(!headerIsCollapsed());
  const filters=document.getElementById('rail-filter-toggle');
  if(filters)filters.onclick=()=>{railFiltersCollapsed=!railFiltersCollapsed;writeLocal('pc-rail-filters-collapsed',railFiltersCollapsed);paintWorkspaceDensity();};
  paintWorkspaceDensity();

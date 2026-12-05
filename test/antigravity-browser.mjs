@@ -5,6 +5,7 @@
 // sent while a reply runs goes into that reply, with no queue to choose (a person sends each message).
 // POCKET_AGY_BROWSER_OUT: screenshots of the views. POCKET_AGY_BROWSER_HOLD=<view>: stop at that view (new, signed-out,
 // reply) and keep Chrome open on port POCKET_AGY_BROWSER_CDP so a design scanner can read the page as shown.
+import { clickControl } from './ui-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -76,7 +77,7 @@ try {
   await mp.close();
   await mp.model('gemini-3.8-flash');
   await mp.effort('high');
-  await page.click('#c-approval'); await page.waitForSelector('.sheet .opt[data-v="review"]');
+  await clickControl(page, '#c-approval'); await page.waitForSelector('.sheet .opt[data-v="review"]');
   assert.match(await page.$eval('.sheet .opt[data-v="review"]', e => e.textContent), /Ask before each command and file edit/);
   await page.keyboard.press('Escape'); await closeSheet();
   await page.$eval('#new-setup', e => { e.open = true; });
@@ -150,7 +151,7 @@ try {
 
   console.log('Antigravity: a message sent while a reply runs goes into it; there is no After this reply');
   const send = async text => { await sleep(400); await page.waitForSelector('#box:not([disabled])'); await page.$eval('#box', (e, v) => { e.focus(); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, text); await page.$eval('#send', e => e.click()); };
-  await page.click('#c-approval'); await page.waitForSelector('.sheet .opt[data-v="full"]'); await page.click('.sheet .opt[data-v="full"]'); await closeSheet();
+  await clickControl(page, '#c-approval'); await page.waitForSelector('.sheet .opt[data-v="full"]'); await page.click('.sheet .opt[data-v="full"]'); await closeSheet();
   await send('a long look __HANG__');
   await page.waitForSelector('#stopb', { timeout: 10000 });
   assert.equal(await page.$('.send-mode'), null, 'no Steer / After this reply choice');
@@ -253,6 +254,8 @@ try {
   await page.waitForSelector('.peer-notes-sheet', { hidden: true });
   // 1.152.1: the strip above the composer opens the sheet on the conversation it names, under the earlier notes heading.
   await page.waitForFunction(() => document.querySelector('#conversation-notes button')?.textContent.startsWith('Your note · To '));
+  // Use the persistent desktop strip to verify recipient selection independent of the phone preview timeout.
+  await page.setViewport({width:1280,height:900,isMobile:false,hasTouch:false});
   // A newer conversation lists ahead of the recipient, so only a real preselect picks the recipient.
   await page.evaluate(async cwd => {
     const post = async (route, body) => { const r = await fetch('/api' + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw Error('Fixture request failed: ' + r.status); return r.json(); };
@@ -273,6 +276,14 @@ try {
   await page.waitForSelector('#conversation-notes button', { visible: true });
   await checkNotes('peer-note-received', '#conversation-notes');
   assert.equal(await page.$('#conversation-notes input'), null);
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await page.waitForSelector('#conversation-notes', {hidden:true});
+  await page.locator('#chatmore').click();
+  await page.locator('#so-peer-notes').click();
+  await page.waitForSelector('.peer-notes-sheet article', {visible:true});
+  assert.match(await page.$eval('.peer-notes-sheet article', e=>e.textContent), /The release fixture passed/);
+  await page.keyboard.press('Escape');
+
   await send('Continue the release __NOASK__');
   await page.waitForFunction(() => document.querySelector('#conversation-notes button')?.textContent.includes('Delivered'));
   const inputs = JSON.parse(fs.readFileSync(path.join(store, 'session-' + id.slice(4) + '.json'), 'utf8')).prompts;

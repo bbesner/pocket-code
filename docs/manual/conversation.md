@@ -542,7 +542,7 @@ start.
 When the agent delegates work to subagents, or leaves work running in the background, a **Subagents** button appears
 under the conversation's status controls, for example **2 subagents working · View**, **1 subagent working · 1 background
 job · View**, **Working in background · 1 job · View** or **Subagents · 5 recorded · View**. **Conversation options →
-Subagents** opens the same view at any time.
+Subagents** opens the same view at any time. On a phone with the header folded, use this menu to see the count and open the activity.
 
 The sheet names the background jobs (commands the agent left running) first. Expand an agent to read its task, its
 latest step or sentence, its kind and model, whether it runs in the background, and its counts of tool calls and
