@@ -1,7 +1,8 @@
 {
- "version": "1.155.1",
- "assetV": 276,
+ "version": "1.155.2",
+ "assetV": 277,
  "notes": [
+  "Handoff cards now open a pre-filled draft on New conversation (Open draft) instead of launching immediately with a fixed model and permission mode. The handoff fills your prompt and workspace, and you choose the agent, model, effort and permissions before pressing Send.",
   "Handoff cards now inherit the conversation's own permissions across every engine (Claude Code, Codex, OpenRouter and Antigravity) instead of dropping back to Review actions whenever the server default is Review. A permissions chip right on the handoff card also lets you switch between Review actions and Full access before pressing Start.",
   "A task that is already open is no longer added a second time: New task names the open one and offers Add anyway, an agent adds what is new to it, and a page sent again from Chrome goes to the task it already made.",
   "Files has a Clean up button. It lists files that look finished with (older versions, working files, automatic reports past their days) and moves the ones you leave ticked to the trash for 30 days. A newer version now folds the older ones under it. A shared file is never ticked for you, and nothing is removed by itself. Built by a colleague. The notice that a newer build is ready, and the line that says Pocket updated, each have a close button now, so you can leave them without opening anything.",

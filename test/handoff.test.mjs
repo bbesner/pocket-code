@@ -94,12 +94,12 @@ test('HTTP: parent, double start, permission and folder',{timeout:60_000},async 
   const kid=(await call('/session/'+childId)).body;assert.equal(kid.continuedFrom?.id,parent);
   assert.deepEqual((await call('/session/'+parent)).body.continuedIn?.map(x=>x.id),[childId]);
 
-  // A parent on Review actions: the child can't ask for more.
+  // A parent on Review actions records review on the handoff, while the signed-in owner chooses the permissions on /new.
   const strict=(await call('/new',{cwd:work,text:'__HANG__ strict',approvalMode:'review'})).body.id;
   const strictMade=await call('/start',{text:'Careful work',directory:work,kind:'handoff'},{...bearer,'x-pocket-runner':(await running(strict)).runnerToken});
   assert.equal((await call('/start/'+strictMade.body.id)).body.approvalMode,'review');
-  const loose=await call('/new',{text:'Careful work',cwd:work,start:strictMade.body.id,approvalMode:'full'});
-  assert.equal(loose.status,202);assert.equal((await running(loose.body.id)).permissionMode,'default','Review actions, whatever the request said');
+  const chosen=await call('/new',{text:'Careful work',cwd:work,start:strictMade.body.id,approvalMode:'full'});
+  assert.equal(chosen.status,202);assert.equal((await running(chosen.body.id)).permissionMode,'bypassPermissions','owner choice on /new wins');
 
   // The folder and the secret check.
   const gone=path.join(home,'gone');fs.mkdirSync(gone);
@@ -170,18 +170,17 @@ test('HTTP: handoff follows the parent session permissions even when server defa
   assert.equal(fullChild.status,202);
   assert.equal((await running(fullChild.body.id)).permissionMode,'bypassPermissions');
 
-  // 2. Parent in Review actions stays Review by default, blocks implicit escalation,
-  //    but honors an explicit owner override (e.g. toggling the permissions chip on the card).
+  // 2. Owner can choose either Review actions or Full access on /new regardless of the parent's permissions.
   const revParent=(await call('/new',{cwd:work,text:'__HANG__ rev-parent',approvalMode:'review'})).body.id;
   const revAgent={...bearer,'x-pocket-runner':(await running(revParent)).runnerToken};
-  const revMade1=await call('/start',{text:'Implicit check',directory:work,kind:'handoff'},revAgent);
+  const revMade1=await call('/start',{text:'Owner picks review',directory:work,kind:'handoff'},revAgent);
   assert.equal((await call('/start/'+revMade1.body.id)).body.approvalMode,'review');
-  const implicit=await call('/new',{text:'Implicit check',cwd:work,start:revMade1.body.id,approvalMode:'full'});
-  assert.equal(implicit.status,202);
-  assert.equal((await running(implicit.body.id)).permissionMode,'default','ambient full without explicit owner pick stays review');
+  const pickedReview=await call('/new',{text:'Owner picks review',cwd:work,start:revMade1.body.id,approvalMode:'review'});
+  assert.equal(pickedReview.status,202);
+  assert.equal((await running(pickedReview.body.id)).permissionMode,'default');
 
-  const revMade2=await call('/start',{text:'Explicit owner pick',directory:work,kind:'handoff'},revAgent);
-  const explicit=await call('/new',{text:'Explicit owner pick',cwd:work,start:revMade2.body.id,approvalMode:'full',approvalModeExplicit:true});
-  assert.equal(explicit.status,202);
-  assert.equal((await running(explicit.body.id)).permissionMode,'bypassPermissions','explicit owner chip pick is honored');
+  const revMade2=await call('/start',{text:'Owner picks full',directory:work,kind:'handoff'},revAgent);
+  const pickedFull=await call('/new',{text:'Owner picks full',cwd:work,start:revMade2.body.id,approvalMode:'full'});
+  assert.equal(pickedFull.status,202);
+  assert.equal((await running(pickedFull.body.id)).permissionMode,'bypassPermissions','owner choice on /new is honored');
 });

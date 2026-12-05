@@ -434,39 +434,31 @@ export async function runProjectModeRegressions({browser,base,rows,out,repo,sett
   const HAND=`[data-handoff="${hid}"]`;
   const handoff=async()=>{await page.goto(base+'/?pm='+Math.random().toString(36).slice(2)+'#/chat/'+idle);await page.waitForSelector(HAND+' [data-handoff-mode]');};
   await handoff();
-  assert.equal(await page.$eval(HAND+' .handoff-meta',e=>e.textContent),'warehouse · Claude');
-  assert.deepEqual(await page.$eval(HAND+' [data-handoff-approval]',e=>[e.textContent,e.getAttribute('aria-label')]),
-   ['Review actions','Permissions for the new conversation: Review actions. Change']);
+  assert.equal(await page.$eval(HAND+' .handoff-meta',e=>e.textContent),'warehouse');
+  assert.equal(await page.$eval(HAND+' [data-handoff-open]',e=>e.textContent.trim()),'Open draft');
   assert.deepEqual(await page.$eval(HAND+' .handoff-project',e=>[e.querySelector('span').textContent,e.querySelector('button').textContent,e.querySelector('button').getAttribute('aria-label')]),
    ['Continues in Warehouse stock report','Conductor','Conductor: how the new conversation starts. Change']);
   await page.$eval(HAND,e=>e.scrollIntoView({block:'center'}));await axe(HAND);await shot('handoff-1440');
-  // Permissions chip on the handoff card toggles Review actions / Full access and sends approvalModeExplicit on Start
-  await clickControl(page,HAND+' [data-handoff-approval]');await page.waitForSelector('.sheet [data-v="full"]');
-  await clickControl(page,'.sheet [data-v="full"]');await page.waitForFunction(h=>document.querySelector(h+' [data-handoff-approval]')?.textContent==='Full access',{},HAND);
-  await page.waitForFunction(()=>document.activeElement?.matches('[data-handoff-approval]'));
-  started=null;await clickControl(page,HAND+' [data-handoff-start]');await page.waitForFunction(()=>location.hash.startsWith('#/chat/'));
-  assert.deepEqual([started.start,started.approvalMode,started.approvalModeExplicit],[hid,'full',true],'explicit permissions pick on the card carries to /new');
-  await handoff();
   const pickSolo=async()=>{await clickControl(page,HAND+' [data-handoff-mode]');await page.waitForSelector('.sheet [data-v="solo"]');
    assert.deepEqual(await page.$$eval('.sheet [data-v]',e=>e.map(o=>[o.dataset.v,o.classList.contains('sel'),o.querySelector('.sub').textContent])),
     [['conductor',true,'Fable 5.1 leads at high effort and hands out the work'],['solo',false,'Opus 5.5 does the work itself. For a small task.']]);};
   await pickSolo();shut=await about('.sheet .sheet-about');await axe('.sheet');await shot('handoff-sheet-1440');await shut();
   await clickControl(page,'.sheet [data-v="solo"]');await page.waitForFunction(h=>document.querySelector(h+' [data-handoff-mode]')?.textContent==='Solo',{},HAND);
   await page.waitForFunction(()=>document.activeElement?.matches('[data-handoff-mode]'));
-  // Review first carries the project and the start chosen on the card to New; the link is the handoff's, so it is not removable there
-  await clickControl(page,HAND+' a[href="#/start/'+hid+'"]');await page.waitForSelector('#new-mode:not([hidden])');
+  // Open draft fills the prompt and carries the project & start choice to New, without forcing permissions or model
+  await clickControl(page,HAND+' [data-handoff-open]');await page.waitForSelector('#new-mode:not([hidden])');
   assert.deepEqual(await page.evaluate(()=>[document.getElementById('new-project').textContent.trim(),document.getElementById('new-mode').textContent,document.getElementById('new-track').offsetParent===null]),['Warehouse stock report','Solo',true]);
   await clickControl(page,'#new-project');await page.waitForFunction(()=>/^This handoff continues in Warehouse stock report\./.test(document.querySelector('#toast')?.textContent||''));
   assert.equal(await page.$('.scrim'),null,'no Remove the link for a handoff');
+  await clickControl(page,'#c-approval');await page.waitForSelector('.sheet [data-v="full"]');await clickControl(page,'.sheet [data-v="full"]');await page.waitForFunction(()=>!document.querySelector('.scrim'));
   await clickControl(page,'#new-mode');await page.waitForSelector('.sheet [data-v="conductor"]');await clickControl(page,'.sheet [data-v="conductor"]');await page.waitForFunction(()=>!document.querySelector('.scrim'));
   started=null;await clickControl(page,'#start');await page.waitForFunction(()=>location.hash.startsWith('#/chat/'));
-  assert.deepEqual([started.start,started.project,started.projectStart],[hid,WAREHOUSE,'conductor']);assert.doesNotMatch(started.text,/Pocket project/,'a handoff carries its own briefing');
-  // Start on the card sends the start chosen there
+  assert.deepEqual([started.start,started.project,started.projectStart,started.approvalMode],[hid,WAREHOUSE,'conductor','full']);assert.doesNotMatch(started.text,/Pocket project/,'a handoff carries its own briefing');
+  // Re-opening a fresh handoff keeps the Solo pick when chosen on the card
   await handoff();await pickSolo();await clickControl(page,'.sheet [data-v="solo"]');await page.waitForFunction(h=>document.querySelector(h+' [data-handoff-mode]')?.textContent==='Solo',{},HAND);
-  started=null;await clickControl(page,HAND+' [data-handoff-start]');await page.waitForFunction(()=>location.hash.startsWith('#/chat/'));
+  await clickControl(page,HAND+' [data-handoff-open]');await page.waitForSelector('#new-mode:not([hidden])');
+  started=null;await clickControl(page,'#start');await page.waitForFunction(()=>location.hash.startsWith('#/chat/'));
   assert.deepEqual([started.start,started.projectStart],[hid,'solo']);
-  await handoff();started=null;await clickControl(page,HAND+' [data-handoff-start]');await page.waitForFunction(()=>location.hash.startsWith('#/chat/'));
-  assert.deepEqual([started.start,started.projectStart],[hid,'conductor'],'untouched, the handoff starts as it was written');
   await view(390);await handoff();await page.$eval(HAND,e=>e.scrollIntoView({block:'center'}));await noOverflow('handoff 390');await shot('handoff-390');
   page.off('request',onRequest);await page.setRequestInterception(false);
   await page.evaluate(()=>{localStorage.removeItem('pc-new-start');});

@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.155.2] — 2026-12-04 · build 277
+
+- **Handoffs open as an editable draft first.** Clicking **Open draft** on a handoff card opens New conversation with the briefing and workspace pre-filled, without launching right away.
+- **You pick the agent, model, effort and permissions.** Opening a handoff leaves your New conversation agent, model, effort and permissions in your hands (no forced provider or permission clamp), so you can choose everything you want before pressing Send.
+
 ## [1.155.1] — 2026-12-04 · build 276
 
 - **Handoffs inherit the conversation's own permissions.** Starting a handoff from a conversation in Full access now carries Full access into the new conversation (when Full access is allowed on the server), even if the server default is Review actions. Conversations in Review actions still hand off in Review actions, so an agent can never grant itself more access.

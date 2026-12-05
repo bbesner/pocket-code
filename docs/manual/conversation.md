@@ -477,17 +477,14 @@ conversation needs everything said so far: Branch keeps all of it, and each of i
    works), **Conversation options → Handoff** on any device, or `/handoff` from the `/` list. You can also ask in your own
    words. The agent writes the briefing. If the agent is still working, the request waits in the queue and runs after
    the current reply.
-2. The reply shows a card, **Continue in a new conversation**, with the title, folder, agent and the start of
-   the briefing. Assistant mode shows the title and briefing only. The card inherits the permissions of the
-   conversation that wrote it (when Full access is allowed on the server), and carries a clickable
-   **Review actions** / **Full access** chip beside **Start** so you can switch permissions before starting.
-   A handoff written in a Conductor or Solo conversation adds **Continues in *project*** and a **Conductor**
-   (or **Solo**) chip. Tap the chip to choose the other start for the new conversation; the **ⓘ** beside the
-   choice says when each one fits.
-3. Choose **Start** to begin at once, or **Review first** to read and change the briefing on New conversation. Review
-   first keeps the project and the start you chose: both show as chips above the message, and the **Conductor** or
-   **Solo** chip can still be changed there. A handoff from a conversation with no project has neither chip; Review
-   first then offers **Start a project** on New conversation, if you want the new conversation to have one
+2. The reply shows a card, **Continue in a new conversation**, with the title, folder and the start of
+   the briefing. Assistant mode shows the title and briefing only. A handoff written in a Conductor or
+   Solo conversation adds **Continues in *project*** and a **Conductor** (or **Solo**) chip. Tap the chip
+   to choose the other start for the new conversation; the **ⓘ** beside the choice says when each one fits.
+3. Choose **Open draft** to open New conversation with the briefing and workspace filled in. The handoff
+   does not choose your agent, model, effort or permissions for you: pick whichever you want before
+   pressing Send. A handoff from a project keeps its project link and Conductor/Solo choice; a handoff
+   from a conversation with no project offers **Start a project** on New conversation
    (see [Projects](projects.md#track-a-project)).
 
 The new conversation opens with the briefing as its first message. It shows **Continued from …** under its header, and the
