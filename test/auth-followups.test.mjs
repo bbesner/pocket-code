@@ -45,6 +45,17 @@ async function server(t,port,env={}){
   return s;
 }
 
+test('sign-in status limits repeated requests before checking authentication', async t => {
+  const s = await server(t, 22649);
+  for (let count = 0; count < 240; count++) {
+    const response = await s.fetch('/api/me', { headers: { 'cf-connecting-ip': `198.51.100.${count + 1}` } });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).ok, false);
+  }
+  assert.equal((await s.fetch('/api/me')).status, 429);
+  assert.equal((await s.login()).status, 200);
+});
+
 test('D-5.1: a deleted, corrupt or earlier-build state file never brings back a signed-out or pre-upgrade cookie',async t=>{
   const s=await server(t,22601);
   const a=(await s.login()).cookie,legacy=legacyCookie(s.secret);

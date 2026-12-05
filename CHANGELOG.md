@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.1] — 2026-12-05 · build 279
+
+- Start a Pocket Code session from the enabled ChatGPT voice pilot after Telegram approval. Choose the model and reasoning effort for the session.
+- Use the voice pilot to send a follow-up or answer a question that Pocket Code is waiting on.
+- Pocket Code turns started by the voice pilot run in Review actions.
+
 ## [1.157.0] — 2026-12-05 · build 279
 
 - **Conversation notes read like cards.** Notes from other conversations now sit in the transcript in order. Tap a card to read the full note, follow the conversation link or reply to the sender.
