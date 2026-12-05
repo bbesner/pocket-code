@@ -1,7 +1,8 @@
 {
- "version": "1.157.0",
+ "version": "1.157.1",
  "assetV": 279,
  "notes": [
+  "An enabled ChatGPT voice pilot can start Pocket Code work, send a follow-up, and answer a waiting question after Telegram approval. New turns use the model and effort you pick and run in Review actions.",
   "Notes between conversations now appear as collapsed cards in the transcript on phones and computers. Tap a card to read it, check delivery or reply. The conversation menu shows a dot when delivery is unconfirmed.",
   "With only Codex signed in, Inbox Watch now selects Codex to judge incoming mail during setup. When Gmail returns more text than Codex can read at once, the watcher retries in smaller batches. If even the newest message is too large, it skips that thread and continues checking the others.",
   "OpenRouter and Antigravity replies no longer stop after one hour. A long reply used to end with \"session/prompt timed out\" while the agent kept working out of sight, and anything it asked you after that was refused without reaching you. Now they run as long as Claude Code and Codex replies do, and are stopped only after 30 minutes with no output, nothing waiting on you and no work by the programs they started.",
