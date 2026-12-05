@@ -25,6 +25,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { LineBuffer } from './codex.mjs';
+import { descendantCpu } from './proctree.mjs';
 import { ApprovalInbox } from './approvals.mjs';
 import { QuestionInbox } from './questions.mjs';
 import { textBlocks } from './choices.mjs';
@@ -103,8 +104,12 @@ const log = (...a) => console.log(new Date().toISOString(), '[acp]', ...a);
 // so questions reach Pocket through Pocket's ask tool (acp-ask-mcp.mjs) instead.
 export const CLIENT_CAPABILITIES = {};
 export const PROTOCOL_VERSION = 1;
-// A prompt turn may sit on a pending approval for a long time; don't time it out from under the user.
-export const PROMPT_TIMEOUT_MS = Number(process.env.POCKET_ACP_TURN_TIMEOUT_MS) || 3_600_000;
+// 1.156.1: a reply has no time limit, as Claude's and Codex's have none. Until 1.156.0 a session/prompt was dropped
+// after one hour: the agent kept working with nobody listening, every permission it asked for after that was refused
+// as if by the owner, and the conversation said "session/prompt timed out" (an Antigravity build run, 2026-12-05).
+// A reply that has really stopped is caught by the stall watchdog (stalledAcpTurns). POCKET_ACP_TURN_TIMEOUT_MS
+// above 0 still sets a hard limit in milliseconds for an install that wants one.
+export const PROMPT_TIMEOUT_MS = Math.max(0, Number(process.env.POCKET_ACP_TURN_TIMEOUT_MS) || 0);
 
 // ---------- JSON-RPC-2.0-over-stdio client for one ACP agent child ----------
 // Newline-delimited both ways. Requests carry an id; `method` + no id is a notification; `method`
@@ -160,7 +165,8 @@ export class AcpClient {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error('acp client closed'));
       const id = ++this.seq;
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`${method} timed out`)); }, timeoutMs);
+      // timeoutMs 0 (or anything not above 0): no limit, the answer or the process's exit ends the wait
+      const timer = timeoutMs > 0 ? setTimeout(() => { this.pending.delete(id); reject(new Error(`${method} timed out`)); }, timeoutMs) : null;
       this.pending.set(id, { resolve, reject, timer });
       this._write({ jsonrpc: '2.0', id, method, params }, e => { if (!e) onWrite?.(); if (e && this.pending.has(id)) { this.pending.delete(id); clearTimeout(timer); reject(e); } });
     });
@@ -420,6 +426,7 @@ function makeAcpTurn(session, { text, model, approvalMode, executionMode, hooks,
     model, approvalMode: approvalMode === 'full' ? 'full' : 'review', events: [], subs: new Set(), done: false, turnId: randomUUID(),
     client, session, onFinish, text: '', thought: '', costStart: session.costTotal ?? null, costTotal: null, usage: null,
     executionMode: executionMode === 'plan' ? 'plan' : 'work', stopped: false, stopNote: null, lastActivityAt: Date.now(), context: null, asks: new Map(),
+    baseline: client?.pid ? descendantCpu(client.pid).pids : new Set(), // 1.156.1: programs already running are not this reply's work (stalledAcpTurns)
     ...(origin ? { origin, ...(originRef ? { originRef } : {}), rootOrigin: rootOrigin || 'owner' } : {}), // 1.117: what started it (automation.mjs)
   };
   // The reply's text and thinking since the last tool line, shown as their own message when the next tool
@@ -892,7 +899,29 @@ export function closeIdleAcpSessions(idleMs) {
   return n;
 }
 // Replies with no sign of life for `quietMs` that are not waiting on you (an approval or a question).
-export const stalledAcpTurns = quietMs => [...acpTurns.values()].filter(t => !t.done && Date.now() - t.lastActivityAt > quietMs && !t.approvals?.list().length && !t.questions?.list().length);
+// Stall watchdog, the rule Claude's and Codex's replies have (1.156.1): a reply is stalled after quietMs with no
+// update from the agent, nothing waiting on the owner and no CPU use by programs the reply started (a long test run
+// prints nothing for a while but is working). Before 1.156.1 only the updates counted. quietMs 0 turns it off, as
+// POCKET_STALL_MS=0 documents; it used to stop every reply within a minute. `cpu` is for tests.
+export function stalledAcpTurns(quietMs, { cpu = descendantCpu } = {}) {
+  if (!(quietMs > 0)) return [];
+  const out = [];
+  for (const t of acpTurns.values()) {
+    if (t.done) continue;
+    const pid = t.client?.pid;
+    if (pid) {
+      const { pids, cpu: ticksOf } = cpu(pid);
+      let ticks = 0;
+      for (const p of pids) if (!t.baseline?.has(p)) ticks += ticksOf.get(p) || 0;
+      if (t.cpuTicks === undefined || ticks > t.cpuTicks + 100) t.cpuBusyAt = Date.now(); // >1 s of CPU since the last check
+      t.cpuTicks = ticks;
+    }
+    if (Date.now() - Math.max(t.lastActivityAt, t.cpuBusyAt || 0) <= quietMs) continue;
+    if (t.approvals?.list().length || t.questions?.list().length) continue;
+    out.push(t);
+  }
+  return out;
+}
 
 // ---------- read-only listing + transcript (a short-lived reader client) ----------
 // How OpenCode 1.19 answers ACP session/list (read from its code, ACP.listSessions and Session.list, and checked

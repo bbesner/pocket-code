@@ -365,7 +365,10 @@ What works the same as Claude Code and Codex:
 - Each reply shows its cost under it (to four decimals below a cent), its time and how much was read from
   cache. OpenCode reports a running total for the conversation; Pocket shows the change and keeps the
   total, so the cost stays right after a restart.
-- A reply quiet for 30 minutes that is not waiting on you is stopped (`POCKET_STALL_MS`); an OpenCode
+- A reply has no time limit. It is stopped after 30 minutes with no output, nothing waiting on you and
+  no CPU use by the programs it started (`POCKET_STALL_MS`), as Claude Code and Codex replies are; before
+  1.156.1 a reply was also cut off after one hour. `POCKET_ACP_TURN_TIMEOUT_MS` sets a hard limit in
+  milliseconds for an install that wants one (off by default). An OpenCode
   process with no reply for 20 minutes is closed and reopens with the next message (`POCKET_ACP_IDLE_MS`).
   A stopped reply that the agent has not ended 20 seconds later has its process closed, as Codex's is
   (`POCKET_ACP_STOP_GRACE_MS`); a process that dies between replies is replaced by the next message.
