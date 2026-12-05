@@ -1058,6 +1058,27 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    await page.evaluate((a,b)=>{allSessions.find(s=>s.id===a).state={kind:'running',label:'Running',confirmed:true};allSessions.find(s=>s.id===b).state={kind:'input',label:'Needs your answer',confirmed:true};paintOpenSessions();},a,b);
    await scan('tab-status-desktop');await page.screenshot({path:path.join(out,'tab-status-desktop.png'),clip:{x:0,y:0,width:1440,height:160}});
   });
+  await check('Running conversation keeps a three-digit cache countdown on one line', async () => {
+   const running = rows[0].id;
+   try {
+    setMode({cache: {at: Date.now() - 1000, ttlMs: 120 * 60000, ttlKnown: true, cached: 729000}});
+    for (const width of [1396, 1024, 390]) {
+     await page.setViewport({width, height: 844});
+     await page.goto(base + '/#/chat/' + running);
+     await page.waitForFunction(() => document.querySelector('.workrow .ctx-cache')?.textContent === '119m');
+     const layout = await page.$eval('.workrow .ctx-cache', label => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const bounds = range.getBoundingClientRect();
+      const button = label.closest('button').getBoundingClientRect();
+      return {lines: range.getClientRects().length, fits: bounds.left >= button.left && bounds.right <= button.right};
+     });
+     assert.deepEqual(layout, {lines: 1, fits: true}, 'running countdown at ' + width + 'px');
+    }
+   } finally {
+    setMode({cache: null});
+   }
+  });
   await check('Prompt cache (1.28): the ring counts down, the usage sheet explains it, large expiring or cold tabs are marked',async()=>{
    await page.setViewport({width:1440,height:900});
    const id=rows[4].id,other=rows[3].id,min=60000;
@@ -1123,6 +1144,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     // The live list carries the estimate: both marks arrive with the next poll.
     rows[3].cache={at:Date.now()-125*min,ttlMs:60*min,cached:300000};rows[4].cache={at:Date.now()-55*min,ttlMs:60*min,cached:640000};
     await page.waitForFunction(()=>document.querySelectorAll('#open-sessions .tab-cache').length===2,{timeout:12000});
+    await page.click('#msgs .m-asst'); // Return focus from the usage sheet to the conversation.
     await scan('cache-tabs-desktop');await page.screenshot({path:path.join(out,'cache-tabs-desktop.png'),clip:{x:0,y:0,width:1440,height:160}});
    }finally{setMode({cache:null});delete rows[3].cache;delete rows[4].cache;}
   });

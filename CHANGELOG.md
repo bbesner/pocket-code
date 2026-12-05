@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.2] — 2026-12-05 · build 280
+
+- The time until a chat goes cold stays on one line while a reply is running.
+- On desktop, the conversation tabs, title bar and CLI update notice take up less height.
+- The desktop message box and its controls sit closer together, leaving more room to read the conversation.
+
 ## [1.157.0] — 2026-12-05 · build 279
 
 - **Conversation notes read like cards.** Notes from other conversations now sit in the transcript in order. Tap a card to read the full note, follow the conversation link or reply to the sender.

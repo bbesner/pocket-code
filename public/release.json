@@ -1,7 +1,8 @@
 {
- "version": "1.157.0",
- "assetV": 279,
+ "version": "1.157.2",
+ "assetV": 280,
  "notes": [
+  "The desktop conversation header, tabs and message composer take up less height when using a mouse or trackpad. The time until a chat goes cold stays on one line, including during a reply.",
   "Notes between conversations now appear as collapsed cards in the transcript on phones and computers. Tap a card to read it, check delivery or reply. The conversation menu shows a dot when delivery is unconfirmed.",
   "With only Codex signed in, Inbox Watch now selects Codex to judge incoming mail during setup. When Gmail returns more text than Codex can read at once, the watcher retries in smaller batches. If even the newest message is too large, it skips that thread and continues checking the others.",
   "OpenRouter and Antigravity replies no longer stop after one hour. A long reply used to end with \"session/prompt timed out\" while the agent kept working out of sight, and anything it asked you after that was refused without reaching you. Now they run as long as Claude Code and Codex replies do, and are stopped only after 30 minutes with no output, nothing waiting on you and no work by the programs they started.",

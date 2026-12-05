@@ -445,7 +445,7 @@ header.bar button.bell.on { color: var(--clay); }
 /* 1.151.1: the label keeps its natural width, so on a narrow phone or column the buttons wrap to
    the next line instead of crushing it (1.148.0's min-width: 0 squeezed "Working on server" to one
    letter per line). A long wait label still wraps between words beside the lamp (10px + gap), never narrower than 10em. */
-.workrow span:nth-child(2) { flex: 1 1 auto; min-width: min(100% - 20px, 10em); max-width: calc(100% - 20px); overflow-wrap: break-word; }
+.workrow > #work-label { flex: 1 1 auto; min-width: min(100% - 20px, 10em); max-width: calc(100% - 20px); overflow-wrap: break-word; }
 .stopchip { color: var(--err); border-color: var(--err); gap: 5px; }
 .m-asst.live { color: var(--dim); white-space: pre-wrap; overflow-wrap: break-word; }
 .genimg { max-width: 100%; max-height: 55vh; border-radius: 10px; border: 1px solid var(--line);
@@ -1445,7 +1445,7 @@ html.assistant .status-in-header:not(.compact-header) header.bar h1 .tag:not(:em
    The ring carries a mono companion label: minutes left while warm, amber in the last stretch, "cold" once
    expired. Tabs flag only large sessions that are expiring (hourglass) or expired (snowflake), in --dim. */
 .ctx-ring { grid-auto-flow: column; gap: 5px; }
-.ctx-ring[data-cache] { padding-inline: 6px 8px; }
+.ctx-ring[data-cache] { flex: none; width: max-content; padding-inline: 6px 8px; white-space: nowrap; }
 .ctx-ring .ctx-cache { font: 12px/1 ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; color: var(--dim); }
 .ctx-ring .ctx-cache:empty { display: none; }
 .ctx-ring[data-cache="cooling"] .ctx-cache, .cache-state[data-cache="cooling"] { color: var(--warn); }
@@ -3017,3 +3017,25 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
 .peer-notes-sheet article { margin-top: 1rem; overflow-wrap: anywhere; }
 .peer-notes-sheet article p { white-space: pre-wrap; margin: .25rem 0; }
 .peer-notes-sheet article button { margin-inline-start: .6rem; }
+
+/* Desktop conversations keep the transcript between two compact control areas. */
+@media (min-width: 900px) and (pointer: fine) {
+  .cli-update-notice { min-height: 36px; padding-block: 4px; }
+  .open-sessions { padding-block: 1px; }
+  .open-session a { min-height: 36px; line-height: 36px; padding-block: 0; }
+  .open-session button { min-height: 36px; }
+  .chatcol > header.bar { min-height: 44px; padding-block: 2px; }
+  .chatcol > header.bar h1 { line-height: 1.25; }
+  .chatcol > header.bar :is(button.icon, .session-switch) { min-height: 36px; padding-block: 4px; }
+
+  .chatcol .delivery-status { padding-block: 3px; }
+  .chatcol .composer { padding-block: 5px calc(5px + var(--sab)); row-gap: 4px; }
+  .chatcol .workrow > button,
+  .chatcol .composer-actions > button,
+  .chatcol .toolbar > .chip { min-height: 36px; padding-block: 4px; }
+  .chatcol .send-mode { margin-block: 0; }
+  .chatcol .send-mode button { min-height: 36px; padding-block: 4px; }
+  .chatcol .composer-entry { align-items: center; }
+  .chatcol .composer-entry textarea { min-height: 40px; padding-block: 6px; }
+  .chatcol .composer-entry :is(.voice-mic, .send) { width: 40px; height: 40px; }
+}
