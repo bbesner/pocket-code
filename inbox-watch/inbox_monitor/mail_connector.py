@@ -577,7 +577,7 @@ class CodexConnector:
         args = {"thread_ids": tids, "max_messages": max_messages}
         made = [c for c in self._run(f"Call gmail_batch_read_email_threads exactly once with these arguments: {json.dumps(args)}.")
                 if c["tool"] == "batch_read_email_threads"]
-        calls = [c for c in made if isinstance(c["result"], dict)]
+        calls = [c for c in made if not c["error"] and isinstance(c["result"], dict)]
         out: dict[str, list[dict] | MailError] = {t: MailError(404, f"thread {t} not found") for t in tids}
         for c in calls:
             for resp in c["result"].get("responses") or []:
@@ -854,6 +854,10 @@ class ConnectorMail:
             batch = tids[i:i + per_call]
             for tid, msgs in self._use("fetch", len(batch), read, batch).items():
                 if isinstance(msgs, MailError):
+                    if msgs.resp.status == 413:
+                        self._too_large[tid] = msgs
+                        self.log(f"follow-ups: thread {tid} is too large to read")
+                        continue
                     if msgs.resp.status == 404:
                         continue
                     raise msgs

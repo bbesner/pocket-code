@@ -54,12 +54,16 @@ While this happens the Inbox shows a status line: *Setting up Inbox Watch for al
 | Setting | Value written | Change it in |
 |---|---|---|
 | Mail source | Claude Code's Gmail connector (reads made by Haiku), else Codex's Gmail app (the newest GPT Luna this Codex lists, low reasoning); the other one as fallback when both reach the same mailbox | `config.toml`, `[mail]` |
-| Judge | Claude Code with Sonnet, medium reasoning, when Claude Code runs on the server; otherwise Codex with the newest GPT Sol this Codex lists (GPT-6.1 Sol today), medium. Both are written when the watcher is set up; an existing `config.toml` keeps its models | Schedule sheet, **Models** |
+| Judge | Claude Code with Sonnet, medium reasoning, when Claude Code is signed in on the server, even if it has no Gmail connector; otherwise Codex with the newest GPT Sol this Codex lists (GPT-6.1 Sol today), medium. Both are written when the watcher is set up; an existing `config.toml` keeps its models | Schedule sheet, **Models** |
 | Schedule | every 5 minutes, quiet hours 10 PM to 8 AM, digest at 8 AM, look-aheads at 8 AM and 5 PM | Schedule sheet |
 | First pass | on, Jev, skip at 80% sure (works only once a key is present) | Schedule sheet, **Skip routine mail first** |
 | Tidy | on, every 2 hours | Schedule sheet, **Keep the Inbox tidy** |
 | Gmail label | on, named *Pocket Inbox* | Schedule sheet, **Your list in Gmail** |
 | Briefed conversations | start in your home directory, with Claude Code (or Codex when only Codex is signed in) | `config.toml`, `[pocket]` |
+
+When Codex receives a cut-off batch of Gmail threads, Inbox Watch retries in smaller groups.
+For a single large thread it tries the newest three messages and then the newest one. If that message
+is still too large, the watcher skips that thread and continues with the others.
 
 Each time Pocket starts, it asks the connector whose mailbox it reads. If you have reconnected Gmail to a different
 account, Pocket writes the new address into `[owner]` (the watcher tells your own mail from other mail by it), drops a

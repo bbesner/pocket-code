@@ -854,11 +854,31 @@ def test_codex_reads_a_result_too_large_in_smaller_calls():
     assert len(b.argv()) == runs  # asked once a run, not at every mention
 
 
+def test_oversized_follow_up_does_not_block_another_reply():
+    now = int(time.time())
+    b = one_named_box(now)
+    m = b.mail()
+    listing = ([{"id": "large"}, {"id": "readable"}], None)
+    m.fetch.thread_ids = lambda tids: {
+        "large": C.MailError(413, "too large"),
+        "readable": [{"id": "reply", "internalDate": str(now * 1000), "labelIds": ["INBOX"]}],
+    }
+    changed = set()
+    m._follow_ups(listing, "newer_than:1h", changed, {}, now)
+    assert changed == {"readable"} and m._was_seen("reply")
+    try:
+        m.thread_raw("large")
+    except C.MailError as e:
+        assert e.resp.status == 413
+    else:
+        raise AssertionError("expected the same oversized-thread error")
+
+
 def test_codex_call_that_fails_is_still_a_502():
     b = codex_box()
     b.codex.write_text("""#!/usr/bin/env python3
 import json
-print(json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "tool": "gmail.batch_read_email_threads", "arguments": {}, "status": "failed", "error": {"message": "upstream"}, "result": None}}))
+print(json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "tool": "gmail.batch_read_email_threads", "arguments": {}, "status": "failed", "error": {"message": "upstream"}, "result": {"structured_content": {"message": "upstream"}}}}))
 """)
     m = C.ConnectorMail({"agent": "codex", "bin": str(b.codex), "codex_home": str(b.dir / "codex-src")}, "alex@example.com", "", "", b.dir)
     try:
