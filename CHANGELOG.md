@@ -8,6 +8,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - **Conversation notes read like cards.** Notes from other conversations now sit in the transcript in order. Tap a card to read the full note, follow the conversation link or reply to the sender.
 - **More room above the composer.** Phone and desktop conversations show notes in the transcript, with a single card even if the agent’s transcript stored a copy of the note.
 - **Unconfirmed delivery has a menu indicator.** A dot on Conversation options signals that a note’s delivery is still unconfirmed. Open Message a conversation to see it first in Earlier notes.
+- **Inbox Watch on Codex-only installs.** With only Codex signed in, Inbox Watch now selects Codex to judge incoming mail during setup. When Gmail returns more text than Codex can read at once, the watcher retries in smaller batches. If even the newest message is too large, it skips that thread and continues checking the others.
 
 ## [1.156.1] — 2026-12-05 · build 278
 
