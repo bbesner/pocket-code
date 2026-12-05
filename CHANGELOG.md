@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.4] — 2026-12-05 · build 281
+
+- Approve ChatGPT voice writes from a Pocket notification on a device that passed the approval test.
+- Review a ChatGPT request in Pocket by opening its notification. The card shows the access level and how long the approval lasts.
+- If a Pocket notification is unavailable or a request is still waiting, the voice pilot can send the same approval through Telegram.
+
 ## [1.157.3] — 2026-12-05 · build 280
 
 - The ChatGPT voice pilot can start Pocket Code sessions with Full access when the owner enables it and authorizes a fresh Telegram grant.

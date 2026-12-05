@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.153.0
-sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs
+checked: 1.157.4
+sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs, voice-approval-push.mjs
 -->
 # Questions and approvals
 
@@ -185,6 +185,13 @@ test; send a new one.
 **What turns a device's Allow button off.** Turning **Push to this device** off and on again, or a browser that changes
 its push address, makes it a new device to Pocket: it needs the test again. Raising **Longest action with an Allow
 button** turns the Allow button off on every device; each says **Needs a new test**. Lowering it keeps them on.
+
+**ChatGPT voice pilot.** If your Pocket install has the pilot's Pocket approval channel enabled, the first
+MemStem or Pocket write in a ChatGPT conversation sends a Pocket notification to tested devices.
+Tap **Approve for 30 minutes** to let that ChatGPT conversation write to MemStem and Pocket for
+30 minutes. The request shows the Pocket access level and whether it covers one request or a
+30-minute window. Tap the notification itself to review the same request in Pocket. Telegram can
+deliver the same request as a fallback. The first answer settles it on both channels.
 
 **What a notification looks like**
 

@@ -5136,9 +5136,19 @@ async function route() {
   const settingsLink = (m => m ? { category: m[1], approvalTest: new URLSearchParams(m[2] || '').get('approvalTest') === '1' } : null)(/^#\/settings\/([a-z-]+)\/?(?:\?(.*))?$/.exec(location.hash));
   if (settingsLink) history.replaceState(history.state, '', '#/');
   const decodeChatId = raw => { try { return decodeURIComponent(raw); } catch { return raw; } };
+  const voiceLink = /^#\/voice-approval\/([a-f0-9]{32})(?:\?(.*))?$/.exec(location.hash);
+  const chatLink = /^#\/chat\/([^?]+)\?(.*)$/.exec(location.hash);
+  const linkParams = new URLSearchParams(voiceLink?.[2] || chatLink?.[2]);
+  const voiceRequest = voiceLink?.[1] || linkParams.get('voiceApproval');
+  const hasVoiceRequest = /^[a-f0-9]{32}$/.test(voiceRequest || '');
+  const incomingHash = location.hash;
   // 1.126: an approval notification opens /#/chat/<session>?approval=<request>[&missed=<why>&tap=allow|deny]; the request is
   // kept to bring its card into view (approvals.js) and the address loses the query, so a reload doesn't repeat it.
-  { const m = /^#\/chat\/([^?]+)\?(.*)$/.exec(location.hash); if (m) { const id = decodeChatId(m[1]); noteApprovalFocus(id, new URLSearchParams(m[2])); history.replaceState(history.state, '', '#/chat/' + id); } }
+  if (chatLink && !hasVoiceRequest) {
+    const id = decodeChatId(chatLink[1]);
+    noteApprovalFocus(id, linkParams);
+    history.replaceState(history.state, '', '#/chat/' + id);
+  }
   rememberViewNavigation(location.hash || '#/');
   rememberReading();stashAttachments(); closeCurrentSheet?.(); ++chatRenderVersion;
   closeES(); chatId = null;
@@ -5157,6 +5167,14 @@ async function route() {
   if (typeof coordView !== 'undefined') coordView = null; // 1.99: and for Coordination
   if (typeof linkView !== 'undefined') linkView = null; // 1.54: and for a linked page
   if (typeof inboxView !== 'undefined') inboxView = null; // 1.69: and for the inbox
+  if (hasVoiceRequest && h === incomingHash) {
+    const id = chatLink ? decodeChatId(chatLink[1]) : null;
+    const target = id ? '#/chat/' + encodeURIComponent(id) : '#/';
+    history.replaceState(history.state, '', target);
+    await (id ? renderChat(id, { away: true }) : assistantMode() ? renderNew({ home: true }) : renderList());
+    if (location.hash === target) await SessionApprovals.openVoice(voiceRequest, linkParams.get('voiceApprovalMissed') === '1');
+    return;
+  }
   const agentRoute = /^#\/agents(?:\/([a-z0-9-]{1,80}))?(?:\?(.*))?$/.exec(h);
   if (agentRoute) {
     if (!specialistsOn()) { location.replace('#/'); return; }

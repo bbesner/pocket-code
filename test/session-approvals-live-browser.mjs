@@ -3,6 +3,7 @@ import pkg from '../package.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
+import { createServer } from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +29,31 @@ const expires = String(Date.now() + 3_600_000);
 const cookie = expires + '.' + createHmac('sha256', secret).update(expires).digest('hex');
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   !/^(POCKET|VAPID|CODEX|CLAUDE|OPENCODE|FAKE|AGY)_/.test(key)));
+const voiceId = 'e'.repeat(32);
+let voiceRequest = { id: voiceId, action: 'start_pocket_session', workspace: 'voice-test', session: null,
+  full: true, chatScoped: true, expires: Math.floor(Date.now() / 1000) + 280 };
+let voiceDecision;
+const voiceSocket = path.join(temp, 'voice.sock');
+const bridge = createServer(conn => {
+  let input = '';
+  conn.setEncoding('utf8');
+  conn.on('data', chunk => {
+    input += chunk;
+    if (!input.includes('\n')) return;
+    const { action, id, decision } = JSON.parse(input);
+    let result = action === 'pocket.list' ? [] : null;
+    if (voiceRequest && id === voiceId) {
+      if (action === 'pocket.get') result = voiceRequest;
+      if (action === 'pocket.decide') {
+        voiceDecision = decision;
+        voiceRequest = null;
+        result = 'Decision recorded.';
+      }
+    }
+    conn.end(JSON.stringify({ ok: true, result }) + '\n');
+  });
+});
+await new Promise(resolve => bridge.listen(voiceSocket, resolve));
 
 const server = spawn(process.execPath, ['server.mjs'], {
   cwd: repo,
@@ -49,6 +75,7 @@ const server = spawn(process.execPath, ['server.mjs'], {
     POCKET_CODEX: '0',
     POCKET_SPECIALISTS: '1',
     POCKET_ALLOW_FULL_ACCESS: '1',
+    POCKET_VOICE_APPROVAL_SOCKET: voiceSocket,
     POCKET_DEFAULT_APPROVAL_MODE: 'review',
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
     POCKET_AGY_ENABLE: '1',
@@ -232,6 +259,39 @@ try {
   });
   assert.deepEqual(axeWhatsNew, [], 'axe violations on versioned What\'s new');
 
+  // A notification for a new launch has no conversation yet. The notification body
+  // opens the exact request and leaves its decision to the owner.
+  const voicePage = base + '/#/voice-approval/' + voiceId;
+  await page.setViewport({ width: 390, height: 844, hasTouch: true });
+  await page.goto(voicePage);
+  const voiceCard = '.sheet[role="dialog"] .sa-card[data-sa-kind="voice-write"]';
+  await page.waitForSelector(voiceCard + ' .sa-allow', { visible: true });
+  assert.equal(voiceDecision, undefined);
+  const text = await page.$eval(voiceCard, el => el.innerText);
+  for (const term of ['Start a Pocket session', 'voice-test', 'Full access', 'MemStem and Pocket writes', 'Approve for 30 minutes'])
+    assert.ok(text.includes(term), 'visible approval term: ' + term);
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Close dialog');
+  assert.equal(await page.$eval(voiceCard, el => el.scrollWidth <= el.clientWidth + 1), true);
+  const voiceHeights = await page.$$eval(voiceCard + ' button', els => els.map(el => el.getBoundingClientRect().height));
+  assert.ok(voiceHeights.every(h => h >= 44), 'each voice action has a 44px touch target');
+  await page.addScriptTag({ path: axePath });
+  const voiceAxe = await page.evaluate(async () => (await window.axe.run('.sheet[role="dialog"]')).violations.map(v => `${v.id}: ${v.help}`));
+  assert.deepEqual(voiceAxe, [], 'axe violations on the mobile voice approval');
+  await page.mouse.move(1, 1);
+  if (shots) await (await page.$('.sheet[role="dialog"]')).screenshot({ path: path.join(shots, 'voice-approval-mobile.png') });
+  if (process.env.POCKET_SCAN_VOICE_APPROVAL === '1') {
+    const port = new URL(browser.wsEndpoint()).port;
+    const det = spawnSync(process.env.IMPECCABLE_BIN || '/home/ubuntu/ari/skills/impeccable/scripts/impeccable',
+      ['detect', '--cdp', port, '--target', base, '--no-advisory'], { encoding: 'utf8' });
+    console.log('Voice approval detector exit ' + det.status + '\n' + (det.stderr || det.stdout));
+  }
+  await page.click(voiceCard + ' .sa-allow');
+  await page.waitForFunction(selector => document.querySelector(selector + ' .sa-outcome')?.textContent === 'Approved for 30 minutes.', {}, voiceCard);
+  assert.equal(voiceDecision, 'allow');
+  await page.goto(voicePage);
+  await page.waitForFunction(() => document.querySelector('.sheet [role="status"]')?.textContent.includes('already answered or has expired'));
+  assert.equal(await page.$(voiceCard), null);
+
   assert.deepEqual(errors, [], 'page errors: ' + errors.join('; '));
   await call(`/session/${encodeURIComponent(sid)}/stop`, {});
   console.log('PASS: session-approvals-live-browser (inline approval cards + versioned What\'s new + axe desktop/mobile)');
@@ -239,6 +299,7 @@ try {
   await browser?.close();
   server.kill('SIGKILL');
   await serverExit;
+  await new Promise(resolve => bridge.close(resolve));
   killStrays(data);
   fs.rmSync(temp, { recursive: true, force: true });
 }

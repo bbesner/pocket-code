@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
+import { createServer as createUnixServer } from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHmac, createHash, createECDH, randomBytes } from 'node:crypto';
 import webpush from 'web-push';
@@ -117,6 +118,79 @@ async function boot(t, port, { env = {}, devices = { a: { approvalAllow: TESTED 
   return { dir, data, home, cwd, cookie, push, raw, call, e, until, lines, on, set, start, reqs, toolReq, waiting, pushed, answer, fromNote, audit, responses, idle, bearer, subs, writeSubs, logs: () => logs };
 }
 const lastOf = list => list.at(-1).payload;
+
+test('a Pocket voice push uses the tested owner device and approves one exact request', async t => {
+  const dir = tmpDir(), socket = path.join(dir, 'voice.sock');
+  const first = 'a'.repeat(32), second = 'b'.repeat(32);
+  const session = 'cx:0f6a1c2e-1111-4222-8333-944455556666';
+  const row = { id: first, action: 'start_pocket_session', full: true, chatScoped: true,
+    expires: Math.floor(Date.now() / 1000) + 250, workspace: 'voice-test', session: null };
+  const rows = new Map([[first, row], [second, { ...row, id: second, action: 'send_pocket_message', session }]]);
+  const answers = [];
+  const bridge = createUnixServer(conn => {
+    let input = '';
+    conn.setEncoding('utf8');
+    conn.on('data', chunk => {
+      input += chunk;
+      if (!input.includes('\n')) return;
+      const { action, id, decision, session } = JSON.parse(input);
+      let result = null;
+      if (action === 'pocket.get') result = rows.get(id) || null;
+      if (action === 'pocket.list') result = [...rows.values()].filter(row => row.session === session);
+      if (action === 'pocket.decide' && rows.delete(id)) {
+        answers.push({ id, decision });
+        result = 'Decision recorded.';
+      }
+      conn.end(JSON.stringify({ ok: true, result }) + '\n');
+    });
+  });
+  await new Promise(resolve => bridge.listen(socket, resolve));
+  t.after(() => new Promise(resolve => bridge.close(resolve)));
+  const key = '1'.repeat(64), bearer = { authorization: 'Bearer ' + key };
+  const s = await boot(t, 19561, { dir, env: { POCKET_VOICE_APPROVAL_SOCKET: socket,
+    POCKET_VOICE_KEY_SHA256: createHash('sha256').update(key).digest('hex') },
+  devices: { a: { approvalAllow: TESTED }, b: {}, c: { approvalAllow: TESTED, kinds: { approvals: false } } } });
+  const notice = (id, headers = bearer) => s.call('/voice/approval-notice', { id }, headers);
+  const answer = (id, body, headers) => s.call('/voice/approvals/' + id + '/decision', body, headers);
+
+  assert.deepEqual((await notice(first)).body, { sent: false });
+  await s.on({ show: 'action' });
+  assert.equal((await notice(first, { ...bearer, 'x-forwarded-for': '192.0.2.1' })).status, 404);
+  s.push.fail.set('a', 503);
+  assert.deepEqual((await notice(first)).body, { sent: false });
+  s.push.fail.delete('a');
+  assert.deepEqual((await notice(first)).body, { sent: true });
+  assert.deepEqual((await notice(second)).body, { sent: true });
+  const { payload, urgency } = s.push.got.at(-2);
+  assert.deepEqual(s.push.got.map(record => record.device), ['a', 'a', 'a']);
+  assert.equal(urgency, 'high');
+  assert.match(payload.title, /Start a Pocket session in voice-test/);
+  assert.match(payload.body, /ChatGPT chat.*MemStem and Pocket writes.*Full access/);
+  assert.equal(payload.url, '/#/voice-approval/' + first);
+  assert.deepEqual(payload.actions.map(x => x.title), ['Deny', 'Approve for 30 minutes']);
+  assert.equal(payload.voiceApproval.id, first);
+  assert.match(s.push.got.at(-1).payload.url, new RegExp('voiceApproval=' + second));
+  const pending = await s.call('/session/' + encodeURIComponent(session) + '/pending-approvals');
+  assert.deepEqual(pending.body.items.map(item => item.id), [second]);
+  assert.equal((await s.call('/voice/approvals/' + first, undefined, bearer)).status, 401);
+  assert.equal((await s.call('/voice/approvals/' + first)).body.workspace, 'voice-test');
+
+  const body = { decision: 'allow', via: 'notification', at: payload.voiceApproval.at,
+    proof: payload.voiceApproval.proof, endpoint: s.push.endpoint('a') };
+  assert.equal((await answer(first, body, bearer)).status, 401);
+  assert.equal((await answer(first, body, s.bearer())).status, 401);
+  assert.equal((await answer(first, body, { cookie: s.cookie, origin: 'https://elsewhere.example' })).status, 403);
+  assert.equal((await answer(first, { ...body, proof: '0'.repeat(64) })).status, 409);
+  assert.equal((await answer(first, { ...body, endpoint: s.push.endpoint('b') })).status, 409);
+  assert.equal((await answer(second, body)).status, 409, 'a proof cannot approve a different request');
+  await s.set({ answers: false });
+  assert.equal((await answer(first, body)).status, 409);
+  await s.on();
+  assert.equal((await answer(first, body)).body.ok, true);
+  assert.equal((await answer(first, body)).status, 409);
+  assert.equal((await answer(second, { decision: 'deny' })).body.ok, true);
+  assert.deepEqual(answers, [{ id: first, decision: 'allow' }, { id: second, decision: 'deny' }]);
+});
 
 test('T1: feature off, every approval push is exactly 1.125.3\'s, and a notification answer gets 404 answers_off', { timeout: 120_000 }, async t => {
   const s = await boot(t, 19521, { devices: { a: { approvalAllow: TESTED }, b: { kinds: { approvals: false } } } });

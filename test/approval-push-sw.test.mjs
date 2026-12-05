@@ -32,6 +32,32 @@ function worker({ respond = async () => ({ ok: true, status: 200, type: 'basic',
 const APPROVAL = { session: 'cx:0f6a1c2e-1111-4222-8333-944455556666', request: '7d1e0c3a-aaaa-4bbb-8ccc-dddddddddddd', shown: 'a'.repeat(64) };
 const data = (over = {}) => ({ url: `/#/chat/${APPROVAL.session}?approval=${APPROVAL.request}`, approval: { ...APPROVAL, ...over } });
 
+test('ChatGPT approval posts the exact device proof in the background and opens Pocket on failure', async () => {
+  const voiceApproval = { id: 'a'.repeat(32), at: 123, proof: 'b'.repeat(64) };
+  const url = '/#/voice-approval/' + voiceApproval.id;
+  const w = worker();
+  const n = await w.push({ title: 'Save a MemStem summary', url, voiceApproval,
+    actions: [{ action: 'deny', title: 'Deny' }, { action: 'allow', title: 'Approve for 30 minutes' }] });
+  assert.deepEqual(n.actions.map(a => a.title), ['Deny', 'Approve for 30 minutes']);
+  await w.click(n.data, 'allow');
+  assert.deepEqual(structuredClone(w.fetched), [{
+    url: '/api/voice/approvals/' + voiceApproval.id + '/decision',
+    method: 'POST', credentials: 'same-origin', redirect: 'manual', headers: { 'content-type': 'application/json' },
+    body: { decision: 'allow', via: 'notification', at: voiceApproval.at, proof: voiceApproval.proof, endpoint: ENDPOINT },
+  }]);
+  assert.deepEqual(w.opened, []);
+  await w.click(n.data);
+  assert.equal(w.fetched.length, 1, 'tapping the notification body makes no decision');
+  assert.equal(w.opened.at(-1), origin + url);
+
+  const failed = worker({ respond: async () => ({ ok: false, status: 401 }) });
+  await failed.click(n.data, 'deny');
+  assert.equal(failed.fetched[0].body.decision, 'deny');
+  assert.equal(failed.opened.at(-1), origin + url + '?voiceApprovalMissed=1');
+  assert.match(failed.shown[0].body, /check whether your ChatGPT approval went through/);
+  assert.equal(failed.shown[0].actions, undefined);
+});
+
 test('T22: Allow posts to the address built from the notification\'s own session and request, with its shown and its own endpoint, and never reads the approvals list', async () => {
   const w = worker();
   const closed = await w.click(data(), 'allow');
