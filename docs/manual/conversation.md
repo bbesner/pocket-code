@@ -477,10 +477,13 @@ conversation needs everything said so far: Branch keeps all of it, and each of i
    works), **Conversation options → Handoff** on any device, or `/handoff` from the `/` list. You can also ask in your own
    words. The agent writes the briefing. If the agent is still working, the request waits in the queue and runs after
    the current reply.
-2. The reply shows a card, **Continue in a new conversation**, with the title, folder, agent, permissions and the start of
-   the briefing. Assistant mode shows the title and briefing only. A handoff written in a Conductor or Solo conversation
-   adds **Continues in *project*** and a **Conductor** (or **Solo**) chip. Tap the chip to choose the other start
-   for the new conversation; the **ⓘ** beside the choice says when each one fits.
+2. The reply shows a card, **Continue in a new conversation**, with the title, folder, agent and the start of
+   the briefing. Assistant mode shows the title and briefing only. The card inherits the permissions of the
+   conversation that wrote it (when Full access is allowed on the server), and carries a clickable
+   **Review actions** / **Full access** chip beside **Start** so you can switch permissions before starting.
+   A handoff written in a Conductor or Solo conversation adds **Continues in *project*** and a **Conductor**
+   (or **Solo**) chip. Tap the chip to choose the other start for the new conversation; the **ⓘ** beside the
+   choice says when each one fits.
 3. Choose **Start** to begin at once, or **Review first** to read and change the briefing on New conversation. Review
    first keeps the project and the start you chose: both show as chips above the message, and the **Conductor** or
    **Solo** chip can still be changed there. A handoff from a conversation with no project has neither chip; Review
