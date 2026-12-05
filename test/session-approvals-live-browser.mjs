@@ -270,14 +270,22 @@ try {
   const text = await page.$eval(voiceCard, el => el.innerText);
   for (const term of ['Start a Pocket session', 'voice-test', 'Full access', 'MemStem and Pocket writes', 'Approve for 30 minutes'])
     assert.ok(text.includes(term), 'visible approval term: ' + term);
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Close dialog');
+  assert.equal(await page.evaluate(() => document.activeElement.matches('.voice-approval-sheet')), true);
+  await page.keyboard.press('Enter');
+  assert.equal(voiceDecision, undefined, 'Enter from the initial dialog focus does not approve');
   assert.equal(await page.$eval(voiceCard, el => el.scrollWidth <= el.clientWidth + 1), true);
   const voiceHeights = await page.$$eval(voiceCard + ' button', els => els.map(el => el.getBoundingClientRect().height));
   assert.ok(voiceHeights.every(h => h >= 44), 'each voice action has a 44px touch target');
-  await page.addScriptTag({ path: axePath });
-  const voiceAxe = await page.evaluate(async () => (await window.axe.run('.sheet[role="dialog"]')).violations.map(v => `${v.id}: ${v.help}`));
-  assert.deepEqual(voiceAxe, [], 'axe violations on the mobile voice approval');
   await page.mouse.move(1, 1);
+  await page.addScriptTag({ path: axePath });
+  for (const theme of ['dark', 'light']) {
+    const voiceAxe = await page.evaluate(async theme => {
+      window.PocketTheme.setPreference(theme);
+      const { violations } = await window.axe.run('.voice-approval-sheet');
+      return violations.flatMap(v => v.nodes.map(node => [v.id, node.target.join(' '), node.failureSummary]));
+    }, theme);
+    assert.deepEqual(voiceAxe, [], 'axe violations on the mobile voice approval in ' + theme);
+  }
   if (shots) await (await page.$('.sheet[role="dialog"]')).screenshot({ path: path.join(shots, 'voice-approval-mobile.png') });
   if (process.env.POCKET_SCAN_VOICE_APPROVAL === '1') {
     const port = new URL(browser.wsEndpoint()).port;

@@ -736,6 +736,7 @@ button:disabled { cursor: default; opacity: .55; }
 .delivery-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sheet-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--dim); }
 .sheet h2 { padding-right: 60px; min-height: 36px; }
+.voice-approval-sheet { animation: none; }
 .voice-approval-sheet .sa-head h2 { padding: 0; min-height: 0; text-transform: none; letter-spacing: normal; }
 .sheet.session-switcher { max-height: 85dvh; padding-bottom: var(--sab); }
 .session-switcher > h2 { margin-bottom: 0; }

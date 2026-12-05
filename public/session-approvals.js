@@ -201,6 +201,7 @@ const SessionApprovals = (() => {
     sh.innerHTML = '<h2>ChatGPT approval</h2><p class="sheet-help" role="status">Checking this request…</p>';
     const status = sh.querySelector('[role=status]');
     mountSheet(scrim, sh);
+    sh.focus({ preventScroll: true });
     try {
       const item = await api('/voice/approvals/' + encodeURIComponent(id), { signal: AbortSignal.timeout(8000) });
       if (!sh.isConnected) return;
