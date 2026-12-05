@@ -2703,31 +2703,23 @@ function handoffLineId(p) {
 // 1.107: Conductor or Solo, chosen on the card before Start. Kept per handoff for this page; the server takes it as
 // projectStart and still decides the project from the handoff itself.
 const handoffStartPick = new Map();
-const handoffApprovalPick = new Map();
 const handoffStartOf = (id, s) => !s?.projectName || !['conductor', 'solo'].includes(s.projectStart) ? '' : handoffStartPick.get(id) || s.projectStart;
-const handoffApprovalOf = (id, s) => {
-  const raw = handoffApprovalPick.get(id) || s?.approvalMode || 'review';
-  return raw === 'full' && approvalPolicy.allowFullAccess ? 'full' : 'review';
-};
 function handoffCardHTML(id, s) {
   if (!s) return `<div class="handoff-card" data-handoff="${id}"><div class="handoff-head">${IC.hand}<span>This handoff link has expired. Ask the agent for a new one.</span></div></div>`;
   const label = 'Continue in a new conversation';
   if (s.startedSession) return `<div class="handoff-card" data-handoff="${id}"><div class="handoff-head">${IC.hand}<span>Started: <a href="#/chat/${esc(s.startedSession)}">${esc(s.startedTitle || 'New conversation')}</a></span></div></div>`;
-  const agent = ENGINE_LABELS[s.provider] || '';
   // 1.106: a handoff from a project conversation continues in that project, started the same way.
+  // 1.155.2: opening a handoff fills the New conversation draft without forcing agent, model or permissions.
   const start = assistantMode() ? '' : handoffStartOf(id, s), word = start === 'solo' ? 'Solo' : 'Conductor';
-  const mode = handoffApprovalOf(id, s), modeLabel = permissionLabel(mode);
-  const canPickApproval = !assistantMode() && Boolean(approvalPolicy.allowFullAccess);
-  const meta = assistantMode() ? [] : [s.directory ? projName(s.directory) : '', agent, !canPickApproval ? modeLabel : '', s.projectName && !start ? 'Continues in ' + s.projectName : ''].filter(Boolean);
-  const canStart = !s.folderMissing && Boolean(s.directory);
+  const meta = assistantMode() ? [] : [s.directory ? projName(s.directory) : '', s.projectName && !start ? 'Continues in ' + s.projectName : ''].filter(Boolean);
   return `<div class="handoff-card" data-handoff="${id}" role="group" aria-label="${label}">
     <div class="handoff-head">${IC.hand}<span>${label}</span></div>
     ${s.title ? `<div class="handoff-title">${esc(s.title)}</div>` : ''}
     ${meta.length ? `<div class="handoff-meta">${esc(meta.join(' · '))}</div>` : ''}
     ${start ? `<div class="handoff-project"><span>Continues in ${esc(s.projectName)}</span><button type="button" class="chip conversation-mode" data-handoff-mode aria-label="${word}: how the new conversation starts. Change">${word}</button></div>` : ''}
     <p class="handoff-text">${esc(String(s.text || '').slice(0, 400))}</p>
-    ${s.folderMissing ? `<p class="handoff-note">That folder no longer exists. Review first to choose another.</p>` : ''}
-    <div class="handoff-actions"><button type="button" class="primary" data-handoff-start${canStart ? '' : ' disabled'}>Start</button>${canPickApproval ? `<button type="button" class="chip" data-handoff-approval aria-label="Permissions for the new conversation: ${modeLabel}. Change">${modeLabel}</button>` : ''}<a class="chip" href="#/start/${id}">Review first</a></div></div>`;
+    ${s.folderMissing ? `<p class="handoff-note">That folder no longer exists. Choose another before starting.</p>` : ''}
+    <div class="handoff-actions"><a class="primary" href="#/start/${id}" data-handoff-open>Open draft</a></div></div>`;
 }
 async function loadHandoff(id, fresh) {
   const hit = handoffCache.get(id);
@@ -2751,25 +2743,6 @@ async function paintHandoffCards(container, fresh = false) {
     p.nextElementSibling.dataset.painted = html;
   }
 }
-async function startHandoff(id, btn) {
-  const s = handoffCache.get(id)?.data; if (!s) return;
-  btn.disabled = true;
-  try {
-    const pick = handoffStartOf(id, s);
-    const mode = handoffApprovalOf(id, s);
-    const explicit = handoffApprovalPick.has(id);
-    const d = await api('/new', { method: 'POST', body: JSON.stringify({ text: s.text, cwd: s.directory, provider: s.provider || undefined, start: id, approvalMode: mode, ...(explicit ? { approvalModeExplicit: true } : {}), ...(pick ? { projectStart: pick } : {}) }) });
-    setPrefs(d.id, { model: 'default', effort: 'default', executionMode: 'work', approvalMode: mode, ...(explicit ? { approvalModeSource: 'user' } : {}) });
-    handoffCache.delete(id); handoffStartPick.delete(id); handoffApprovalPick.delete(id);
-    location.hash = '#/chat/' + d.id;
-  } catch (e) {
-    if (e.message === 'login') return;
-    if (e.code === 'start_used') { handoffCache.delete(id); location.hash = '#/chat/' + e.body.id; return; }
-    if (e.status === 409) { toast('That handoff is starting.'); return paintHandoffCards($('#msgs'), true); }
-    if (e.status === 422) { toast('This briefing may contain a secret. Review it first.'); location.hash = '#/start/' + id; return; }
-    btn.disabled = false; toast('Could not start the conversation. Try again.');
-  }
-}
 // The sheet both the handoff card and New open to choose the start. The lead and Solo's model are named when known.
 function startChoiceSheet(current, lead, solo, onPick) {
   sheet('How this conversation starts', [['conductor', 'Conductor', (lead || 'The top model') + ' leads at high effort and hands out the work'], ['solo', 'Solo', (solo ? solo + ' does' : 'One model does') + ' the work itself. For a small task.']], current, onPick, { conductorInfo: true });
@@ -2784,22 +2757,9 @@ async function pickHandoffStart(id) {
     document.querySelector(`[data-handoff="${id}"] [data-handoff-mode]`)?.focus();
   });
 }
-function pickHandoffApproval(id) {
-  const s = handoffCache.get(id)?.data; if (!s || !approvalPolicy.allowFullAccess) return;
-  const agent = START_PROVIDERS.includes(s.provider) ? s.provider : 'claude';
-  sheet('Permissions for the new conversation', approvalModeChoices(agent), handoffApprovalOf(id, s), async v => {
-    handoffApprovalPick.set(id, v);
-    await paintHandoffCards($('#msgs')).catch(() => { });
-    document.querySelector(`[data-handoff="${id}"] [data-handoff-approval]`)?.focus();
-  });
-}
 document.addEventListener('click', e => {
-  const b = e.target.closest?.('[data-handoff-start]');
-  if (b) return startHandoff(b.closest('[data-handoff]').dataset.handoff, b);
   const m = e.target.closest?.('[data-handoff-mode]');
-  if (m) return pickHandoffStart(m.closest('[data-handoff]').dataset.handoff);
-  const a = e.target.closest?.('[data-handoff-approval]');
-  if (a) pickHandoffApproval(a.closest('[data-handoff]').dataset.handoff);
+  if (m) pickHandoffStart(m.closest('[data-handoff]').dataset.handoff);
 });
 async function paintFileCards(container, fresh = false) {
   const id = chatId; if (!id || !container) return;
@@ -4682,20 +4642,12 @@ async function openStartLink(id) {
     // 1.107: a handoff that continues in a project shows that project and its start on New (the server links from the handoff).
     // 1.112: its agent and a title for the tab ride there too, and the draft starts from New's model and effort.
     if (!readLocal(startKey, null)) {
-      const carried = s.kind === 'handoff' && s.project && s.projectName && !assistantMode() ? { project: s.project, projectName: s.projectName, handoffProject: true, ...(handoffStartOf(id, s) ? { projectStart: handoffStartOf(id, s) } : {}) } : {};
+      const isHandoff = s.kind === 'handoff';
+      const carried = isHandoff && s.project && s.projectName && !assistantMode() ? { project: s.project, projectName: s.projectName, handoffProject: true, ...(handoffStartOf(id, s) ? { projectStart: handoffStartOf(id, s) } : {}) } : {};
       const title = String(s.title || '').trim() || briefingTitle(s.text);
-      writeLocal(startKey, { start: id, cwd: s.directory || '', ...(START_PROVIDERS.includes(s.provider) ? { provider: s.provider } : {}), title, ...carried });
-      try {
-        if (localStorage.getItem('pc-prefs-' + key) === null) {
-          const basePrefs = JSON.parse(localStorage.getItem('pc-prefs-' + NEW_BASE) || '{}') || {};
-          if (s.kind === 'handoff') {
-            basePrefs.approvalMode = handoffApprovalOf(id, s);
-            if (handoffApprovalPick.has(id)) basePrefs.approvalModeSource = 'user';
-            else delete basePrefs.approvalModeSource;
-          }
-          localStorage.setItem('pc-prefs-' + key, JSON.stringify(basePrefs));
-        }
-      } catch { }
+      // 1.155.2: handoffs fill the prompt and workspace only; the user chooses agent, model and permissions on New conversation.
+      writeLocal(startKey, { start: id, cwd: s.directory || '', ...(!isHandoff && START_PROVIDERS.includes(s.provider) ? { provider: s.provider } : {}), title, ...carried });
+      try { if (localStorage.getItem('pc-prefs-' + key) === null) localStorage.setItem('pc-prefs-' + key, localStorage.getItem('pc-prefs-' + NEW_BASE) || '{}'); } catch { }
     }
   } catch (e) { if (e.message === 'login') return; toast(e.status === 404 ? 'That start link has expired.' : 'Could not load the start link.'); if (!loadDraft(key) && !loadOutbox(key)) { location.replace('#/new'); return; } }
   location.replace('#/new/' + id);
@@ -5102,7 +5054,7 @@ async function renderNew({ home = false, slot = '' } = {}) {
     $('#start').disabled = true; $('#start').setAttribute('aria-label', 'Starting…');
     try {
       const noted = startFrom?.note && startFrom.project && !text.includes('Pocket project ' + startFrom.project) ? text + '\n\n' + projectNote(startFrom.project) : text;
-      const payload = savedStart?.payload || { cwd, text: noted, provider, ...turnOpts(), ...(startFrom?.start && tb?.prefs?.approvalModeSource === 'user' ? { approvalModeExplicit: true } : {}), ...(startFrom?.project ? { project: startFrom.project, projectName: startFrom.projectName || '' } : {}), ...(startFrom?.start ? { start: startFrom.start } : {}), ...(startChoice() ? { projectStart: startChoice() } : {}) };
+      const payload = savedStart?.payload || { cwd, text: noted, provider, ...turnOpts(), ...(startFrom?.project ? { project: startFrom.project, projectName: startFrom.projectName || '' } : {}), ...(startFrom?.start ? { start: startFrom.start } : {}), ...(startChoice() ? { projectStart: startChoice() } : {}) };
       const saved = loadOutbox(NK);
       if (saved && JSON.stringify(saved.payload) !== JSON.stringify(payload)) { toast('Retry the saved new conversation request before changing it.'); return false; }
       // 1.143: the key ChromeTabs made for this box, when Chrome was asked for something here. Kept with the request, so a retry sends the same one.

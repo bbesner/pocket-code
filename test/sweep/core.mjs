@@ -115,7 +115,7 @@ open:async page=>{await page.click('#listmore');await wait(page,SHEET+' h2');}},
  {name:'chat-complete',route:chat(3),ready:'.done-card:not([hidden])',before:ctx=>{const undo=keep(ctx);const r=ctx.rows[3];r.state={kind:'finished',label:'Complete',done:true,summary:'Sent the September summary; totals checked against the ledger',at:Date.now(),confirmed:true};delete r.seenAt;
    ctx.conversations.set(r.id,[{role:'user',text:'Send the September summary.'},{role:'assistant',blocks:[{t:'text',text:'The summary went to the warehouse team and the totals match the ledger.'},{t:'done',text:'Sent the September summary; totals checked against the ledger'}]}]);return undo;},
   open:async page=>{await page.$eval('.done-card:not([hidden])',e=>e.scrollIntoView({block:'end'}));}},
- {name:'chat-handoff-card',route:chat(4),ready:'[data-handoff] [data-handoff-start]',modes:{handoffs:{f00d00000011:{},f00d00000012:{folderMissing:true}}},
+ {name:'chat-handoff-card',route:chat(4),ready:'[data-handoff] [data-handoff-open]',modes:{handoffs:{f00d00000011:{},f00d00000012:{folderMissing:true}}},
   before:ctx=>{const undo=keep(ctx);ctx.conversations.set(ctx.rows[4].id,[{role:'user',text:'Hand this off.'},{role:'assistant',blocks:[{t:'text',text:'Here is the next step.\n\n'+ctx.base+'/#/start/f00d00000011\n\n'+ctx.base+'/#/start/f00d00000012'}]}]);return undo;},
   open:async page=>{await page.$eval('[data-handoff]',e=>e.scrollIntoView({block:'start'}));}},
  {name:'chat-handoff-offer',route:chat(4),ready:'.handoff-offer',settings:{handoffAt:200000},open:async page=>{await page.$eval('.handoff-offer',e=>e.scrollIntoView({block:'end'}));}},

@@ -2153,7 +2153,7 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .m-asst .handoff-text { margin: 4px 0 0; font-size: 14.5px; line-height: 1.45; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .m-asst .handoff-note { margin: 4px 0 0; font-size: 13.5px; color: var(--dim); }
 .handoff-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.handoff-actions .primary { width: auto; min-height: 44px; padding: 0 22px; font-size: 15.5px; border-radius: 12px; }
+.m-asst .handoff-actions a.primary, .handoff-actions .primary { width: auto; min-height: 44px; padding: 0 22px; font-size: 15.5px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--on-accent); }
 .handoff-actions .chip { min-height: 44px; display: inline-flex; align-items: center; }
 .file-card-kept { font-size: 13.5px; color: var(--ok); padding: 0 6px; }
 
