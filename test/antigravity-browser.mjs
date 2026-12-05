@@ -15,6 +15,7 @@ import { createHmac } from 'node:crypto';
 import puppeteer from 'puppeteer-core';
 import { freePort } from './free-port.mjs';
 import { modelPanel } from './model-panel.mjs';
+import { noteContext } from '../conversation-notes.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -28,7 +29,7 @@ const [vw, vh] = (process.env.POCKET_AGY_BROWSER_VIEWPORT || '390x844').split('x
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(POCKET|VAPID|CODEX|CLAUDE|OPENCODE|GEMINI|GOOGLE)_/.test(k)));
 const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
   ...env, HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_UPDATE_CHECK: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret,
-  POCKET_CODEX: '0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'), CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
+  POCKET_CODEX: '0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'), POCKET_DOCUMENTS_DIR: path.join(dir, 'documents'), CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
   POCKET_AGY_ENABLE: '1', POCKET_AGY_CMD: path.join(repo, 'test/fake-agy.mjs'), FAKE_AGY_STORE: store, FAKE_AGY_SIGNED_OUT: signedOut,
 } });
 let logs = ''; server.stdout.on('data', d => logs += d); server.stderr.on('data', d => logs += d);
@@ -118,7 +119,7 @@ try {
   assert.ok(await page.$('#c-mode'), 'Plan first is offered');
   assert.equal(await page.$eval('#side-open', e => e.hidden), true, 'no Side chat'); assert.equal(await page.$eval('#branch-open', e => e.hidden), true, 'no Branch');
 
-  await page.click('#ctx-ring');
+  await page.locator('#ctx-ring').click();
   await page.waitForSelector('.usage-sheet #usage-body .meter');
   const usage = await page.$eval('.usage-sheet #usage-body', el => el.textContent);
   assert.match(usage, /Antigravity · Gemini Models/);
@@ -132,7 +133,7 @@ try {
   // Some Pocket links escape the provider separator; follow one directly, as on a fresh page.
   await page.goto(base + '/?usage=deep-link#/chat/' + encodeURIComponent(id));
   await page.waitForSelector('#ctx-ring');
-  await page.click('#ctx-ring');
+  await page.locator('#ctx-ring').click();
   await page.waitForSelector('.usage-sheet #usage-body .meter');
   assert.match(await page.$eval('#usage-body h3', el => el.textContent), /Antigravity · Gemini Models/);
   await page.keyboard.press('Escape');
@@ -141,7 +142,7 @@ try {
   await page.waitForSelector('#ctx-ring');
 
   fs.writeFileSync(signedOut, '');
-  await page.click('#ctx-ring');
+  await page.locator('#ctx-ring').click();
   await page.waitForSelector('.usage-sheet #usage-body .usage-empty');
   assert.match(await page.$eval('#usage-body', el => el.textContent), /Antigravity.*could not read/);
   assert.equal(await page.$('#usage-body .meter'), null);
@@ -252,40 +253,77 @@ try {
   await checkNotes('peer-note-compose', '.peer-notes-sheet');
   await page.locator('.peer-notes-sheet form button').click();
   await page.waitForSelector('.peer-notes-sheet', { hidden: true });
-  // 1.152.1: the strip above the composer opens the sheet on the conversation it names, under the earlier notes heading.
-  await page.waitForFunction(() => document.querySelector('#conversation-notes button')?.textContent.startsWith('Your note · To '));
-  // Use the persistent desktop strip to verify recipient selection independent of the phone preview timeout.
-  await page.setViewport({width:1280,height:900,isMobile:false,hasTouch:false});
-  // A newer conversation lists ahead of the recipient, so only a real preselect picks the recipient.
-  await page.evaluate(async cwd => {
-    const post = async (route, body) => { const r = await fetch('/api' + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw Error('Fixture request failed: ' + r.status); return r.json(); };
-    const { id } = await post('/new', { provider: 'antigravity', cwd, text: 'Unrelated work __NOASK__', approvalMode: 'full' });
-    await post('/session/' + encodeURIComponent(id) + '/pin', { pinned: true });
-  }, cwd);
-  // The closing sheet's scrim and the sent toast sit over the strip on a phone for a moment; click once it is uncovered.
-  await page.waitForFunction(() => { const b = document.querySelector('#conversation-notes button'), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }, { timeout: 15000 });
-  await page.locator('#conversation-notes button').click();
-  await page.waitForFunction(id => document.querySelector('.peer-notes-sheet form select')?.value === id, {}, id);
-  assert.notEqual(await page.$eval('.peer-notes-sheet form select', s => s.options[1].value), id, 'the recipient is not simply the first conversation listed');
-  assert.equal(await page.$eval('.peer-notes-sheet textarea', t => t.value), '');
-  assert.equal(await page.$eval('.peer-notes-sheet h3', h => h.textContent), 'Earlier notes');
-  await view('peer-note-from-strip');
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('.peer-notes-sheet', { hidden: true });
+  const card = '#msgs > .peer-note';
+  await page.waitForSelector(card + ' summary', { visible: true });
+  assert.match(await page.$eval(card + ' summary', e => e.textContent), /^To .+Antigravity/);
+  assert.equal(await page.$eval(card, el => el.open), false);
+  assert.equal(await page.$('.composerwrap #conversation-notes'), null);
+  assert.equal(await page.$('#chatmore[data-note-unconfirmed]'), null);
+  await page.locator(card + ' summary').click();
+  assert.match(await page.$eval(card + ' .peer-note-body', e => e.innerText), /The release fixture passed\.[\s\S]*Waiting/);
+  assert.equal(await page.$eval(card + ' a', e => decodeURIComponent(e.hash)), '#/chat/' + id);
+  assert.equal(await page.$eval(card, el => el.previousElementSibling?.classList.contains('m-asst')), true, 'an outgoing note follows older untimed history');
+
   await page.goto(base + '/#/chat/' + id);
-  await page.waitForSelector('#conversation-notes button', { visible: true });
-  await checkNotes('peer-note-received', '#conversation-notes');
-  assert.equal(await page.$('#conversation-notes input'), null);
-  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
-  await page.waitForSelector('#conversation-notes', {hidden:true});
-  await page.locator('#chatmore').click();
-  await page.locator('#so-peer-notes').click();
-  await page.waitForSelector('.peer-notes-sheet article', {visible:true});
-  assert.match(await page.$eval('.peer-notes-sheet article', e=>e.textContent), /The release fixture passed/);
+  await page.waitForSelector(card + ' summary', { visible: true });
+  await page.waitForSelector('#toast.show', { hidden: true, timeout: 15000 });
+  assert.match(await page.$eval(card + ' summary', e => e.textContent), /^From .+Antigravity/);
+  assert.equal(await page.$eval(card, el => el.open), false);
+  await checkNotes('peer-note-collapsed-phone', card);
+  await page.locator(card + ' summary').click();
+  assert.equal(await page.$eval(card, el => el.open), true);
+  assert.equal(await page.$eval(card + ' summary', el => el.getBoundingClientRect().height >= 44), true);
+  await checkNotes('peer-note-expanded-phone', card);
+  await page.locator(card + ' button').click();
+  await page.waitForFunction(sender => document.querySelector('.peer-notes-sheet form select')?.value === sender, {}, sender);
+  assert.equal(await page.$eval('.peer-notes-sheet textarea', t => t.value), '');
   await page.keyboard.press('Escape');
+  await closeSheet();
 
   await send('Continue the release __NOASK__');
-  await page.waitForFunction(() => document.querySelector('#conversation-notes button')?.textContent.includes('Delivered'));
+  await page.waitForFunction(() => document.querySelector('.peer-note small')?.textContent.includes('Delivered'));
+  await page.waitForSelector('template[data-note-context]');
+  const userMessages = await page.$$eval('#msgs > .m-user', rows => rows.map(e => e.textContent));
+  assert.equal(userMessages.filter(text => text === 'Continue the release __NOASK__').length, 1);
+  assert.ok(!userMessages.some(text => text.includes('quoted information from other conversations')));
+  const placement = await page.$eval(card, el => [...el.parentNode.children].slice([...el.parentNode.children].indexOf(el) + 1).some(e => e.matches('.m-user') && e.textContent === 'Continue the release __NOASK__'));
+  assert.ok(placement, 'the note appears before the later user message');
+  assert.equal(await page.$eval(card, el => el.open), true, 'a delivery update preserves the open card');
+  assert.equal(await page.$$eval(card, cards => cards.length), 1);
+
+  // A provider transcript can contain a standalone injection as well as the message with an appended note.
+  // Repaint through the same event rendering functions to check both deduplication and an older evicted note.
+  const note = await page.$eval(card, el => el.note);
+  const evicted = { ...note, id: 'd240c578-d4fb-4801-8d6d-43be54300689', text: 'An older note remains readable.' };
+  const echo = noteContext([note, evicted], () => note.peer);
+  await page.evaluate(({ id, echo, ts }) => {
+    const msgs = document.querySelector('#msgs');
+    msgs.insertAdjacentHTML('beforeend', msgHTML({ role: 'user', text: echo, ts }));
+    ConversationNotesUI.paint(id, msgs);
+  }, { id, echo, ts: new Date().toISOString() });
+  assert.equal(await page.$$eval(card, cards => cards.length), 2, 'a standalone echo adds only the evicted note');
+  assert.deepEqual(await page.$$eval('#msgs > .m-user', rows => rows.map(e => e.textContent)), userMessages);
+  assert.equal(await page.$eval(card + '[data-note-id="' + evicted.id + '"] p', e => e.textContent), evicted.text);
+
+  // Simulate an older unconfirmed delivery beside a newer successful note, then restore the confirmed response.
+  await page.setViewport({ width: 1280, height: 900, isMobile: false, hasTouch: false });
+  await page.waitForSelector(card + ' summary', { visible: true });
+  await page.evaluate(({ id, note, evicted }) => {
+    const nativeFetch = window.fetch;
+    window.restoreNotesFetch = () => { window.fetch = nativeFetch; };
+    const timeline = '/api/conversation-notes/' + encodeURIComponent(id) + '?timeline=1';
+    window.fetch = (url, opts) => url === timeline
+      ? Promise.resolve(Response.json({ notes: [{ ...evicted, at: note.at - 100, status: 'unconfirmed' }, note] }))
+      : nativeFetch(url, opts);
+    ConversationNotesUI.refresh(id);
+  }, { id, note, evicted });
+  await page.waitForSelector('#chatmore[data-note-unconfirmed]');
+  await checkNotes('peer-note-desktop', card);
+  await page.locator('#chatmore').click();
+  await page.waitForSelector('#so-peer-notes [data-note-alert]', { visible: true });
+  await page.keyboard.press('Escape');
+  await page.evaluate(id => { window.restoreNotesFetch(); ConversationNotesUI.refresh(id); }, id);
+  await page.waitForSelector('#chatmore[data-note-unconfirmed]', { hidden: true });
   const inputs = JSON.parse(fs.readFileSync(path.join(store, 'session-' + id.slice(4) + '.json'), 'utf8')).prompts;
   assert.ok(inputs.some(text => text.startsWith('Continue the release') && text.includes('release fixture passed')));
   assert.equal(inputs.filter(text => text.includes('The release fixture passed.')).length, 1);

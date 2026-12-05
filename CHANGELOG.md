@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.0] — 2026-12-05 · build 279
+
+- **Conversation notes read like cards.** Notes from other conversations now sit in the transcript in order. Tap a card to read the full note, follow the conversation link or reply to the sender.
+- **More room above the composer.** Phone and desktop conversations show notes in the transcript, with a single card even if the agent’s transcript stored a copy of the note.
+- **Unconfirmed delivery has a menu indicator.** A dot on Conversation options signals that a note’s delivery is still unconfirmed. Open Message a conversation to see it first in Earlier notes.
+
 ## [1.156.1] — 2026-12-05 · build 278
 
 - **OpenRouter and Antigravity replies have no one-hour limit.** A reply that ran past an hour used to end with "session/prompt timed out" while the agent went on working where you could not see it, and every permission it asked for after that was refused as if you had said no. These replies now run as long as Claude Code and Codex replies do.
