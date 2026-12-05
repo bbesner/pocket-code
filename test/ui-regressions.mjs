@@ -1144,7 +1144,6 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     // The live list carries the estimate: both marks arrive with the next poll.
     rows[3].cache={at:Date.now()-125*min,ttlMs:60*min,cached:300000};rows[4].cache={at:Date.now()-55*min,ttlMs:60*min,cached:640000};
     await page.waitForFunction(()=>document.querySelectorAll('#open-sessions .tab-cache').length===2,{timeout:12000});
-    await page.click('#msgs .m-asst'); // Return focus from the usage sheet to the conversation.
     await scan('cache-tabs-desktop');await page.screenshot({path:path.join(out,'cache-tabs-desktop.png'),clip:{x:0,y:0,width:1440,height:160}});
    }finally{setMode({cache:null});delete rows[3].cache;delete rows[4].cache;}
   });
