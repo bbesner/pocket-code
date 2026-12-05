@@ -593,7 +593,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
         ? '<button class="opt" id="so-update">'+IC.info+'<span>Review update<span class="sub">'+esc(cliUpdateNotice.textContent)+'</span></span></button>' : '',
       s.id===chatId?'<button class="opt" id="so-find">'+IC.search+'<span>Find in conversation</span></button><button class="opt" id="so-changes">'+IC.diff+'<span>Changed files</span></button>':'',
       !PANE && chatId && s.id !== chatId && isWide() ? '<button class="opt" id="so-beside">'+IC.columns+'<span>Open beside<span class="sub">Show it next to the current conversation</span></span></button>' : '',
-      '<button class="opt" id="so-peer-notes">'+IC.chat+'<span>Message a conversation</span></button>',
+      `<button class="opt" id="so-peer-notes" data-session="${esc(s.id)}">${IC.chat}<span>Message a conversation<span class="sub peer-note-warning" data-note-alert${ConversationNotesUI.hasUnconfirmed(s.id) ? '' : ' hidden'}>Delivery unconfirmed</span></span></button>`,
       s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button><button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':'',
       Handoff.isCold(s.id)?'<button class="opt" id="so-cold-handoff">'+IC.hand+'<span>Cold handoff<span class="sub">'+COLD_HANDOFF_WHAT+'</span></span></button>':'',
       s.id===chatId?'<button class="opt" id="so-handoff">'+IC.hand+'<span>Handoff<span class="sub">'+HANDOFF_WHAT+'</span></span></button>':'',
@@ -3164,9 +3164,11 @@ const SIDE_NOTE_HEAD = 'Note sent from Pocket Code\'s side chat, where I was ask
 const sideNoteBody = text => typeof text === 'string' && text.startsWith(SIDE_NOTE_HEAD + '\n\n') ? text.slice(SIDE_NOTE_HEAD.length + 2) : null;
 function msgHTML(m) {
   if (m.role === 'user') {
-    const side = sideNoteBody(m.text);
-    let h = `<div class="m-user enter${m.pending ? ' pending' : ''}${side != null ? ' from-side' : ''}"${m.ts ? ` data-ts="${esc(m.ts)}"` : ''}${timeAttr(m.ts)}>${esc(side ?? m.text)}</div>`;   // pending: sent, not in the transcript yet
+    const { text, rows } = ConversationNotesUI.splitContext(m.text);
+    const side = sideNoteBody(text);
+    let h = rows && !text.trim() ? '' : `<div class="m-user enter${m.pending ? ' pending' : ''}${side != null ? ' from-side' : ''}"${m.ts ? ` data-ts="${esc(m.ts)}"` : ''}${timeAttr(m.ts)}>${esc(side ?? text)}</div>`;
     if (m.files?.length) h += `<div class="m-files">${m.files.map(fileChip).join('')}</div>`;
+    if (rows) h = `<template data-note-context="${esc(JSON.stringify(rows))}" data-note-time="${esc(m.ts || '')}"></template>` + h;
     return h;
   }
   const parts = [];
@@ -3591,7 +3593,7 @@ async function renderChat(id, { away = false } = {}) {
     </div>
     <div class="fmore" id="fmore" hidden></div></section>
     <main class="scroll">${specialistsOn()?'<div data-specialist-source></div>':''}<div class="msgs" id="msgs"></div></main>
-    <section class="composerwrap" aria-label="Message composer"><aside id="conversation-notes" class="peer-notes" aria-label="Conversation notes" hidden></aside><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div class="voice-strip" id="voice-strip" role="status" aria-live="polite" hidden></div><div class="composer" id="comp"></div></section>`;
+    <section class="composerwrap" aria-label="Message composer"><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div class="voice-strip" id="voice-strip" role="status" aria-live="polite" hidden></div><div class="composer" id="comp"></div></section>`;
   app.innerHTML = withShell(chatCol) + '<input type="file" id="fpick" multiple hidden>';
   wireShell();
   if (PANE) { $('#pane-main').onclick = () => paneSay('main'); $('#pane-close').onclick = () => paneSay('close'); }
@@ -3695,6 +3697,7 @@ function paintTranscript(id, s, msgs) {
   openLastTodo();
   paintChoices();
   if (lastMeta && lastMeta.id === id) { msgs.insertAdjacentHTML('beforeend', lastMeta.html); lastMeta = null; }
+  ConversationNotesUI.paint(id, msgs);
 }
 // 1.77.4: sending and a turn's end bring the open conversation up to date without rebuilding the page. Both used
 // renderChat, which replaced the rail, header and composer and left the list empty until the transcript arrived,
@@ -4545,6 +4548,7 @@ function openES() {
       if (recentSends.some(x => x.text === d.msg.text && Date.now() - x.at < 120000)) return;
       appendDayDivider(msgs, d.msg.ts);
       msgs.insertAdjacentHTML('beforeend', msgHTML(d.msg));
+      ConversationNotesUI.paint(streamId, msgs);
       if (watching) extPulse();
       scrollBottom();
     }
@@ -4564,6 +4568,7 @@ function openES() {
       mergeToolFolds(msgs);
       openLastTodo();
       paintChoices();
+      ConversationNotesUI.paint(streamId, msgs);
       if (watching) extPulse();
       scrollBottom();
     }

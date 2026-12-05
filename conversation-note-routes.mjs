@@ -1,6 +1,6 @@
 import express from 'express';
 
-export function conversationNoteRoutes({ notes, caller, sameOrigin, validId, exists, directory, describe, deliver, maySend, containsSecret }) {
+export function conversationNoteRoutes({ notes, caller, sameOrigin, validId, exists, directory, describe, deliver, maySend, containsSecret, sendIfChanged }) {
   const routes = express.Router();
   const error = (message, status) => Object.assign(new Error(message), { status });
   const handle = fn => (req, res) => Promise.resolve().then(() => fn(req, res)).catch(e =>
@@ -18,6 +18,20 @@ export function conversationNoteRoutes({ notes, caller, sameOrigin, validId, exi
   });
   routes.get('/:id', handle(async (req, res) => {
     const id = req.noteSession;
+    if (req.query.timeline === '1' && req.noteAuthor === 'owner') {
+      const peers = new Map();
+      const peer = session => {
+        if (!peers.has(session)) {
+          const { id, title, engine } = describe(session);
+          peers.set(session, { id, title, engine });
+        }
+        return peers.get(session);
+      };
+      const history = notes.history(id);
+      return sendIfChanged(req, res, { notes: history.map(({ id: noteId, from, to, author, text, status, at }) => ({
+        id: noteId, from, to, author, text, status, at, peer: peer(from === id ? to : from),
+      })) });
+    }
     if (req.query.summary === '1') {
       const history = notes.history(id);
       const n = history.at(-1);
