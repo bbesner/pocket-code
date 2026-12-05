@@ -4831,7 +4831,11 @@ async function newConversation(req, res) {
     res.status(e.code === 409 ? 409 : e.notStarted ? 503 : 500).json({ error: String(e.message), ...(e.code !== 409 && e.notStarted && { code: 'not_started' }) }); // 1.124.3
   }
 }
-app.post('/api/new', requireAuth, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard,
+const newConversationLimit = rateLimit({
+  windowMs: 60_000, limit: 60, keyGenerator: () => 'owner',
+  message: { error: 'Too many new conversations. Try again in a minute.' },
+});
+app.post('/api/new', requireAuth, newConversationLimit, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard,
   withDeliveryReceipt(deliveryReceipts, handoffOnce(newConversation)));
 
 // Voice clients have a dedicated loopback capability. It cannot answer action
