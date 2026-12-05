@@ -594,7 +594,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `CLAUDE_BIN`, `CODEX_BIN`, `CODEX_HOME` | Paths to the CLIs and Codex's home | [Settings and environment](sessions.md#settings-and-environment) |
 | `POCKET_CODEX` | `0` hides Codex | [Settings and environment](sessions.md#settings-and-environment) |
 | `POCKET_ACP_ENABLE`, `OPENROUTER_API_KEY` | Turn on the OpenRouter agent and give it a key | [OpenRouter models](sessions.md#openrouter-models) |
-| `POCKET_ACP_CMD`, `POCKET_ACP_ARGS`, `POCKET_ACP_MODEL`, `POCKET_ACP_MODELS`, `POCKET_ACP_IDLE_MS` | OpenRouter command, default model, extra tested models, idle close (20 minutes) | [OpenRouter models](sessions.md#openrouter-models) |
+| `POCKET_ACP_CMD`, `POCKET_ACP_ARGS`, `POCKET_ACP_MODEL`, `POCKET_ACP_MODELS`, `POCKET_ACP_IDLE_MS`, `POCKET_ACP_TURN_TIMEOUT_MS` | OpenRouter command, default model, extra tested models, idle close (20 minutes), hard reply limit (off) | [OpenRouter models](sessions.md#openrouter-models) |
 | `POCKET_AGY_ENABLE`, `POCKET_AGY_CMD`, `POCKET_AGY_ARGS`, `POCKET_AGY_MODEL`, `POCKET_AGY_MCP_CONFIG` | Turn on and configure the Antigravity agent | [Antigravity](sessions.md#antigravity-google-models-on-your-google-plan) |
 | `POCKET_DEFAULT_CWD`, `POCKET_LOCK_CWD` | Preselected workspace; `1` pins every conversation to it | [Start a conversation](sessions.md#start-a-conversation) |
 | `POCKET_IDLE_CLOSE_MS`, `POCKET_MAX_PROCESSES`, `POCKET_STALL_MS` | Idle close (1 hour), live process target (8), stall watchdog (30 minutes) | [Processes and limits](sessions.md#processes-and-limits) |

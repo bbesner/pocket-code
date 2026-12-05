@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.156.1] — 2026-12-05 · build 278
+
+- **OpenRouter and Antigravity replies have no one-hour limit.** A reply that ran past an hour used to end with "session/prompt timed out" while the agent went on working where you could not see it, and every permission it asked for after that was refused as if you had said no. These replies now run as long as Claude Code and Codex replies do.
+- **The same stall rule for every engine.** An OpenRouter or Antigravity reply is stopped only after 30 minutes with no output, nothing waiting on you and no CPU use by the programs it started, so a long test run that prints nothing is no longer mistaken for a stall.
+- **`POCKET_STALL_MS=0` works for these replies too.** It turns the stall check off, as documented; it used to stop every OpenRouter and Antigravity reply within a minute. An install that wants a hard limit on these replies can set `POCKET_ACP_TURN_TIMEOUT_MS`.
+
 ## [1.156.0] — 2026-12-05 · build 278
 
 - Phone conversations open with the header and message settings folded. The chevron and sliders remember your choice.

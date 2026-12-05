@@ -1,7 +1,8 @@
 {
- "version": "1.156.0",
+ "version": "1.156.1",
  "assetV": 278,
  "notes": [
+  "OpenRouter and Antigravity replies no longer stop after one hour. A long reply used to end with \"session/prompt timed out\" while the agent kept working out of sight, and anything it asked you after that was refused without reaching you. Now they run as long as Claude Code and Codex replies do, and are stopped only after 30 minutes with no output, nothing waiting on you and no work by the programs they started.",
   "Phone conversations open with the header and message settings folded. Conversation options holds routine updates, subagent activity and earlier notes. Successful sends and recent note previews clear themselves. Questions, approvals and unconfirmed deliveries stay visible.",
   "Handoff cards now open a pre-filled draft on New conversation (Open draft) instead of launching immediately with a fixed model and permission mode. The handoff fills your prompt and workspace, and you choose the agent, model, effort and permissions before pressing Send.",
   "Handoff cards now inherit the conversation's own permissions across every engine (Claude Code, Codex, OpenRouter and Antigravity) instead of dropping back to Review actions whenever the server default is Review. A permissions chip right on the handoff card also lets you switch between Review actions and Full access before pressing Start.",
