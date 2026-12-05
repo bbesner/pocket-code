@@ -465,3 +465,19 @@ test('voice capability is loopback only and starts or continues work with an exp
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.cxapprovals'),'utf8')).result.answers.q.answers, ['Test']);
 
 });
+
+test('Pocket voice endpoints share a rate limit after authentication', async t => {
+ const token = randomBytes(32).toString('hex');
+ const f = await fixture(t, 18436, { POCKET_VOICE_KEY_SHA256: createHash('sha256').update(token).digest('hex') });
+ const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+ assert.equal((await f.call('/voice/options')).status, 404);
+ for (let i = 0; i < 30; i++) assert.equal((await f.call('/voice/options', undefined, auth)).status, 200);
+ for (const end of ['start', 'message', 'answer']) {
+  const limited = await f.call(`/voice/${end}`, {}, auth);
+  assert.equal(limited.status, 429);
+  assert.match(limited.body.error, /Too many Pocket voice requests/);
+ }
+ assert.equal((await f.call('/voice/options')).status, 404);
+ assert.equal((await f.call('/health')).status, 200);
+ assert.deepEqual(f.calls(), []);
+});

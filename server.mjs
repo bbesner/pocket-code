@@ -4847,6 +4847,11 @@ function requireVoiceWrite(req, res, next) {
   req.voiceWrite = true;
   next();
 }
+// The single authenticated bridge shares one budget across all voice endpoints.
+const voiceWriteLimit = rateLimit({
+  windowMs: 60_000, limit: 30, keyGenerator: () => 'voice-bridge',
+  message: { error: 'Too many Pocket voice requests. Try again in a minute.' },
+});
 function voiceWorkspaces() {
   try {
     const config = JSON.parse(process.env.POCKET_VOICE_WORKSPACES || '{}');
@@ -4865,7 +4870,7 @@ async function voiceModels(provider) {
   if (provider === 'codex' && CODEX_ON) return codex.latestCodexModels(await codex.codexModels()).models;
   return [];
 }
-app.get('/api/voice/options', requireVoiceWrite, async (_req, res) => {
+app.get('/api/voice/options', requireVoiceWrite, voiceWriteLimit, async (_req, res) => {
   res.json({ workspaces:[...voiceWorkspaces().keys()], claude:await voiceModels('claude'), codex:await voiceModels('codex') });
 });
 
@@ -4894,10 +4899,10 @@ async function voiceTurn(req, res, next) {
   req.body = {text, model, effort, cwd:real, provider, clientMessageId, approvalMode:'review'};
   next();
 }
-app.post('/api/voice/start', requireVoiceWrite, voiceTurn, ownerSendGate, secretGuard,
+app.post('/api/voice/start', requireVoiceWrite, voiceWriteLimit, voiceTurn, ownerSendGate, secretGuard,
   withDeliveryReceipt(deliveryReceipts, newConversation));
-app.post('/api/voice/message', requireVoiceWrite, voiceTurn, ownerSendGate, secretGuard, deliverMessage);
-app.post('/api/voice/answer', requireVoiceWrite, ownerSendGate, async (req, res) => {
+app.post('/api/voice/message', requireVoiceWrite, voiceWriteLimit, voiceTurn, ownerSendGate, secretGuard, deliverMessage);
+app.post('/api/voice/answer', requireVoiceWrite, voiceWriteLimit, ownerSendGate, async (req, res) => {
   const { id, request, answers } = req.body || {};
   if (!anyId(id) || typeof request !== 'string' || !UUID_RE.test(request) ||
       !answers || typeof answers !== 'object' || Array.isArray(answers)) {
