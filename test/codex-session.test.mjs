@@ -437,7 +437,9 @@ test('voice capability is loopback only and starts or continues work with an exp
  assert.equal((await f.call('/voice/start', {...request, effort:undefined}, auth)).status, 400);
  assert.equal((await f.call('/voice/start', {...request, effort:'low'}, auth)).status, 400);
  assert.equal((await f.call('/voice/start', {...request, workspace:'/etc'}, auth)).status, 403);
- const created = await f.call('/voice/start', {...request, approvalMode:'full'}, auth);
+ assert.equal((await f.call('/voice/options', undefined, auth)).body.approvalMode, 'review');
+ assert.equal((await f.call('/voice/start', {...request, approvalMode:'full'}, auth)).status, 403);
+ const created = await f.call('/voice/start', request, auth);
  assert.equal(created.status, 202, JSON.stringify(created.body));
  const id = created.body.id;
  assert.equal((await f.call('/voice/start', request, auth)).body.id, id, 'retry keeps the original session');
@@ -464,6 +466,47 @@ test('voice capability is loopback only and starts or continues work with an exp
  assert.ok(await f.until(async () => await f.idle(id)));
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.cxapprovals'),'utf8')).result.answers.q.answers, ['Test']);
 
+});
+
+test('voice Full access requires both server settings and preserves the existing mode of follow-ups', async t => {
+ const key = randomBytes(32).toString('hex');
+ const auth = {'content-type':'application/json', authorization:'Bearer '+key};
+ const config = {
+  POCKET_VOICE_KEY_SHA256: createHash('sha256').update(key).digest('hex'),
+  POCKET_VOICE_WORKSPACES: JSON.stringify({test: repo}),
+  POCKET_VOICE_ALLOW_FULL_ACCESS: '1',
+  FAKE_CODEX_MODELS: JSON.stringify([{id:'gpt-6-astra', supportedReasoningEfforts:[{reasoningEffort:'high'}]}]),
+ };
+ const model = {model:'gpt-6-astra', effort:'high'};
+ const start = {workspace:'test', provider:'codex', ...model};
+ const full = {approvalMode:'full'};
+ const blocked = await fixture(t, 18493, {...config, POCKET_ALLOW_FULL_ACCESS:'0'});
+ assert.equal((await blocked.call('/voice/options', undefined, auth)).body.approvalMode, 'review');
+ assert.equal((await blocked.call('/voice/start', {...start, ...full, ...msg('blocked')}, auth)).status, 403);
+ const f = await fixture(t, 18489, config);
+ const options = (await f.call('/voice/options', undefined, auth)).body;
+ assert.equal(options.approvalMode, 'full');
+ for (const [mode, sandbox, policy] of [[full, 'danger-full-access', 'never'], [{}, 'read-only', 'untrusted']]) {
+  const count = f.calls().length;
+  const created = await f.call('/voice/start', {...start, ...mode, ...msg('voice launch')}, auth);
+  assert.equal(created.status, 202, JSON.stringify(created.body));
+  const id = created.body.id;
+  assert.ok(await f.until(async () => f.calls().length >= count + 1 && await f.idle(id)));
+  assert.deepEqual([threadCalls(f).at(-1).sandbox, threadCalls(f).at(-1).approvalPolicy], [sandbox, policy]);
+  await f.call(`/session/${id}/release`, {});
+  const follow = await f.call('/voice/message', {id, ...model, ...full, ...msg('voice follow-up')}, auth);
+  assert.equal(follow.status, 202, JSON.stringify(follow.body));
+  assert.ok(await f.until(async () => f.calls().length === count + 2 && await f.idle(id)));
+  assert.deepEqual([threadCalls(f).at(-1).sandbox, threadCalls(f).at(-1).approvalPolicy], [sandbox, policy]);
+ }
+ const claude = options.claude[0];
+ const launched = await f.call('/voice/start', {...start, provider:'claude', model:claude.id,
+  effort:claude.efforts[0], ...full, ...msg('voice launch with Claude')}, auth);
+ assert.equal(launched.status, 202, JSON.stringify(launched.body));
+ const callsFile = path.join(f.dir, 'calls');
+ assert.ok(await f.until(() => fs.existsSync(callsFile) && fs.statSync(callsFile).size > 0));
+ const launchedCall = JSON.parse(fs.readFileSync(callsFile, 'utf8').trim().split('\n').at(-1));
+ assert.equal(launchedCall.permissionMode, 'bypassPermissions');
 });
 
 test('Pocket voice endpoints share a rate limit after authentication', async t => {
