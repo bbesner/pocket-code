@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.155.1] — 2026-12-04 · build 276
+
+- **Handoffs inherit the conversation's own permissions.** Starting a handoff from a conversation in Full access now carries Full access into the new conversation (when Full access is allowed on the server), even if the server default is Review actions. Conversations in Review actions still hand off in Review actions, so an agent can never grant itself more access.
+- **Antigravity and OpenRouter handoffs keep their engine and permissions.** Handoff creation now identifies OpenRouter and Antigravity conversations by their runner token just like Claude Code and Codex, preserving both the engine and the parent conversation's permissions.
+- **Change permissions right on the handoff card.** A clickable **Review actions** / **Full access** chip now sits beside **Start** and **Review first** on every handoff card (when Full access is allowed), and your choice carries into **Review first** too.
+
 ## [1.155.0] — 2026-12-04 · build 275
 
 - **A task that is already open is not added a second time.** When you press **Add task** and an open task already says the same thing, the form stays open, names that task and lists it with its date. Click it to open it, or press **Add anyway** to keep yours as a separate task. Suggested by a colleague, whose list of 29 open tasks held 6 duplicates.
