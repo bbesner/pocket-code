@@ -9,6 +9,12 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - On desktop, the conversation tabs, title bar and CLI update notice take up less height.
 - The desktop message box and its controls sit closer together, leaving more room to read the conversation.
 
+## [1.157.1] — 2026-12-05 · build 279
+
+- Start a Pocket Code session from the enabled ChatGPT voice pilot after Telegram approval. Choose the model and reasoning effort for the session.
+- Use the voice pilot to send a follow-up or answer a question that Pocket Code is waiting on.
+- Pocket Code turns started by the voice pilot run in Review actions.
+
 ## [1.157.0] — 2026-12-05 · build 279
 
 - **Conversation notes read like cards.** Notes from other conversations now sit in the transcript in order. Tap a card to read the full note, follow the conversation link or reply to the sender.
