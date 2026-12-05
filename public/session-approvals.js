@@ -9,6 +9,7 @@ const SessionApprovals = (() => {
     jobkey: 'Job key',
     'agent-assignment': 'Pocket Agent',
     'agent-change': 'Pocket Agent',
+    'voice-write': 'ChatGPT',
   };
   let lastSession = '', lastSig = '', inFlight = null;
   const localOutcomes = new Map(); // key ("kind:id") -> { text, ok, at }
@@ -31,6 +32,9 @@ const SessionApprovals = (() => {
   }
 
   function bodyHTML(item) {
+    if (item.kind === 'voice-write' && item.workspace) {
+      return `<p class="sa-summary">${esc(item.summary)}</p><p class="sa-meta-line">Workspace <code>${esc(item.workspace)}</code></p>`;
+    }
     if (item.kind === 'vault') {
       const changed = item.changed ? '<p class="sa-warn">Changed since you allowed it before. Check before allowing.</p>' : '';
       const cmd = item.mono
@@ -85,6 +89,9 @@ const SessionApprovals = (() => {
 
   function actionsHTML(item) {
     const deny = `<button type="button" class="chip sa-deny" data-sa-action="deny">Deny</button>`;
+    if (item.kind === 'voice-write') {
+      return `${deny}<button type="button" class="sa-allow" data-sa-action="allow">${esc(item.allowLabel)}</button>`;
+    }
     if (item.kind === 'vault') {
       const always = item.allowAlways ? `<button type="button" class="chip" data-sa-action="always">Always allow</button>` : '';
       return `${deny}${always}<button type="button" class="sa-allow" data-sa-action="allow">Allow once</button>`;
@@ -122,7 +129,10 @@ const SessionApprovals = (() => {
     if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
     try {
       let msg = '';
-      if (item.kind === 'vault') {
+      if (item.kind === 'voice-write') {
+        await api('/voice/approvals/' + encodeURIComponent(item.id) + '/decision', { method: 'POST', body: JSON.stringify({ decision: action }) });
+        msg = action === 'deny' ? 'Denied. Nothing was written.' : item.allowLabel.replace('Approve', 'Approved') + '.';
+      } else if (item.kind === 'vault') {
         const decision = action === 'always' ? 'always' : action === 'allow' ? 'once' : 'deny';
         await api('/vault/act', { method: 'POST', body: JSON.stringify({ action: 'answer', request: item.id, decision }) });
         msg = decision === 'deny' ? 'Denied.' : decision === 'always' ? 'Allowed and remembered for this command.' : 'Allowed once.';
@@ -153,11 +163,54 @@ const SessionApprovals = (() => {
       if (typeof refreshSessions === 'function') refreshSessions();
       setTimeout(() => {
         localOutcomes.delete(keyOf(item));
-        if (typeof chatId !== 'undefined' && chatId === sessionId) refresh(sessionId, true);
+        if (sessionId && typeof chatId !== 'undefined' && chatId === sessionId) refresh(sessionId, true);
       }, 2200);
     } catch (e) {
       if (errEl) { errEl.textContent = e.message || 'Could not record your decision.'; errEl.hidden = false; }
       btns.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  function createCard(sessionId, item) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = cardHTML(item);
+    const card = tpl.content.firstElementChild;
+    card.querySelectorAll('[data-sa-action]').forEach(btn => {
+      btn.onclick = () => submitDecision(sessionId, item, btn.dataset.saAction, card);
+    });
+    return card;
+  }
+
+  async function openVoice(id, missed) {
+    if (!missed && chatId) {
+      const sessionId = chatId;
+      await refresh(sessionId);
+      if (chatId !== sessionId) return;
+      const inline = hostEl()?.querySelector(`[data-sa-key="voice-write:${id}"]`);
+      if (inline) {
+        inline.tabIndex = -1;
+        inline.focus({ preventScroll: true });
+        inline.scrollIntoView({ block: 'center' });
+        return;
+      }
+    }
+    const scrim = document.createElement('div');
+    scrim.className = 'scrim';
+    const sh = document.createElement('div');
+    sh.className = 'sheet voice-approval-sheet';
+    sh.innerHTML = '<h2>ChatGPT approval</h2><p class="sheet-help" role="status">Checking this request…</p>';
+    const status = sh.querySelector('[role=status]');
+    mountSheet(scrim, sh);
+    sh.focus({ preventScroll: true });
+    try {
+      const item = await api('/voice/approvals/' + encodeURIComponent(id), { signal: AbortSignal.timeout(8000) });
+      if (!sh.isConnected) return;
+      if (missed) status.textContent = 'The request is still waiting. You can answer it here.';
+      else status.remove();
+      // The sheet and the conversation each use the same view of the pending request.
+      sh.append(createCard(item.session, item));
+    } catch (error) {
+      status.textContent = error.message === 'login' ? 'Sign in to check this request.' : error.message || 'Pocket could not load this request.';
     }
   }
 
@@ -184,13 +237,8 @@ const SessionApprovals = (() => {
       const itemSig = JSON.stringify([item.kind, item.id, item.title, item.summary, item.error || '']);
       const existing = host.querySelector(`:scope > .sa-card[data-sa-key="${CSS.escape(k)}"]`);
       if (existing && existing.dataset.saSig === itemSig) continue;
-      const tpl = document.createElement('template');
-      tpl.innerHTML = cardHTML(item);
-      const card = tpl.content.firstElementChild;
+      const card = createCard(sessionId, item);
       card.dataset.saSig = itemSig;
-      card.querySelectorAll('[data-sa-action]').forEach(btn => {
-        btn.onclick = () => submitDecision(sessionId, item, btn.dataset.saAction, card);
-      });
       if (existing) existing.replaceWith(card);
       else host.append(card);
     }
@@ -221,5 +269,5 @@ const SessionApprovals = (() => {
     if (host) { host.hidden = true; host.innerHTML = ''; }
   }
 
-  return { refresh, reset };
+  return { refresh, reset, openVoice };
 })();

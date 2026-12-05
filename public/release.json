@@ -1,7 +1,10 @@
 {
- "version": "1.157.3",
- "assetV": 280,
+ "version": "1.157.4",
+ "assetV": 281,
  "notes": [
+  "Approve ChatGPT voice writes from a Pocket notification on a device that passed the approval test.",
+  "Review a ChatGPT request in Pocket by opening its notification. The card shows the access level and how long the approval lasts.",
+  "If a Pocket notification is unavailable or a request is still waiting, the voice pilot can send the same approval through Telegram.",
   "The ChatGPT voice pilot can start Pocket Code sessions with Full access when the owner enables it and authorizes a fresh Telegram grant.",
   "Voice follow-ups can keep Full access in sessions that already use it. Sessions in Review actions keep their approval prompts.",
   "The voice pilot offers Full access only on Pocket installs that explicitly enable it and allow it for the instance.",

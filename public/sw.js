@@ -1,6 +1,6 @@
 /* Pocket Code SW — cache the shell, never the API; handle push notifications */
-const V = 'pc-v280';
-const SHELL = ['/theme.js?v=280', '/', '/release.json?v=280', '/app.css?v=280', '/app.js?v=280', '/specialists.js?v=280', '/chrome-updates.js?v=280', '/cli-updates.js?v=280', '/workspace.js?v=280', '/sidechat.js?v=280', '/projects.js?v=280', '/documents.js?v=280', '/links.js?v=280', '/listtools.js?v=280', '/tasks.js?v=280', '/coordination.js?v=280', '/conversation-notes.js?v=280', '/inbox.js?v=280', '/vault.js?v=280', '/secret-detect.js?v=280', '/phrases.js?v=280', '/approvals.js?v=280', '/session-approvals.js?v=280', '/automation.js?v=280', '/checkbacks.js?v=280', '/jobs.js?v=280', '/bridge.js?v=280', '/chrome-tabs.js?v=280', '/split.js?v=280', '/tips.js?v=280', '/format.js?v=280', '/voice-text.js?v=280', '/voice.js?v=280', '/voice-worklet.js?v=280', '/vendor/marked.js?v=280', '/vendor/purify.js?v=280', '/manifest.webmanifest', '/icon-192.png'];
+const V = 'pc-v281';
+const SHELL = ['/theme.js?v=281', '/', '/release.json?v=281', '/app.css?v=281', '/app.js?v=281', '/specialists.js?v=281', '/chrome-updates.js?v=281', '/cli-updates.js?v=281', '/workspace.js?v=281', '/sidechat.js?v=281', '/projects.js?v=281', '/documents.js?v=281', '/links.js?v=281', '/listtools.js?v=281', '/tasks.js?v=281', '/coordination.js?v=281', '/conversation-notes.js?v=281', '/inbox.js?v=281', '/vault.js?v=281', '/secret-detect.js?v=281', '/phrases.js?v=281', '/approvals.js?v=281', '/session-approvals.js?v=281', '/automation.js?v=281', '/checkbacks.js?v=281', '/jobs.js?v=281', '/bridge.js?v=281', '/chrome-tabs.js?v=281', '/split.js?v=281', '/tips.js?v=281', '/format.js?v=281', '/voice-text.js?v=281', '/voice.js?v=281', '/voice-worklet.js?v=281', '/vendor/marked.js?v=281', '/vendor/purify.js?v=281', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -25,8 +25,12 @@ self.addEventListener('fetch', e => {
 const approvalOf = d => d && d.approval && typeof d.approval === 'object' && typeof d.approval.session === 'string' && d.approval.session
   && typeof d.approval.request === 'string' && d.approval.request && typeof d.approval.shown === 'string'
   ? { session: d.approval.session, request: d.approval.request, shown: d.approval.shown } : null;
+const voiceApprovalOf = ({ voiceApproval: a }) => a && typeof a.id === 'string' && /^[a-f0-9]{32}$/.test(a.id)
+  && typeof a.proof === 'string' && /^[a-f0-9]{64}$/.test(a.proof) && Number.isSafeInteger(a.at)
+  ? { id: a.id, at: a.at, proof: a.proof } : null;
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json(); } catch { }
+  const voiceApproval = d.silent !== true && voiceApprovalOf(d);
   const opts = {
     body: d.body || '',
     tag: d.tag || 'pc',
@@ -34,7 +38,8 @@ self.addEventListener('push', e => {
     badge: '/icon-192.png',
     data: { url: d.url || '/', ...(d.vaultRequest ? { vaultRequest: String(d.vaultRequest) } : {}), ...(d.docRequest ? { docRequest: String(d.docRequest) } : {}), ...(d.agentProposal && typeof d.agentProposal === 'object' ? { agentProposal: d.agentProposal } : {}), ...(d.snooze && typeof d.snooze === 'object' ? { snooze: d.snooze } : {}),
       // 1.126: an action approval names its own conversation, request and the hash of what the server built for this device
-      ...(approvalOf(d) && d.silent !== true ? { approval: approvalOf(d) } : {}), ...(d.approvalTest === true ? { approvalTest: true } : {}) },
+      ...(approvalOf(d) && d.silent !== true ? { approval: approvalOf(d) } : {}), ...(d.approvalTest === true ? { approvalTest: true } : {}),
+      ...(voiceApproval ? { voiceApproval } : {}) },
   };
   // 1.41: a Vault request carries Allow and Deny, answered from the notification without opening Pocket.
   // 1.50: a due task or reminder carries Tomorrow (and Done for a task), answered the same way.
@@ -128,11 +133,31 @@ const answerApproval = (a, action) => {
     body: JSON.stringify({ decision: tap, via: 'notification', shown: a.shown, endpoint }),
   })).then(r => r.ok && r.type !== 'opaqueredirect' ? undefined : approvalMissedWhy(r).then(missed), () => missed('offline'));
 };
+async function answerVoiceApproval(approval, decision, url) {
+  try {
+    const endpoint = await ownEndpoint();
+    const response = await fetch('/api/voice/approvals/' + approval.id + '/decision', {
+      method: 'POST', credentials: 'same-origin', redirect: 'manual', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision, via: 'notification', at: approval.at, proof: approval.proof, endpoint }),
+    });
+    if (response.ok && (await response.json()).ok === true) return;
+  } catch { /* The request may have landed. The owner view loads its current state. */ }
+  const page = url + (url.includes('?') ? '&' : '?') + 'voiceApprovalMissed=1';
+  await Promise.all([
+    self.registration.showNotification('Pocket Code', {
+      body: 'Open Pocket to check whether your ChatGPT approval went through.',
+      tag: 'voice-approval-missed:' + approval.id, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: page },
+    }).catch(() => {}),
+    openUrl(page).catch(() => {}),
+  ]);
+}
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const data = e.notification.data || {}, url = data.url || '/';
   // 1.126: the device test's buttons only open Settings; nothing is posted
   if (data.approvalTest) { e.waitUntil(openUrl(url)); return; }
+  const voiceApproval = voiceApprovalOf(data);
+  if ((e.action === 'allow' || e.action === 'deny') && voiceApproval) { e.waitUntil(answerVoiceApproval(voiceApproval, e.action, url)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.approval && typeof data.approval === 'object') { e.waitUntil(answerApproval(data.approval, e.action)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.vaultRequest) { e.waitUntil(answerVault(data.vaultRequest, e.action, url)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.docRequest) { e.waitUntil(answerDoc(data.docRequest, e.action)); return; }
