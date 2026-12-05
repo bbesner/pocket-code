@@ -5,7 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.157.1] — 2026-12-05 · build 279
 
-- An enabled ChatGPT voice pilot can start Pocket Code work, send a follow-up, and answer a waiting question after Telegram approval. New turns use the model and effort you pick and run in Review actions.
+- Start a Pocket Code session from the enabled ChatGPT voice pilot after Telegram approval. Choose the model and reasoning effort for the session.
+- Use the voice pilot to send a follow-up or answer a question that Pocket Code is waiting on.
+- Pocket Code turns started by the voice pilot run in Review actions.
 
 ## [1.157.0] — 2026-12-05 · build 279
 
