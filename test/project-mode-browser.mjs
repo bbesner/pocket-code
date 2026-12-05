@@ -434,10 +434,19 @@ export async function runProjectModeRegressions({browser,base,rows,out,repo,sett
   const HAND=`[data-handoff="${hid}"]`;
   const handoff=async()=>{await page.goto(base+'/?pm='+Math.random().toString(36).slice(2)+'#/chat/'+idle);await page.waitForSelector(HAND+' [data-handoff-mode]');};
   await handoff();
-  assert.equal(await page.$eval(HAND+' .handoff-meta',e=>e.textContent),'warehouse · Claude · Review actions');
+  assert.equal(await page.$eval(HAND+' .handoff-meta',e=>e.textContent),'warehouse · Claude');
+  assert.deepEqual(await page.$eval(HAND+' [data-handoff-approval]',e=>[e.textContent,e.getAttribute('aria-label')]),
+   ['Review actions','Permissions for the new conversation: Review actions. Change']);
   assert.deepEqual(await page.$eval(HAND+' .handoff-project',e=>[e.querySelector('span').textContent,e.querySelector('button').textContent,e.querySelector('button').getAttribute('aria-label')]),
    ['Continues in Warehouse stock report','Conductor','Conductor: how the new conversation starts. Change']);
   await page.$eval(HAND,e=>e.scrollIntoView({block:'center'}));await axe(HAND);await shot('handoff-1440');
+  // Permissions chip on the handoff card toggles Review actions / Full access and sends approvalModeExplicit on Start
+  await clickControl(page,HAND+' [data-handoff-approval]');await page.waitForSelector('.sheet [data-v="full"]');
+  await clickControl(page,'.sheet [data-v="full"]');await page.waitForFunction(h=>document.querySelector(h+' [data-handoff-approval]')?.textContent==='Full access',{},HAND);
+  await page.waitForFunction(()=>document.activeElement?.matches('[data-handoff-approval]'));
+  started=null;await clickControl(page,HAND+' [data-handoff-start]');await page.waitForFunction(()=>location.hash.startsWith('#/chat/'));
+  assert.deepEqual([started.start,started.approvalMode,started.approvalModeExplicit],[hid,'full',true],'explicit permissions pick on the card carries to /new');
+  await handoff();
   const pickSolo=async()=>{await clickControl(page,HAND+' [data-handoff-mode]');await page.waitForSelector('.sheet [data-v="solo"]');
    assert.deepEqual(await page.$$eval('.sheet [data-v]',e=>e.map(o=>[o.dataset.v,o.classList.contains('sel'),o.querySelector('.sub').textContent])),
     [['conductor',true,'Fable 5.1 leads at high effort and hands out the work'],['solo',false,'Opus 5.5 does the work itself. For a small task.']]);};

@@ -140,3 +140,48 @@ test('HTTP: parent, double start, permission and folder',{timeout:60_000},async 
   assert.deepEqual([own.directory,own.title,own.kind],[fs.realpathSync(work),'Harbor pool camera quote',undefined],'an ordinary briefing in the same folder; nothing starts until Start');
   assert.deepEqual((await call('/inbox/news?session='+next)).body.news,[]);
 });
+
+test('HTTP: handoff follows the parent session permissions even when server default is review, and honors explicit owner override',{timeout:60_000},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'handoff-perm-')),home=path.join(dir,'home'),work=path.join(home,'work');
+  for(const d of [work,path.join(dir,'sessions')])fs.mkdirSync(d,{recursive:true});
+  const port=await freePort(),secret='handoff-perm-'+port,exp=Date.now()+3600_000;
+  const headers={'content-type':'application/json',cookie:'pc_auth='+exp+'.'+createHmac('sha256',secret).update(String(exp)).digest('hex')};
+  // Default mode is review, while Full access is allowed on the server.
+  const child=spawn(process.execPath,['server.mjs'],{cwd:repo,stdio:['ignore','pipe','pipe'],env:{...cleanEnv(),HOME:home,PORT:String(port),POCKET_SKILLS:'0',POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_CODEX:'0',POCKET_VOICE:'off',POCKET_APPROVAL_MODE:'review',POCKET_ALLOW_FULL_ACCESS:'1',
+    POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_TEST_CALLS:path.join(dir,'calls'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs')}});
+  const exited=new Promise(r=>child.once('exit',r));
+  let logs='';child.stdout.on('data',b=>logs+=b);child.stderr.on('data',b=>logs+=b);
+  t.after(async()=>{try{child.kill('SIGKILL');}catch{}await exited;killStrays(path.join(dir,'data'));fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
+  for(let i=0;;i++){try{if((await fetch(`http://127.0.0.1:${port}/api/health`)).ok)break;}catch{} if(i>200)throw Error('no server: '+logs);await sleep(30);}
+  const call=async(p,body,h=headers)=>{const r=await fetch(`http://127.0.0.1:${port}/api${p}`,{method:body?'POST':'GET',headers:h,body:body?JSON.stringify(body):undefined});return{status:r.status,body:await r.json().catch(()=>null)};};
+  const bearer={'content-type':'application/json',authorization:'Bearer '+fs.readFileSync(path.join(dir,'data','cli-token'),'utf8').trim()};
+  const calls=()=>fs.readFileSync(path.join(dir,'calls'),'utf8').trim().split('\n').map(l=>JSON.parse(l));
+  const running=async(id)=>{for(let i=0;i<200;i++){const c=fs.existsSync(path.join(dir,'calls'))?calls().find(x=>x.id===id):null;if(c)return c;await sleep(30);}throw Error('no call: '+logs);};
+
+  // 1. Parent in Full access inherits Full access on handoff even when server default is review.
+  const fullParent=(await call('/new',{cwd:work,text:'__HANG__ full-parent',approvalMode:'full'})).body.id;
+  const fullAgent={...bearer,'x-pocket-runner':(await running(fullParent)).runnerToken};
+  const fullMade=await call('/start',{text:'Continue in full access',directory:work,kind:'handoff'},fullAgent);
+  assert.equal(fullMade.status,200,JSON.stringify(fullMade.body));
+  const fullEntry=(await call('/start/'+fullMade.body.id)).body;
+  assert.equal(fullEntry.from,fullParent);
+  assert.equal(fullEntry.approvalMode,'full','inherits Full access from parent session');
+  const fullChild=await call('/new',{text:fullEntry.text,cwd:work,start:fullMade.body.id,approvalMode:'full'});
+  assert.equal(fullChild.status,202);
+  assert.equal((await running(fullChild.body.id)).permissionMode,'bypassPermissions');
+
+  // 2. Parent in Review actions stays Review by default, blocks implicit escalation,
+  //    but honors an explicit owner override (e.g. toggling the permissions chip on the card).
+  const revParent=(await call('/new',{cwd:work,text:'__HANG__ rev-parent',approvalMode:'review'})).body.id;
+  const revAgent={...bearer,'x-pocket-runner':(await running(revParent)).runnerToken};
+  const revMade1=await call('/start',{text:'Implicit check',directory:work,kind:'handoff'},revAgent);
+  assert.equal((await call('/start/'+revMade1.body.id)).body.approvalMode,'review');
+  const implicit=await call('/new',{text:'Implicit check',cwd:work,start:revMade1.body.id,approvalMode:'full'});
+  assert.equal(implicit.status,202);
+  assert.equal((await running(implicit.body.id)).permissionMode,'default','ambient full without explicit owner pick stays review');
+
+  const revMade2=await call('/start',{text:'Explicit owner pick',directory:work,kind:'handoff'},revAgent);
+  const explicit=await call('/new',{text:'Explicit owner pick',cwd:work,start:revMade2.body.id,approvalMode:'full',approvalModeExplicit:true});
+  assert.equal(explicit.status,202);
+  assert.equal((await running(explicit.body.id)).permissionMode,'bypassPermissions','explicit owner chip pick is honored');
+});

@@ -4753,7 +4753,7 @@ function handoffOnce(handler) {
     if (entry.startedSession) return res.status(409).json({ error: 'That handoff already started.', code: 'start_used', id: entry.startedSession });
     if (startsClaimed.has(entry.id)) return res.status(409).json({ error: 'That handoff is starting.', code: 'start_starting' });
     startsClaimed.add(entry.id);
-    if (entry.approvalMode === 'review') req.body.approvalMode = 'review';
+    if (entry.approvalMode === 'review' && !(req.body?.approvalModeExplicit === true && ALLOW_FULL_ACCESS)) req.body.approvalMode = 'review';
     try { return await handler(req, res); } finally { startsClaimed.delete(entry.id); }
   };
 }
@@ -5671,12 +5671,16 @@ app.post('/api/tasks/similar', requireBoardAuth, tasksOn, (req, res) => {
 // 1.57: start links. Both routes accept the owner's cookie or the loopback token (a direct loopback request only, as for
 // the board), so a job on the server (the assistant's inbox monitor) can mint a link and the CLI can show one; nothing else reads them.
 // 1.96: a handoff. The parent is whatever the runner token proves, never anything in the body, so an agent can't claim
-// another conversation or borrow its permissions. With no proven parent (a terminal, OpenRouter) the mode is Review actions.
+// another conversation or borrow its permissions. With no proven parent (a terminal) the mode is Review actions.
 function handoffFrom(req) {
-  const c = vaultCaller(req), from = c.actor === 'agent' ? c.session : '';
-  const parent = !from ? null : isCx(from) ? codex.codexSessions.get(codex.bareId(from))?.approvalMode : [...runners.values()].find(r => r.sessionId === from)?.approvalMode;
+  const c = vaultRouteCaller(req), from = c.actor === 'agent' ? c.session : '';
+  const parent = !from ? null
+    : isCx(from) ? codex.codexSessions.get(codex.bareId(from))?.approvalMode
+    : isAcpId(from) ? (acp.ownedAcpTurn(from)?.approvalMode || smeta[from]?.replyApprovalMode)
+    : [...runners.values()].find(r => r.sessionId === from)?.approvalMode;
+  const mode = parent || (from ? smeta[from]?.replyApprovalMode : null);
   const pm = from ? projectModeFor(from) : null; // Project mode: the next conversation joins the same project and starts the same way
-  return { from, fromTitle: from ? titleOf(from) || '' : '', approvalMode: parent === 'full' && DEFAULT_APPROVAL_MODE === 'full' ? 'full' : 'review', ...(pm ? { project: pm.project.id, projectStart: pm.start } : {}) };
+  return { from, fromTitle: from ? titleOf(from) || '' : '', approvalMode: mode === 'full' && ALLOW_FULL_ACCESS ? 'full' : 'review', ...(pm ? { project: pm.project.id, projectStart: pm.start } : {}) };
 }
 // The browser asks for an unsent draft. Reading the provider's local history never starts a turn.
 const coldHandoffLimit = rateLimit({
@@ -5704,7 +5708,7 @@ app.post('/api/session/:id/cold-handoff', requireAuth, coldHandoffLimit, async (
     if (stamp.mtimeMs !== latest.mtimeMs || stamp.size !== latest.size || !idleAndCold())
       return res.status(409).json({ error: 'The conversation changed. Reopen it before handing off.' });
     const pm = projectModeFor(id);
-    const access = smeta[id]?.replyApprovalMode === 'full' && DEFAULT_APPROVAL_MODE === 'full' ? 'full' : 'review';
+    const access = smeta[id]?.replyApprovalMode === 'full' && ALLOW_FULL_ACCESS ? 'full' : 'review';
     const fromTitle = titleOf(id) || '';
     const handoff = { from: id, fromTitle, approvalMode: access, ...(pm && { project: pm.project.id, projectStart: pm.start }) };
     const entry = starts.add({ text, title: fromTitle || 'Cold handoff', provider, directory }, { handoff, actor: 'ui' });
@@ -5715,7 +5719,7 @@ app.post('/api/start', requireBoardAuth, (req, res) => {
   try {
     const body = req.body || {}, handoff = body.kind === 'handoff' ? handoffFrom(req) : null;
     if (handoff && settings.secretGuard !== false && globalThis.PocketSecrets?.scan(String(body.text || ''), { mode: 'message' }).length) return res.status(422).json({ error: 'This briefing looks like it contains a secret. Store it in the Vault and refer to it by name.', code: 'secret_detected' });
-    const provider = String(body.provider || '') || (handoff?.from ? (isCx(handoff.from) ? 'codex' : 'claude') : '');
+    const provider = String(body.provider || '') || (handoff?.from ? engineForSessionId(handoff.from) : '');
     const entry = starts.add({ ...body, provider }, { actor: req.boardActor || 'ui', handoff, providers: startProviders() });
     const base = publicBase();
     log(`start link ${entry.id} by ${req.boardActor || 'ui'}`);
