@@ -113,9 +113,9 @@ toolbar-button fallback". Built on `feat/tab-attach` (Pocket Code 1.138.0, Pocke
   `tabs` permission ("Read your browsing history"), asked for on that computer.
 - **The ask goes to Chrome.** Chrome's own prompt for the site is the gate, and Chrome only shows it after a click in an
   extension page. So Pocket asks the extension, which brings the tab's window forward and opens its popup on it. Pocket
-  shows **Finish on <browser>** meanwhile. When Chrome can't come forward (Windows keeps another program in front, tested
-  on the ThinkPad 2026-12-01), the toolbar button shows a mark on that tab and Pocket's sheet says **Click the Pocket
-  button in Chrome on <browser>**. There is no small window.
+  shows **Finish on <browser>** meanwhile. If Windows keeps another program in front, the toolbar button shows a
+  mark on that tab and Pocket's sheet says **Click the Pocket button in Chrome on <browser>**. There is no small
+  window.
 - **The popup** has a "this tab" block: the offer (the conversation open in Pocket), the ask (a conversation's request),
   waiting for Chrome's prompt, in use (which conversation, since when, how many actions, the last one, Take it back),
   stopped (the tab went to another site), on the block list, Pocket's own site, paused, and no conversation open.
