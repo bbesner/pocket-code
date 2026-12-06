@@ -22,6 +22,7 @@ Workspace = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 RequestId = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 Provider = Literal["claude", "codex"]
 Effort = Literal["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+FULL_ACCESS_ACTIONS = ("start_pocket_session", "send_pocket_message")
 MUTATION = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}
 READ = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
 
@@ -46,6 +47,9 @@ def caller(ctx):
 
 def register(server, queue, targets):
     def submit(ctx, action, **payload):
+        # The mode is part of the request, so a Review actions receipt is never reused for Full access.
+        if queue.full_access and action in FULL_ACCESS_ACTIONS:
+            payload["full_access"] = True
         try:
             return queue.submit(*caller(ctx), action, payload)
         except WriteRejected as exc:
@@ -64,7 +68,9 @@ def register(server, queue, targets):
             except WriteRejected as exc:
                 raise ToolError(str(exc)) from exc
         owner, _ = caller(ctx)
+        full = queue is not None and queue.full_access and options.get("approvalMode") == "full"
         return {**options, "connector_fingerprint": owner,
+                "pocket_session_access": "full" if full else "review",
                 "pocket_actions_enabled": queue is not None and queue.allowed(owner, POCKET_ACTIONS[0]),
                 "memstem_save_enabled": queue is not None and queue.allowed(owner, MEMSTEM_ACTION)}
 
@@ -78,7 +84,8 @@ def register(server, queue, targets):
         """Start a Pocket Code session after the user asks. Ask them for the model
         and reasoning effort unless they already picked both for this run. Use
         pocket_voice_options to find workspace paths or aliases and valid model
-        choices. Send only a concise briefing.
+        choices. Send only a concise briefing. Sessions run in the access level
+        pocket_voice_options reports as pocket_session_access.
         Check voice_write_status for the resulting conversation link."""
         return submit(ctx, "start_pocket_session", workspace=workspace, provider=provider,
                       model=model, effort=effort, text=briefing)
@@ -138,7 +145,10 @@ def configured_writes(state):
     targets = WriteTargets(pocket_origin, key, memory_socket, pocket_public_origin)
     if not grants:
         return None, targets, None
-    store = WriteQueue(state / "voice-writes.sqlite3", grants)
+    full_access = os.environ.get("VOICE_POCKET_FULL_ACCESS", "0")
+    if full_access not in ("0", "1") or (full_access == "1" and not pocket):
+        raise ValueError("VOICE_POCKET_FULL_ACCESS=1 requires Pocket write connectors")
+    store = WriteQueue(state / "voice-writes.sqlite3", grants, full_access=full_access == "1")
     return store, targets, WriteWorker(store, targets.dispatch)
 
 

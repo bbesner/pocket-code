@@ -342,6 +342,20 @@ class WriteWireTest(unittest.TestCase):
             self.assertEqual(options["connector_fingerprint"], connector_principal(client_id, OWNER))
             self.assertEqual(options["pocket_actions_enabled"], pocket)
             self.assertEqual(options["memstem_save_enabled"], memory)
+            self.assertEqual(options["pocket_session_access"], "review")
+
+    def test_full_access_opt_in_marks_new_turns_but_not_memory_saves(self):
+        launch = {"workspace": "test", "provider": "codex", "model": "example-model",
+                  "effort": "high", "briefing": "Run the unit tests."}
+        memory = {"title": "Fixture summary", "summary": "This is a simulated write."}
+        with patch.object(self.writes, "full_access", True):
+            self.assertEqual(self.call("start_pocket_session", launch, identity="claude")["state"], "queued")
+            self.assertEqual(self.call("save_memstem_summary", memory)["state"], "queued")
+        with self.writes.transaction() as db:
+            rows = {row["action"]: json.loads(row["payload"])
+                    for row in db.execute("SELECT action, payload FROM requests")}
+        self.assertIs(rows["start_pocket_session"]["full_access"], True)
+        self.assertNotIn("full_access", rows["save_memstem_summary"])
 
 
 if __name__ == "__main__":

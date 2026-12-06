@@ -32,10 +32,11 @@ class WriteRejected(Exception):
 
 
 class WriteQueue:
-    def __init__(self, path, grants, clock=time.time):
+    def __init__(self, path, grants, clock=time.time, *, full_access=False):
         self.path = path
         self.now = clock
         self.grants = grants
+        self.full_access = full_access
         if any(not re.fullmatch(r"[a-f0-9]{64}", owner)
                for owners in grants.values() for owner in owners):
             raise ValueError("Invalid voice connector fingerprint")
@@ -144,7 +145,10 @@ class WriteWorker:
         if not row:
             return False
         try:
-            result = self.dispatch(row["action"], json.loads(row["payload"]), row["id"])
+            payload = json.loads(row["payload"])
+            if payload.get("full_access") and not self.store.full_access:
+                raise WriteRejected("Full access was turned off before this request ran.")
+            result = self.dispatch(row["action"], payload, row["id"])
         except WriteRejected as exc:
             self.store.finish(row["id"], "rejected", {"message": str(exc)})
         except Exception:
@@ -181,12 +185,14 @@ class WriteTargets:
             return response.json()
 
     def dispatch(self, action, payload, request_id):
+        full_access = payload.pop("full_access", False) is True
         if action == "save_memstem_summary":
             return self.save_summary(payload, request_id)
         op = {"start_pocket_session": "start", "send_pocket_message": "message",
               "answer_pocket_question": "answer"}[action]
         if op in {"start", "message"}:
-            payload["approvalMode"] = "review"
+            # Pocket also checks its own opt-in and never elevates a Review actions session.
+            payload["approvalMode"] = "full" if full_access else "review"
         result = self.pocket(op, {**payload, "clientMessageId": str(UUID(request_id))})
         session_id = result.get("id") or payload.get("id")
         if session_id:

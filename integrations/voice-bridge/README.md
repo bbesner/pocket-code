@@ -157,6 +157,32 @@ Reconnect and repeat enrollment if the app assigns a new connection ID.
    Use a harmless waiting question to test relaying an answer. Command
    approvals remain in Pocket.
 
+### Optional: start voice sessions in Full access
+
+By default every session started by voice runs in **Review actions**, so
+Pocket asks before commands run. To have voice-started sessions run in
+**Full access** instead, turn it on in both places. Writes go straight
+through from the enrolled connections; there is no separate approval step.
+
+1. In the **live Pocket environment**, set `POCKET_VOICE_ALLOW_FULL_ACCESS=1`.
+   Full access must also be allowed on the server, so leave
+   `POCKET_ALLOW_FULL_ACCESS` unset or `1`. Restart Pocket.
+2. In `bridge.env`, set `VOICE_POCKET_FULL_ACCESS=1` and restart the bridge.
+   The bridge refuses to start with this set unless
+   `VOICE_POCKET_WRITE_CONNECTORS` lists at least one connection.
+3. Refresh the tools in the app and run `pocket_voice_options`.
+   `pocket_session_access` should now read `full`. It reads `review` when
+   either side is off.
+4. Start a short task in `voice-test` and check that the Pocket conversation
+   shows Full access.
+
+Only new sessions and new replies use Full access. A voice reply to a
+conversation in Review actions stays in Review actions, and answering a
+question never changes a session's mode. MemStem saves are unaffected. If you
+turn the bridge setting off, any Full access request still waiting in the
+queue is rejected rather than sent. Leave `POCKET_VOICE_APPROVAL_SOCKET`
+unset; this bridge doesn't use it.
+
 ### Save summaries in MemStem
 
 1. In `/etc/pocket-voice-bridge/memory.env`, set

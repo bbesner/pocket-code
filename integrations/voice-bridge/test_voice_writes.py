@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,3 +51,52 @@ class DeliveryTest(unittest.TestCase):
         pocket.assert_called_once_with("start", {"text": "Check status", "approvalMode": "review",
                                                 "clientMessageId": str(UUID(request_id))})
         self.assertEqual(result["link"], "https://pocket.example.org/#/chat/fixture")
+
+    def test_full_access_is_sent_only_for_new_turns_and_follow_ups(self):
+        targets = WriteTargets("http://127.0.0.1:3610", None, None, "https://pocket.example.org")
+        request_id = self.submit(POCKET_ACTIONS[0])
+        with patch.object(targets, "pocket", return_value={"id": "fixture"}) as pocket:
+            targets.dispatch(POCKET_ACTIONS[0], {"text": "Run tests", "full_access": True}, request_id)
+            targets.dispatch(POCKET_ACTIONS[1], {"id": "fixture", "text": "Next", "full_access": True}, request_id)
+            targets.dispatch(POCKET_ACTIONS[2], {"id": "fixture", "request": "q", "answers": {}, "full_access": True}, request_id)
+        sent = [call.args for call in pocket.call_args_list]
+        self.assertEqual([body.get("approvalMode") for _, body in sent], ["full", "full", None])
+        self.assertTrue(all("full_access" not in body for _, body in sent))
+
+    def test_queued_full_access_request_is_rejected_after_full_access_is_turned_off(self):
+        full = WriteQueue(self.path, self.grants, full_access=True)
+        request_id = full.submit(self.owner, self.chat, POCKET_ACTIONS[0], {"text": "Run", "full_access": True})["request_id"]
+        review = WriteQueue(self.path, self.grants)
+        calls = []
+        self.assertTrue(WriteWorker(review, lambda *args: calls.append(args)).step())
+        self.assertEqual(calls, [])
+        self.assertEqual(review.status(self.owner, self.chat, request_id)["state"], "rejected")
+
+    def test_a_review_receipt_is_not_reused_for_a_full_access_request(self):
+        review = self.queue.submit(self.owner, self.chat, POCKET_ACTIONS[0], {"text": "Run"})["request_id"]
+        full = self.queue.submit(self.owner, self.chat, POCKET_ACTIONS[0], {"text": "Run", "full_access": True})["request_id"]
+        self.assertNotEqual(review, full)
+
+
+class FullAccessConfigTest(unittest.TestCase):
+    def configure(self, **env):
+        from voice_tools import configured_writes
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        Path(directory.name, "pocket-voice-key").write_text("b" * 64)
+        settings = {"CREDENTIALS_DIRECTORY": directory.name,
+                    "VOICE_POCKET_PUBLIC_ORIGIN": "https://pocket.example.org", **env}
+        with patch.dict(os.environ, settings, clear=True):
+            return configured_writes(Path(directory.name) / "state")
+
+    def test_full_access_is_off_unless_explicitly_enabled(self):
+        store, _, _ = self.configure(VOICE_POCKET_WRITE_CONNECTORS="a" * 64)
+        self.assertFalse(store.full_access)
+        store, _, _ = self.configure(VOICE_POCKET_WRITE_CONNECTORS="a" * 64, VOICE_POCKET_FULL_ACCESS="1")
+        self.assertTrue(store.full_access)
+
+    def test_full_access_needs_pocket_writes_and_a_clear_value(self):
+        with self.assertRaises(ValueError):
+            self.configure(VOICE_POCKET_FULL_ACCESS="1")
+        with self.assertRaises(ValueError):
+            self.configure(VOICE_POCKET_WRITE_CONNECTORS="a" * 64, VOICE_POCKET_FULL_ACCESS="yes")
