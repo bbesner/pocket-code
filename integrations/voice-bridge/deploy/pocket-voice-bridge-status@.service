@@ -1,0 +1,24 @@
+[Unit]
+Description=Read one live Pocket session status request
+
+[Service]
+DynamicUser=yes
+User=pocket-voice-status
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/node /opt/pocket-voice-bridge/source/integrations/voice-bridge/pocket-status.mjs
+Environment=POCKET_STATUS_ROOT=/opt/pocket-voice-bridge/source
+Environment=POCKET_ENV_FILE=/dev/null
+EnvironmentFile=/etc/pocket-voice-bridge/bridge.env
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+RuntimeMaxSec=75s
+UMask=0077

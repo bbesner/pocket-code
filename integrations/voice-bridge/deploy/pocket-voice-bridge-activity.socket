@@ -1,0 +1,13 @@
+[Unit]
+Description=Pocket Voice Bridge socket for dated MemStem activity
+
+[Socket]
+ListenStream=/run/pocket-voice-bridge-activity.sock
+Accept=yes
+SocketGroup=pocket-voice-bridge
+SocketMode=0660
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

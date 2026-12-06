@@ -17,7 +17,7 @@ concurrency:
 # `validate` at the end is the one result to read: it passes only when every part passed.
 jobs:
   metadata:
-    name: release metadata, manual, Inbox Watch
+    name: release metadata, manual, Inbox Watch, Voice Bridge
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -40,6 +40,13 @@ jobs:
       - run: python3 inbox-watch/tests/test_delivery.py
       - run: python3 inbox-watch/tests/test_archive.py
       - run: python3 inbox-watch/tests/test_list.py
+      - name: Pocket Voice Bridge
+        working-directory: integrations/voice-bridge
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m unittest
+          node --test test-pocket-status.mjs
 
   unit:
     name: tests (${{ matrix.shard }} of 4)
