@@ -8904,6 +8904,63 @@ function announceAssignment(draft) {
   }).catch(e => log(`agent assignment push: ${e.message}`));
   emitSessionApprovals(draft.session);
 }
+// Separate opt-in on the owner install. No CLI token, cookie or new agent turn is needed.
+const voiceOrganizer = (req, res, next) => {
+  if (process.env.POCKET_VOICE_ORGANIZER !== '1') return res.status(404).json({ error: 'Voice organizer is off.' });
+  if (req.method === 'POST') {
+    if (!UUID_RE.test(String(req.body?.clientMessageId || ''))) return res.status(400).json({ error: 'A delivery ID is required.' });
+    if (globalThis.PocketSecrets?.scan(JSON.stringify(req.body), { mode: 'message' }).length)
+      return res.status(400).json({ error: 'Keep credentials in the Vault.' });
+  }
+  next();
+};
+const voiceOrganizerGate = [requireVoiceWrite, voiceWriteLimit, voiceOrganizer];
+function organizerWorkspace(value) {
+  const options = voiceWorkspaces();
+  const cwd = options.get(value) || (typeof value === 'string' && voiceWorkspacePath(value));
+  return voiceWorkspaceAllowed(cwd, options) && (!LOCK_CWD || cwd === voiceWorkspacePath(DEFAULT_CWD)) ? cwd : null;
+}
+app.get('/api/voice/agents', ...voiceOrganizerGate, specialistGate, (_req, res) => {
+  res.json({ agents: specialistStore.state.agents.filter(a => !a.archived && takesUnattended(a.profile.engine || specialistDefaultEngine()))
+    .map(a => ({ id: a.id, name: a.profile.name, duty: a.profile.duty })) });
+});
+app.post('/api/voice/task', ...voiceOrganizerGate, tasksOn, withDeliveryReceipt(deliveryReceipts, (req, res) => {
+  const { text, summary, dueAt, workspace } = req.body;
+  const directory = workspace ? organizerWorkspace(workspace) : '';
+  if (workspace && !directory) return res.status(403).json({ error: 'Workspace is unavailable.' });
+  try {
+    const task = taskStore.act({ action: 'add', text, summary, dueAt, directory }, { actor: 'cli' });
+    res.json({ id: task.id, text: task.text, dueAt: task.dueAt || null });
+  } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
+}));
+app.post('/api/voice/project', ...voiceOrganizerGate, boardOn, withDeliveryReceipt(deliveryReceipts, (req, res) => {
+  const { name, summary, next, mode, workspace, doneWhen } = req.body;
+  const directory = organizerWorkspace(workspace);
+  if (!directory) return res.status(403).json({ error: 'Workspace is unavailable.' });
+  if (!['off','conductor'].includes(mode) || (mode === 'conductor' && !projectModeOn()))
+    return res.status(400).json({ error: 'Choose an available project mode.' });
+  try {
+    const existing = board.snapshot({ dir: directory, history: false }).projects.find(p =>
+      p.status !== 'done' && p.directory === directory && p.name.toLowerCase() === String(name).trim().toLowerCase());
+    if (existing) return res.status(409).json({ error: 'This workspace already has an open project named ' + existing.name });
+    const project = board.act({ action: 'track', requested: true, name, summary, next, mode, directory, doneWhen }, { actor: 'cli' });
+    res.json({ id: project.id, name: project.name, mode: project.mode });
+  } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
+}));
+app.post('/api/voice/assignment', ...voiceOrganizerGate, specialistGate, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
+  const { session, agent, task, next, timeZone, cron } = req.body;
+  if (!anyId(session) || !['claude','codex'].includes(engineForSessionId(session)))
+    return res.status(400).json({ error: 'Choose a Pocket conversation for the approval card.' });
+  const facts = await sessionFacts(session);
+  if (!facts?.cwd || !organizerWorkspace(facts.cwd)) return res.status(403).json({ error: 'Conversation is unavailable.' });
+  try {
+    const spec = { agent, task, type: 'task', repeat: cron ? 'schedule' : 'once', next, timeZone, ...(cron ? { cron } : {}) };
+    const draft = prepareChatSetup(session, [spec], 'review', req.body.clientMessageId);
+    if (!draft.done && !draft.declined) announceAssignment(draft);
+    res.json({ proposal: draft.code, session, status: draft.done ? 'assigned' : draft.declined ? 'declined' : 'pending_approval' });
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+}));
+
 app.post('/api/specialists/agent/prepare', requireBoardAuth, specialistGate, (req, res) => {
   const who = agentCaller(req); if (who.error) return agentCliFail(res, who);
   const set = agentCallerTurn(who); if (set.error) return agentCliFail(res, set);
