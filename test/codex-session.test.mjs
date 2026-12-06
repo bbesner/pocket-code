@@ -509,6 +509,29 @@ test('voice Full access requires both server settings and preserves the existing
  assert.equal(launchedCall.permissionMode, 'bypassPermissions');
 });
 
+test('the owner workspace option accepts a real folder outside the voice aliases', async t => {
+ const key = randomBytes(32).toString('hex');
+ const auth = {'content-type':'application/json', authorization:'Bearer '+key};
+ const f = await fixture(t, 18491, {
+  POCKET_VOICE_KEY_SHA256: createHash('sha256').update(key).digest('hex'),
+  POCKET_VOICE_OWNER_WORKSPACES: '1',
+  POCKET_VOICE_ALLOW_FULL_ACCESS: '1',
+  FAKE_CODEX_MODELS: JSON.stringify([{id:'gpt-6-astra', supportedReasoningEfforts:[{reasoningEffort:'high'}]}]),
+ });
+ const options = (await f.call('/voice/options', undefined, auth)).body;
+ assert.equal(options.allowWorkspacePaths, true);
+ const request = {workspace:f.dir, provider:'codex', model:'gpt-6-astra', effort:'high', approvalMode:'full', ...msg('voice owner workspace')};
+ assert.equal((await f.call('/voice/start', request)).status, 404);
+ assert.equal((await f.call('/voice/start', {...request, workspace:path.join(f.dir, 'missing')}, auth)).status, 403);
+ const launched = await f.call('/voice/start', request, auth);
+ assert.equal(launched.status, 202, JSON.stringify(launched.body));
+ assert.ok(await f.until(async () => f.calls().length === 1 && await f.idle(launched.body.id)));
+ assert.equal(threadCalls(f).at(-1).sandbox, 'danger-full-access');
+ await f.call(`/session/${launched.body.id}/release`, {});
+ const follow = await f.call('/voice/message', {id:launched.body.id, model:request.model, effort:request.effort, approvalMode:'full', ...msg('owner workspace follow-up')}, auth);
+ assert.equal(follow.status, 202, JSON.stringify(follow.body));
+});
+
 test('Pocket voice endpoints share a rate limit after authentication', async t => {
  const token = randomBytes(32).toString('hex');
  const f = await fixture(t, 18436, { POCKET_VOICE_KEY_SHA256: createHash('sha256').update(token).digest('hex') });
