@@ -70,6 +70,7 @@ const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ign
   ...env, HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_UPDATE_CHECK: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0',
   POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_CODEX: '0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: data,
   POCKET_DOCUMENTS_DIR: path.join(dir, 'documents'), POCKET_TEST_CALLS: path.join(dir, 'calls'), CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
+  POCKET_VOICE_APPROVAL_SOCKET: path.join(dir, 'voice-approvals.sock'),
   POCKET_RETRY_BUFFER_MS: '0', VAPID_PUBLIC: vapid.publicKey, VAPID_PRIVATE: vapid.privateKey, NODE_TLS_REJECT_UNAUTHORIZED: '0',
 } });
 let logs = ''; server.stdout.on('data', d => logs += d); server.stderr.on('data', d => logs += d);
@@ -253,6 +254,17 @@ try {
   assert.equal(await text(STATE), OFF);
   assert.equal(await p.$eval('#s-allow-off', x => x.hidden), true, 'no Turn off while off');
   assert.equal(await p.$eval('#s-allow-form', x => x.hidden), true, 'no code fields before a test');
+  const VOICE = '#s-push-voice';
+  await p.waitForSelector(VOICE, { visible: true });
+  assert.equal(await p.$eval(VOICE, x => x.getAttribute('aria-pressed')), 'false');
+  await twoWidths('chatgpt-voice-approvals', VOICE);
+  await p.click(VOICE);
+  await p.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'true', {}, VOICE);
+  assert.equal(await p.$eval('#s-allow-form', x => x.hidden), true, 'voice approvals never start a code test');
+  await notifications();
+  await p.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'true', {}, VOICE);
+  await p.click(VOICE);
+  await p.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'false', {}, VOICE);
   assert.match(await text('#s-allow-device-lead'), /Turning Push to this device off and on again turns the Allow button off; it then needs a new test\.$/);
   await p.click('#s-push-approvals');
   await p.waitForFunction(() => document.querySelector('#s-push-approvals').getAttribute('aria-pressed') === 'false');
