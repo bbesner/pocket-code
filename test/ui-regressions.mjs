@@ -1101,7 +1101,8 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await page.waitForSelector('.usage-sheet #usage-body .usage-block');
     await scan('cache-usage-sheet');await page.screenshot({path:path.join(out,'cache-usage-sheet.png')});
     await page.keyboard.press('Escape');
-    setMode({cache:cache(55)});await repaint('cooling');
+    // 4.5 min left, mid-minute. The label floors the minutes, and serverSkew is re-estimated from every list poll; a poll stamped just before this setMode puts the page's server time behind the cache stamp, so an exact 5:00 read '5m' on CI.
+    setMode({cache:cache(55.5)});await repaint('cooling');
     const cooling=await ring();assert.equal(cooling.label,'4m');assert.equal(cooling.color,'rgb(217, 169, 78)','the last stretch is amber');assert.match(cooling.tip,/Prompt cache cooling: about 4 min left/);
     await page.setViewport({width:390,height:844});await repaint('cooling');
     const phone=await page.evaluate(()=>{const r=document.getElementById('ctx-ring'),b=r.getBoundingClientRect(),row=r.parentElement.getBoundingClientRect();return {overflow:document.documentElement.scrollWidth>innerWidth,inRow:b.right<=row.right+0.5&&b.top>=row.top-0.5,h:b.height,x:b.x,y:b.y};});
