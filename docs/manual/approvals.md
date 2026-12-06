@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.157.6
+checked: 1.157.7
 sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs, voice-approval-push.mjs
 -->
 # Questions and approvals
@@ -186,7 +186,8 @@ test; send a new one.
 its push address, makes it a new device to Pocket: it needs the test again. Raising **Longest action with an Allow
 button** turns the Allow button off on every device; each says **Needs a new test**. Lowering it keeps them on.
 
-**ChatGPT voice pilot.** On an install with the voice pilot enabled, go to **Settings → Notifications**.
+**ChatGPT voice pilot.** An install can let a connected ChatGPT app send writes directly.
+If your install asks for voice approval, go to **Settings → Notifications**.
 Turn on **Push to this device**, then **ChatGPT voice approvals**. This device can now receive voice approvals.
 The switch is separate from the test for native command approvals. The first MemStem or Pocket write in
 a ChatGPT conversation sends a **ChatGPT approval needed** notification to devices with voice approvals on.

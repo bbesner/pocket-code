@@ -1,7 +1,8 @@
 {
- "version": "1.157.6",
+ "version": "1.157.7",
  "assetV": 282,
  "notes": [
+  "The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.",
   "Pocket notifications that need your ChatGPT approval are titled ChatGPT approval needed.",
   "Turn on ChatGPT voice approvals in Pocket’s notification settings with one switch.",
   "Approve ChatGPT voice writes from a Pocket notification on a device that passed the approval test.",
