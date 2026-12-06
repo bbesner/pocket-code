@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.157.5 / build 282**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.157.6 / build 282**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 

@@ -170,8 +170,8 @@ test('a Pocket voice push uses the tested owner device and approves one exact re
   const { payload, urgency } = s.push.got.at(-2);
   assert.deepEqual(s.push.got.map(record => record.device), ['a', 'a', 'a']);
   assert.equal(urgency, 'high');
-  assert.match(payload.title, /Start a Pocket session in voice-test/);
-  assert.match(payload.body, /ChatGPT chat.*MemStem and Pocket writes.*Full access/);
+  assert.equal(payload.title, 'ChatGPT approval needed');
+  assert.match(payload.body, /^Start a Pocket session in voice-test\. .*ChatGPT chat.*MemStem and Pocket writes.*Full access/);
   assert.equal(payload.url, '/#/voice-approval/' + first);
   assert.deepEqual(payload.actions.map(x => x.title), ['Deny', 'Approve for 30 minutes']);
   assert.equal(payload.voiceApproval.id, first);
@@ -214,8 +214,8 @@ test('a Pocket voice push uses the tested owner device and approves one exact re
   assert.deepEqual((await notice(first)).body, { sent: true });
   const compact = s.push.got.at(-1);
   assert.equal(compact.device, 'b');
-  assert.match(compact.payload.title, /^Full access \| Start a Pocket session in voice-test$/);
-  assert.match(compact.payload.body, /ChatGPT chat.*MemStem and Pocket.*30 minutes/);
+  assert.equal(compact.payload.title, 'ChatGPT approval needed');
+  assert.match(compact.payload.body, /^Full access \| Start a Pocket session in voice-test\. .*ChatGPT chat.*MemStem and Pocket.*30 minutes/);
   const old = { decision: 'allow', via: 'notification', endpoint, ...compact.payload.voiceApproval };
   assert.equal((await setVoice(false)).body.voiceApproval, false);
   assert.equal((await answer(first, old)).status, 409);

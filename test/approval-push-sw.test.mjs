@@ -36,8 +36,11 @@ test('ChatGPT approval posts the exact device proof in the background and opens 
   const voiceApproval = { id: 'a'.repeat(32), at: 123, proof: 'b'.repeat(64) };
   const url = '/#/voice-approval/' + voiceApproval.id;
   const w = worker();
-  const n = await w.push({ title: 'Save a MemStem summary', url, voiceApproval,
+  const body = 'Save a MemStem summary. This ChatGPT chat can write to MemStem and Pocket for 30 minutes.';
+  const n = await w.push({ title: 'ChatGPT approval needed', body, url, voiceApproval,
     actions: [{ action: 'deny', title: 'Deny' }, { action: 'allow', title: 'Approve for 30 minutes' }] });
+  assert.equal(n.title, 'ChatGPT approval needed');
+  assert.equal(n.body, body);
   assert.deepEqual(n.actions.map(a => a.title), ['Deny', 'Approve for 30 minutes']);
   await w.click(n.data, 'allow');
   assert.deepEqual(structuredClone(w.fetched), [{

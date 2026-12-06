@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createConnection } from 'node:net';
-import { pushShape } from './push-text.mjs';
+import { PUSH_TITLE_MAX, pushShape } from './push-text.mjs';
 
 export const VOICE_APPROVAL_ID = /^[a-f0-9]{32}$/;
 const ACTIONS = {
@@ -66,10 +66,10 @@ function signature(secret, generation, card, device, consent, at) {
 
 export function voiceApprovalPush(card, device, { secret, generation, consent, compact, maxLength, at, url }) {
   const action = card.workspace ? `${card.title} in ${card.workspace}` : card.title;
-  const title = compact && card.access ? `${card.access} | ${action}` : action;
-  const body = compact ? (card.chatScoped ? 'This ChatGPT chat can write to MemStem and Pocket for 30 minutes.' : 'One write from ChatGPT.') : card.summary;
-  if (title.length > maxLength || body.length > maxLength) return null;
-  const { base, why } = pushShape(title, body, {
+  const actionLine = compact && card.access ? `${card.access} | ${action}` : action;
+  const scope = compact ? (card.chatScoped ? 'This ChatGPT chat can write to MemStem and Pocket for 30 minutes.' : 'One write from ChatGPT.') : card.summary;
+  if (actionLine.length > Math.min(maxLength, PUSH_TITLE_MAX) || scope.length > maxLength) return null;
+  const { base, why } = pushShape('ChatGPT approval needed', `${actionLine}. ${scope}`, {
     tag: 'voice-approval:' + card.id, url,
     actions: [{ action: 'deny', title: 'Deny' }, { action: 'allow', title: card.allowLabel }],
     voiceApproval: { id: card.id, at, proof: signature(secret, generation, card, device, consent, at) },
