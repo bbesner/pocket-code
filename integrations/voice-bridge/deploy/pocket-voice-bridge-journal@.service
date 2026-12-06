@@ -1,0 +1,19 @@
+[Unit]
+Description=Record a daily journal checkpoint
+
+[Service]
+DynamicUser=yes
+User=pocket-voice-bridge-journal
+EnvironmentFile=/etc/pocket-voice-bridge/journal.env
+StateDirectory=pocket-voice-bridge-journal
+StateDirectoryMode=0700
+StandardInput=socket
+StandardOutput=socket
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/pocket-voice-bridge/venv/bin/python /opt/pocket-voice-bridge/source/integrations/voice-bridge/journal_worker.py
+ProtectHome=read-only
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

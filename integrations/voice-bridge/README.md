@@ -230,3 +230,51 @@ python3.12 -m venv .venv
 .venv/bin/python -m unittest
 node --test test-pocket-status.mjs
 ```
+
+## 5. Keep a daily MemStem journal
+
+This optional feature keeps one journal per local calendar day, grouped by
+topic across this owner's enrolled apps. The assistant sends a checkpoint
+with each tool call. “Update the journal” and “Update MemStem” save the
+remaining updates for that chat. Each chat keeps its own position, and new
+chats can find today's existing topics. Content discussed after the last
+tool call can be saved with the closing command.
+
+1. Install the supplied `pocket-voice-bridge-journal*.service`, `.socket`,
+   and `.timer` units from the reviewed checkout. Create the
+   `pocket-voice-bridge-journal` system group. Add
+   `SupplementaryGroups=pocket-voice-bridge-journal` in a dedicated bridge
+   service drop-in. This gives the bridge access to the private journal socket.
+2. Create `/etc/pocket-voice-bridge/journal.env` with
+   `VOICE_MEMSTEM_TIMEZONE` set to your IANA zone, `VOICE_MEMSTEM_VAULT`
+   set to your local vault, and `VOICE_MEMSTEM_CLI` set to the absolute
+   executable path. Use the same time zone as dated MemStem activity.
+   Set `DynamicUser=no` and `User=YOUR_MEMSTEM_OWNER` in drop-ins for
+   both `pocket-voice-bridge-journal@.service` and
+   `pocket-voice-bridge-journal-publish.service`. Both use the same private
+   SQLite state directory. Add `ReadWritePaths=/absolute/memstem-vault`
+   to the publish service only. Use the same vault as MemStem lookup.
+3. Set `VOICE_JOURNAL_SOCKET=/run/pocket-voice-bridge-journal.sock` and
+   `VOICE_JOURNAL_SOURCES={"fingerprint":"ChatGPT","another_fingerprint":"Claude"}`
+   in the bridge configuration using the verified hashes from
+   `pocket_voice_options`. Quote the entire environment value if editing a
+   systemd drop-in. Use placeholders only in documentation. Journal
+   enrollment is separate from both Pocket actions and manual MemStem saves.
+   An empty map restores the original discovery schemas.
+4. Reload systemd, enable and start `pocket-voice-bridge-journal.socket` and
+   `pocket-voice-bridge-journal-publish.timer`, then restart the bridge.
+   Refresh connector tools in the apps and start two fresh chats. Ask each
+   to open today's journal and save an update under the same heading.
+   Confirm MemStem search returns one daily record containing both entries.
+5. Once configured, the discovered tool schemas include a required journal
+   object. A call with no new content sends an empty entries list. A
+   connection without journal enrollment can still use its authorized tools
+   with an empty list. Only enrolled apps can read journal context or save
+   updates. Use the handle returned by `journal_context` if the client
+   supplies no stable chat ID. Preserve checkpoint IDs on retries, and use
+   a separate stable action ID for any intended Pocket or manual save.
+6. A save first returns an accepted checkpoint. The publisher indexes the
+   latest journal revision about once a minute. Back up the journal state,
+   the voice action receipts, and the vault. To roll back, clear the journal
+   map, restart the bridge and refresh the tool list. Let pending entries
+   publish before stopping the timer and socket. Keep the accepted data.

@@ -48,6 +48,10 @@ class WriteQueue:
                 action TEXT NOT NULL, payload TEXT, state TEXT NOT NULL,
                 created INTEGER NOT NULL, expires INTEGER NOT NULL, result TEXT
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS journal_actions (
+                owner TEXT, handle TEXT, action_id TEXT, fingerprint TEXT, request TEXT,
+                PRIMARY KEY(owner, handle, action_id))""")
+            db.execute("CREATE INDEX IF NOT EXISTS journal_actions_owner_request ON journal_actions(owner, request)")
             db.execute("CREATE INDEX IF NOT EXISTS requests_owner_chat ON requests(owner, chat, created)")
             db.execute("UPDATE requests SET state='uncertain', payload=NULL WHERE state='running'")
             queued = db.execute("SELECT id, owner, action FROM requests WHERE state='queued'").fetchall()
@@ -72,18 +76,36 @@ class WriteQueue:
                       WHERE state='queued' AND expires<=?""", (now,))
         db.execute("DELETE FROM requests WHERE created<? AND state!='running'", (now - RECEIPT_SECONDS,))
 
-    def submit(self, owner, chat, action, payload):
+    def submit(self, owner, chat, action, payload, *, journal_action=None):
         if not self.allowed(owner, action):
             raise WriteRejected("This OAuth connection is not enabled for that action.")
         now = int(self.now())
         fingerprint = digest([action, payload])
         with self.transaction() as db:
             self.expire(db, now)
+            if journal_action:
+                old = db.execute("""SELECT fingerprint,request FROM journal_actions
+                                    WHERE owner=? AND handle=? AND action_id=?""",
+                                 (owner, *journal_action)).fetchone()
+                if old:
+                    if old["fingerprint"] != fingerprint:
+                        raise WriteRejected("Action ID reused with different arguments.")
+                    row = db.execute("SELECT * FROM requests WHERE id=?", (old["request"],)).fetchone()
+                    return self.result(row) if row else {"state": "receipt_expired", "request_id": old["request"]}
+                # Deduplicate against an older client that lacked the action ID.
+                # Identical requests with distinct explicit IDs are independent.
             row = db.execute("""SELECT * FROM requests WHERE owner=? AND chat IS ? AND fingerprint=?
-                                AND created>? AND state IN ('queued', 'running', 'done', 'uncertain')
-                                ORDER BY created DESC LIMIT 1""",
-                             (owner, chat, fingerprint, now - DEDUP_SECONDS)).fetchone()
+                                 AND created>? AND state IN ('queued','running','done','uncertain')
+                                 AND (? = 0 OR NOT EXISTS (
+                                     SELECT 1 FROM journal_actions
+                                     WHERE owner=? AND request=requests.id
+                                 ))
+                                 ORDER BY created DESC LIMIT 1""",
+                             (owner, chat, fingerprint, now - DEDUP_SECONDS, bool(journal_action), owner)).fetchone()
             if row:
+                if journal_action:
+                    db.execute("INSERT INTO journal_actions VALUES(?,?,?,?,?)",
+                               (owner, *journal_action, fingerprint, row["id"]))
                 return self.result(row)
             count = db.execute("SELECT count(*) FROM requests WHERE owner=? AND created>?",
                                (owner, now - 60)).fetchone()[0]
@@ -93,6 +115,9 @@ class WriteQueue:
             db.execute("""INSERT INTO requests (id, owner, chat, fingerprint, action, payload, state, created, expires)
                           VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)""",
                        (request_id, owner, chat, fingerprint, action, json.dumps(payload), now, now + DELIVERY_SECONDS))
+            if journal_action:
+                db.execute("INSERT INTO journal_actions VALUES(?,?,?,?,?)",
+                           (owner, *journal_action, fingerprint, request_id))
             return {"request_id": request_id, "state": "queued"}
 
     def status(self, owner, chat, request_id):
