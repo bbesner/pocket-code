@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.10] — 2026-12-06 · build 282
+
+- Updating Pocket from Settings now keeps the two newest update backups in `~/backups` and removes older ones, so they no longer fill the disk.
+- To keep a different number, set `POCKET_UPDATE_BACKUPS` in `.env`; `0` keeps every backup.
+- Only Pocket's own update backups are removed, never the one the update just made.
+
 ## [1.157.9] — 2026-12-06 · build 282
 
 - Where the Claude connectors are turned off on the server, Pocket no longer tells Claude Code to use them for email, calendar or Drive.
