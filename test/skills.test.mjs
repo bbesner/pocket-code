@@ -102,6 +102,19 @@ test('skills: the per-turn Google line points each agent at its own pocket-googl
   assert.doesNotMatch(googleInstructions('claude'),/SKILL\.codex\.md/);
 });
 
+test('skills: with the Claude connectors turned off on the server, the Google line stops sending Claude Code to them',()=>{
+  const off=googleInstructions('claude',undefined,{off:true});
+  assert.match(off,/Claude connectors \(Gmail, Google Calendar, Google Drive\) are turned off on this server/);
+  assert.match(off,/do not use them/);assert.match(off,/this server's own instructions/);
+  assert.doesNotMatch(off,/connected in Settings/);assert.doesNotMatch(off,/pocket-google/);
+  // The safety rules stay whichever way the mail is reached.
+  assert.match(off,/draft and show it first/);assert.match(off,/never refuse a send/);assert.match(off,/Ask before sending calendar invitations/);
+  // Codex apps are a separate switch, and the default line is unchanged.
+  assert.equal(googleInstructions('codex',undefined,{off:true}),googleInstructions('codex'));
+  assert.equal(googleInstructions('claude',undefined,{off:false}),googleInstructions('claude'));
+  assert.match(googleInstructions('claude'),/use the Claude connectors/);
+});
+
 test('skills: roots follow HOME, CLAUDE_CONFIG_DIR and CODEX_HOME; Codex only where it exists',()=>{
   const dir=tmp();
   try{

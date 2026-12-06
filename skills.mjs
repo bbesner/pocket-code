@@ -58,8 +58,11 @@ export function manualInstructions(src = SRC) {
 
 // 1.68: the per-turn line that points each agent at its pocket-google file. Sent on every turn, so it reaches
 // installs that keep Pocket's skills out of the agent folders (POCKET_SKILLS=0, e.g. a Codex home shared with a chat app).
-export function googleInstructions(provider, src = SRC) {
-  const file = path.join(src, 'pocket-google', provider === 'codex' ? 'SKILL.codex.md' : 'SKILL.claude.md');
+// 1.157.9: `off` is set when the Claude connectors are switched off on the server (claudeConnectorsOff). The line
+// then stops pointing Claude Code at tools it cannot load, which contradicted an install's own Google instructions.
+export function googleInstructions(provider, src = SRC, { off = false } = {}) {
+  if (off && provider !== 'codex') return `The Claude connectors (Gmail, Google Calendar, Google Drive) are turned off on this server: do not use them, and do not send the user to Settings to connect one. For the user's email, calendar or Google Drive, use the Google access this server's own instructions name; if they name none, say the connectors are turned off here. Write every email as a draft and show it first; send it when the user says so, and never refuse a send they ask for. Ask before sending calendar invitations to other people.`;
+  const file =path.join(src, 'pocket-google', provider === 'codex' ? 'SKILL.codex.md' : 'SKILL.claude.md');
   const via = provider === 'codex' ? 'the Codex apps (Gmail, Google Calendar, Google Drive)' : 'the Claude connectors (Gmail, Google Calendar, Google Drive)';
   return `For the user's email, calendar or Google Drive, use ${via} connected in Settings → Accounts & sign-in → Connectors; the pocket-google skill (\`${file}\`) has the full procedure. Check once whose Google account is connected. Write every email as a Gmail draft and show it first; send it when the user says so, and never refuse a send they ask for. Ask before sending calendar invitations to other people.`;
 }

@@ -9,6 +9,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const repo=path.resolve(import.meta.dirname,'..');
 const cleanEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(POCKET|VAPID)_/.test(k)));
 
+// 1.157.9: the Google line follows whether the Claude connectors are switched off on the server, so a test that
+// reads it brings its own home and managed-settings folder instead of the machine's.
+function connectorEnv(off=false){
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-home-'));process.on('exit',()=>fs.rmSync(home,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(home,'.claude'));fs.mkdirSync(path.join(home,'managed'));
+ if(off)fs.writeFileSync(path.join(home,'.claude','settings.json'),JSON.stringify({disableClaudeAiConnectors:true}));
+ return {HOME:home,POCKET_CLAUDE_MANAGED_DIR:path.join(home,'managed'),ENABLE_CLAUDEAI_MCP_SERVERS:''};
+}
+
 // One server fixture per test; env tunes the idle/stall timers down to test speed.
 async function fixture(t,port,env={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-runner-'));
@@ -178,7 +187,7 @@ test('release closes an idle process and asks before stopping a running turn',as
 });
 
 test('turns carry the reply-suggestion instruction; a trailing choices block comes back as reply options',async t=>{
- const f=await fixture(t,18571);
+ const f=await fixture(t,18571,connectorEnv());
  const id=(await f.call('/new',{cwd:repo,...msg('__CHOICES__ wrap up')})).body.id;
  assert.ok(await f.until(async()=>await f.state(id)==='input'));
  assert.equal(f.calls()[0].choices,true,'the CLI was started with the instruction');
@@ -232,11 +241,19 @@ test('a decision asked before a background job is still waiting after the job en
 });
 
 test('POCKET_CHOICES=0 starts the CLI without the instruction',async t=>{
- const f=await fixture(t,18611,{POCKET_CHOICES:'0'});
+ const f=await fixture(t,18611,{POCKET_CHOICES:'0',...connectorEnv()});
  const id=(await f.call('/new',{cwd:repo,...msg('plain')})).body.id;
  assert.ok(await f.until(async()=>await f.state(id)==='finished'));
  assert.equal(f.calls()[0].choices,false);
  assert.equal(f.calls()[0].google,true,'the Google line does not depend on POCKET_CHOICES');
+});
+
+test('1.157.9: with the Claude connectors turned off on the server, a turn is told so and is not sent to them',async t=>{
+ const f=await fixture(t,18621,connectorEnv(true));
+ const id=(await f.call('/new',{cwd:repo,...msg('plain')})).body.id;
+ assert.ok(await f.until(async()=>await f.state(id)==='finished'));
+ assert.equal(f.calls()[0].google,false,'no pointer to connectors the agent cannot load');
+ assert.equal(f.calls()[0].googleOff,true,'the turn says the connectors are off here');
 });
 
 test('a just-sent message shows as pending until the CLI writes it, and never twice',async t=>{
