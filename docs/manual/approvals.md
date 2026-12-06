@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.157.5
+checked: 1.157.6
 sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs, voice-approval-push.mjs
 -->
 # Questions and approvals
@@ -189,7 +189,7 @@ button** turns the Allow button off on every device; each says **Needs a new tes
 **ChatGPT voice pilot.** On an install with the voice pilot enabled, go to **Settings → Notifications**.
 Turn on **Push to this device**, then **ChatGPT voice approvals**. This device can now receive voice approvals.
 The switch is separate from the test for native command approvals. The first MemStem or Pocket write in
-a ChatGPT conversation sends a notification to devices with voice approvals on.
+a ChatGPT conversation sends a **ChatGPT approval needed** notification to devices with voice approvals on.
 Tap **Approve for 30 minutes** to let that ChatGPT conversation write to MemStem and Pocket for
 30 minutes. The request shows the Pocket access level and whether it covers one request or a
 30-minute window. Tap the notification itself to review the same request in Pocket. Telegram can

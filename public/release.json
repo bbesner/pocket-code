@@ -1,7 +1,8 @@
 {
- "version": "1.157.5",
+ "version": "1.157.6",
  "assetV": 282,
  "notes": [
+  "Pocket notifications that need your ChatGPT approval are titled ChatGPT approval needed.",
   "Turn on ChatGPT voice approvals in Pocket’s notification settings with one switch.",
   "Approve ChatGPT voice writes from a Pocket notification on a device that passed the approval test.",
   "Review a ChatGPT request in Pocket by opening its notification. The card shows the access level and how long the approval lasts.",

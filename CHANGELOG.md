@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.6] — 2026-12-06 · build 282
+
+- A request waiting for ChatGPT voice approval has the title **ChatGPT approval needed**.
+- The notification text names the action and its workspace when Pocket has one.
+- On devices with ChatGPT voice approvals enabled, the notification text starts with the Pocket access level when it applies.
+
 ## [1.157.5] — 2026-12-06 · build 282
 
 - Turn on ChatGPT voice approvals in Pocket’s notification settings with one switch.
