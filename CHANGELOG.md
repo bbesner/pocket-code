@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.9] — 2026-12-06 · build 282
+
+- Where the Claude connectors are turned off on the server, Pocket no longer tells Claude Code to use them for email, calendar or Drive.
+- Claude Code is told the connectors are off and to use the Google access the server's own instructions name.
+- The draft-first and ask-before-inviting rules still apply. Codex apps are not affected.
+
 ## [1.157.8] — 2026-12-06 · build 282
 
 - Enrolled voice connectors can create Pocket tasks on installs with the organizer enabled.

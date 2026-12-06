@@ -153,7 +153,9 @@ provider. Sign in with a Claude account in **Settings → Accounts & sign-in →
 
 **Claude Code shows "Turned off on this server".** `disableClaudeAiConnectors` is `true` in `~/.claude/settings.json`
 or the managed settings named on screen, or `ENABLE_CLAUDEAI_MCP_SERVERS` is `0`, `false`, `no` or `off` in Pocket's environment.
-Remove it and restart Pocket. Until then agents cannot use the Claude connectors.
+Remove it and restart Pocket. Until then agents cannot use the Claude connectors, and Pocket tells Claude Code so on
+each turn: it uses the Google access the server's own instructions name (a command-line tool, for example) and keeps
+the draft-first rule. Codex apps are not affected.
 
 **Codex shows "Apps need a ChatGPT sign-in."** Codex uses an API key. Sign it in with ChatGPT.
 
