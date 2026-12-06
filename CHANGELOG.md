@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.8] — 2026-12-06 · build 282
+
+- Enrolled voice connectors can create Pocket tasks on installs with the organizer enabled.
+- Choose whether a project created by voice uses Conductor.
+- Review a scheduled agent assignment proposed by voice in the Pocket conversation before it goes on the schedule.
+
 ## [1.157.7] — 2026-12-06 · build 282
 
 - The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.

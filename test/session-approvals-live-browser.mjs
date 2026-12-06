@@ -13,6 +13,7 @@ import { freePort } from './free-port.mjs';
 import { killStrays } from './stray-runners.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
+const impeccableBin = process.env.IMPECCABLE_BIN || 'impeccable';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pocket-sa-browser-'));
 const data = path.join(temp, 'data');
 const docsDir = path.join(temp, 'docs');
@@ -190,7 +191,8 @@ try {
 
   // Optional: run impeccable detector against the live rendered URL when requested
   if (process.env.POCKET_RUN_IMPECCABLE === '1') {
-    const det = spawnSync(process.env.IMPECCABLE_BIN || '/home/ubuntu/.claude/skills/impeccable/scripts/impeccable', ['detect', '--json', base + '/#/chat/' + encodeURIComponent(sid)], { encoding: 'utf8' });
+    const det = spawnSync(impeccableBin, ['detect', '--json', base + '/#/chat/' + encodeURIComponent(sid)], { encoding: 'utf8' });
+    assert.ifError(det.error);
     console.log('IMPECCABLE_SCAN_EXIT=' + det.status);
     console.log(det.stdout.slice(0, 2000));
   }
@@ -289,8 +291,9 @@ try {
   if (shots) await (await page.$('.sheet[role="dialog"]')).screenshot({ path: path.join(shots, 'voice-approval-mobile.png') });
   if (process.env.POCKET_SCAN_VOICE_APPROVAL === '1') {
     const port = new URL(browser.wsEndpoint()).port;
-    const det = spawnSync(process.env.IMPECCABLE_BIN || '/home/ubuntu/ari/skills/impeccable/scripts/impeccable',
+    const det = spawnSync(impeccableBin,
       ['detect', '--cdp', port, '--target', base, '--no-advisory'], { encoding: 'utf8' });
+    assert.ifError(det.error);
     console.log('Voice approval detector exit ' + det.status + '\n' + (det.stderr || det.stdout));
   }
   await page.click(voiceCard + ' .sa-allow');

@@ -17,7 +17,7 @@ async function fixture(t,port,env={}){
  const headers={'content-type':'application/json',cookie:'pc_auth='+exp+'.'+createHmac('sha256',secret).update(String(exp)).digest('hex')};
  let child,logs='';
  const start=async()=>{
-  child=spawn(process.execPath,['server.mjs'],{cwd:repo,env:{...cleanEnv(),POCKET_SKILLS:'0',PORT:String(port),POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:process.env.TEST_AUTO_TITLES??'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_TEST_CALLS:path.join(dir,'calls'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs'),CODEX_BIN:path.join(repo,'test/fake-codex.mjs'),...env},stdio:['ignore','pipe','pipe']});
+  child=spawn(process.execPath,['server.mjs'],{cwd:repo,env:{...cleanEnv(),POCKET_SKILLS:'0',PORT:String(port),POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:process.env.TEST_AUTO_TITLES??'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_DOCUMENTS_DIR:path.join(dir,'files'),POCKET_TEST_CALLS:path.join(dir,'calls'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs'),CODEX_BIN:path.join(repo,'test/fake-codex.mjs'),...env},stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',b=>{logs+=b});child.stderr.on('data',b=>{logs+=b});
   for(let i=0;i<100;i++){if(child.exitCode!==null)break;try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok)return;}catch{} await sleep(30)}
   if(child.exitCode!==null&&/EADDRINUSE/.test(logs)&&(start.tries=(start.tries||0)+1)<4){port+=41;logs='';return start();} // the port was taken: move, never talk to a foreign server
@@ -546,4 +546,37 @@ test('Pocket voice endpoints share a rate limit after authentication', async t =
  assert.equal((await f.call('/voice/options')).status, 404);
  assert.equal((await f.call('/health')).status, 200);
  assert.deepEqual(f.calls(), []);
+});
+
+test('voice organizer creates an ordinary task and a Conductor card, and prepares scheduled work for approval', async t => {
+ const key = randomBytes(32).toString('hex');
+ const auth = {'content-type':'application/json', authorization:'Bearer '+key};
+ const f = await fixture(t, 18479, {POCKET_SPECIALISTS:'1', POCKET_VOICE_ORGANIZER:'1',
+  POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'), POCKET_VOICE_WORKSPACES:JSON.stringify({test:repo})});
+ await f.call('/settings', {tasks:true,projects:true});
+ const task = {...msg('Review the fixture'),summary:'Fixture only.',workspace:'test'};
+ assert.equal((await f.call('/voice/task',task)).status,404);
+ const saved = await f.call('/voice/task',task,auth);
+ assert.equal(saved.status,200,JSON.stringify(saved.body));
+ assert.equal((await f.call('/voice/task',task,auth)).body.id,saved.body.id);
+ const make = {name:'Fixture project',summary:'Fixture only.',next:'Check result',workspace:'test',mode:'conductor',clientMessageId:randomUUID()};
+ const project = await f.call('/voice/project',make,auth);
+ assert.equal(project.status,200,JSON.stringify(project.body));
+ assert.equal(project.body.mode,'conductor');
+ assert.equal((await f.call('/voice/project',make,auth)).body.id,project.body.id);
+ assert.equal((await f.call('/voice/project',{...make,clientMessageId:randomUUID()},auth)).status,409);
+ assert.equal((await f.call('/voice/project',{...make,workspace:'/etc',clientMessageId:randomUUID()},auth)).status,403);
+ const roster = await f.call('/voice/agents',undefined,auth);
+ assert.ok(roster.body.agents.some(a => a.id === 'sam-seo' && a.name));
+ const started = await f.call('/new',{cwd:repo,provider:'codex',...msg('Fixture session')});
+ const session = started.body.id;
+ assert.ok(await f.until(async()=>await f.idle(session)));
+ const spec = {session,agent:'sam-seo',task:'Review the fixture',next:'2030-02-02T09:00:00-05:00',
+  timeZone:'America/New_York',cron:'0 9 * * 1',clientMessageId:randomUUID()};
+ const proposal = await f.call('/voice/assignment',spec,auth);
+ assert.equal(proposal.status,200,JSON.stringify(proposal.body));
+ assert.equal(proposal.body.status,'pending_approval');
+ assert.equal((await f.call('/voice/assignment',spec,auth)).body.proposal,proposal.body.proposal);
+ const approvals = await f.call('/session/'+session+'/pending-approvals');
+ assert.ok(JSON.stringify(approvals.body).includes(proposal.body.proposal));
 });
