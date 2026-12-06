@@ -544,7 +544,8 @@ version, not the files on disk.
 releases (`POCKET_SELF_UPDATE=1` in `.env`, then a restart), the row has an **Update to …** button
 instead of the link to the upgrade steps. Pocket asks you to confirm, then does what an operator does:
 it checks that the Pocket Code folder is unchanged and on `main` (or on a release), that the release is
-on `main`, and that no reply is running; backs up its private data to `~/backups`; installs the release
+on `main`, and that no reply is running; backs up its private data to `~/backups` (since 1.157.10 it keeps the two newest of these backups and removes older
+ones; `POCKET_UPDATE_BACKUPS` in `.env` changes the number, `0` keeps every one); installs the release
 and its packages; waits for any reply that started meanwhile to finish (up to 10 minutes; if replies keep
 running it goes back and changes nothing); and restarts. The sheet shows each step. From the moment it begins the
 restart until the new version runs, a message you send is not sent: it says *Pocket is restarting for its update; your

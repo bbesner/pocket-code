@@ -379,7 +379,9 @@ It follows the steps above: the origin must be `github.com/<POCKET_RELEASES_REPO
 the checkout on `main` (fast-forwarded) or on a detached release, tracked files unchanged and `HEAD` what it
 was when the button was pressed; the tag `v<version>` must be on `origin/main`; at least 5 GB must be free.
 It backs up the git-ignored private files to `~/backups/pocket-code-<version>-update-<time>/`
-(`private-state.tar.gz`, `prev-head.txt`, `prev-branch.txt`); a backup `tar` could not finish, or one that does
+(`private-state.tar.gz`, `prev-head.txt`, `prev-branch.txt`). Once the new version is running it keeps the two newest of these
+folders and removes older ones (1.157.10; `POCKET_UPDATE_BACKUPS=<n>` in `.env` keeps n, `0` keeps every one); newest is by
+the time in the name, and only folders with exactly that name pattern are touched, never a symlink. A backup `tar` could not finish, or one that does
 not list back, is removed and the update stops with nothing changed (1.124.2), as it does when the private files cannot be
 listed or the archive holds none of the files listed (1.124.4). It then runs `npm ci` and `check:release --released`,
 then waits until no reply is running (`busy` from `/api/health`; a reply can start after the button was pressed) for up to

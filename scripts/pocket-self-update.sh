@@ -71,6 +71,26 @@ put_back() { # return the checkout and its packages to what was running; fails w
 }
 # 1.124.2: npm ci removes node_modules before it installs, so when putting the old packages back fails too, the running daemon
 # works only from what it has loaded and will not start again: say so, and what to run, instead of "Pocket stays on".
+# 1.157.10: once the new version runs, keep only the newest update backups (POCKET_UPDATE_BACKUPS, default 2; 0 keeps every
+# one). A backup is the install's whole private state, several GB on a busy install, and they piled up until a disk was 95%
+# full. Newest by the time in the name; only folders named like the ones this script makes; never this run's backup, never a
+# symlink. Plain bash and sort, no GNU find, so it runs on macOS too. A folder that cannot be removed is logged, not fatal.
+prune_backups() {
+  local keep=${POCKET_UPDATE_BACKUPS:-2} root="$HOME/backups" d name n=0
+  case "$keep" in ''|*[!0-9]*) echo "$(date -u +%H:%M:%S) POCKET_UPDATE_BACKUPS is not a number, so every backup is kept"; return 0 ;; esac
+  [ "$keep" -ge 1 ] || { echo "$(date -u +%H:%M:%S) POCKET_UPDATE_BACKUPS is 0, so every backup is kept"; return 0; }
+  for d in "$root"/pocket-code-*-update-*; do
+    [ -d "$d" ] && ! [ -L "$d" ] || continue
+    name=${d##*/}
+    [[ $name =~ ^pocket-code-[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?-update-([0-9]{8}-[0-9]{6})$ ]] || continue
+    printf '%s %s\n' "${BASH_REMATCH[2]}" "$name"
+  done | LC_ALL=C sort -r | while read -r _ name; do
+    n=$((n+1)); [ "$n" -le "$keep" ] && continue
+    [ "$root/$name" = "$backup" ] && continue
+    if rm -rf -- "${root:?}/$name"; then echo "$(date -u +%H:%M:%S) removed old backup $name"; else echo "$(date -u +%H:%M:%S) could not remove old backup $name"; fi
+  done
+  return 0
+}
 not_back() { fail "$1, and putting $from's packages back failed too. Pocket keeps running for now but will not start again after a restart until you run npm ci in $dir on the server. Backup: $backup"; }
 
 cd "$dir" || fail 'Could not open the Pocket Code folder. Nothing was changed.'
@@ -158,6 +178,7 @@ if [ "$n" != 0 ]; then put_back || not_back 'Replies kept running while Pocket w
 pm2 restart "$pmid" 9>&- >/dev/null
 if wait_for "$target" "$old_pid"; then
   pm2 save 9>&- >/dev/null 2>&1
+  prune_backups
   # 1.124.4: tried twice. If it still fails the install is updated but the job would read restarting, then interrupted: say
   # so in the log and exit non-zero, not 0.
   say complete || { sleep 1; say complete; } || { echo "$(date -u +%H:%M:%S) $target is installed and running, but the result could not be recorded in $(basename "$status"). The job will show as interrupted; the version Pocket shows is the one running."; exit 2; }

@@ -1,7 +1,8 @@
 {
- "version": "1.157.9",
+ "version": "1.157.10",
  "assetV": 282,
  "notes": [
+  "Updating Pocket from Settings now keeps the two newest update backups and removes older ones, so they no longer fill the disk.",
   "Where the Claude connectors are turned off on the server, Pocket no longer tells Claude Code to use them for email, calendar or Drive.",
   "On enabled installs, enrolled voice connectors can create Pocket tasks and projects and propose scheduled agent assignments for owner approval.",
   "The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.",

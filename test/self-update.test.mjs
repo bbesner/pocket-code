@@ -340,3 +340,57 @@ test('1.124.3: when the new version does not start and putting the old one back 
   assert.match(r.job.error,/^1\.2\.0 did not start, and putting 1\.1\.0 back failed too\. Pocket may not be running/);
   assert.ok(r.job.error.includes(`npm ci in ${dir}`),r.job.error);assert.ok(r.job.error.includes(r.job.backup),'the backup is named');
 });
+
+test('1.157.10: after a good update the script keeps the two newest update backups and nothing else goes',{timeout:120000},async t=>{
+  const {d,run}=await setup(t,{port:await freePort()});
+  const b=path.join(d,'backups');fs.mkdirSync(b,{recursive:true});
+  const old=['pocket-code-1.0.0-update-20261204-162245','pocket-code-1.0.0-update-20261205-151337','pocket-code-0.9.10-update-20261206-023906'];
+  for(const n of old){fs.mkdirSync(path.join(b,n));fs.writeFileSync(path.join(b,n,'private-state.tar.gz'),'x');}
+  const keepers=['pocket-code-weird','pocket-code-1.0.0-update-notatime','pocket-env-before-x','notes.txt'];
+  for(const n of keepers.slice(0,3))fs.mkdirSync(path.join(b,n));fs.writeFileSync(path.join(b,'notes.txt'),'mine');
+  const outside=path.join(d,'outside');fs.mkdirSync(outside);fs.writeFileSync(path.join(outside,'keep.txt'),'x');
+  fs.symlinkSync(outside,path.join(b,'pocket-code-0.1.0-update-20200101-000000'));
+  const r=run('1.1.0','1.0.0');
+  assert.equal(r.status,0,r.stdout+r.stderr);assert.equal(r.job.phase,'complete');
+  const left=fs.readdirSync(b).filter(n=>/^pocket-code-\d/.test(n)&&/-update-\d{8}-\d{6}$/.test(n)).sort();
+  assert.deepEqual(left,[path.basename(r.job.backup),'pocket-code-0.1.0-update-20200101-000000','pocket-code-0.9.10-update-20261206-023906'].sort(),
+    'this run and the newest older backup by time (0.9.10 sorts before 1.0.0 as text but is newer); a symlink is never followed or removed');
+  assert.ok(fs.existsSync(r.job.backup),'this run\'s backup stays');
+  for(const n of keepers)assert.ok(fs.existsSync(path.join(b,n)),n+' is not an update backup and stays');
+  assert.ok(fs.existsSync(path.join(outside,'keep.txt')),'nothing behind a symlink is touched');
+  assert.match(r.stdout,/removed old backup pocket-code-1\.0\.0-update-20261204-162245/);
+  assert.match(r.stdout,/removed old backup pocket-code-1\.0\.0-update-20261205-151337/);
+});
+
+test('1.157.10: POCKET_UPDATE_BACKUPS=0 keeps every backup, a larger number keeps that many, a bad value keeps all',{timeout:180000},async t=>{
+  const {d,dir,env,run}=await setup(t,{port:await freePort()});
+  const b=path.join(d,'backups');fs.mkdirSync(b,{recursive:true});
+  const make=()=>{for(const s of ['20261201-000000','20261202-000000','20261203-000000'])fs.mkdirSync(path.join(b,'pocket-code-0.5.0-update-'+s),{recursive:true});};
+  const count=()=>fs.readdirSync(b).filter(n=>n.startsWith('pocket-code-')).length;
+  make();env.POCKET_UPDATE_BACKUPS='0';
+  assert.equal(run('1.1.0','1.0.0').job.phase,'complete');
+  assert.equal(count(),4,'nothing removed with 0');
+  // Back to 1.0.0 by hand so the same release can be installed again.
+  sh(dir,'reset','-q','--hard','v1.0.0');sh(dir,'tag','-d','v1.1.0');
+  env.POCKET_UPDATE_BACKUPS='3';
+  const r3=run('1.1.0','1.0.0');assert.equal(r3.job.phase,'complete',r3.stdout+r3.stderr);
+  assert.equal(count(),3,'keeps three');
+  sh(dir,'reset','-q','--hard','v1.0.0');sh(dir,'tag','-d','v1.1.0');make();
+  env.POCKET_UPDATE_BACKUPS='two';
+  const rb=run('1.1.0','1.0.0');assert.equal(rb.job.phase,'complete');
+  assert.match(rb.stdout,/not a number, so every backup is kept/);
+  assert.ok(count()>=5,'nothing removed with a bad value');
+});
+
+test('1.157.10: the daemon passes POCKET_UPDATE_BACKUPS to the script only when it is a number',()=>{
+  const d=fs.mkdtempSync(path.join(os.tmpdir(),'su-env-'));
+  fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'.git','HEAD'),'a'.repeat(40)+'\n');
+  try{
+    for(const [value,expected] of [['3','3'],[' 0 ','0'],['two',undefined],[undefined,undefined]]){
+      let seen;const env={POCKET_SELF_UPDATE:'1',pm_id:'1',PATH:'/usr/bin:/bin',HOME:d};if(value!==undefined)env.POCKET_UPDATE_BACKUPS=value;
+      const su=new SelfUpdate({checkout:d,dataDir:d,env,port:1,setsid:false,tarProbe:()=>true,spawner:(bin,args,opts)=>{seen=opts.env;return {on(){},unref(){}};}});
+      su.begin({from:'1.0.0',to:'1.1.0',busy:0});fs.rmSync(path.join(d,'pocket-self-update.json'),{force:true});
+      assert.ok(seen,'the script was started');assert.equal(seen.POCKET_UPDATE_BACKUPS,expected,String(value));
+    }
+  }finally{fs.rmSync(d,{recursive:true,force:true});}
+});

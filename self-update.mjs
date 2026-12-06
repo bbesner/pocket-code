@@ -100,6 +100,8 @@ export class SelfUpdate {
     // No Pocket secrets reach the script: the daemon's environment includes everything from .env.
     const env = { PATH: this.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME: this.env.HOME || os.homedir(), LANG: 'C.UTF-8' };
     if (this.env.PM2_HOME) env.PM2_HOME = this.env.PM2_HOME;
+    // 1.157.10: how many update backups to keep (default 2 in the script; 0 keeps every one). A number only.
+    if (/^\d+$/.test(String(this.env.POCKET_UPDATE_BACKUPS ?? '').trim())) env.POCKET_UPDATE_BACKUPS = String(this.env.POCKET_UPDATE_BACKUPS).trim();
     const failed = () => { try { write(this.file, { ...job, phase: 'failed', updatedAt: this.now(), finishedAt: this.now(), error: 'Could not start the update. Nothing was changed.' }); } catch {} };
     // 1.124.4: the queued record is written first, so anything that throws after it (the log cannot be opened or written, the
     // fork fails) records the job as failed. It was left queued: the route said the update could not start while Settings
