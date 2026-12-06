@@ -8915,27 +8915,33 @@ const voiceOrganizer = (req, res, next) => {
   next();
 };
 const voiceOrganizerGate = [requireVoiceWrite, voiceWriteLimit, voiceOrganizer];
-function organizerWorkspace(value) {
+async function organizerWorkspace(value) {
   const options = voiceWorkspaces();
-  const cwd = options.get(value) || (typeof value === 'string' && voiceWorkspacePath(value));
-  return voiceWorkspaceAllowed(cwd, options) && (!LOCK_CWD || cwd === voiceWorkspacePath(DEFAULT_CWD)) ? cwd : null;
+  let cwd = options.get(value) || [...options.values()].find(folder => folder === value);
+  if (!cwd && voiceOwnerWorkspaces) {
+    // Filesystem checks use the directory supplied by Pocket's workspace catalog.
+    const catalog = await pocketProjects();
+    const folder = catalog.projects.find(entry => entry === value);
+    if (folder) cwd = voiceWorkspacePath(folder);
+  }
+  return cwd && (!LOCK_CWD || cwd === voiceWorkspacePath(DEFAULT_CWD)) ? cwd : null;
 }
 app.get('/api/voice/agents', ...voiceOrganizerGate, specialistGate, (_req, res) => {
   res.json({ agents: specialistStore.state.agents.filter(a => !a.archived && takesUnattended(a.profile.engine || specialistDefaultEngine()))
     .map(a => ({ id: a.id, name: a.profile.name, duty: a.profile.duty })) });
 });
-app.post('/api/voice/task', ...voiceOrganizerGate, tasksOn, withDeliveryReceipt(deliveryReceipts, (req, res) => {
+app.post('/api/voice/task', ...voiceOrganizerGate, tasksOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
   const { text, summary, dueAt, workspace } = req.body;
-  const directory = workspace ? organizerWorkspace(workspace) : '';
+  const directory = workspace ? await organizerWorkspace(workspace) : '';
   if (workspace && !directory) return res.status(403).json({ error: 'Workspace is unavailable.' });
   try {
     const task = taskStore.act({ action: 'add', text, summary, dueAt, directory }, { actor: 'cli' });
     res.json({ id: task.id, text: task.text, dueAt: task.dueAt || null });
   } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 }));
-app.post('/api/voice/project', ...voiceOrganizerGate, boardOn, withDeliveryReceipt(deliveryReceipts, (req, res) => {
+app.post('/api/voice/project', ...voiceOrganizerGate, boardOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
   const { name, summary, next, mode, workspace, doneWhen } = req.body;
-  const directory = organizerWorkspace(workspace);
+  const directory = await organizerWorkspace(workspace);
   if (!directory) return res.status(403).json({ error: 'Workspace is unavailable.' });
   if (!['off','conductor'].includes(mode) || (mode === 'conductor' && !projectModeOn()))
     return res.status(400).json({ error: 'Choose an available project mode.' });
@@ -8952,7 +8958,7 @@ app.post('/api/voice/assignment', ...voiceOrganizerGate, specialistGate, withDel
   if (!anyId(session) || !['claude','codex'].includes(engineForSessionId(session)))
     return res.status(400).json({ error: 'Choose a Pocket conversation for the approval card.' });
   const facts = await sessionFacts(session);
-  if (!facts?.cwd || !organizerWorkspace(facts.cwd)) return res.status(403).json({ error: 'Conversation is unavailable.' });
+  if (!facts?.cwd || !await organizerWorkspace(facts.cwd)) return res.status(403).json({ error: 'Conversation is unavailable.' });
   try {
     const spec = { agent, task, type: 'task', repeat: cron ? 'schedule' : 'once', next, timeZone, ...(cron ? { cron } : {}) };
     const draft = prepareChatSetup(session, [spec], 'review', req.body.clientMessageId);
