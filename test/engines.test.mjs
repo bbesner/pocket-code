@@ -25,7 +25,9 @@ test('registry shape', () => {
   // 1.86: every engine declares the same feature keys, so the app can hide what an engine cannot do
   const keys = Object.keys(ENGINES.claude.features).sort();
   for (const e of ENGINE_IDS) assert.deepEqual(Object.keys(ENGINES[e].features).sort(), keys, e + ' declares every feature');
-  assert.equal(ENGINES.acp.features.planMode, true); assert.equal(ENGINES.acp.features.sideChat, false);
+  assert.equal(ENGINES.acp.features.planMode, true);
+  // 1.158: every engine has Side chat (OpenRouter and Antigravity conversations get a Claude or Codex one from a snapshot)
+  assert.deepEqual(ENGINE_IDS.map(e => ENGINES[e].features.sideChat), [true, true, true, true]);
   assert.deepEqual(ENGINE_IDS.map(e => ENGINES[e].features.projectMode), [true, true, false, false], 'Conductor mode: Claude and Codex, not OpenRouter or Antigravity');
   // Antigravity runs on a person's own Google plan: every message is one a person sent
   assert.deepEqual(ENGINE_IDS.map(e => ENGINES[e].features.unattended), [true, true, true, false]);

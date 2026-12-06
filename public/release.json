@@ -1,7 +1,11 @@
 {
- "version": "1.157.8",
- "assetV": 282,
+ "version": "1.158.0",
+ "assetV": 283,
  "notes": [
+  "Choose who answers in a side chat: Claude Code or Codex, with its model and effort. The choice locks when you ask your first question, and New side chat lets you choose again.",
+  "A side chat on another agent starts from Pocket's summary of the conversation: the agent and model, folder, Git branch, changed files, your first message and the latest steps. It reads the files for exact code.",
+  "Antigravity and OpenRouter conversations now have a side chat, answered by Claude Code or Codex. A note from it in an Antigravity conversation goes now or starts a reply.",
+  "A note drafted by a side chat on another agent says which, for example Sent from the side chat (Codex · GPT-6 Sol).",
   "On enabled installs, enrolled voice connectors can create Pocket tasks and projects and propose scheduled agent assignments for owner approval.",
   "The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.",
   "Pocket notifications that need your ChatGPT approval are titled ChatGPT approval needed.",

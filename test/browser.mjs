@@ -212,16 +212,21 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname.startsWith('/api/side/')||/^\/api\/session\/[^/]+\/side$/.test(url.pathname)){ // 1.78
   const sc=sideFixture,m=url.pathname.match(/^\/api\/side\/([^/]+)(\/events|\/stop)?$/);
-  if(req.method==='GET'&&url.pathname.endsWith('/side'))return json({enabled:true,chat:sc.live?{side:sc.id,model:'claude-opus-5-5[1m]',busy:false,closed:null,total:sc.total,turns:sc.turns}:null});
+  // 1.158: the agents a side chat may run on, and what the live one runs on (label, effort, copy or summary)
+  const sideParent=decodeURIComponent(url.pathname.split('/')[3]||'').startsWith('cx:')?'codex':'claude';
+  if(req.method==='GET'&&url.pathname.endsWith('/side'))return json({enabled:true,chat:sc.live?{side:sc.id,model:sc.model,provider:sc.provider,label:sc.label,effort:sc.effort,mode:sc.mode,busy:false,closed:null,total:sc.total,turns:sc.turns}:null,
+   guests:[{id:'claude',label:'Claude Code'},{id:'codex',label:'Codex'}],parent:sideParent,guest:sideParent});
   if(req.method==='POST'&&url.pathname.endsWith('/side')){
    let raw='';for await(const c of req)raw+=c;const b=JSON.parse(raw||'{}');sc.posts.push({path:url.pathname,...b});
-   if(!sc.live||b.side!==sc.id){sc.id='side-'+ ++sc.n;sc.events=[];sc.live=true;sc.total=0;sc.turns=0;}
+   if(!sc.live||b.side!==sc.id){sc.id='side-'+ ++sc.n;sc.events=[];sc.live=true;sc.total=0;sc.turns=0;
+    sc.provider=b.provider||sideParent;sc.mode=sc.provider===sideParent?'fork':'snapshot';sc.effort=b.effort&&b.effort!=='default'?b.effort:null;
+    sc.model=sc.provider==='codex'?(b.model&&b.model!=='default'?b.model:'gpt-6-sol'):'claude-opus-5-5[1m]';sc.label=sc.provider==='codex'?'Codex · '+(sc.model==='gpt-6-astra'?'GPT-6 Astra':'GPT-6 Sol'):'Claude Code · Opus 5.5';}
    sc.turns++;sc.total+=0.25;const total=sc.total;
    sc.push({type:'user',msg:{role:'user',text:b.text,ts:new Date().toISOString()}});
    // 1.127: asked to draft a note, the answer ends with one (it streams as a code fence; the finished reply carries a note block)
    const draft=/draft a note/i.test(b.text)?{t:'note',id:'n'+ ++sc.noteSeq,text:'Use the staging database for this run, not production.'}:null;
    setTimeout(()=>{sc.push({type:'delta',text:'Side '});if(draft)sc.push({type:'delta',text:'answer.\n\n```note\nUse the staging'});sc.push({type:'assistant',msg:{role:'assistant',blocks:[{t:'text',text:'Side answer: **'+b.text+'**'},...(draft?[draft]:[])],ts:new Date().toISOString()}});sc.push({type:'result',ok:true,error:null,cost:0.25,total,duration_ms:1200});},120);
-   return json({ok:true,side:sc.id,model:'claude-opus-5-5[1m]',busy:true,closed:null,total,turns:sc.turns},202);
+   return json({ok:true,side:sc.id,model:sc.model,provider:sc.provider,label:sc.label,effort:sc.effort,mode:sc.mode,busy:true,closed:null,total,turns:sc.turns},202);
   }
   if(m?.[2]==='/events'){
    if(m[1]!==sc.id)return json({error:'This side chat has ended.'},404);

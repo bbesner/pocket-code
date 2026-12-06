@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.158.0] — 2026-12-06 · build 283
+
+- Choose who answers in a side chat: **Claude Code** or **Codex**, with its model and effort. Press the chip at the bottom of the side chat before your first question. The choice then shows as a badge, for example *Codex · GPT-6 Sol · High · Read-only*, and **New side chat** lets you choose again.
+- The same agent as the conversation still starts from a copy of it. Another agent starts fresh from Pocket's summary: the conversation's agent and model, folder, Git branch, changed files, your first message and as many of the latest steps as fit. It reads the files for exact code and hears what is new with each question.
+- Antigravity and OpenRouter conversations now have a side chat, answered by Claude Code or Codex. In an Antigravity conversation a note from it offers **Send now** or **Send and start a reply**, because Antigravity has no queue.
+- A note drafted by a side chat on another agent says which, for example **Sent from the side chat (Codex · GPT-6 Sol)**.
+- Side chats on either agent stay read-only: Claude Code with only its file-reading tools, Codex in a read-only sandbox that never asks, neither with MCP servers or connectors.
+
 ## [1.157.8] — 2026-12-06 · build 282
 
 - Enrolled voice connectors can create Pocket tasks on installs with the organizer enabled.

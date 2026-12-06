@@ -48,12 +48,13 @@ export const ENGINES = {
   },
   // OpenRouter models through OpenCode over ACP (acp.mjs), opt-in per server (POCKET_ACP_ENABLE). Its models are
   // provider-prefixed OpenRouter slugs (openrouter/deepseek/deepseek-v4.1-flash-1017); a Claude- or GPT-looking id is a
-  // mismatch. ACP has no mid-reply input or fork that Pocket uses yet, replayed history carries no times, and OpenCode
+  // mismatch. ACP has no mid-reply input or fork that Pocket uses yet (1.158: Side chat
+  // runs on Claude or Codex from a snapshot of the conversation instead of a copy), replayed history carries no times, and OpenCode
   // exposes no subagents or account connectors.
   acp: {
     id: 'acp', label: 'OpenRouter', idPrefix: 'acp:', routed: true,
     foreign: /^(?:claude-|opus(?:$|\[)|sonnet(?:$|\[)|haiku(?:$|\[)|fable(?:$|\[)|gpt-|codex(?:$|-)|o\d(?:$|-))/i,
-    features: { steer: false, sideChat: false, branch: false, planMode: true, autoModel: false, awaySummary: false, subagents: false, connectors: false, contextPolicy: false, projectMode: false, unattended: true },
+    features: { steer: false, sideChat: true, branch: false, planMode: true, autoModel: false, awaySummary: false, subagents: false, connectors: false, contextPolicy: false, projectMode: false, unattended: true },
   },
   // Google's Antigravity CLI over ACP (acp.mjs RUNTIMES.antigravity), signed in with the owner's own Google plan, opt-in
   // per server (POCKET_AGY_ENABLE). Its models are the ones the account's plan lists (Gemini 4 Neon and others, read
@@ -63,7 +64,7 @@ export const ENGINES = {
   antigravity: {
     id: 'antigravity', label: 'Antigravity', idPrefix: 'agy:', routed: true,
     foreign: /\//,
-    features: { steer: true, sideChat: false, branch: false, planMode: true, autoModel: false, awaySummary: false, subagents: false, connectors: false, contextPolicy: false, projectMode: false, unattended: false },
+    features: { steer: true, sideChat: true, branch: false, planMode: true, autoModel: false, awaySummary: false, subagents: false, connectors: false, contextPolicy: false, projectMode: false, unattended: false },
   },
 };
 // False where a person must send every message (features.unattended listed false).

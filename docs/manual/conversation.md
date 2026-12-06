@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.150.0
+checked: 1.158.0
 sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -357,12 +357,37 @@ Open it with:
 On a window at least 1280px wide it opens in the right-hand panel beside Results, Queue and Git; elsewhere it opens as a
 sheet.
 
+#### Choose who answers
+
+Before your first question, the chip at the bottom left of the side chat says who will answer, for example
+**Claude Code · Same model**. Press it to choose:
+
+- **Agent**: Claude Code or Codex (Codex when it is set up on this Pocket). It starts on the conversation's own agent,
+  or Claude Code in an OpenRouter or Antigravity conversation.
+- **Effort**: how hard it thinks, from the levels that agent offers.
+- **Model**: from the same lists the message box uses. **Same as the conversation** (Claude Code in a Claude
+  conversation, Codex in a Codex one) keeps the conversation's model.
+
+The side chat remembers your last choice for each kind of conversation. Once you ask the first question the choice is
+locked: the footer shows it as a badge, for example *Codex · GPT-6 Sol · High · Read-only*. **New side chat** lets you
+choose again.
+
+What the choice changes:
+
+- **The same agent as the conversation** starts from a copy of it, as described below.
+- **Another agent**, and any side chat in an OpenRouter or Antigravity conversation (neither can be copied), starts
+  fresh. With the first question Pocket gives it a summary of the conversation: which agent and model it runs on, its
+  folder, its Git branch and changed files, your first message, and as many of the latest messages and steps as fit
+  (about 40,000 characters; tool output and long text are shortened). For exact code it reads the files itself. After
+  that it hears what is new with each question, as a copy does.
+
 How it behaves:
 
 - It knows it is a side chat. It speaks about the conversation's agent as "it", reports what that agent did and is
   doing, and says so when you ask for something it cannot do, such as an edit or a command. It can offer to draft a
   note asking the conversation to do it.
-- It starts from a copy of the conversation taken at your first question and remembers its own questions and answers.
+- It starts from a copy of the conversation taken at your first question (or the summary, when it runs on another
+  agent) and remembers its own questions and answers.
   With every question Pocket also tells it how the conversation stands at that moment: whether it is working and for
   how long, what it is waiting on (an approval, a question, a usage limit, Pause all), its background jobs, your
   queued messages, and the messages and steps added since the last question, with a short piece of each step's
@@ -370,7 +395,7 @@ How it behaves:
   this note in the panel. A long stretch of new work is trimmed to the most recent part.
 - A conversation running in another app (a terminal or an editor) is followed from its saved transcript: the side
   chat sees its steps as they are written, but not whether it is waiting on you there.
-- **New side chat** starts over with a fresh copy of the conversation.
+- **New side chat** starts over with a fresh copy of the conversation, and lets you choose the agent, model and effort again.
 - Claude's side chat can read files and search them. It searches the web only when the conversation would do that
   without asking: in Full access, or when you trust `WebSearch`
   ([Let read-only actions run without asking](approvals.md#let-read-only-actions-run-without-asking)). In Review
@@ -378,7 +403,7 @@ How it behaves:
   commands. Neither uses MCP servers or app connectors, and Claude Code hooks do not run in it.
 - A Codex side chat asks Codex which MCP servers it has and turns each one off. If Codex cannot list them (for example,
   its `config.toml` does not load), the side chat does not start and says why.
-- It uses the conversation's model.
+- It uses the model you chose, or the conversation's model when you left it on **Same as the conversation**.
 - The server holds it while it is open, so closing the panel, reloading, or opening the conversation on another device
   shows the same side chat. One side chat per conversation.
 - It ends when you close it, after 30 quiet minutes, when Pocket restarts, when the Claude sign-in changes (Claude side
@@ -389,6 +414,7 @@ How it behaves:
 - **Stop** (the Ask button while it answers) stops the answer. If a Codex side chat does not answer Stop within 20
   seconds, Pocket ends that side chat; your next question starts a new one.
 - **Need work done? Branch instead** moves your typed text to [Branch](#branch-into-a-new-conversation) without sending it.
+  Antigravity and OpenRouter conversations have no Branch, so their side chat does not suggest it.
 
 The side chat needs at least one message in the conversation first. Its messages go through the same
 [secret check](#the-secret-check-on-sending) as the message box.
@@ -414,7 +440,8 @@ Read the note, press **Edit** to change it, then choose when it goes. The button
 
 The card then says how it went (*Sent. It reads this at its next step.*, *Queued. It goes after the current reply.*,
 *Sent. The conversation started a reply.*) and its buttons are gone: a note goes once. In the conversation the note is
-one of your messages with **Sent from the side chat** above it, and the agent is told the same. The side chat is told
+one of your messages with **Sent from the side chat** above it, and the agent is told the same. A note the side chat
+drafted on another agent names it, for example **Sent from the side chat (Codex · GPT-6 Sol)**. The side chat is told
 too, so it can answer "did it get my note?".
 
 - If the conversation started or finished a reply after the card was drawn, the press sends nothing. The card says so
@@ -434,8 +461,8 @@ too, so it can answer "did it get my note?".
 - The side chat writes a note only when you ask for one or agree to its offer. Text it reads in a file, on a web page
   or in the conversation is not a reason to write one. Still read a drafted note before you send it: it becomes an
   instruction to an agent that may be able to run commands.
-- **After this reply** needs a queue, which Antigravity and OpenRouter conversations do not have; there the button
-  says why and nothing is sent. (The side chat itself is for Claude and Codex conversations.)
+- **After this reply** needs a queue. An Antigravity conversation runs only the messages you send, so its card offers
+  **Send now** and **Send and start a reply** only.
 - An unsent card is kept only on the device and in the panel where it was drawn; **New side chat** clears it.
 
 ### Branch into a new conversation
