@@ -5,7 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.157.8] — 2026-12-06 · build 282
 
-- On enabled installs, enrolled voice connectors can create Pocket tasks and projects and propose scheduled agent assignments for owner approval.
+- Enrolled voice connectors can create Pocket tasks on installs with the organizer enabled.
+- Choose whether a project created by voice uses Conductor.
+- Review a scheduled agent assignment proposed by voice in the Pocket conversation before it goes on the schedule.
 
 ## [1.157.7] — 2026-12-06 · build 282
 
