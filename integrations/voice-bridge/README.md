@@ -212,12 +212,14 @@ confirms it. Check `voice_write_status` for the outcome. An interrupted dispatch
 uncertain. Check the destination before retrying.
 
 To revoke one connection, remove its fingerprint from the corresponding write
-lists and restart the bridge. For read-only access, clear both lists. This
-also drops queued actions for revoked grants before processing resumes. To
-remove the integration, stop and disable its service and sockets, remove its
-HTTPS route and its connector from the apps, and remove the Pocket bridge
-digest and workspace settings at your next Pocket restart. Keep private state
-until you have accounted for any unfinished delivery.
+lists and journal source map, then restart the bridge. For read-only access,
+clear both write lists and the journal source map. This also drops queued
+actions for revoked write grants before processing resumes. To remove the
+integration, let accepted journal entries finish publishing, then stop and
+disable the bridge service, sockets and journal timer. Remove its HTTPS
+route and app connectors, then remove the Pocket bridge digest and workspace
+settings at your next Pocket restart. Keep private state until you have
+accounted for any unfinished delivery.
 
 ## Development checks
 
