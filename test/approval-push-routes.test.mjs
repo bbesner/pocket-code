@@ -156,6 +156,12 @@ test('a Pocket voice push uses the tested owner device and approves one exact re
   assert.deepEqual((await notice(first)).body, { sent: false });
   await s.on({ show: 'action' });
   assert.equal((await notice(first, { ...bearer, 'x-forwarded-for': '192.0.2.1' })).status, 404);
+  const mismatch = '9'.repeat(32);
+  rows.set(mismatch, row);
+  assert.equal((await s.call('/voice/approvals/' + mismatch)).status, 503);
+  assert.deepEqual((await notice(mismatch)).body, { sent: false });
+  assert.equal((await answer(mismatch, { decision: 'allow' })).status, 503);
+  rows.delete(mismatch);
   s.push.fail.set('a', 503);
   assert.deepEqual((await notice(first)).body, { sent: false });
   s.push.fail.delete('a');
@@ -190,6 +196,80 @@ test('a Pocket voice push uses the tested owner device and approves one exact re
   assert.equal((await answer(first, body)).status, 409);
   assert.equal((await answer(second, { decision: 'deny' })).body.ok, true);
   assert.deepEqual(answers, [{ id: first, decision: 'allow' }, { id: second, decision: 'deny' }]);
+
+  await s.set({ answers: false });
+  const endpoint = s.push.endpoint('b');
+  const setVoice = (enabled, headers) => s.call('/push/voice-approvals', { endpoint, enabled }, headers);
+  const readVoice = () => s.call('/push/prefs?endpoint=' + encodeURIComponent(endpoint));
+  assert.equal((await readVoice()).body.voiceApproval, false);
+  assert.equal((await setVoice('true')).status, 400);
+  assert.equal((await s.call('/push/voice-approvals', { endpoint: 'unregistered-device', enabled: true })).status, 404);
+  assert.equal((await setVoice(true, bearer)).status, 401);
+  assert.equal((await setVoice(true, { cookie: s.cookie, origin: 'https://elsewhere.example' })).status, 403);
+  assert.equal((await setVoice(true)).body.voiceApproval, true);
+  const preferences = (await readVoice()).body;
+  assert.equal(preferences.voiceApproval, true);
+  assert.equal(preferences.approvals.allowButton, false);
+  rows.set(first, row);
+  assert.deepEqual((await notice(first)).body, { sent: true });
+  const compact = s.push.got.at(-1);
+  assert.equal(compact.device, 'b');
+  assert.match(compact.payload.title, /^Full access \| Start a Pocket session in voice-test$/);
+  assert.match(compact.payload.body, /ChatGPT chat.*MemStem and Pocket.*30 minutes/);
+  const old = { decision: 'allow', via: 'notification', endpoint, ...compact.payload.voiceApproval };
+  assert.equal((await setVoice(false)).body.voiceApproval, false);
+  assert.equal((await answer(first, old)).status, 409);
+  assert.deepEqual((await notice(first)).body, { sent: false });
+  assert.equal((await setVoice(true)).body.voiceApproval, true);
+  assert.equal((await answer(first, old)).status, 409, 'turning voice approvals back on cannot reuse an old push');
+  assert.deepEqual((await notice(first)).body, { sent: true });
+  assert.equal((await answer(first, { ...old, ...s.push.got.at(-1).payload.voiceApproval })).body.ok, true);
+
+  await s.on();
+  const oldEndpoint = s.push.endpoint('a');
+  const oldPreferences = () => s.call('/push/prefs?endpoint=' + encodeURIComponent(oldEndpoint));
+  assert.equal((await oldPreferences()).body.voiceApproval, true);
+  assert.equal((await s.call('/push/voice-approvals', { endpoint: oldEndpoint, enabled: false })).status, 200);
+  const off = (await oldPreferences()).body;
+  assert.equal(off.voiceApproval, false, 'voice can be disabled even on a native-tested device');
+  assert.equal(off.approvals.allowButton, true, 'voice opt-out leaves the native device test intact');
+
+  const dead = s.push.endpoint('c');
+  assert.equal((await s.call('/push/voice-approvals', { endpoint: dead, enabled: true })).status, 200);
+  rows.set(first, row);
+  const subscriptions = path.join(dir, 'data', 'push-subs.json');
+  const before = fs.readFileSync(subscriptions, 'utf8');
+  fs.mkdirSync(subscriptions + '.tmp');
+  s.push.fail.set('c', 410);
+  try {
+    assert.deepEqual((await notice(first)).body, { sent: true }, 'an accepted push is still reported when cleanup fails');
+    assert.equal(fs.readFileSync(subscriptions, 'utf8'), before, 'failed cleanup retains every subscription');
+  } finally {
+    s.push.fail.delete('c');
+    fs.rmdirSync(subscriptions + '.tmp');
+  }
+
+  s.push.fail.set('c', 410);
+  s.push.delay.set('c', 300);
+  const previousSends = s.push.of('c').length;
+  const delivery = notice(first);
+  try {
+    await s.until(() => s.push.of('c').length > previousSends, 2000, 'push to the old subscription');
+    const replacement = { ...s.push.sub('replacement'), endpoint: dead };
+    assert.equal((await s.call('/push/subscribe', { subscription: replacement })).status, 200);
+    assert.deepEqual((await delivery).body, { sent: true });
+    const survivingDevice = s.subs().find(device => device.endpoint === dead);
+    assert.deepEqual(survivingDevice?.keys, replacement.keys, 'a delayed failure cannot remove the replacement subscription');
+  } finally {
+    s.push.fail.delete('c');
+    s.push.delay.delete('c');
+    await delivery;
+  }
+  assert.equal((await answer(first, { decision: 'deny' })).status, 200);
+
+  const forged = { endpoint, voiceApprovalConsent: '1ba67592-cfa5-4972-8817-525e26de4797' };
+  assert.equal((await s.call('/push/subscribe', { subscription: forged })).status, 200);
+  assert.equal((await readVoice()).body.voiceApproval, false, 'subscribing clears consent and ignores caller-provided consent');
 });
 
 test('T1: feature off, every approval push is exactly 1.125.3\'s, and a notification answer gets 404 answers_off', { timeout: 120_000 }, async t => {

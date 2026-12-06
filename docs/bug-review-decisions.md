@@ -19,9 +19,18 @@ The files bug reviews target here: they hold secrets, write state, start or stop
 - `automation.mjs` (reviewed 2026-11-23, 1.124.3)
 - `self-update.mjs` and `scripts/pocket-self-update.sh` (reviewed 2026-11-23, 1.124.3)
 - `bridge-tabs.mjs`, the slice C routes in `server.mjs` (`/api/bridge/poll|reply|request|tab`, `/api/chrome/*`), `scripts/pocket-chrome.mjs`, and the Pocket for Chrome worker (`chrome-extension/background.js`, `lib/tabs.js`) (reviewed 2026-12-02, 1.138.0 before release; all of Chrome and the agent browser reviewed 2026-12-02, 1.140.0 before release)
+- `voice-approval-push.mjs` and the voice approval and push subscription routes in `server.mjs` (reviewed 2026-12-06, 1.157.5 before release)
 - Not yet reviewed this way: `acp.mjs`, the Claude runner and keeper in `server.mjs`, `store-file.mjs`, `inbox-watch`.
 
 ## Settled findings
+
+Voice approval device setup, 2026-12-06. A mismatched approval-service response is refused before dispatch or decision. Failure to clean up an expired subscription preserves the current device store and any successful delivery receipt. Both fixes have HTTP regression coverage.
+
+| Finding | Ruling | Reason |
+|---|---|---|
+| A long workspace alias exceeds the notification title cap | Guarded | The voice pilot falls back to Telegram so the request can be shown in full. |
+| The pilot changes Pocket access on a single-use MemStem write | Guarded | That write neither uses nor grants a Pocket access mode. Its title and approval scope do not depend on that value. |
+| Turning native notification answers off and back on can restore eligibility on a previously tested device | Deliberate | The global native setting pauses answers and retains the legacy device test. Switching ChatGPT voice approvals off for a device retires that device's voice notification proof. |
 
 Run 2026-10-27 on `vault.mjs` at 1.82.0. The five real faults (DIV-3, 7, 16, 20, 22) are fixed in 1.82.1.
 

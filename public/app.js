@@ -1120,6 +1120,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     <button class="opt" id="s-times" aria-pressed="${showTimes()}"><span class="dot ${showTimes() ? 'on' : ''}"></span><span>Show message times<span class="sub">Puts the time on each message and a date line between days</span></span></button>
     <button class="opt" id="s-push" aria-pressed="false"><span class="dot"></span><span>Push to this device<span class="sub" id="s-push-state">Checking notification support…</span></span></button>
     <div class="title-settings push-kinds" id="s-push-kinds" role="group" aria-label="Which notifications this device gets">
+      <button class="opt" id="s-push-voice" hidden aria-pressed="false" aria-labelledby="s-push-voice-label" aria-describedby="s-push-voice-note"><span class="dot"></span><span><span id="s-push-voice-label">ChatGPT voice approvals</span><span class="sub" id="s-push-voice-note">Approve ChatGPT requests from a notification on this device</span></span></button>
       <button class="opt" id="s-push-turns" disabled aria-pressed="false"><span class="dot"></span><span>Finished replies<span class="sub">A conversation finished a reply. Muted conversations never push</span></span></button>
       <button class="opt" id="s-push-reminders" disabled aria-pressed="false"><span class="dot"></span><span>Due tasks and reminders<span class="sub">A task or reminder came due. Done and Tomorrow on the notification answer it without opening Pocket</span></span></button>
       <button class="opt" id="s-push-vault" disabled aria-pressed="false"><span class="dot"></span><span>Approvals &amp; Vault requests<span class="sub">An agent is waiting for you to allow a stored secret, share or publish a file, approve a job key, or approve a Pocket Agent assignment or change</span></span></button>
@@ -1253,7 +1254,13 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     e.currentTarget.querySelector('.dot').classList.toggle('on', on);
   };
   // 1.50: push by kind and the icon count are this device's choices, kept with its subscription on the server.
-  let pushSub = null, pushPrefs = null;
+  let pushSub = null, pushPrefs = null, voiceApproval = null;
+  const voiceApprovalButton = sh.querySelector('#s-push-voice');
+  const paintVoiceApproval = () => {
+    voiceApprovalButton.hidden = !pushSub || typeof voiceApproval !== 'boolean';
+    voiceApprovalButton.setAttribute('aria-pressed', String(voiceApproval === true));
+    voiceApprovalButton.querySelector('.dot').classList.toggle('on', voiceApproval === true);
+  };
   const PUSH_KINDS = ['turns', 'reminders', 'vault', 'alerts', 'automation', 'approvals']; // 1.69: alerts; 1.119: automation (always shown: it also carries the 1.117 limit notices); 1.126: approvals (Action approvals)
   const paintPushKinds = () => {
     for (const k of PUSH_KINDS) { const b = sh.querySelector('#s-push-' + k); if (!b) continue; const on = Boolean(pushSub) && pushPrefs?.kinds?.[k] !== false; b.disabled = !pushSub; b.setAttribute('aria-pressed', String(on)); b.querySelector('.dot').classList.toggle('on', on); }
@@ -1262,14 +1269,24 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     const reg = await pushRegistration();
     const sub = reg ? await pushState() : null;
     if (!sh.isConnected) return;
-    pushSub = sub; pushPrefs = null;
+    pushSub = sub; pushPrefs = null; voiceApproval = null; paintVoiceApproval();
     const btn = sh.querySelector('#s-push');
     btn.setAttribute('aria-pressed', String(Boolean(sub)));
     btn.querySelector('.dot').classList.toggle('on', Boolean(sub));
     sh.querySelector('#s-push-state').textContent = !reg ? 'Unavailable. Reload the app or tap to retry.' : sub ? 'On. Notifications reach this device even when Pocket is closed. Choose the kinds below' : 'Off. Turn it on to get finished replies, due tasks and reminders, Vault requests, Inbox alerts, and check-back and job results on this device, even when Pocket is closed. Turn it on separately on each device';
     let approvals = null; // 1.126: this device's Action approvals and Allow button
-    if (sub) { try { const r = await api('/push/prefs?endpoint=' + encodeURIComponent(sub.endpoint), { signal: AbortSignal.timeout(8000) }); pushPrefs = r.prefs; approvals = r.approvals || null; } catch { pushPrefs = { kinds: { turns: true, reminders: true, vault: true, alerts: true, automation: true, approvals: true }, badge: true }; } }
-    if (sh.isConnected) { paintPushKinds(); Automation.deviceState({ sub, status: approvals }); }
+    if (sub) { try { const r = await api('/push/prefs?endpoint=' + encodeURIComponent(sub.endpoint), { signal: AbortSignal.timeout(8000) }); pushPrefs = r.prefs; approvals = r.approvals || null; voiceApproval = r.voiceApproval; } catch { pushPrefs = { kinds: { turns: true, reminders: true, vault: true, alerts: true, automation: true, approvals: true }, badge: true }; } }
+    if (sh.isConnected) { paintPushKinds(); paintVoiceApproval(); Automation.deviceState({ sub, status: approvals }); }
+  };
+  voiceApprovalButton.onclick = async () => {
+    if (!pushSub || typeof voiceApproval !== 'boolean') return;
+    const device = pushSub;
+    voiceApprovalButton.disabled = true;
+    try {
+      const r = await api('/push/voice-approvals', { method: 'POST', body: JSON.stringify({ endpoint: device.endpoint, enabled: !voiceApproval }), signal: AbortSignal.timeout(8000) });
+      if (sh.isConnected && pushSub === device) voiceApproval = r.voiceApproval;
+    } catch (err) { toast(err.message || 'Could not save ChatGPT voice approvals'); }
+    finally { voiceApprovalButton.disabled = false; paintVoiceApproval(); }
   };
   sh.querySelector('#s-push').onclick = async e => { await togglePush(e.currentTarget); await refreshPush(); };
   for (const k of PUSH_KINDS) sh.querySelector('#s-push-' + k).onclick = async e => {
