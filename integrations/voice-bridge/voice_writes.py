@@ -1,0 +1,208 @@
+"""Durable, connector-scoped delivery of explicit voice actions."""
+
+import hashlib
+import json
+import logging
+import os
+import re
+import sqlite3
+import socket
+import threading
+import time
+from contextlib import closing, contextmanager
+from uuid import UUID, uuid4
+
+import httpx2
+
+DEDUP_SECONDS = 30 * 60
+DELIVERY_SECONDS = 5 * 60
+RECEIPT_SECONDS = 24 * 60 * 60
+LOG = logging.getLogger(__name__)
+PUBLIC_FAILURE = "Delivery could not be confirmed. Check Pocket or MemStem before submitting again."
+MEMSTEM_ACTION = "save_memstem_summary"
+POCKET_ACTIONS = ("start_pocket_session", "send_pocket_message", "answer_pocket_question")
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+class WriteRejected(Exception):
+    """An operation that is known not to have been applied."""
+
+
+class WriteQueue:
+    def __init__(self, path, grants, clock=time.time):
+        self.path = path
+        self.now = clock
+        self.grants = grants
+        if any(not re.fullmatch(r"[a-f0-9]{64}", owner)
+               for owners in grants.values() for owner in owners):
+            raise ValueError("Invalid voice connector fingerprint")
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+        with self.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS requests (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, chat TEXT, fingerprint TEXT NOT NULL,
+                action TEXT NOT NULL, payload TEXT, state TEXT NOT NULL,
+                created INTEGER NOT NULL, expires INTEGER NOT NULL, result TEXT
+            )""")
+            db.execute("CREATE INDEX IF NOT EXISTS requests_owner_chat ON requests(owner, chat, created)")
+            db.execute("UPDATE requests SET state='uncertain', payload=NULL WHERE state='running'")
+            queued = db.execute("SELECT id, owner, action FROM requests WHERE state='queued'").fetchall()
+            for row in queued:
+                if not self.allowed(row["owner"], row["action"]):
+                    db.execute("UPDATE requests SET state='revoked', payload=NULL WHERE id=?", (row["id"],))
+
+    def allowed(self, owner, action):
+        return owner in self.grants.get(action, ())
+
+    @contextmanager
+    def transaction(self):
+        with closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("BEGIN IMMEDIATE")
+            with db:
+                yield db
+
+    def expire(self, db, now):
+        db.execute("""UPDATE requests SET state='expired', payload=NULL
+                      WHERE state='queued' AND expires<=?""", (now,))
+        db.execute("DELETE FROM requests WHERE created<? AND state!='running'", (now - RECEIPT_SECONDS,))
+
+    def submit(self, owner, chat, action, payload):
+        if not self.allowed(owner, action):
+            raise WriteRejected("This OAuth connection is not enabled for that action.")
+        now = int(self.now())
+        fingerprint = digest([action, payload])
+        with self.transaction() as db:
+            self.expire(db, now)
+            row = db.execute("""SELECT * FROM requests WHERE owner=? AND chat IS ? AND fingerprint=?
+                                AND created>? AND state IN ('queued', 'running', 'done', 'uncertain')
+                                ORDER BY created DESC LIMIT 1""",
+                             (owner, chat, fingerprint, now - DEDUP_SECONDS)).fetchone()
+            if row:
+                return self.result(row)
+            count = db.execute("SELECT count(*) FROM requests WHERE owner=? AND created>?",
+                               (owner, now - 60)).fetchone()[0]
+            if count >= 15:
+                raise WriteRejected("Too many voice writes. Try again in one minute.")
+            request_id = uuid4().hex
+            db.execute("""INSERT INTO requests (id, owner, chat, fingerprint, action, payload, state, created, expires)
+                          VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)""",
+                       (request_id, owner, chat, fingerprint, action, json.dumps(payload), now, now + DELIVERY_SECONDS))
+            return {"request_id": request_id, "state": "queued"}
+
+    def status(self, owner, chat, request_id):
+        with self.transaction() as db:
+            self.expire(db, int(self.now()))
+            row = db.execute("SELECT * FROM requests WHERE id=? AND owner=? AND chat IS ?",
+                             (request_id, owner, chat)).fetchone()
+            return self.result(row) if row else {"state": "not_found"}
+
+    @staticmethod
+    def result(row):
+        result = {"request_id": row["id"], "state": row["state"]}
+        if row["result"]:
+            result["result"] = json.loads(row["result"])
+        if row["state"] == "uncertain":
+            result["message"] = PUBLIC_FAILURE
+        return result
+
+    def claim(self):
+        with self.transaction() as db:
+            self.expire(db, int(self.now()))
+            row = db.execute("SELECT * FROM requests WHERE state='queued' ORDER BY created, rowid LIMIT 1").fetchone()
+            if row:
+                db.execute("UPDATE requests SET state='running' WHERE id=?", (row["id"],))
+            return row
+
+    def finish(self, request_id, state, result=None):
+        with self.transaction() as db:
+            db.execute("UPDATE requests SET state=?, result=?, payload=NULL WHERE id=? AND state='running'",
+                       (state, json.dumps(result) if result is not None else None, request_id))
+
+
+class WriteWorker:
+    def __init__(self, store, dispatch):
+        self.store = store
+        self.dispatch = dispatch
+        self.stop = threading.Event()
+
+    def run(self):
+        while not self.stop.is_set():
+            try:
+                if not self.step():
+                    self.stop.wait(0.5)
+            except (RuntimeError, OSError, sqlite3.Error):
+                LOG.warning("Voice write worker could not complete a step")
+                self.stop.wait(3)
+
+    def step(self):
+        row = self.store.claim()
+        if not row:
+            return False
+        try:
+            result = self.dispatch(row["action"], json.loads(row["payload"]), row["id"])
+        except WriteRejected as exc:
+            self.store.finish(row["id"], "rejected", {"message": str(exc)})
+        except Exception:
+            self.store.finish(row["id"], "uncertain")
+            LOG.warning("Voice write outcome could not be confirmed")
+        else:
+            self.store.finish(row["id"], "done", result)
+        return True
+
+
+class WriteTargets:
+    def __init__(self, pocket_origin, pocket_key, memory_socket, pocket_public_origin):
+        self.pocket_origin = pocket_origin
+        self.pocket_key = pocket_key
+        self.memory_socket = memory_socket
+        self.pocket_public_origin = pocket_public_origin
+
+    def pocket(self, op, payload=None, *, timeout=140):
+        with httpx2.Client(trust_env=False, timeout=timeout) as client:
+            response = client.request("GET" if payload is None else "POST",
+                                      f"{self.pocket_origin}/api/voice/{op}",
+                                      headers={"Authorization": f"Bearer {self.pocket_key}"}, json=payload)
+            if response.status_code in {400, 403, 404, 409, 422, 429}:
+                try:
+                    details = response.json()
+                except ValueError:
+                    details = {}
+                if not isinstance(details, dict):
+                    details = {}
+                if details.get("code") == "delivery_uncertain":
+                    raise RuntimeError(PUBLIC_FAILURE)
+                raise WriteRejected(details.get("error") or "Pocket Code refused the request.")
+            response.raise_for_status()
+            return response.json()
+
+    def dispatch(self, action, payload, request_id):
+        if action == "save_memstem_summary":
+            return self.save_summary(payload, request_id)
+        op = {"start_pocket_session": "start", "send_pocket_message": "message",
+              "answer_pocket_question": "answer"}[action]
+        if op in {"start", "message"}:
+            payload["approvalMode"] = "review"
+        result = self.pocket(op, {**payload, "clientMessageId": str(UUID(request_id))})
+        session_id = result.get("id") or payload.get("id")
+        if session_id:
+            result["id"] = session_id
+            result["link"] = f"{self.pocket_public_origin}/#/chat/{session_id}"
+        return result
+
+    def save_summary(self, payload, request_id):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(55)
+            client.connect(self.memory_socket)
+            client.sendall(json.dumps({**payload, "id": str(UUID(request_id))},
+                                      ensure_ascii=False).encode())
+            client.shutdown(socket.SHUT_WR)
+            with client.makefile("rb") as stream:
+                raw = stream.read(16385)
+        if len(raw) > 16384:
+            raise ValueError("Invalid MemStem response")
+        return json.loads(raw)["result"]

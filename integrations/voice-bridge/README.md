@@ -1,0 +1,206 @@
+# Pocket Voice Bridge
+
+Connect Claude or ChatGPT to your own Pocket Code instance, then use the same
+account on your phone. Ask what is running or waiting, start work with a model
+and reasoning effort you choose, or send a follow-up. If you use MemStem, you
+can look up prior work and explicitly save summaries to your own vault.
+
+This is an optional companion service for one owner. Start read-only, then
+enable Pocket actions and MemStem saves separately for each connected app.
+Every new Pocket turn started by the bridge uses **Review actions**. Existing
+Pocket notifications tell you when a session needs input. You can ask the
+voice app for status and relay your answer to an exact pending question.
+
+## 1. Prepare one host
+
+Use the Linux host running Pocket Code **1.157.7 or newer**, with systemd,
+Python 3.12 (including venv), Node.js 22 available at `/usr/bin/node`, and
+a dedicated HTTPS hostname you manage. Put the bridge and the existing Pocket
+listener on the same host. If using MemStem, check the local daemon and its
+vault path first. Use the actual Pocket loopback port and the data directory
+that contains its `cli-token`. On a default install the port is 3610 and the
+data directory is the Pocket checkout.
+
+Clone Pocket Code into a separate, root-owned permanent checkout and pin it
+to the reviewed bridge commit from the PR or release you are installing.
+These commands assume a fresh install. Set `bridge_revision` to that full Git
+commit before running them.
+
+```sh
+sudo install -d -m 0755 /opt/pocket-voice-bridge
+sudo git clone https://github.com/bbesner/pocket-code.git /opt/pocket-voice-bridge/source
+sudo git -C /opt/pocket-voice-bridge/source checkout --detach "$bridge_revision"
+cd /opt/pocket-voice-bridge/source/integrations/voice-bridge
+sudo python3.12 -m venv /opt/pocket-voice-bridge/venv
+sudo /opt/pocket-voice-bridge/venv/bin/pip install -r requirements.txt
+sudo groupadd --system pocket-voice-bridge  # once on this host
+sudo install -d -m 0700 /etc/pocket-voice-bridge
+sudo install -m 0600 deploy/bridge.env.example /etc/pocket-voice-bridge/bridge.env
+sudo install -m 0644 deploy/*.service deploy/*.socket /etc/systemd/system/
+```
+
+Edit `/etc/pocket-voice-bridge/bridge.env` with your HTTPS bridge origin and
+exact Google sign-in address. Set both Pocket loopback URLs to the actual
+Pocket port, and set the public Pocket origin for returned conversation links.
+To enable MemStem search, set `VOICE_MEMSTEM_ORIGIN` to its local HTTP origin.
+Leave the write lists empty.
+
+Create a status worker drop-in using
+`sudo systemctl edit pocket-voice-bridge-status@.service` and enter the
+following. Replace the path with the **live Pocket data directory**, then save.
+
+```ini
+[Service]
+LoadCredential=cli-token:/absolute/pocket-data/cli-token
+```
+
+The worker accepts fixed, read-only status requests over a permission-restricted
+local socket. It returns bounded excerpts and uses Pocket's secret detector.
+The internet-facing bridge runs under a separate service identity and only
+talks to this worker through its socket. If your system Node.js binary is
+elsewhere, override the worker’s `ExecStart` to use the absolute binary path.
+
+## 2. Configure Google sign-in and HTTPS
+
+1. In Google Cloud, create an OAuth **Web application** client for this
+   install. Add `https://YOUR-BRIDGE-HOST/auth/callback` as its authorized
+   redirect URI. Configure the consent audience for your Google account.
+   When using Google's External **Testing** mode, add your account as a test
+   user and expect to reconnect when Google's test grant expires.
+2. Download the client JSON and transfer it to the host using a private file
+   transfer. Import it from a restricted local path:
+   `sudo python3.12 deploy/credentials.py google /absolute/path/to/client.json`.
+   The helper only saves the two fields the bridge needs, with mode 0600. Use
+   the service credential file for the deployment and remove the extra
+   downloaded copies after import.
+3. Route the dedicated HTTPS hostname to `http://127.0.0.1:3976`. Use your
+   existing TLS reverse proxy or tunnel. Forward the **whole hostname**,
+   preserving the public host and scheme, because the bridge serves sign-in
+   and OAuth discovery alongside `/mcp`. Keep ports 3976, Pocket and MemStem
+   on loopback. Leave the bridge hostname reachable by the vendors’ cloud
+   servers; the bridge handles OAuth. Keep any existing access policy on the
+   Pocket hostname in place.
+4. Run `sudo systemctl daemon-reload` and
+   `sudo systemctl enable --now pocket-voice-bridge-status.socket pocket-voice-bridge.service`.
+   Check both units with `systemctl is-active`. Fetch
+   `https://YOUR-BRIDGE-HOST/.well-known/oauth-protected-resource/mcp` and
+   confirm it advertises your HTTPS `/mcp` URL. An unauthenticated MCP request
+   should receive HTTP 401. You can test read-only while Pocket keeps running.
+
+For dated MemStem recaps, also add `VOICE_ACTIVITY_SOCKET` as shown in the
+environment example. Create `/etc/pocket-voice-bridge/activity.env` with
+`VOICE_MEMSTEM_INDEX=/var/lib/pocket-voice-index/index.db` and
+`VOICE_MEMSTEM_TIMEZONE` set to your IANA zone. Use
+`sudo systemctl edit pocket-voice-bridge-activity@.service` and bind-mount the
+read-only index directory, including any SQLite WAL files:
+
+```ini
+[Service]
+DynamicUser=no
+User=YOUR_MEMSTEM_OWNER
+BindReadOnlyPaths=/absolute/memstem-vault/_meta:/var/lib/pocket-voice-index
+```
+
+Enable `pocket-voice-bridge-activity.socket` and restart the bridge. The activity
+tool reports data indexed for the selected local date.
+
+## 3. Connect and test from the phone
+
+- **Claude:** On the web, open **Customize → Connectors → Add custom
+  connector** (or **Plugins → Add**). Paste your HTTPS `/mcp` URL, choose
+  **OAuth → Automatic registration (DCR)**, and connect with your configured
+  Google account. Team and Enterprise users may need a workspace owner to
+  add the connector. [Claude connector setup](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+- **ChatGPT:** On the web, open **Plugins → Add custom MCP server**. Enter the
+  same `/mcp` URL and choose **OAuth**. Connect with the configured Google
+  account. Full custom MCP writes require an eligible workspace. OpenAI
+  documents custom read/fetch on Pro and full MCP on Business and
+  Enterprise/Edu. [ChatGPT custom MCP setup](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+
+Enable the connector in a fresh chat. Ask it to use **Pocket Voice Bridge**
+to list running and waiting Pocket sessions. If MemStem is enabled, ask it
+to look up a specific decision whose answer you know, with the receipt.
+Repeat on the phone using the same account and workspace as on the web.
+Client permission prompts can appear when a connector is used.
+
+## 4. Enable only the actions you want
+
+From a fresh chat in each signed-in app, ask **Pocket Voice Bridge** to run
+`pocket_voice_options` and read the `connector_fingerprint` exactly. Copy it
+from the tool output if the spoken or written answer abbreviated it. The write grant uses that exact fingerprint.
+Reconnect and repeat enrollment if the app assigns a new connection ID.
+
+### Start, message or answer Pocket sessions
+
+1. In the checked-out bridge directory, run
+   `sudo python3.12 deploy/credentials.py pocket`. Put its printed
+   `POCKET_VOICE_KEY_SHA256` setting in your **live Pocket environment**.
+   Only the hash goes into Pocket. Add one test workspace, for example
+   `POCKET_VOICE_WORKSPACES='{"voice-test":"/absolute/path/to/voice-test"}'`.
+   Follow your normal [Pocket restart procedure](../../docs/operations.md).
+2. Load the key into the bridge using
+   `sudo systemctl edit pocket-voice-bridge.service`:
+
+   ```ini
+   [Service]
+   LoadCredential=pocket-voice-key:/etc/pocket-voice-bridge/pocket-voice-key
+   ```
+
+3. Set `VOICE_POCKET_WRITE_CONNECTORS` in `bridge.env` to the fingerprint
+   from the app you want to use. Separate multiple fingerprints with spaces
+   and quote the entire value. Restart the bridge, refresh the tools in the
+   app and recheck `pocket_voice_options`. The Pocket actions field should
+   now be true for the enrolled connection.
+4. Ask the app to start a session in `voice-test` for a short read-only task.
+   It should ask which model and reasoning effort you want if you omitted
+   either. Check it returns a confirmed Pocket link, then ask for status.
+   Use a harmless waiting question to test relaying an answer. Command
+   approvals remain in Pocket.
+
+### Save summaries in MemStem
+
+1. In `/etc/pocket-voice-bridge/memory.env`, set
+   `VOICE_MEMSTEM_VAULT=/absolute/memstem-vault` and
+   `VOICE_MEMSTEM_CLI=/absolute/path/to/memstem`. Use the vault served by the
+   local daemon you checked. Check that its owner can run `memstem mcp --help`.
+2. Run `sudo systemctl edit pocket-voice-bridge-memory@.service` and set:
+
+   ```ini
+   [Service]
+   DynamicUser=no
+   User=YOUR_MEMSTEM_OWNER
+   ReadWritePaths=/absolute/memstem-vault
+   ```
+
+3. Enable `pocket-voice-bridge-memory.socket`. Set `VOICE_MEMORY_SOCKET`
+   in `bridge.env` as shown in the example. Add the fingerprint to
+   `VOICE_MEMSTEM_WRITE_CONNECTORS` and restart the bridge. Refresh tools
+   and recheck `pocket_voice_options`. Ask the app to save a small labeled
+   test summary, confirm the memory ID and search for it in MemStem.
+
+## Verify, revoke, or remove
+
+Check `journalctl -u pocket-voice-bridge.service` and the matching worker unit
+if a tool fails. A tool can return a queued receipt before Pocket or MemStem
+confirms it. Check `voice_write_status` for the outcome. An interrupted dispatch is marked
+uncertain. Check the destination before retrying.
+
+To revoke one connection, remove its fingerprint from the corresponding write
+lists and restart the bridge. For read-only access, clear both lists. This
+also drops queued actions for revoked grants before processing resumes. To
+remove the integration, stop and disable its service and sockets, remove its
+HTTPS route and its connector from the apps, and remove the Pocket bridge
+digest and workspace settings at your next Pocket restart. Keep private state
+until you have accounted for any unfinished delivery.
+
+## Development checks
+
+Run these from this directory. The tests use isolated state, an HTTP fixture
+and simulated Google identities.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m unittest
+node --test test-pocket-status.mjs
+```

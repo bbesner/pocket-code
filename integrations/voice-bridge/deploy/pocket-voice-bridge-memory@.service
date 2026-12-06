@@ -1,0 +1,22 @@
+[Unit]
+Description=Save one voice summary with the local MemStem CLI
+
+[Service]
+# Set User to the existing MemStem vault owner in the site drop-in.
+DynamicUser=yes
+User=pocket-voice-memory
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/pocket-voice-bridge/memory.env
+ExecStart=/opt/pocket-voice-bridge/venv/bin/python /opt/pocket-voice-bridge/source/integrations/voice-bridge/memstem_writer.py
+ProtectHome=read-only
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RuntimeMaxSec=50s
+UMask=0077

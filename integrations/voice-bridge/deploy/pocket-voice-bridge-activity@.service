@@ -1,0 +1,21 @@
+[Unit]
+Description=Read one dated MemStem activity request
+
+[Service]
+DynamicUser=yes
+User=pocket-voice-activity
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/pocket-voice-bridge/activity.env
+ExecStart=/opt/pocket-voice-bridge/venv/bin/python /opt/pocket-voice-bridge/source/integrations/voice-bridge/memstem_activity.py
+ProtectHome=tmpfs
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+RuntimeMaxSec=12s
+UMask=0077

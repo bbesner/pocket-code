@@ -822,6 +822,9 @@ If you already use [MemStem](https://github.com/Memstem/memstem), its shared mem
 available through those agents just as it is from the terminal or editor. Pocket Code
 does not require MemStem and does not configure it for you.
 
+To use Claude or ChatGPT voice chats with your own Pocket sessions, see the
+[optional Pocket Voice Bridge](integrations/voice-bridge/README.md).
+
 ## Development
 
 ```bash
