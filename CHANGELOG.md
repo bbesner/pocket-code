@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.5] — 2026-12-06 · build 282
+
+- Turn on ChatGPT voice approvals in Pocket’s notification settings with one switch.
+
 ## [1.157.4] — 2026-12-05 · build 281
 
 - Approve ChatGPT voice writes from a Pocket notification on a device that passed the approval test.
