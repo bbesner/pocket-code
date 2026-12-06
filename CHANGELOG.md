@@ -6,6 +6,8 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 ## [1.157.7] — 2026-12-06 · build 282
 
 - The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.
+- ChatGPT can list the folders Pocket offers when you start a conversation.
+- Voice follow-ups and answers can reach existing conversations outside the Android test folder.
 
 ## [1.157.6] — 2026-12-06 · build 282
 
