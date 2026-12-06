@@ -248,6 +248,23 @@ test('a Pocket voice push uses the tested owner device and approves one exact re
     s.push.fail.delete('c');
     fs.rmdirSync(subscriptions + '.tmp');
   }
+
+  s.push.fail.set('c', 410);
+  s.push.delay.set('c', 300);
+  const previousSends = s.push.of('c').length;
+  const delivery = notice(first);
+  try {
+    await s.until(() => s.push.of('c').length > previousSends, 2000, 'push to the old subscription');
+    const replacement = { ...s.push.sub('replacement'), endpoint: dead };
+    assert.equal((await s.call('/push/subscribe', { subscription: replacement })).status, 200);
+    assert.deepEqual((await delivery).body, { sent: true });
+    const survivingDevice = s.subs().find(device => device.endpoint === dead);
+    assert.deepEqual(survivingDevice?.keys, replacement.keys, 'a delayed failure cannot remove the replacement subscription');
+  } finally {
+    s.push.fail.delete('c');
+    s.push.delay.delete('c');
+    await delivery;
+  }
   assert.equal((await answer(first, { decision: 'deny' })).status, 200);
 
   const forged = { endpoint, voiceApprovalConsent: '1ba67592-cfa5-4972-8817-525e26de4797' };

@@ -6,6 +6,8 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 ## [1.157.5] — 2026-12-06 · build 282
 
 - Turn on ChatGPT voice approvals in Pocket’s notification settings with one switch.
+- Voice approval notifications show the Pocket access level up front and open the request for review when tapped.
+- Turning off voice approvals on a device also disables the approval buttons in older notifications on that device.
 
 ## [1.157.4] — 2026-12-05 · build 281
 
