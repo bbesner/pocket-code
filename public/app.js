@@ -2940,6 +2940,40 @@ function paintSuggestedReplies(msgs) {
     const open = !composerWorking && !sendsInFlight.has(chatId) && !loadOutbox(chatId) && !box?.value.trim() && !box?.readOnly;
     sets.forEach(c => { c.hidden = !(open && cardIsCurrent(c, row) && c.closest('.m-asst') === last && (c.dataset.replyAt || c.dataset.choices !== dismissed)); });
   }
+  paintDecisionBanner();
+}
+// 1.157.11 (the owner: "it says that it needs my answer, but I don't see any questions"). A reply that ends with
+// suggested replies or a question card puts the conversation in Needs your answer, but the card sits under that reply,
+// out of sight when the conversation opens at a saved reading spot or stays scrolled up while the turn ends. While
+// the card is off screen, the banner above the conversation (where agent questions already show) repeats the question,
+// and a tap moves to the card. The replies stay on the card: four of them made the banner half a phone screen.
+const decisionSet = msgs => msgs?.querySelector('[data-choices]:not([hidden])') || null;
+const plainQuestion = q => String(q || '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
+function paintDecisionBanner() {
+  const b = $('#decision-open'), msgs = $('#msgs'); if (!b) return;
+  const set = decisionSet(msgs), scroller = msgs?.closest('main.scroll');
+  let show = Boolean(set && scroller) && ($('#questions-open')?.hidden !== false);   // an agent question's banner takes the place
+  if (show) {
+    const r = set.getBoundingClientRect(), v = scroller.getBoundingClientRect();
+    show = !(r.bottom > v.top + 24 && r.top < v.bottom - 24);                        // any real part of the card on screen: no banner
+  }
+  if (!show) { b.hidden = true; delete b.dataset.for; return; }
+  const key = set.dataset.choices + '|' + (set.dataset.replyAt || '');
+  b.hidden = false;
+  if (b.dataset.for === key) return;
+  b.dataset.for = key;
+  const row = allSessions.find(s => s.id === chatId), card = row?.state?.card;
+  const asked = ['choices', 'question'].includes(card?.t) && Number(set.dataset.replyAt) === row?.state?.at ? plainQuestion(card.question) : '';
+  const replies = set.querySelector('.choice');
+  paintWaitBanner(b, {
+    title: asked || ENGINE_LABELS[providerOf(chatId)] + ' is waiting for your answer',
+    note: replies ? 'Your reply options are under the latest message.' : 'Type your answer below.',
+    cta: 'Show question',
+  });
+}
+function showDecision() {
+  const set = decisionSet($('#msgs')); if (!set) return;
+  set.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 function paintChoices() {
@@ -3598,6 +3632,7 @@ async function renderChat(id, { away = false } = {}) {
     <p class="lineage" id="lineage" hidden></p><p class="origin-line" id="origin-line" hidden></p><p class="origin-line job-request-line" id="job-request-line" hidden><a id="job-request-link" href="#/"></a></p><div class="run-confirmation" id="run-confirmation" data-state="unknown"><span id="run-confirmed-state" role="status">Checking server…</span><span id="run-confirmed-at" aria-live="off"></span></div>
     <button id="agents-open" class="agents-open" aria-haspopup="dialog" hidden></button>
     <div class="question-banner" id="questions-open" hidden>${ENGINE_LABELS[providerOf(id)]} has a question</div>
+    <div class="question-banner decision-banner" id="decision-open" hidden></div>
     <div class="question-banner" id="approvals-open" hidden>Waiting for your OK · Review</div>
     <section class="session-approvals" id="session-approvals" aria-label="Pending approvals" hidden></section>
     <p id="connection-state" class="connection-state" role="status" hidden></p>
@@ -3621,6 +3656,7 @@ async function renderChat(id, { away = false } = {}) {
   $('#git-open').onclick = () => openGit(chatId);
   $('#questions-open').onclick=e=>{if(!e.target.closest?.('[data-act]'))openQuestions(chatId);};
   $('#approvals-open').onclick=e=>{if(!e.target.closest?.('[data-act]'))openApprovals(chatId);};
+  $('#decision-open').onclick=e=>{if(!e.target.closest?.('[data-act]'))showDecision();};
   $('#chgb').onclick = () => openChanges();
   $('#findb').onclick = () => findOpen(!findIsOpen());
   const sideb = $('#sideb'); if (sideb) sideb.onclick = () => SideChat.toggle(chatId); // 1.78
@@ -3682,10 +3718,13 @@ async function renderChat(id, { away = false } = {}) {
   paintTranscript(id, s, msgs);
   setComposer(s.active);
   const reading=readingPositions[id],scroller=msgs.closest('main.scroll');
-  if(reading&&!reading.bottom)scroller.scrollTop=reading.top;else scrollBottom(true);
+  // 1.157.11: a reply waiting on your answer opens at its end, where the question is, not at an old reading spot
+  if(reading&&!reading.bottom&&!decisionSet(msgs))scroller.scrollTop=reading.top;else scrollBottom(true);
   if(awaySince)paintAway(id,awaySince,renderVersion);
   if(pendingFind)applyPendingFind();
-  scroller.addEventListener('scroll',()=>{clearTimeout(readingTimer);readingTimer=setTimeout(rememberReading,200);},{passive:true});
+  let decisionFrame=0;
+  scroller.addEventListener('scroll',()=>{clearTimeout(readingTimer);readingTimer=setTimeout(rememberReading,200);if(!decisionFrame)decisionFrame=requestAnimationFrame(()=>{decisionFrame=0;paintDecisionBanner();});},{passive:true});
+  paintDecisionBanner();
   if (s.ext && !s.active) extPulse();
   ConversationNotesUI.refresh(id);
   paintDelivery(id); refreshSessions();

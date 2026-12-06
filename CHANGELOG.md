@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.157.11] — 2026-12-06 · build 283
+
+- A conversation that is waiting on your answer now opens at the end, where the question and its reply buttons are, instead of where you were last reading.
+- While you are scrolled up in such a conversation, a banner at the top repeats the question. Tap it, or **Show question**, to jump to the reply buttons.
+- The banner goes away once the buttons are on screen, once you start typing your own answer, or once you answer.
+
 ## [1.157.10] — 2026-12-06 · build 282
 
 - Updating Pocket from Settings now keeps the two newest update backups in `~/backups` and removes older ones, so they no longer fill the disk.
