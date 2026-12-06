@@ -1,7 +1,8 @@
 {
- "version": "1.157.7",
+ "version": "1.157.8",
  "assetV": 282,
  "notes": [
+  "On enabled installs, enrolled voice connectors can create Pocket tasks and projects and propose scheduled agent assignments for owner approval.",
   "The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.",
   "Pocket notifications that need your ChatGPT approval are titled ChatGPT approval needed.",
   "Turn on ChatGPT voice approvals in Pocket’s notification settings with one switch.",
