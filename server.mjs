@@ -4967,16 +4967,18 @@ async function voiceTurn(req, res, next) {
   if (!picked || !(picked.efforts || ['low','medium','high','xhigh']).includes(effort)) {
     return res.status(400).json({error:'Choose a current Pocket model and one of its offered reasoning efforts.'});
   }
-  const cwd = isNew ? options.get(workspace) ?? (voiceOwnerWorkspaces ? workspace : null)
-    : await engineOf(id).cwd(id).catch(() => null);
-  const real = voiceWorkspacePath(cwd);
-  if (!voiceWorkspaceAllowed(real, options) || (LOCK_CWD && isNew && real !== voiceWorkspacePath(DEFAULT_CWD))) {
+  // Owner workspace launches use newConversation's normal folder validation.
+  const ownerLaunch = isNew && voiceOwnerWorkspaces && typeof workspace === 'string' && path.isAbsolute(workspace);
+  const cwd = isNew ? options.get(workspace) ?? (ownerLaunch ? workspace : null)
+    : voiceWorkspacePath(await engineOf(id).cwd(id).catch(() => null));
+  if (!cwd || (!isNew && !voiceWorkspaceAllowed(cwd, options)) ||
+      (isNew && !voiceOwnerWorkspaces && LOCK_CWD && cwd !== voiceWorkspacePath(DEFAULT_CWD))) {
     return res.status(403).json({error:'This workspace is not enabled for voice writes.'});
   }
   if (!isNew) req.params.id = id;
   // A voice follow-up can keep the owner's existing mode and cannot elevate a review session.
   const full = requestedMode === 'full' && (isNew || smeta[id]?.replyApprovalMode === 'full');
-  req.body = {text, model, effort, cwd:real, provider, clientMessageId, approvalMode:full ? 'full' : 'review'};
+  req.body = {text, model, effort, cwd, provider, clientMessageId, approvalMode:full ? 'full' : 'review'};
   next();
 }
 app.post('/api/voice/start', requireVoiceWrite, voiceWriteLimit, voiceTurn, ownerSendGate, secretGuard,

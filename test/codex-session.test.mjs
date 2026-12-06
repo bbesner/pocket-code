@@ -522,7 +522,7 @@ test('the owner workspace option accepts a real folder outside the voice aliases
  assert.equal(options.allowWorkspacePaths, true);
  const request = {workspace:f.dir, provider:'codex', model:'gpt-6-astra', effort:'high', approvalMode:'full', ...msg('voice owner workspace')};
  assert.equal((await f.call('/voice/start', request)).status, 404);
- assert.equal((await f.call('/voice/start', {...request, workspace:path.join(f.dir, 'missing')}, auth)).status, 403);
+ assert.equal((await f.call('/voice/start', {...request, workspace:path.join(f.dir, 'missing')}, auth)).status, 400);
  const launched = await f.call('/voice/start', request, auth);
  assert.equal(launched.status, 202, JSON.stringify(launched.body));
  assert.ok(await f.until(async () => f.calls().length === 1 && await f.idle(launched.body.id)));
