@@ -153,10 +153,14 @@ try {
   console.log('OpenRouter: the everyday features of the other agents (1.86)');
   // the composer is redrawn as a reply ends: wait for it, then send through its handler (a pointer click can land mid-redraw)
   const send = async text => { await page.waitForSelector('#tbar'); await sleep(400); await page.waitForSelector('#box:not([disabled])'); await page.$eval('#box', (e, v) => { e.focus(); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, text); await page.$eval('#send', e => e.click()); };
-  // Plan first is offered (OpenCode's plan mode); Side chat and Branch, which OpenRouter cannot do yet, are not
+  // Plan first is offered (OpenCode's plan mode), and since 1.158 Side chat (Claude Code or Codex, from a summary); Branch, which OpenRouter cannot do yet, is not
   await page.waitForSelector('#tbar', { timeout: 10000 }); // the composer is back once the reply has fully ended
   assert.ok(await page.$('#c-mode'), 'Plan first chip');
-  assert.equal(await page.$eval('#side-open', e => e.hidden), true, 'no Side chat'); assert.equal(await page.$eval('#branch-open', e => e.hidden), true, 'no Branch');
+  assert.equal(await page.$eval('#branch-open', e => e.hidden), true, 'no Branch');
+  // on a phone Side chat is the header icon and Conversation options; the options offer it, and no Branch
+  await page.$eval('#chatmore', e => e.click()); await page.waitForSelector('#so-side');
+  assert.equal(await page.$('#so-branch'), null, 'no Branch in Conversation options');
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#so-side'));
   // your message shows at once, stays through a reload while the reply runs, and there is no Steer toggle (OpenRouter cannot steer)
   await send('parity slow __SLOW__');
   const mine = () => page.waitForFunction(() => [...document.querySelectorAll('#msgs .m-user')].some(e => /parity slow/.test(e.textContent)), { timeout: 8000 });

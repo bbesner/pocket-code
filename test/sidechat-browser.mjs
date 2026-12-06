@@ -35,7 +35,8 @@ export async function runSideChatRegressions({browser,base,rows,out,side,convers
   await page.type('.side-compose textarea','And the recorder?');await page.click('.side-send');
   await page.waitForFunction(()=>document.querySelectorAll('.side-msgs .m-asst:not(.live)').length===2);
   assert.equal(side.posts.at(-1).side,side.id,'a follow-up goes to the same side chat');
-  assert.match(await page.$eval('.side-status',e=>e.textContent),/Opus 5\.5 · \$0\.50 so far/);
+  assert.equal(await page.$eval('.side-status',e=>e.textContent),'Claude Code · Opus 5.5 · Read-only · $0.50 so far','1.158: the badge says what it runs on and that it only reads');
+  assert.equal(await page.$eval('[data-side-pick]',e=>e.hidden),true,'the pick is locked once it has started');
   await scan('dock-1440');
   console.log('Side chat: shortcut closes and reopens with the history');
   await page.keyboard.down('Control');await page.keyboard.press(';');await page.keyboard.up('Control');
@@ -50,6 +51,50 @@ export async function runSideChatRegressions({browser,base,rows,out,side,convers
   await page.click('[data-side-new]');await page.waitForFunction(()=>!document.querySelector('.side-msgs').children.length);
   assert.equal(side.live,false,'the old side chat is ended on the server');
   assert.equal(await page.$eval('.side-empty',e=>!e.hidden),true);
+
+  console.log('Side chat 1.158: choose the agent, model and effort before the first question');
+  await page.waitForSelector('[data-side-pick]:not([hidden])');
+  const chip=()=>page.$eval('[data-side-pick]',e=>[e.textContent.trim(),e.getAttribute('aria-expanded')].join('|'));
+  assert.equal(await chip(),"Claude Code · Same model|false",'New side chat picks again, starting on the conversation\'s own agent');
+  assert.equal(await page.$eval('.side-status',e=>e.hidden),true,'no badge before it starts');
+  await page.click('[data-side-pick]');await page.waitForSelector('.side-picker:not([hidden])');
+  assert.equal(await chip(),"Claude Code · Same model|true");
+  assert.deepEqual(await page.$$eval('.side-pick-agents [role=radio]',l=>l.map(b=>b.textContent+':'+b.getAttribute('aria-checked'))),['Claude Code:true','Codex:false']);
+  assert.match(await page.$eval('.side-pick-note',e=>e.textContent),/^Starts from a copy of this conversation/);
+  assert.equal(await page.$eval('.side-pick-models .opt.sel',e=>e.firstElementChild.nextElementSibling.firstChild.textContent),'Same as the conversation');
+  await scan('picker-claude-1440');
+  await page.click('.side-pick-agents [data-pick-agent=codex]');
+  await page.waitForFunction(()=>document.querySelector('.side-pick-models [data-pick-model=gpt-6-astra]'));
+  assert.match(await page.$eval('.side-pick-note',e=>e.textContent),/^Starts fresh with a summary/);
+  await page.click('.side-pick-models [data-pick-model=gpt-6-astra]');await page.click('.side-pick-efforts [data-pick-effort=high]');
+  assert.equal(await chip(),'Codex · GPT-6 Astra · High|true');
+  assert.equal(await page.$eval('.side-pick-efforts',e=>[...e.querySelectorAll('[role=radio]')].some(b=>b.dataset.pickEffort==='ultra')),false,'Ultra only on a model that has it');
+  await page.click('.side-pick-models [data-pick-model=gpt-6-sol]');
+  await page.waitForFunction(()=>document.querySelector('.side-pick-efforts [data-pick-effort=ultra]'));
+  await page.click('.side-pick-models [data-pick-model=gpt-6-astra]');
+  await scan('picker-codex-1440');
+  // keyboard: the agent row is a radio group (arrows move and pick)
+  await page.focus('.side-pick-agents [aria-checked=true]');await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(()=>document.querySelector('.side-pick-agents [data-pick-agent=claude]').getAttribute('aria-checked')==='true');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(()=>document.querySelector('.side-pick-agents [data-pick-agent=codex]').getAttribute('aria-checked')==='true');
+  assert.equal(await chip(),'Codex · GPT-6 Sol|true','a new agent starts on its own defaults');
+  await page.click('.side-pick-models [data-pick-model=gpt-6-astra]');await page.click('.side-pick-efforts [data-pick-effort=high]');
+  await page.type('.side-compose textarea','What is it doing?');await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>/Side answer: What is it doing\?/.test(document.querySelector('.side-msgs')?.textContent||''));
+  const picked=side.posts.at(-1);assert.deepEqual([picked.provider,picked.model,picked.effort,picked.side],['codex','gpt-6-astra','high',undefined]);
+  await page.waitForFunction(()=>document.querySelector('[data-side-pick]').hidden&&document.querySelector('.side-picker').hidden);
+  await page.waitForFunction(()=>/^Codex · GPT-6 Astra · High · Read-only/.test(document.querySelector('.side-status').textContent));
+  await page.type('.side-compose textarea','And then?');await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelectorAll('.side-msgs .m-asst:not(.live)').length===2);
+  assert.deepEqual(Object.keys(side.posts.at(-1)).filter(k=>['provider','model','effort'].includes(k)),[],'a follow-up sends no pick');
+  await page.reload();await page.waitForFunction(()=>/^Codex · GPT-6 Astra · High · Read-only/.test(document.querySelector('.workspace-dock.side-sheet .side-status')?.textContent||''));
+  await page.click('[data-side-new]');await page.waitForSelector('[data-side-pick]:not([hidden])');
+  assert.equal(await chip(),'Codex · GPT-6 Astra · High|false','the last pick is remembered for Claude conversations');
+  // put it back for the checks after this one
+  await page.click('[data-side-pick]');await page.click('.side-pick-agents [data-pick-agent=claude]');
+  assert.equal(await chip(),"Claude Code · Same model|true");
+  await page.click('[data-side-pick]');
   await page.click('.dock-tabs [data-close-dock]');
 
   console.log('Side chat: sheet at 390 from Conversation options, and /btw');

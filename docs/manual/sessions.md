@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.150.0
+checked: 1.158.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -376,8 +376,9 @@ What works the same as Claude Code and Codex:
 What OpenRouter does not have (Pocket hides these on its conversations):
 
 - **Steer**: a message sent during a reply waits for After this reply.
-- **Side chat** and **Branch**, **While you were away** (OpenCode's history has no message times),
-  the **Subagents** panel, and the Gmail, Calendar and Drive connectors.
+- **Branch**, **While you were away** (OpenCode's history has no message times),
+  the **Subagents** panel, and the Gmail, Calendar and Drive connectors. **Side chat** works (1.158), with Claude
+  Code or Codex answering from Pocket's summary of the conversation.
 - A reply running when Pocket restarts is not picked up again; the conversation says so, and you send
   it again.
 
@@ -484,9 +485,11 @@ Antigravity is attended only: every message is one a person sent. Pending [conve
 - Extra arguments in `POCKET_AGY_ARGS` are passed to `agy acp`, except the two that would change who the
   client says it is or skip permissions, which Pocket drops and logs.
 
-It also lacks what OpenRouter lacks: **Side chat**, **Branch**, **While you were away**, the
+It also lacks what OpenRouter lacks: **Branch**, **While you were away**, the
 **Subagents** panel, the Gmail, Calendar and Drive connectors, Conductor starts, and picking up a reply
-that was running when Pocket restarted. **Pause all** stops a running Antigravity reply like any other.
+that was running when Pocket restarted. **Pause all** stops a running Antigravity reply like any other. **Side chat**
+works (1.158), with Claude Code or Codex answering from Pocket's summary of the conversation; a note from it goes now or
+starts a reply, never after the reply.
 
 The conversation’s usage panel reads the Antigravity CLI’s **/usage** report on demand (CLI 1.1.11 or later). It shows the percentage used and reset times for the model’s shared quota group. If Pocket cannot match the model to a group or read the limits, the panel explains why.
 
@@ -511,7 +514,8 @@ unattended work); Pocket hides those on its conversations.
 | Plan checklist | From TodoWrite | From Codex's plan updates, when it sends them (Codex 0.156 does not) | From OpenCode's plan | From the CLI's plan |
 | `/` commands | Claude Code's (compact, context, recap, init, code review…) | compact, review, recap, context (1.87) | OpenCode's own commands and skills | The CLI's own commands |
 | Steer | Yes | Yes | No | Yes |
-| Side chat, Branch, While you were away, Subagents | Yes | Yes | No | No |
+| Side chat | Yes: a copy, or Codex from a summary | Yes: a copy, or Claude Code from a summary | Claude Code or Codex, from a summary (1.158) | Claude Code or Codex, from a summary (1.158) |
+| Branch, While you were away, Subagents | Yes | Yes | No | No |
 | Queue, check-backs, jobs and other unattended starts | Yes | Yes | Yes | No |
 | Skill line inserted by the spark | `Use the /name skill.` | `Use the $name skill at <path>.` | `/name` | `/name` |
 | Rename with name sync on | Written to the transcript as Claude Code's own rename record | Set as the thread's name | Pocket's name only | Pocket's name only |

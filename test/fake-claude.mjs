@@ -17,11 +17,12 @@ if (process.argv[2]==='mcp'&&process.argv[3]==='list') {
 if (process.argv[2]==='auth'&&process.argv[3]==='status') { console.log(JSON.stringify({loggedIn:process.env.FAKE_CLAUDE_SIGNED_OUT!=='1',authMethod:'claude.ai',email:'owner@example.test',subscriptionType:'max'})); process.exit(0); }
 // 1.78: a side chat: a forked, unsaved session that keeps reading messages. Records its arguments, answers each
 // message (with the CLI's running cost total), and with __SIDEHANG__ streams one word and waits for an interrupt. Never writes a transcript.
-if (process.argv.includes('--fork-session') && process.argv.includes('--no-session-persistence')) {
-  const args=process.argv.slice(2),parent=args[args.indexOf('--resume')+1],root=process.env.POCKET_SESSION_ROOT;
-  if(process.env.POCKET_TEST_CALLS)fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.side',JSON.stringify({parent,args,cwd:process.cwd()})+'\n');
-  const found=root&&fs.readdirSync(root).map(d=>path.join(root,d,parent+'.jsonl')).find(f=>fs.existsSync(f));
-  if(!found){console.error('No conversation found with session ID: '+parent);process.exit(1);}
+// 1.158: a fresh side chat (another agent's conversation, seeded by Pocket's snapshot) has no --resume and reads no transcript.
+if (process.argv.includes('--no-session-persistence') && process.argv.includes('--input-format') && (process.argv.includes('--fork-session') || !process.argv.includes('--resume'))) {
+  const args=process.argv.slice(2),fresh=!args.includes('--fork-session'),parent=fresh?null:args[args.indexOf('--resume')+1],root=process.env.POCKET_SESSION_ROOT;
+  if(process.env.POCKET_TEST_CALLS)fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.side',JSON.stringify({parent,fresh,args,cwd:process.cwd()})+'\n');
+  const found=fresh?null:root&&fs.readdirSync(root).map(d=>path.join(root,d,parent+'.jsonl')).find(f=>fs.existsSync(f));
+  if(!fresh&&!found){console.error('No conversation found with session ID: '+parent);process.exit(1);}
   if(root)setInterval(()=>{if(!fs.existsSync(root))process.exit(0)},300).unref();
   // 1.122.2: as the real CLI (2.1.328) does, the count starts at the parent's last cost-state line (the carried total),
   // and each result carries model_usage_since_last_result (left out, as an older CLI does, when the first question
@@ -29,7 +30,7 @@ if (process.argv.includes('--fork-session') && process.argv.includes('--no-sessi
   // task-notification after it) is reported stopped, and that notification's empty turn ends first: a result with
   // origin.kind "task-notification", num_turns 0 and the carried total, before the first answer (__SIDENOTEERR__: an
   // error result instead).
-  const plines=fs.readFileSync(found,'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);
+  const plines=fresh?[]:fs.readFileSync(found,'utf8').split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);
   const carried=plines.filter(o=>o.type==='cost-state').map(o=>Number(o.totalCostUSD)||0).at(-1)||0;
   const bg=plines.flatMap(o=>o.type==='assistant'&&Array.isArray(o.message?.content)?o.message.content.filter(c=>c.type==='tool_use'&&c.input?.run_in_background).map(c=>c.id):[]);
   let stale=bg.filter(tid=>!plines.some(o=>o.type==='user'&&JSON.stringify(o.message?.content??'').includes('<tool-use-id>'+tid+'</tool-use-id>'))).length>0;

@@ -208,8 +208,8 @@ const effortList = () => {
 const providerDefaults = { claude: {}, codex: {}, acp: {}, antigravity: {} };
 // 1.86: what each engine can do (engines.mjs, served at /api/engines). A feature an engine lists false is hidden on its
 // conversations rather than offered and failing. Until the server answers, OpenRouter's and Antigravity's known gaps are assumed.
-const ENGINE_FEATURES = { claude: {}, codex: {}, acp: { steer: false, sideChat: false, branch: false, autoModel: false, awaySummary: false, subagents: false, connectors: false, projectMode: false },
-  antigravity: { sideChat: false, branch: false, autoModel: false, awaySummary: false, subagents: false, connectors: false, projectMode: false, unattended: false } };
+const ENGINE_FEATURES = { claude: {}, codex: {}, acp: { steer: false, branch: false, autoModel: false, awaySummary: false, subagents: false, connectors: false, projectMode: false },
+  antigravity: { branch: false, autoModel: false, awaySummary: false, subagents: false, connectors: false, projectMode: false, unattended: false } };
 const providerOf = id => {
   // Links can encode the colon after the engine prefix. Both forms identify the same provider.
   const prefix = String(id || '').split(/:|%3[aA]/, 1)[0];
@@ -594,7 +594,7 @@ function sessionSheet(s, refresh) { // s: {id, title, pinned}
       s.id===chatId?'<button class="opt" id="so-find">'+IC.search+'<span>Find in conversation</span></button><button class="opt" id="so-changes">'+IC.diff+'<span>Changed files</span></button>':'',
       !PANE && chatId && s.id !== chatId && isWide() ? '<button class="opt" id="so-beside">'+IC.columns+'<span>Open beside<span class="sub">Show it next to the current conversation</span></span></button>' : '',
       `<button class="opt" id="so-peer-notes" data-session="${esc(s.id)}">${IC.chat}<span>Message a conversation<span class="sub peer-note-warning" data-note-alert${ConversationNotesUI.hasUnconfirmed(s.id) ? '' : ' hidden'}>Delivery unconfirmed</span></span></button>`,
-      s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button><button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':'',
+      s.id===chatId&&SideChat.available(s.id)?'<button class="opt" id="so-side">'+IC.chat+'<span>Side chat<span class="sub">'+SIDE_WHAT+'</span></span></button>'+(engineHas(providerOf(s.id),'branch')?'<button class="opt" id="so-branch">'+IC.branch+'<span>Branch<span class="sub">'+BRANCH_WHAT+'</span></span></button>':''):'',
       Handoff.isCold(s.id)?'<button class="opt" id="so-cold-handoff">'+IC.hand+'<span>Cold handoff<span class="sub">'+COLD_HANDOFF_WHAT+'</span></span></button>':'',
       s.id===chatId?'<button class="opt" id="so-handoff">'+IC.hand+'<span>Handoff<span class="sub">'+HANDOFF_WHAT+'</span></span></button>':'',
       `<button class="opt" id="so-agents">${IC.columns}<span>Subagents${agentCache.get(s.id)?.total ? ' ('+agentCache.get(s.id).total+')' : ''}<span class="sub">What each one is doing, and work in the background</span></span></button>`,
@@ -3178,12 +3178,15 @@ function appendDayDivider(msgs, ts) {
 // 1.127: the first line of a note sent from the side chat (the same text as sidechat.mjs SIDE_NOTE_HEAD). The
 // conversation draws it as a label over the note (CSS, so Retry and Edit read only what was written).
 const SIDE_NOTE_HEAD = 'Note sent from Pocket Code\'s side chat, where I was asking about this conversation:';
-const sideNoteBody = text => typeof text === 'string' && text.startsWith(SIDE_NOTE_HEAD + '\n\n') ? text.slice(SIDE_NOTE_HEAD.length + 2) : null;
+// 1.158: a note drafted on another agent names it in the same line ("…side chat (Codex · GPT-6 Sol), where I was…").
+const SIDE_NOTE_LINE = /^Note sent from Pocket Code's side chat(?: \(([^()\n]{1,80})\))?, where I was asking about this conversation:\n\n/;
+const sideNote = text => { const m = typeof text === 'string' ? text.match(SIDE_NOTE_LINE) : null; return m ? { body: text.slice(m[0].length), from: m[1] || '' } : null; };
+const sideNoteBody = text => sideNote(text)?.body ?? null;
 function msgHTML(m) {
   if (m.role === 'user') {
     const { text, rows } = ConversationNotesUI.splitContext(m.text);
-    const side = sideNoteBody(text);
-    let h = rows && !text.trim() ? '' : `<div class="m-user enter${m.pending ? ' pending' : ''}${side != null ? ' from-side' : ''}"${m.ts ? ` data-ts="${esc(m.ts)}"` : ''}${timeAttr(m.ts)}>${esc(side ?? text)}</div>`;
+    const note = sideNote(text), side = note?.body ?? null;
+    let h = rows && !text.trim() ? '' : `<div class="m-user enter${m.pending ? ' pending' : ''}${side != null ? ' from-side' : ''}"${note?.from ? ` data-side-from="${esc(note.from)}"` : ''}${m.ts ? ` data-ts="${esc(m.ts)}"` : ''}${timeAttr(m.ts)}>${esc(side ?? text)}</div>`;
     if (m.files?.length) h += `<div class="m-files">${m.files.map(fileChip).join('')}</div>`;
     if (rows) h = `<template data-note-context="${esc(JSON.stringify(rows))}" data-note-time="${esc(m.ts || '')}"></template>` + h;
     return h;

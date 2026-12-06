@@ -1,5 +1,6 @@
-/* 1.78: Side chat. A private aside next to a Claude conversation: ask about it while it keeps working, and nothing
-   is added to it. The server (sidechat.mjs) runs a forked, unsaved, read-only copy of the conversation and keeps the
+/* 1.78: Side chat. A private aside next to a conversation: ask about it while it keeps working, and nothing
+   is added to it. 1.158: on any engine, running on Claude or Codex as picked (a copy of the conversation on its own
+   agent, else a fresh session given Pocket's snapshot of it). The server (sidechat.mjs) runs an unsaved, read-only agent and keeps the
    side chat's events, so this panel holds no history of its own: opening it replays them, on any device. It docks
    beside the conversation on a wide window (with Results, Queue and Git) and is a sheet on a phone. */
 // 1.79: two ways off a conversation, worded the same everywhere they appear (buttons, hover text, Conversation options,
@@ -14,8 +15,95 @@ const SideChat = (() => {
   const sides = new Map(); // conversation id -> its live side chat id
   let view = null;         // {parentId, sh, es, list, box, send, status, busy, total, model, ended, live}
   const available = id => Boolean(id) && (window.PocketEngines?.has(window.PocketEngines.providerOf(id), 'sideChat') ?? true); // 1.86: where the engine has it
+  // 1.158: Side chat is on every engine now, Branch still only where the engine can copy a conversation
+  const branchable = id => Boolean(id) && (window.PocketEngines?.has(window.PocketEngines.providerOf(id), 'branch') ?? true);
   const modelName = m => { if (!m) return 'Default model'; const hit = (typeof MODELS !== 'undefined' ? MODELS : []).find(x => x[0] === m); return hit ? hit[1] : m; };
   const money = n => '$' + (n < 0.01 && n > 0 ? n.toFixed(3) : n.toFixed(2));
+  const parentEngine = id => window.PocketEngines?.providerOf(id) || 'claude';
+
+  // ---------- 1.158: the agent, model and effort of a new side chat ----------
+  // Picked before the first question (a chip over the box, opening a picker in the panel); a side chat that has started
+  // shows them as a badge in its status line, and New side chat picks again. Nothing picked is the conversation's own
+  // agent and model (a copy of it), so a side chat starts as it always did. The last pick is kept per kind of conversation.
+  const GUEST_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+  const PICK_KEY = engine => 'pc-side-pick-' + engine;
+  const savedPick = engine => { try { const p = JSON.parse(localStorage.getItem(PICK_KEY(engine)) || 'null'); return p && typeof p.provider === 'string' ? p : null; } catch { return null; } };
+  const guestModels = p => p === 'codex' ? (typeof CODEX_MODELS !== 'undefined' ? CODEX_MODELS : []) : (typeof MODELS !== 'undefined' ? MODELS : []);
+  // A copy runs the conversation's own model when nothing is picked; a fresh side chat runs that agent's default.
+  const copies = v => v.pick.provider === parentEngine(v.parentId);
+  function pickModels(v) {
+    const list = guestModels(v.pick.provider);
+    if (!copies(v)) return list.length ? list : [['default', 'Default', '']];
+    return [['default', 'Same as the conversation', 'The model the conversation runs on', 'Same model'], ...list.slice(1)];
+  }
+  function pickEfforts(v) {
+    const p = v.pick.provider, d = (typeof providerDefaults !== 'undefined' && providerDefaults[p]) || {};
+    const all = typeof EFFORTS !== 'undefined' ? EFFORTS : [], order = all.map(e => e[0]).reverse();
+    const cap = p === 'claude' ? d.maxEffort : null, allowed = cap ? all.filter(([x]) => order.indexOf(x) <= order.indexOf(cap)) : all;
+    const m = v.pick.model === 'default' ? d.model : v.pick.model;
+    const ultra = p === 'codex' && typeof codexEfforts !== 'undefined' && codexEfforts.get(m)?.includes('ultra');
+    return [['default', 'Default', `${GUEST_NAMES[p]}'s own setting`], ...(ultra ? [['ultra', 'Ultra', 'Maximum, with automatic task delegation']] : []), ...allowed];
+  }
+  const rowLabel = (list, x) => { const r = list.find(o => o[0] === x); return r ? r[3] || r[1] : x; };
+  function pickWords(v) {
+    const p = v.pick, effort = p.effort === 'default' ? '' : rowLabel(pickEfforts(v), p.effort);
+    const model = p.model === 'default' ? (copies(v) ? 'Same model' : rowLabel(pickModels(v), 'default')) : rowLabel(pickModels(v), p.model);
+    return [GUEST_NAMES[p.provider] || 'Claude Code', model, effort].filter(Boolean);
+  }
+  const started = v => Boolean(v.side && !v.ended);
+  // Keeps the pick valid for the agent: a model or effort the agent does not list goes back to Default.
+  function fitPick(v) {
+    if (!v.guests.some(g => g.id === v.pick.provider)) v.pick = { provider: v.guest, model: 'default', effort: 'default' };
+    if (!pickModels(v).some(o => o[0] === v.pick.model)) v.pick.model = 'default';
+    if (!pickEfforts(v).some(o => o[0] === v.pick.effort)) v.pick.effort = 'default';
+  }
+  function paintPick() {
+    if (!isOpen()) return;
+    const v = view, chip = v.sh.querySelector('[data-side-pick]'), box = v.sh.querySelector('.side-picker');
+    const show = !started(v) && v.guests.length > 0;
+    chip.hidden = !show;
+    if (!show) { box.hidden = true; chip.setAttribute('aria-expanded', 'false'); return; }
+    fitPick(v);
+    const words = pickWords(v);
+    chip.innerHTML = IC.model + `<span>${esc(words.join(' · '))}</span>`;
+    chip.setAttribute('aria-label', `Side chat agent, model and effort: ${words.join(', ')}. Change`);
+    chip.classList.toggle('set', v.pick.provider !== v.guest || v.pick.model !== 'default' || v.pick.effort !== 'default');
+    if (!box.hidden) paintPicker();
+  }
+  const radio = (on, attrs, label) => `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" ${attrs}>${esc(label)}</button>`;
+  function savePick(v) { try { localStorage.setItem(PICK_KEY(parentEngine(v.parentId)), JSON.stringify(v.pick)); } catch { } }
+  function paintPicker() {
+    const v = view, box = v.sh.querySelector('.side-picker');
+    const agents = box.querySelector('.side-pick-agents'), efforts = box.querySelector('.side-pick-efforts'), models = box.querySelector('.side-pick-models');
+    const keep = box.contains(document.activeElement) ? document.activeElement.closest('[role=radiogroup]')?.className : null;
+    agents.closest('section').hidden = v.guests.length < 2;
+    agents.innerHTML = v.guests.map(g => radio(g.id === v.pick.provider, `data-pick-agent="${esc(g.id)}"`, g.label)).join('');
+    const el = pickEfforts(v);
+    efforts.innerHTML = el.map(([x, label]) => radio(x === v.pick.effort, `data-pick-effort="${esc(x)}"`, label)).join('');
+    models.innerHTML = pickModels(v).map(([x, label, sub]) => `<button class="opt ${x === v.pick.model ? 'sel' : ''}" type="button" role="radio" aria-checked="${x === v.pick.model}" tabindex="${x === v.pick.model ? 0 : -1}" data-pick-model="${esc(x)}"><span class="dot"></span><span>${esc(label)}<span class="sub">${esc(sub || '')}</span></span></button>`).join('');
+    box.querySelector('.side-pick-note').textContent = copies(v)
+      ? 'Starts from a copy of this conversation, so it already knows everything said in it.'
+      : `Starts fresh with a summary of this conversation and reads its files when it needs exact code.`;
+    const set = (k, x) => { v.pick = { ...v.pick, [k]: x }; if (k === 'provider') { v.pick.model = 'default'; v.pick.effort = 'default'; loadModelsFor(x).then(() => { if (view === v && isOpen()) paintPick(); }); } savePick(v); paintPick(); };
+    agents.querySelectorAll('[data-pick-agent]').forEach(b => b.onclick = () => set('provider', b.dataset.pickAgent));
+    efforts.querySelectorAll('[data-pick-effort]').forEach(b => b.onclick = () => set('effort', b.dataset.pickEffort));
+    models.querySelectorAll('[data-pick-model]').forEach(b => b.onclick = () => set('model', b.dataset.pickModel));
+    [agents, efforts, models].forEach(g => bindRadioGroup(g));
+    if (keep) box.querySelector(`.${keep.split(' ')[0]} [aria-checked="true"]`)?.focus({ preventScroll: true });
+  }
+  function togglePicker(force) {
+    const v = view; if (!v) return;
+    const box = v.sh.querySelector('.side-picker'), chip = v.sh.querySelector('[data-side-pick]');
+    const open = force ?? box.hidden;
+    box.hidden = !open; chip.setAttribute('aria-expanded', String(open));
+    if (open) { paintPicker(); box.querySelector('.side-pick-models .opt.sel')?.scrollIntoView({ block: 'nearest' }); }
+  }
+  // The badge of a side chat that has started: what it runs on and that it only reads.
+  function badge(v) {
+    if (!v.label) return modelName(v.model);
+    const effort = v.effort ? (typeof EFFORT_NAMES !== 'undefined' && EFFORT_NAMES[v.effort]) || v.effort : '';
+    return [v.label, effort, 'Read-only'].filter(Boolean).join(' · ');
+  }
   const ENDED = { idle: 'This side chat ended after a quiet spell.', 'account sign-in': 'This side chat ended because the Claude sign-in changed.',
     replaced: 'This side chat was replaced by a newer one.', limit: 'This side chat ended to make room for another.', 'daemon stopped': 'This side chat ended because Pocket restarted.' };
   const isOpen = () => Boolean(view?.sh.isConnected);
@@ -26,9 +114,12 @@ const SideChat = (() => {
     v.send.textContent = v.busy ? 'Stop' : 'Ask';
     v.send.classList.toggle('side-stop', v.busy);
     v.send.setAttribute('aria-label', v.busy ? 'Stop the answer' : 'Ask in the side chat');
-    v.status.textContent = v.busy ? 'Answering…' : v.total ? `${modelName(v.model)} · ${money(v.total)} so far` : v.model ? modelName(v.model) : '';
+    const live = started(v) && (v.label || v.model);
+    v.status.textContent = v.busy ? 'Answering…' : !live ? '' : v.total ? `${badge(v)} · ${money(v.total)} so far` : badge(v);
+    v.status.hidden = !v.status.textContent;
     v.sh.querySelector('[data-side-new]').hidden = !sides.get(v.parentId) && !v.list.querySelector('.m-user');
     v.sh.querySelector('.side-empty').hidden = Boolean(v.list.children.length || v.own.children.length);
+    paintPick();
   }
 
   // ---------- 1.127: a note for the conversation ----------
@@ -64,8 +155,10 @@ const SideChat = (() => {
     if (was !== now) {
       const hadFocus = acts.contains(document.activeElement);
       acts.dataset.for = now;
+      // 1.158: a conversation that runs only the messages a person sends (Antigravity) has no queue for "after"
+      const queues = window.PocketEngines?.has(parentEngine(view.parentId), 'unattended') ?? true;
       acts.innerHTML = now === 'gone' ? '<button type="button" class="chip" data-note-copy>Copy to a new note</button>' : (working
-        ? '<button type="button" class="primary" data-note-send="now">Send now</button><button type="button" class="chip" data-note-send="after">After this reply</button>'
+        ? '<button type="button" class="primary" data-note-send="now">Send now</button>' + (queues ? '<button type="button" class="chip" data-note-send="after">After this reply</button>' : '')
         : '<button type="button" class="primary" data-note-send="start">Send and start a reply</button>')
         + '<button type="button" class="chip" data-note-edit>Edit</button>' + (card.dataset.own ? '<button type="button" class="chip" data-note-drop>Discard</button>' : '');
       acts.querySelectorAll('[data-note-send]').forEach(b => { b.onclick = () => sendNote(card, b.dataset.noteSend); });
@@ -216,9 +309,13 @@ const SideChat = (() => {
     try {
       // 1.89 (S-2): the mode the conversation's next message would use, so a Full access conversation's side chat can search the web
       const approvalMode = typeof nextApprovalMode === 'function' && typeof getPrefs === 'function' ? nextApprovalMode(getPrefs(v.parentId)) : undefined;
-      const r = await api(`/session/${v.parentId}/side`, { method: 'POST', body: JSON.stringify({ text, side: v.ended ? undefined : sides.get(v.parentId), approvalMode }) });
+      const side = v.ended ? undefined : sides.get(v.parentId);
+      // 1.158: the agent, model and effort go with the question that starts a side chat; one that is going keeps its own
+      const pick = side ? {} : { provider: v.pick.provider, model: v.pick.model, effort: v.pick.effort };
+      const r = await api(`/session/${v.parentId}/side`, { method: 'POST', body: JSON.stringify({ text, side, approvalMode, ...pick }) });
       v.box.value = ''; sizeBox(v.box);
-      v.model = r.model;
+      Object.assign(v, { model: r.model, label: r.label || null, effort: r.effort || null });
+      togglePicker(false);
       if (r.side !== v.side || !v.es) { sides.set(v.parentId, r.side); connect(v, r.side); }
       v.busy = true; paintState();
     } catch (e) {
@@ -231,6 +328,7 @@ const SideChat = (() => {
     const v = view; if (!v) return;
     const side = sides.get(v.parentId); sides.delete(v.parentId);
     v.es?.close(); v.es = null; v.side = null; v.ended = true; v.busy = false; v.total = 0; v.list.innerHTML = ''; // a note you are writing stays
+    v.label = null; v.effort = null; v.model = null; // 1.158: the picker comes back for the next one
     paintState(); v.box.focus();
     if (side) try { await api(`/side/${side}`, { method: 'DELETE' }); } catch { }
   }
@@ -246,9 +344,15 @@ const SideChat = (() => {
     sh.innerHTML = `<h2>Side chat</h2>
       <p class="sheet-help side-help">Ask about this conversation while it keeps going. Nothing here is saved, and the side chat can read but not change anything. It reaches the conversation only when you send it a note. <button type="button" class="text-link" data-side-branch>Need work done? Branch instead</button></p>
       <div class="side-scroll"><p class="side-empty">Ask why something was decided, what a file does or where the work stands. Each answer takes in what the conversation has done up to that question.</p><div class="msgs side-msgs" role="log" aria-label="Side chat messages"></div><div class="side-own"></div></div>
-      <div class="side-foot"><span class="turnmeta side-status" role="status"></span><span class="side-foot-actions"><button type="button" class="chip" data-side-write>Write a note</button><button type="button" class="chip" data-side-new hidden>New side chat</button></span></div>
+      <div class="side-picker" id="side-picker" hidden><section><p class="settings-scope" id="sp-agent-h">Agent</p><div class="model-pick-row side-pick-agents" role="radiogroup" aria-labelledby="sp-agent-h"></div></section>
+        <section><p class="settings-scope" id="sp-effort-h">Effort</p><div class="model-pick-row side-pick-efforts" role="radiogroup" aria-labelledby="sp-effort-h"></div></section>
+        <section><p class="settings-scope" id="sp-model-h">Model</p><div class="side-pick-models" role="radiogroup" aria-labelledby="sp-model-h"></div></section>
+        <p class="sheet-help side-pick-note"></p></div>
+      <div class="side-foot"><button type="button" class="chip side-pick" data-side-pick aria-expanded="false" aria-controls="side-picker" hidden></button><span class="turnmeta side-status" role="status"></span><span class="side-foot-actions"><button type="button" class="chip" data-side-write>Write a note</button><button type="button" class="chip" data-side-new hidden>New side chat</button></span></div>
       <form class="composer side-compose"><textarea rows="1" aria-label="Ask in the side chat" placeholder="Ask about this conversation" enterkeyhint="send"></textarea><button class="primary side-send" type="submit">Ask</button></form>`;
-    view = { parentId, sh, list: sh.querySelector('.side-msgs'), own: sh.querySelector('.side-own'), box: sh.querySelector('textarea'), send: sh.querySelector('.side-send'), status: sh.querySelector('.side-status'), busy: false, total: 0, model: null, ended: true, live: null, es: null, side: null };
+    const engine = parentEngine(parentId), seed = ['claude', 'codex'].includes(engine) ? engine : 'claude';
+    view = { parentId, sh, list: sh.querySelector('.side-msgs'), own: sh.querySelector('.side-own'), box: sh.querySelector('textarea'), send: sh.querySelector('.side-send'), status: sh.querySelector('.side-status'), busy: false, total: 0, model: null, ended: true, live: null, es: null, side: null,
+      label: null, effort: null, guests: [], guest: seed, pick: savedPick(engine) || { provider: seed, model: 'default', effort: 'default' } }; // 1.158
     const v = view;
     workspaceMount(scrim, sh, 'side');
     watchClose(sh); paintButton();
@@ -256,15 +360,26 @@ const SideChat = (() => {
     v.box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && isWide()) { e.preventDefault(); ask(v.box.value); } };
     sh.querySelector('form').onsubmit = e => { e.preventDefault(); if (v.busy) stop(); else ask(v.box.value); };
     sh.querySelector('[data-side-new]').onclick = startOver;
+    sh.querySelector('[data-side-pick]').onclick = () => togglePicker();
     sh.querySelector('[data-side-write]').onclick = writeNote;
-    sh.querySelector('[data-side-branch]').onclick = () => { const text = v.box.value; close(); Branch.open(parentId, text); };
+    const toBranch = sh.querySelector('[data-side-branch]');
+    if (!branchable(parentId)) toBranch.remove(); // 1.158: no Branch on Antigravity or OpenRouter, so no way there from here
+    else toBranch.onclick = () => { const text = v.box.value; close(); Branch.open(parentId, text); };
     paintState();
     if (question || draft) { v.box.value = question || draft; sizeBox(v.box); }
     v.box.focus();
     // This device's side chat, or one started on another device or before a reload.
+    // 1.158: and the agents a new one can run on, for the picker
     let side = sides.get(parentId);
-    if (!side) { try { const r = await api(`/session/${parentId}/side`); side = r.chat?.side; if (r.chat) { v.model = r.chat.model; sides.set(parentId, side); } } catch { } }
+    try {
+      const r = await api(`/session/${parentId}/side`);
+      if (Array.isArray(r.guests)) Object.assign(v, { guests: r.guests, guest: r.guest || v.guest });
+      if (r.chat && (!side || side === r.chat.side)) { side = r.chat.side; Object.assign(v, { model: r.chat.model, label: r.chat.label || null, effort: r.chat.effort || null }); sides.set(parentId, side); }
+    } catch { }
     if (view !== v || !isOpen()) return;
+    await Promise.all(v.guests.map(g => loadModelsFor(g.id).catch(() => { })));
+    if (view !== v || !isOpen()) return;
+    paintState();
     if (side) connect(v, side);
     if (question) ask(question);
   }
@@ -282,7 +397,7 @@ const SideChat = (() => {
     const b = document.getElementById('side-open'), br = document.getElementById('branch-open');
     const show = available(chatId) && isWide(); // phones: the header icon, and Branch in Conversation options
     if (br) {
-      br.hidden = !show;
+      br.hidden = !show || !branchable(chatId);
       br.innerHTML = br.classList.contains('icon') ? IC.branch : IC.branch + '<span>Branch</span>';
       br.setAttribute('aria-label', 'Branch: ' + BRANCH_WHAT); br.dataset.tip = 'Branch: ' + BRANCH_WHAT;
       br.onclick = () => Branch.open(chatId);

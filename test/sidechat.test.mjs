@@ -63,7 +63,7 @@ test('HTTP: a side chat answers from the conversation without touching it',async
   assert.equal(none.status,409);assert.match(none.body.error,/Send a message in the conversation first/);
   assert.equal((await call(`/session/${id}/side`,{text:'  '})).status,400);
   assert.equal((await call(`/session/${id}/side`,{text:'Use sk-proj-abcDEF1234567890abcdefXYZ here'})).body.code,'secret_detected','the secret guard covers side chats');
-  assert.deepEqual((await call(`/session/${id}/side`)).body,{enabled:true,chat:null});
+  assert.deepEqual((await call(`/session/${id}/side`)).body,{enabled:true,chat:null,guests:[{id:'claude',label:'Claude Code'}],parent:'claude',guest:'claude'}); // 1.158: Codex is off in this test
 
   // First question: starts the forked process in the conversation's folder, streams the answer.
   const first=await call(`/session/${id}/side`,{text:'Why this plan?'});

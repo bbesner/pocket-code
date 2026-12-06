@@ -461,15 +461,15 @@ header.bar button.bell.on { color: var(--clay); }
 }
 .sheet h2 { font-size: 13.5px; font-weight: 600; color: var(--dim); text-transform: uppercase;
   letter-spacing: .06em; padding: 4px 14px 10px; }
-.sheet .opt, .project-mode .opt {
+.sheet .opt, .project-mode .opt, .side-picker .opt {
   display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
   padding: 14px; border-radius: 12px; font-size: 16.5px;
 }
-.sheet .opt .sub, .project-mode .opt .sub { font-size: 13.5px; color: var(--faint); display: block; margin-top: 2px; }
+.sheet .opt .sub, .project-mode .opt .sub, .side-picker .opt .sub { font-size: 13.5px; color: var(--faint); display: block; margin-top: 2px; }
 .sheet .sheet-name { font-size: 16px; font-weight: 500; color: var(--text); padding: 0 14px 12px; overflow-wrap: anywhere; }
-.sheet .opt.sel { background: var(--raised); }
-.sheet .opt .dot, .project-mode .opt .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--faint); flex: none; }
-.sheet .opt.sel .dot { border-color: var(--clay); background: radial-gradient(circle, var(--clay) 45%, transparent 50%); }
+.sheet .opt.sel, .side-picker .opt.sel { background: var(--raised); }
+.sheet .opt .dot, .project-mode .opt .dot, .side-picker .opt .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--faint); flex: none; }
+.sheet .opt.sel .dot, .side-picker .opt.sel .dot { border-color: var(--clay); background: radial-gradient(circle, var(--clay) 45%, transparent 50%); }
 .sheet a.opt, .sheet a.opt:visited { color: inherit; text-decoration: none; } /* a link row looks like every other row */
 .sheet .opt .sub { overflow-wrap: anywhere; }
 a.chip, a.chip:visited { text-decoration: none; }
@@ -2401,6 +2401,23 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .side-own:empty { display: none; }
 /* the conversation's side: a note that came from the side chat says so above what was written */
 .m-user.from-side::before { content: 'Sent from the side chat'; display: block; margin-bottom: 4px; font-size: 12.5px; line-height: 1.3; color: color-mix(in srgb, var(--bubble-text) 80%, var(--clay-deep)); }
+.m-user.from-side[data-side-from]::before { content: 'Sent from the side chat (' attr(data-side-from) ')'; } /* 1.158: a note drafted on another agent names it */
+/* 1.158: the side chat's agent, model and effort, picked before its first question. The chip sits where the badge
+   goes once it has started; the picker opens in the panel above the box (a second sheet would close the panel on a phone). */
+.side-foot .side-pick { min-width: 0; max-width: 100%; }
+.side-foot .side-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-foot .side-status[hidden] { display: none; }
+/* 1.158: the badge (agent · model · effort · Read-only · cost) or the pick takes its own line when it does not fit beside the buttons, rather than being cut */
+.side-foot { flex-wrap: wrap; }
+.side-foot .side-status { flex: 1 1 14rem; min-width: 0; }
+.side-foot-actions { margin-left: auto; }
+.side-picker { flex: none; max-height: min(46dvh, 420px); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); padding: 2px 0 6px; }
+.side-picker[hidden] { display: none; }
+.side-picker section[hidden] { display: none; }
+.side-picker .settings-scope { margin: 12px 4px 8px; }
+.side-picker .model-pick-row { margin: 0 4px 4px; }
+.side-pick-models { display: flex; flex-direction: column; gap: 2px; }
+.side-picker .side-pick-note { margin: 10px 4px 2px; }
 .composer.side-compose { padding: 10px 0 calc(12px + var(--sab)); background: none; border-top: 1px solid var(--line); }
 .side-compose .primary { flex: none; width: auto; min-height: 46px; padding: 11px 20px; font-size: 16px; }
 .side-compose .primary.side-stop { background: var(--raised); color: var(--err); }

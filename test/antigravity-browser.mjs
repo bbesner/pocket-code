@@ -117,7 +117,16 @@ try {
   assert.deepEqual(ran, { model: 'gemini-3.8-flash', effort: 'high', mode: 'default' }, 'the reply ran on the picked model and level');
   await page.waitForSelector('#tbar', { timeout: 10000 }); // the composer is back once the reply has ended
   assert.ok(await page.$('#c-mode'), 'Plan first is offered');
-  assert.equal(await page.$eval('#side-open', e => e.hidden), true, 'no Side chat'); assert.equal(await page.$eval('#branch-open', e => e.hidden), true, 'no Branch');
+  assert.equal(await page.$eval('#branch-open', e => e.hidden), true, 'no Branch');
+  // 1.158: its side chat (the header icon on a phone) starts fresh on Claude Code (this server has no Codex), from a summary
+  await page.$eval('#sideb', e => e.click()); await page.waitForSelector('.side-sheet [data-side-pick]:not([hidden])');
+  assert.equal(await page.$('.side-sheet [data-side-branch]'), null, 'no Branch instead link where there is no Branch');
+  assert.match(await page.$eval('.side-sheet [data-side-pick]', e => e.textContent), /^Claude Code · /);
+  await page.$eval('.side-sheet [data-side-pick]', e => e.click()); await page.waitForSelector('.side-sheet .side-picker:not([hidden])');
+  assert.match(await page.$eval('.side-sheet .side-pick-note', e => e.textContent), /^Starts fresh with a summary/);
+  assert.equal(await page.$eval('.side-sheet .side-pick-agents', e => e.closest('section').hidden), true, 'one agent: no Agent row');
+  assert.ok(await page.$$eval('.side-sheet .side-pick-models .opt', l => l.length) > 1, 'Claude\'s models');
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.side-sheet'));
 
   await page.locator('#ctx-ring').click();
   await page.waitForSelector('.usage-sheet #usage-body .meter');
