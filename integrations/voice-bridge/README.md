@@ -204,6 +204,33 @@ unset; this bridge doesn't use it.
    and recheck `pocket_voice_options`. Ask the app to save a small labeled
    test summary, confirm the memory ID and search for it in MemStem.
 
+### Optional: read Pocket projects
+
+Ask "List my waiting projects" or "What's left on the website project?"
+`list_pocket_projects` searches tracked project names and IDs and can filter
+by `active`, `waiting` or `done`. `get_pocket_project` reads one card by the
+exact ID the list returned: status, next step, waiting reason, completion
+criteria, and pages of its steps, linked conversations, specialist
+assignments, updates and reminders. Both tools are read-only. They never
+change a card, queue a write or checkpoint the daily journal. Edit or complete
+a project in Pocket.
+
+This is off unless you turn it on, and it needs the Pocket session setup above.
+
+1. In the **live Pocket environment**, set `POCKET_VOICE_PROJECT_READS=1`
+   (Pocket Code **1.159.1 or newer**, with Projects enabled) and restart Pocket.
+   `POCKET_VOICE_WORKSPACES` still limits which projects and linked
+   conversations are visible.
+2. In `bridge.env`, set `VOICE_PROJECT_READS=1` and restart the bridge.
+   Only connections listed in `VOICE_POCKET_WRITE_CONNECTORS` can read
+   projects. The bridge refuses to start with this set unless the Pocket key is
+   loaded and that list has at least one connection.
+3. Refresh the tools in each app, then ask for a project by name and for its
+   next step.
+
+To turn it off, set `VOICE_PROJECT_READS=0` (or remove it), restart the bridge
+and refresh the tools. There is no data to migrate.
+
 ## Verify, revoke, or remove
 
 Check `journalctl -u pocket-voice-bridge.service` and the matching worker unit
