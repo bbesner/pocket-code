@@ -382,7 +382,7 @@ export function messagesFromEvents(events) {
       const separate = parts.flatMap(shownText);
       // A replay can split even the fence itself across message ids. Keep
       // normal message boundaries unless joining restores a lost card.
-      const card = b => ['choices', 'done', 'question'].includes(b.t);
+      const card = b => ['choices', 'done', 'question', 'questions'].includes(b.t);
       const joined = parts.length > 1 && !separate.some(card) ? shownText(parts.join('')) : [];
       blocks.push(...(joined.some(card) ? joined : separate));
     }

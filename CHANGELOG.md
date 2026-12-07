@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.158.0] — 2026-12-07 · build 284
+
+- A question an agent asks at the end of a reply now always arrives as a card on the amber **Needs your answer** colour, never only in the text of the reply.
+- When the agent has several questions, the card lists them and **Answer the questions** opens one form: each question with its answers, the recommended answer already chosen, and a box for your own answer to each. **Send answers** sends them together.
+- Reply buttons gain **Type my own**, which takes you to the message box to answer in your own words.
+- A question only you can answer in words (a name, an amount) has its own answer box and **Send** right on the card.
+- In an agent's live question, the answer it recommends is tagged **Recommended** and already chosen, and it is the filled button on the banner.
+
 ## [1.157.11] — 2026-12-07 · build 283
 
 - A conversation that is waiting on your answer now opens at the end, where the question and its reply buttons are, instead of where you were last reading.
