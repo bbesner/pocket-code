@@ -8930,6 +8930,119 @@ async function organizerWorkspace(value) {
   }
   return cwd && (!LOCK_CWD || cwd === voiceWorkspacePath(DEFAULT_CWD)) ? cwd : null;
 }
+// Use the same loopback capability as the owner bridge, with a separate opt-in for board reads.
+const voiceProjectReadGate = [requireVoiceWrite, (req, res, next) =>
+  process.env.POCKET_VOICE_PROJECT_READS === '1' ? next() : res.status(404).json({ error: 'Voice project reads are off.' }),
+  voiceWriteLimit, boardOn];
+function voiceProjectScope() {
+  const pinned = LOCK_CWD ? voiceWorkspacePath(DEFAULT_CWD) : null;
+  const folders = voiceOwnerWorkspaces ? [] : [...voiceWorkspaces().values()];
+  return directory => {
+    if (voiceOwnerWorkspaces && !LOCK_CWD) return true;
+    const real = voiceWorkspacePath(directory);
+    return Boolean(real && (!LOCK_CWD || real === pinned) && (voiceOwnerWorkspaces || folders.includes(real)));
+  };
+}
+function voiceProjectText(value) {
+  const text = typeof value === 'string' ? value : '';
+  return globalThis.PocketSecrets?.scan(text, { mode: 'message' }).length ? '[sensitive text withheld]' : text;
+}
+function voiceProjectPage(req, res, allowed) {
+  const { limit = '8', offset = '0' } = req.query;
+  const integer = value => typeof value === 'string' && /^\d{1,6}$/.test(value);
+  if (!integer(limit) || Number(limit) < 1 || Number(limit) > 20 || !integer(offset) || !allowed()) {
+    res.status(400).json({ error: 'Invalid project read parameters. Use a limit of 1 to 20 and a nonnegative offset.' });
+    return null;
+  }
+  return { limit: Number(limit), offset: Number(offset) };
+}
+function voiceProjectSlice(rows, { limit, offset }, view) {
+  const end = offset + limit;
+  return { items: rows.slice(offset, end).map(view), total: rows.length, next_offset: end < rows.length ? end : null };
+}
+const voiceProjectSummary = p => ({ id: p.id, name: voiceProjectText(p.name), status: p.status,
+  summary: voiceProjectText(p.summary), next_step: voiceProjectText(p.next), waiting_for: voiceProjectText(p.waitingFor),
+  open_steps: p.openTasks, due_reminders: p.dueCount, updated_at: p.updated, verified_at: p.verified,
+  link: /^[a-z0-9][a-z0-9-]{0,79}$/.test(p.id) && p.id !== 'scheduled' ? '/#/projects/' + p.id : '/#/projects' });
+const voiceProjectSections = ['overview', 'steps', 'sessions', 'assignments', 'agent_activity', 'updates', 'reminders'];
+const voiceProjectSearch = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+app.get('/api/voice/projects', ...voiceProjectReadGate, (req, res) => {
+  const { query = '', status = 'all' } = req.query;
+  const page = voiceProjectPage(req, res, () => typeof query === 'string' && query.length <= 180
+    && ['all', 'active', 'waiting', 'done'].includes(status));
+  if (!page) return;
+  const term = voiceProjectSearch(query);
+  const inScope = voiceProjectScope();
+  const { projects } = board.snapshot({ history: false });
+  const rows = projects.filter(p => inScope(p.directory) && (status === 'all' || p.status === status)
+    && (!query.trim() || (term && (voiceProjectSearch(p.name).includes(term) || voiceProjectSearch(p.id).includes(term)))));
+  res.json(voiceProjectSlice(rows, page, voiceProjectSummary));
+});
+
+async function voiceProjectSession(id) {
+  const turn = ownedTurn(id);
+  const row = isAcpId(id) ? acpListOf(id)?.rows.find(r => r.id === id) : await sessionFacts(id);
+  return { id, cwd: turn?.cwd || row?.cwd, title: shownTitle(id) || row?.title || '',
+    available: Boolean(row || turn) };
+}
+
+app.get('/api/voice/project-card', ...voiceProjectReadGate, async (req, res) => {
+  const { id, section = 'overview' } = req.query;
+  const page = voiceProjectPage(req, res, () => typeof id === 'string' && id.length > 0 && id.length <= 80
+    && voiceProjectSections.includes(section) && (section !== 'overview' || Number(req.query.offset || 0) === 0));
+  if (!page) return;
+  const inScope = voiceProjectScope();
+  const card = board.projects.find(p => p.id === id);
+  if (!card || !inScope(card.directory)) return res.status(404).json({ error: 'Project is unavailable.' });
+  const p = board.view(card, undefined, { history: section === 'overview' || section === 'updates' });
+  const result = { project: { ...voiceProjectSummary(p), revision: p.revision, mode: p.mode, done_when: voiceProjectText(p.doneWhen) } };
+  const show = name => section === 'overview' || section === name;
+  if (show('steps')) result.steps = voiceProjectSlice(p.tasks.slice().sort((a,b) => Number(Boolean(a.done)) - Number(Boolean(b.done))), page, t => ({
+    id: t.id, text: voiceProjectText(t.text), passes_when: voiceProjectText(t.check), done: Boolean(t.done), updated_at: t.updated }));
+  if (show('updates')) result.updates = voiceProjectSlice(p.history.slice().reverse(), page, h => ({
+    at: h?.at, action: voiceProjectText(h?.action), detail: voiceProjectText(h?.detail) }));
+  if (show('reminders')) result.reminders = voiceProjectSlice(p.reminders.slice().sort((a,b) => Date.parse(a.dueAt) - Date.parse(b.dueAt)), page, r => ({
+    step_id: r.task, label: voiceProjectText(r.label), due_at: r.dueAt, due: r.due }));
+
+  if (show('sessions') || show('assignments') || show('agent_activity')) {
+    const rows = await Promise.all(p.sessions.slice().reverse().map(voiceProjectSession));
+    const sessions = rows.filter(s => inScope(s.cwd));
+    const ids = new Set(sessions.map(s => s.id));
+    if (show('sessions')) result.sessions = voiceProjectSlice(sessions, page, s => {
+      const agentId = specialistsOn() ? sessionAgentId(s.id) : null;
+      return { id: s.id, title: voiceProjectText(s.title) || 'Untitled conversation', engine: sessionEngine(s.id),
+        available: s.available, active: s.available && conversationBusy(s.id), needs_attention: s.available && jobNeedsYou(s.id),
+        ...(agentId && { agent_id: agentId, agent: voiceProjectText(specialistStore?.get(agentId)?.profile.name) }),
+        link: '/#/chat/' + encodeURIComponent(s.id) };
+    });
+    const agents = specialistsOn() ? specialistStore?.state.agents || [] : [];
+    const assignments = agents.flatMap(a => a.assignments.filter(x => ids.has(x.source)).map(x => ({ agent: a, assignment: x })));
+    if (show('assignments')) {
+      result.assignments = voiceProjectSlice(assignments, page, ({ agent, assignment: a }) => ({
+        id: a.id, agent_id: agent.id, agent: voiceProjectText(agent.profile.name), task: voiceProjectText(a.task),
+        repeat: a.repeat, next_run: a.next || null, paused: Boolean(a.paused), source_session_id: a.source,
+        link: agentLink(agent.id) }));
+    }
+    if (show('agent_activity')) {
+      // jobAnswer() settles runs as a side effect. Read recorded state here without settling it.
+      const keys = new Set(assignments.map(({ agent, assignment }) => specialistKey(agent.id, assignment.id)));
+      const allWorkspaces = voiceOwnerWorkspaces && !LOCK_CWD;
+      const runs = specialistsOn() ? jobStore.runs.filter(r => specialistJobKey(r.keyId)
+        && (ids.has(r.conversation) || (allWorkspaces && keys.has(r.keyId)))) : [];
+      runs.reverse().sort((a,b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+      result.agent_activity = voiceProjectSlice(runs, page, r => {
+        const agentId = specialistAgentId(r.keyId);
+        return { run_id: r.run, agent_id: agentId, agent: voiceProjectText(specialistStore?.get(agentId)?.profile.name),
+          status: r.status, needs_attention: jobNeedsYou(r.conversation), started_at: r.startedAt, ended_at: r.endedAt || null,
+          outcome: r.outcome || null, session_id: r.conversation || null,
+          link: r.conversation ? '/#/chat/' + encodeURIComponent(r.conversation) : null };
+      });
+    }
+  }
+  res.json(result);
+});
+
 app.get('/api/voice/agents', ...voiceOrganizerGate, specialistGate, (_req, res) => {
   res.json({ agents: specialistStore.state.agents.filter(a => !a.archived && takesUnattended(a.profile.engine || specialistDefaultEngine()))
     .map(a => ({ id: a.id, name: a.profile.name, duty: a.profile.duty })) });
