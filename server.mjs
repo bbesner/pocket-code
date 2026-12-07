@@ -9148,9 +9148,9 @@ app.get('/api/voice/attention', ...voiceOwnerGate, async (req, res) => {
 app.post('/api/voice/attended-start', ...voiceOwnerWrite, secretGuard, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
   if (!AGY_ON) return res.status(409).json({error:'Antigravity is disabled in Pocket.'});
   const {workspace, text} = req.body;
-  const cwd = voiceWorkspaces().get(workspace) || voiceWorkspacePath(workspace);
+  const cwd = await organizerWorkspace(workspace);
   if (!cwd || typeof text !== 'string' || !text.trim() || text.length > 12000)
-    return res.status(400).json({error:'Choose an existing workspace and give a briefing.'});
+    return res.status(400).json({error:'Choose a workspace from the voice options and give a briefing.'});
   const entry = starts.add({text, directory:cwd, provider:'antigravity'}, {actor:'voice', providers:startProviders()});
   res.json({status:'awaiting_owner_start', start_id:entry.id});
 }));

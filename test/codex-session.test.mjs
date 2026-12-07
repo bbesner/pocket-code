@@ -723,12 +723,14 @@ test('owner voice reads only file and Vault projections; exposure waits for the 
 test('owner voice can launch OpenRouter but Antigravity only prepares an owner start',async t=>{
  const key=randomBytes(32).toString('hex'),auth={'content-type':'application/json',authorization:'Bearer '+key};
  const f=await fixture(t,23842,{POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
+  POCKET_VOICE_WORKSPACES:JSON.stringify({test:repo}),
   POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'),POCKET_ACP_ENABLE:'1',
   POCKET_ACP_CMD:process.execPath,POCKET_ACP_ARGS:path.join(repo,'test/fake-acp.mjs'),
   POCKET_AGY_ENABLE:'1',POCKET_AGY_CMD:path.join(repo,'test/fake-acp.mjs')});
  const options=(await f.call('/voice/options',undefined,auth)).body;
  assert.equal(options.antigravity,'owner_start_link');
  const request={...msg('Review a fixture'),workspace:repo};
+ assert.equal((await f.call('/voice/attended-start',{...request,workspace:'/etc'},auth)).status,400);
  const draft=await f.call('/voice/attended-start',request,auth);
  assert.equal(draft.body.status,'awaiting_owner_start');
  assert.equal((await f.call('/voice/attended-start',request,auth)).body.start_id,draft.body.start_id);
