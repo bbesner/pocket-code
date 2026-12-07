@@ -562,8 +562,8 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    await page.evaluate(id=>{localStorage.removeItem('pc-choices-dismissed');localStorage.removeItem('pc-draft-'+id);},idle);
    await page.reload();await page.waitForSelector('#box');await page.$eval('#box',e=>{e.value='';e.dispatchEvent(new Event('input'));});
    await page.waitForSelector('.choices:not([hidden])');
-   assert.deepEqual(await page.$$eval('.choices .choice',b=>b.map(x=>x.dataset.choice)),['Merge and deploy',"Don't merge yet"]);
-   assert.deepEqual(await page.$$eval('.choices .choice',b=>b.map(x=>x.classList.contains('choice-rec'))),[true,false],'the marked option is the recommended one');
+   assert.deepEqual(await page.$$eval('.choices .choice[data-choice]',b=>b.map(x=>x.dataset.choice)),['Merge and deploy',"Don't merge yet"]);
+   assert.deepEqual(await page.$$eval('.choices .choice[data-choice]',b=>b.map(x=>x.classList.contains('choice-rec'))),[true,false],'the marked option is the recommended one');
    assert.equal(await page.$eval('.choice-rec .choice-tag',e=>e.textContent),'Recommended');
    assert.equal(await page.$eval('.choice-rec',e=>e.textContent),'Merge and deployRecommended','the tag is in the accessible name');
    assert.ok(await page.$eval('.choice-rec',e=>{const s=getComputedStyle(e);return s.backgroundColor!==getComputedStyle(e.nextElementSibling).backgroundColor;}),'the recommended button is filled differently');

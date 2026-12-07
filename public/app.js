@@ -2910,7 +2910,58 @@ function choicesHTML(options, rec, replyAt) {
     options.map((o, i) => i === rec
       ? `<button type="button" class="choice choice-rec" data-choice="${esc(o)}"><span class="choice-text">${esc(o)}</span><span class="choice-tag">Recommended</span></button>`
       : `<button type="button" class="choice" data-choice="${esc(o)}">${esc(o)}</button>`).join('')
-  }</div><button type="button" class="choice-x" aria-label="${replyAt ? 'Dismiss decision' : 'Dismiss suggested replies and type your own'}" title="${replyAt ? 'Dismiss decision' : 'Dismiss'}">${IC.x}</button></div>`;
+  }<button type="button" class="choice choice-own" data-type-answer>Type my own</button></div><button type="button" class="choice-x" aria-label="${replyAt ? 'Dismiss decision' : 'Dismiss suggested replies and type your own'}" title="${replyAt ? 'Dismiss decision' : 'Dismiss'}">${IC.x}</button></div>`;
+}
+// 1.158.0 (the owner: "it should never be a question somewhere in the text of the turn with just a plain text box").
+// Every reply that waits on an answer ends in a card on the amber Needs your answer material: reply buttons for one
+// decision, a questions card that opens one form for several (each with the agent's pick tagged and chosen, and a box
+// for your own answer), or an answer card with its own box when the only answer is your own words.
+const REC_LABEL = /\s*(?:[-–—:]\s*)?[(\[]\s*recommended\s*[)\]]\s*$/i;
+const REC_TAG = '<span class="question-rec">Recommended</span>';
+// Typing your own answer to a question clears its picked option, so what is sent is what you see.
+function wireOwnAnswers(form) {
+  form.querySelectorAll('[data-answer]').forEach(input => input.addEventListener('input', () => {
+    if (input.value.trim()) input.closest('fieldset')?.querySelectorAll('input[type=radio]:checked').forEach(r => { r.checked = false; });
+  }));
+}
+function questionsHTML(items, replyAt) {
+  const n = items.length;
+  return `<div class="choices decision-questions" role="group" aria-label="${n} questions for you" data-choices="" data-questions="${esc(JSON.stringify(items))}" ${replyAt ? `data-reply-at="${Number(replyAt)}"` : ''} hidden><div class="choice-opts qs-body"><p class="qs-title">${n} questions for you</p><ol class="qs-list">${
+    items.map(q => `<li>${esc(q.question)}</li>`).join('')}</ol><button type="button" class="choice choice-rec qs-open" data-open-questions>Answer the questions</button></div><button type="button" class="choice-x" aria-label="Dismiss decision" title="Dismiss decision">${IC.x}</button></div>`;
+}
+function askHTML(question, replyAt) {
+  const id = 'ask-' + Number(replyAt);
+  return `<div class="choices decision-ask" role="group" aria-label="Your answer" data-choices="" data-reply-at="${Number(replyAt)}" hidden><form class="choice-opts ask-form" data-ask-form><label class="qs-title" for="${id}">Your answer</label>${
+    question ? `<p class="ask-q" id="${id}-q">${esc(question)}</p>` : ''}<div class="ask-row"><input id="${id}" class="ask-input" type="text" autocomplete="off" enterkeyhint="send" maxlength="10000"${question ? ` aria-describedby="${id}-q"` : ''}><button type="submit" class="choice choice-rec">Send</button></div></form><button type="button" class="choice-x" aria-label="Dismiss decision" title="Dismiss decision">${IC.x}</button></div>`;
+}
+// The questions card's form. Sends one message: each question with its answer.
+function openReplyQuestions(set) {
+  let items = [];
+  try { items = JSON.parse(set?.dataset.questions || '[]'); } catch { }
+  if (!items.length) return;
+  const id = chatId, decisionAt = Number(set.dataset.replyAt) || undefined;
+  const scrim = document.createElement('div'); scrim.className = 'scrim';
+  const sh = document.createElement('div'); sh.className = 'sheet question-sheet'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-labelledby', 'reply-questions-title');
+  sh.innerHTML = `<h2 id="reply-questions-title">${items.length} questions for you</h2><form class="question-form" novalidate>${items.map((q, i) => `<fieldset><legend>${esc(q.question)}</legend>${
+    (q.options || []).map((o, j) => `<label class="question-option"><input type="radio" name="q${i}" value="${j}"${q.rec === j ? ' checked' : ''}><span>${esc(o)}${q.rec === j ? REC_TAG : ''}</span></label>`).join('')
+  }<label class="question-custom">${q.options?.length ? 'Or write an answer' : 'Your answer'}<input type="text" data-answer="${i}" autocomplete="off" maxlength="10000"></label></fieldset>`).join('')
+  }<p class="question-error" role="status"></p><button class="primary" type="submit">Send answers</button></form>`;
+  mountSheet(scrim, sh);
+  const form = sh.querySelector('form'); wireOwnAnswers(form);
+  form.onsubmit = e => {
+    e.preventDefault();
+    const error = form.querySelector('.question-error'), answers = [];
+    for (let i = 0; i < items.length; i++) {
+      const typed = form.querySelector(`[data-answer="${i}"]`).value.trim(), picked = form.querySelector(`[name="q${i}"]:checked`);
+      const value = typed || (picked ? items[i].options[Number(picked.value)] : '');
+      if (!value) { error.textContent = 'Answer each question before sending.'; form.querySelector(`[data-answer="${i}"]`).focus(); return; }
+      answers.push(value);
+    }
+    if (chatId !== id) { closeCurrentSheet?.(); return toast('This conversation is no longer open. Open it and answer again.'); }
+    closeCurrentSheet?.();
+    set.hidden = true;
+    sendMsg(items.map((q, i) => `${q.question}\nAnswer: ${answers[i]}`).join('\n\n'), { decisionAt });
+  };
 }
 // The Complete card (1.111): the agent ends finished work with a ```done block (see choices.mjs); the server turns it
 // into {t:'done', text}, the agent's one-line outcome. It shows where the reply buttons would, under the latest reply,
@@ -2927,7 +2978,7 @@ function cardIsCurrent(el, row) {
   if (!at || !state || sessionsStale) return true;
   if (['running', 'background', 'waiting'].includes(state.kind) || state.kind === 'input' && !state.card) return false;
   if (state.at >= at) return state.at === at && (el.hasAttribute('data-done') ?
-    state.card?.t === 'done' : ['choices', 'question'].includes(state.card?.t));
+    state.card?.t === 'done' : ['choices', 'question', 'questions'].includes(state.card?.t));
   return state.kind !== 'observed' && !(state.kind === 'idle' && row.mtimeMs > at + 5000);
 }
 function paintSuggestedReplies(msgs) {
@@ -2964,15 +3015,16 @@ function paintDecisionBanner() {
   b.dataset.for = key;
   const row = allSessions.find(s => s.id === chatId), card = row?.state?.card;
   const asked = ['choices', 'question'].includes(card?.t) && Number(set.dataset.replyAt) === row?.state?.at ? plainQuestion(card.question) : '';
-  const replies = set.querySelector('.choice');
-  paintWaitBanner(b, {
+  const many = set.matches('.decision-questions') ? set.querySelectorAll('.qs-list li').length : 0;
+  paintWaitBanner(b, many ? { title: many + ' questions for you', note: 'Answer them in one form.', cta: 'Answer' } : {
     title: asked || ENGINE_LABELS[providerOf(chatId)] + ' is waiting for your answer',
-    note: replies ? 'Your reply options are under the latest message.' : 'Type your answer below.',
+    note: set.matches('.decision-ask') ? 'Your answer box is under the latest message.' : 'Your reply options are under the latest message.',
     cta: 'Show question',
   });
 }
 function showDecision() {
   const set = decisionSet($('#msgs')); if (!set) return;
+  if (set.matches('.decision-questions')) return openReplyQuestions(set); // 1.158.0: the banner opens the form itself
   set.scrollIntoView({ block: 'end', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
@@ -3107,6 +3159,8 @@ async function dismissDecision(id, at) {
 }
 document.addEventListener('click', async e => {
   if (e.target.closest?.('[data-type-answer]')) { $('#box')?.focus(); return; }
+  const oq = e.target.closest?.('[data-open-questions]');
+  if (oq) { openReplyQuestions(oq.closest('[data-choices]')); return; } // 1.158.0
   const x = e.target.closest?.('.choice-x');
   if (x) {
     const set = x.closest('[data-choices]'), m = readLocal('pc-choices-dismissed', {});
@@ -3130,12 +3184,22 @@ document.addEventListener('click', async e => {
   }
   const dc = e.target.closest?.('.done-card');
   if (dc && chatId) { dc.disabled = true; closeCompleted(chatId, { completeAt: Number(dc.dataset.replyAt) }).finally(() => { dc.disabled = false; }); return; }
-  const b = e.target.closest?.('.choice:not(.choice-handoff)'); // Hand off first runs its own handler
+  const b = e.target.closest?.('.choice[data-choice]:not(.choice-handoff)'); // Hand off first runs its own handler; 1.158.0: only real replies (not Send, Answer or Type my own)
   if (b && chatId) {
     const set = b.closest('[data-choices]');
     if (set.querySelector('.choice-handoff')) Handoff.dismiss(chatId); // you chose to stay: no offer again at this size
     set.hidden = true; sendMsg(b.dataset.choice, { decisionAt: Number(set.dataset.replyAt) || undefined });
   }
+});
+// 1.158.0: the answer card's own box sends your words as the answer to that reply's question.
+document.addEventListener('submit', e => {
+  const form = e.target.closest?.('[data-ask-form]'); if (!form) return;
+  e.preventDefault();
+  const input = form.querySelector('.ask-input'), value = input?.value.trim(), set = form.closest('[data-choices]');
+  if (!value) { input?.focus(); return; }
+  if (!chatId || !set) return;
+  set.hidden = true;
+  sendMsg(value, { decisionAt: Number(set.dataset.replyAt) || undefined });
 });
 function ledgerHTML(name, detail) {
   const say = window.PocketPhrase ? PocketPhrase.step(name, detail) : '';
@@ -3236,10 +3300,8 @@ function msgHTML(m) {
     if (b.t === 'tool') tools.push(ledgerHTML(b.name, b.detail));
     else if (b.t === 'todo') { flush(); parts.push(todoHTML(b.todos || [])); }
     else if (b.t === 'choices') { flush(); parts.push(choicesHTML(b.options || [], Number.isInteger(b.rec) ? b.rec : -1, m.replyAt)); }
-    else if (b.t === 'question' && m.replyAt) {
-      flush();
-      parts.push(`<div class="choices" data-choices="" data-reply-at="${Number(m.replyAt)}" hidden><button type="button" class="chip" data-type-answer>Type an answer</button><button type="button" class="choice-x" aria-label="Dismiss decision" title="Dismiss decision">${IC.x}</button></div>`);
-    }
+    else if (b.t === 'question' && m.replyAt) { flush(); parts.push(askHTML(b.text, m.replyAt)); } // 1.158.0: its own answer box
+    else if (b.t === 'questions') { flush(); if (m.replyAt) parts.push(questionsHTML(b.items || [], m.replyAt)); else parts.push(md((b.items || []).map(q => '- ' + q.question).join('\n'))); }
     else if (b.t === 'question') continue;
     else if (b.t === 'done') { flush(); parts.push(doneHTML(b.text, m.replyAt)); }
     else { flush(); parts.push(md(b.text)); }

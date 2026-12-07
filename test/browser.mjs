@@ -563,6 +563,7 @@ try{
  if(process.env.POCKET_HANDOFF_ONLY){const {runHandoffRegressions}=await import('./handoff-browser.mjs');await runHandoffRegressions({browser,base,rows,out,settings:fixtureSettings,received,side:sideFixture,conversations,modes:uiModes});throw Object.assign(Error('handoff only'),{docsOnly:true});}
  if(process.env.POCKET_SIDE_ONLY){const {runSideChatRegressions}=await import('./sidechat-browser.mjs');await runSideChatRegressions({browser,base,rows,out,side:sideFixture,conversations});console.log(JSON.stringify({ok:true,sideOnly:true,screenshots:out}));throw Object.assign(Error('side only'),{docsOnly:true});}
  if(process.env.POCKET_DECISION_ONLY){const {runDecisionBannerRegressions}=await import('./decision-banner-browser.mjs');await runDecisionBannerRegressions({browser,base,rows,out,conversations,received});console.log(JSON.stringify({ok:true,decisionOnly:true,screenshots:out}));throw Object.assign(Error('decision only'),{docsOnly:true});}
+ if(process.env.POCKET_QUESTIONS_ONLY){const {runQuestionCardRegressions}=await import('./question-cards-browser.mjs');await runQuestionCardRegressions({browser,base,rows,out,conversations,received,setQuestions:q=>{questionRequests=q;questionAnswers=null;},questionAnswers:()=>questionAnswers});console.log(JSON.stringify({ok:true,questionsOnly:true,screenshots:out}));throw Object.assign(Error('questions only'),{docsOnly:true});}
  if(process.env.POCKET_COMPLETE_ONLY){const {runCompleteRegressions}=await import('./complete-browser.mjs');await runCompleteRegressions({browser,base,rows,out,conversations,releases,settings:fixtureSettings});console.log(JSON.stringify({ok:true,completeOnly:true,screenshots:out}));throw Object.assign(Error('complete only'),{docsOnly:true});}
  if(process.env.POCKET_PROJECT_MODE_ONLY){const {runProjectModeRegressions}=await import('./project-mode-browser.mjs');await runProjectModeRegressions({browser,base,rows,out,repo,settings:fixtureSettings,modes:uiModes,boardActs,conversations,scan:null});console.log(JSON.stringify({ok:true,projectModeOnly:true,screenshots:out}));throw Object.assign(Error('project mode only'),{docsOnly:true});}
  if(process.env.POCKET_SWEEP){ /* POCKET_SWEEP=all|<area>: the layout sweep in layout-sweep.mjs (every surface, six layouts, light and dark); reports, asserts nothing unless POCKET_SWEEP_STRICT */
@@ -1130,6 +1131,8 @@ try{
  await runCompleteRegressions({browser,base,rows,out,conversations,releases,settings:fixtureSettings});
  const {runDecisionBannerRegressions}=await import('./decision-banner-browser.mjs'); // 1.157.11
  await runDecisionBannerRegressions({browser,base,rows,out,conversations,received});
+ const {runQuestionCardRegressions}=await import('./question-cards-browser.mjs'); // 1.158.0
+ await runQuestionCardRegressions({browser,base,rows,out,conversations,received,setQuestions:q=>{questionRequests=q;questionAnswers=null;},questionAnswers:()=>questionAnswers});
  const {runSlashRegressions}=await import('./slash-browser.mjs');
  await runSlashRegressions({browser,base,rows,received,out});
  const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs'); // 1.127.1

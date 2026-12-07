@@ -186,6 +186,30 @@ html:not(.raw-steps) .ledgerwrap > summary { font-family: system-ui, -apple-syst
 .choice-handoff svg.i { width: 15px; height: 15px; stroke-width: 1.7; flex: none; }
 .choice-handoff:hover { color: var(--text); background: var(--raised); }
 .choice:focus-visible, .choice-x:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+/* 1.158.0 (the owner: questions come as "action cards in the color that shows a selection is needed"). A card that
+   waits on your answer sits on the amber Needs your answer material, the state colour and the question banner's,
+   not the clay of ordinary actions: reply buttons, the questions card and the answer card alike. */
+.choices { padding: 10px; border: 1px solid var(--warn); border-radius: 12px; background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
+.choice { border-color: var(--warn); background: var(--surface); }
+.choice:hover { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
+.choice-rec { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
+.choice-rec:hover { background: color-mix(in srgb, var(--warn) 88%, var(--text)); }
+.choice-rec .choice-tag { color: var(--on-warn); }
+.choice:focus-visible, .choice-x:focus-visible { outline-color: var(--warn); }
+.choice.choice-handoff { border-color: var(--line); background: transparent; }
+.choice.choice-own { border-style: dashed; background: transparent; color: var(--dim); }
+.choice.choice-own:hover { color: var(--text); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+.qs-body { flex-direction: column; align-items: flex-start; }
+.qs-title { margin: 0; font-weight: 600; font-size: 15px; line-height: 1.35; }
+.qs-list { margin: 0; padding-left: 22px; display: grid; gap: 4px; font-size: 15px; line-height: 1.45; }
+.qs-open { align-self: flex-start; }
+.ask-form { flex-direction: column; align-items: stretch; }
+.ask-q { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.4; }
+.ask-row { display: flex; gap: 8px; align-items: stretch; }
+.ask-input { flex: 1; min-width: 0; min-height: 44px; border: 1px solid var(--warn); border-radius: 10px; background: var(--surface); color: var(--text); padding: 10px 12px; font: 16px system-ui; }
+.ask-input:focus-visible { outline: 2px solid var(--warn); outline-offset: 1px; }
+.question-rec { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--warn); color: var(--on-warn); font-size: 12px; font-weight: 600; line-height: 1.5; vertical-align: 1px; }
+.question-option input { accent-color: var(--warn); }
 /* The Complete card (1.111; 1.112 made it unmistakable, the owner: the hairline card read like one more line of the reply).
    It sits where the reply buttons would and keeps their 10px radius, but in the finished colour: an --ok wash and edge,
    a filled --ok tick badge, Complete in --ok, and Close conversation as the one filled button. It reports where the

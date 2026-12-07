@@ -73,6 +73,7 @@ export function finalReplyCard(messages) {
     for (const block of msg.blocks || []) {
       if (block.t === 'text') { text = block.text || ''; card = null; }
       else if (block.t === 'question') { text = block.text || text; card = decision = { t: 'question' }; }
+      else if (block.t === 'questions') { card = decision = { t: 'questions', items: block.items }; } // 1.158.0
       else if (block.t === 'choices') {
         card = decision = { t: 'choices', options: block.options, ...(Number.isInteger(block.rec) ? { rec: block.rec } : {}) };
       } else if (block.t === 'done') {
@@ -97,13 +98,14 @@ export function finalReplyCard(messages) {
   if (!card && alternatives && !/\bor\b/i.test(alternatives[1]) && alternatives[1] !== alternatives[2])
     return { t: 'choices', question, options: alternatives.slice(1) };
   if (!card && question.length <= 500 && question.endsWith('?') && direct.test(question)) card = { t: 'question' };
+  if (card?.t === 'questions') return { ...card, question: card.items.map(q => q.question).join(' ').slice(0, 500) };
   if (isDecision(card)) {
     const asked = direct.test(question) ? question : text.split('\n').findLast(line => line.trimEnd().endsWith('?'));
     return { ...card, question: (asked || paragraph).trim().slice(-500) };
   }
   return card || { t: 'answer' };
 }
-export const isDecision = card => card?.t === 'choices' || card?.t === 'question';
+export const isDecision = card => card?.t === 'choices' || card?.t === 'question' || card?.t === 'questions'; // 1.158.0: questions
 export function replyDone(msgs) {
   const card = finalReplyCard(msgs);
   return card.t === 'done' ? card.text : null;
@@ -111,8 +113,8 @@ export function replyDone(msgs) {
 export function replyAsksNothing(msgs) {
   const list = (Array.isArray(msgs) ? msgs : []).filter(m => m && Array.isArray(m.blocks));
   const texts = list.flatMap(m => m.blocks.filter(b => b?.t === 'text').map(b => String(b.text || ''))).filter(t => t.trim());
-  if (!texts.length || list.some(m => m.blocks.some(b => b?.t === 'choices'))) return false;
+  if (!texts.length || list.some(m => m.blocks.some(b => b?.t === 'choices' || b?.t === 'questions'))) return false;
   const all = texts.join('\n\n').trim();
-  if (all.length > 1500 || all.includes('```choices')) return false;
+  if (all.length > 1500 || all.includes('```choices') || all.includes('```questions')) return false;
   return !texts.at(-1).trim().split(/\n\s*\n/).at(-1).includes('?');
 }

@@ -20,8 +20,10 @@ export const DONE_INSTRUCTIONS = [
 export const CHOICE_INSTRUCTIONS = [
   'Before finishing each user-facing turn in Pocket Code, decide what the user can do next. Continue work you can already do within the request.',
   'If you recommend a concrete next action or the user can choose how to proceed, present that decision as buttons, even when the request was for advice and your prose already names the next step.',
-  'Ask a short question and end with a fenced `choices` block listing 2 to 4 distinct, actionable replies, one per line in the user’s voice, under 60 characters each. Put your recommendation first and suffix it with (Recommended). Mark at most one. A meaningful option to defer is fine. Do not invent further work to fill a menu.',
-  'If a specific value or an answer in the user’s own words is needed, end with a fenced `question` block containing just that question instead.',
+  'Every question you put to the user must arrive as a card; never leave a question only in your prose.',
+  'For one decision, ask a short question and end with a fenced `choices` block listing 2 to 4 distinct, actionable replies, one per line in the user’s voice, under 60 characters each. Put your recommendation first and suffix it with (Recommended). Mark at most one. A meaningful option to defer is fine. Do not invent further work to fill a menu.',
+  'For two or more questions, end with a fenced `questions` block instead: each question on its own line, followed by its 2 to 4 answers as lines starting with "- ", under 60 characters each, your recommended answer suffixed with (Recommended). A question only the user’s own words can answer (a name, an amount, an address) has no answer lines. At most 6 questions. Do not repeat the questions in your prose; Pocket shows them as a form with a box for the user’s own answer to each.',
+  'Only when the one thing you need is a value you cannot offer answers for, end with a fenced `question` block containing just that question.',
   'Put any sources list above the question. Put exactly one applicable card last. Respect an explicit request for exact output.',
   DONE_INSTRUCTIONS,
 ].join(' ');
@@ -83,6 +85,47 @@ export function splitChoices(text) {
   return { text: t.after ? (before ? `${before}\n\n${t.after}` : t.after) : before, options: options.length ? options : null, recommended };
 }
 
+// 1.158.0 (the owner: "it should never be a question somewhere in the text of the turn with just a plain text box").
+// A reply that ends with several questions lists them in a fenced `questions` block: a line per question, each
+// followed by its answers as "- " lines, the agent's pick marked "(Recommended)". A question with no answer lines
+// takes the user's own words. Pocket shows the block as a card that opens one form for all of them.
+const Q_FENCE = /\n?[ \t]*```questions[ \t]*\n((?:(?!```)[\s\S])*?)\n[ \t]*```[ \t]*\s*$/;
+const Q_ANY = /\n?[ \t]*```questions[ \t]*\n([\s\S]*?)\n[ \t]*```[ \t]*(?=\n|$)/g;
+const MAX_QUESTIONS = 6, MAX_QUESTION = 300, ANSWER_LINE = /^\s*(?:[-*•]|[a-d][.)])\s+/i;
+// -> [{ question, options, rec? }] ; an empty list when the block holds no question.
+export function parseQuestions(block) {
+  const items = [];
+  for (const raw of String(block ?? '').split('\n')) {
+    if (!raw.trim()) continue;
+    if (ANSWER_LINE.test(raw)) {
+      const q = items.at(-1); if (!q || q.options.length >= MAX_OPTIONS) continue;
+      let o = raw.replace(ANSWER_LINE, '').replace(/^["“]|["”]$/g, '').trim();
+      const rec = RECOMMENDED.test(o);
+      if (rec) o = o.replace(RECOMMENDED, '').replace(/^["“]|["”]$/g, '').trim();
+      o = o.slice(0, MAX_LEN);
+      if (!o || q.options.some(x => x.toLowerCase() === o.toLowerCase())) continue;
+      q.options.push(o);
+      if (rec && !Number.isInteger(q.rec)) q.rec = q.options.length - 1;
+      continue;
+    }
+    const question = raw.replace(/^\s*(?:\d+[.)]|q\d*[:.)])\s*/i, '').replace(/^\*\*(.+)\*\*$/, '$1').trim().slice(0, MAX_QUESTION);
+    if (!question) continue;
+    if (items.length === MAX_QUESTIONS) break;
+    items.push({ question, options: [] });
+  }
+  // A single answer is no choice: that question takes the user's own words.
+  return items.map(q => q.options.length >= 2 ? q : { question: q.question, options: [] });
+}
+// -> { text, items } ; items is null when the text has no trailing questions block (or the block holds none).
+export function splitQuestions(text) {
+  const s = String(text ?? '');
+  const t = trailingBlock(s, Q_FENCE, Q_ANY);
+  const items = t ? parseQuestions(t.block) : [];
+  if (!items.length) return { text: s, items: null };
+  const before = t.before.replace(/\s+$/, '');
+  return { text: t.after ? (before ? `${before}\n\n${t.after}` : t.after) : before, items };
+}
+
 // -> { text, done } ; done is the outcome line ('' when the block is empty), or null when the text has no trailing
 // done block or the claim does not hold: a reply whose closing paragraph asks something is not finished.
 // The block leaves the text either way, so a refused claim never shows as a code block.
@@ -106,13 +149,25 @@ function withoutDone(text) {
 // One reply can hold several text parts (text, a tool call, more text). Choices in any of them mean no Complete card
 // from any other: the two showed together when they were written in different parts.
 export function exclusiveBlocks(blocks) {
-  return blocks.some(b => b.t === 'choices') ? blocks.filter(b => b.t !== 'done') : blocks;
+  return blocks.some(b => b.t === 'choices' || b.t === 'questions') ? blocks.filter(b => b.t !== 'done') : blocks;
 }
 
 // A transcript text block -> display blocks: the text (if any), then a choices block or a done block (never both).
 // The choices block carries `rec` (an option index) only when the agent marked a recommendation.
 // Choices win over done: a reply that asks the user to pick is not finished, whichever block came last.
 export function textBlocks(text) {
+  const q = splitQuestions(String(text ?? '').replace(/\r\n/g, '\n'));
+  if (q.items) {
+    const rest = withoutDone(q.text);
+    // One question with answers is a choice: the reply buttons, one tap, with the question above them.
+    if (q.items.length === 1 && q.items[0].options.length) {
+      const [one] = q.items;
+      return [{ t: 'text', text: [rest, one.question].filter(s => s.trim()).join('\n\n') },
+        { t: 'choices', options: one.options, ...(Number.isInteger(one.rec) ? { rec: one.rec } : {}) }];
+    }
+    if (q.items.length === 1) return [{ t: 'text', text: [rest, q.items[0].question].filter(s => s.trim()).join('\n\n') }, { t: 'question', text: q.items[0].question }];
+    return [...(rest.trim() ? [{ t: 'text', text: rest }] : []), { t: 'questions', items: q.items }];
+  }
   const d = splitDone(String(text ?? '').replace(/\r\n/g, '\n'));
   const { text: left, options, recommended } = splitChoices(d.text);
   if (!options && d.done === null) {

@@ -122,6 +122,7 @@ export function sideSinceText(msgs, cap = 12_000) {
       else if (b.t === 'tool') lines.push(`It ran ${b.name || 'a tool'}${b.detail ? ': ' + clip(b.detail, 300) : ''}`);
       else if (b.t === 'todo') lines.push('Its plan: ' + clip((b.todos || []).map(t => `[${t.s === 'completed' ? 'x' : t.s === 'in_progress' ? '>' : ' '}] ${t.c}`).join('; '), 600));
       else if (b.t === 'choices') lines.push('It offered the person these replies: ' + clip((b.options || []).join(' | '), 300));
+      else if (b.t === 'questions') lines.push('It asked the person: ' + clip((b.items || []).map(q => q.question).join(' | '), 300)); // 1.158.0
       else if (b.t === 'done') lines.push('It marked the work complete' + (b.text ? ': ' + clip(b.text, 200) : '.'));
     }
   }

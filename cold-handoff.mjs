@@ -4,6 +4,7 @@ import { normalizeLine } from './claude-transcript.mjs';
 
 function visibleText(block) {
   if (block.t === 'choices') return block.options.map((o, i) => o + (block.rec === i ? ' (Recommended)' : '')).join('\n');
+  if (block.t === 'questions') return (block.items || []).map(q => q.question + (q.options?.length ? '\n' + q.options.map((o, i) => '- ' + o + (q.rec === i ? ' (Recommended)' : '')).join('\n') : '')).join('\n'); // 1.158.0
   return ['text', 'question', 'done'].includes(block.t) ? block.text : '';
 }
 
