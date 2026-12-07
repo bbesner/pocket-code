@@ -5,7 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.159.0] — 2026-12-07 · build 285
 
-- An enabled voice connector can give you a link to review a signed email draft in Pocket and send it yourself.
+- An enabled voice connector can give you a private link to a signed email draft in Pocket.
+- Open the link and sign in to review the sender, recipients, subject, message and signature.
+- In test mode, **Test approval without sending** records your click and leaves the message in Drafts.
 
 ## [1.158.0] — 2026-12-07 · build 284
 
