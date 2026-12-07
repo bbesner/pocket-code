@@ -93,7 +93,7 @@ export async function runHandoffRegressions({browser,base,rows,out,settings,rece
    await page.evaluate(()=>localStorage.removeItem('pc-handoff-dismissed'));withChoices();
    await open(width,pick);await page.waitForSelector('[data-choices]:not([hidden]) .choice-handoff');
    assert.equal(await offer(),null,'no line while the choices show');
-   assert.deepEqual(await page.$$eval('[data-choices]:not([hidden]) .choice',b=>b.map(x=>x.textContent.trim())),['Merge and deployRecommended','Hold it','Hand off first'],'the last choice');
+   assert.deepEqual(await page.$$eval('[data-choices]:not([hidden]) .choice',b=>b.map(x=>x.textContent.trim())),['Merge and deployRecommended','Hold it','Hand off first','Type my own'],'the last choice, then your own words');
    assert.ok(await page.$eval('.choice-handoff',b=>{const r=b.getBoundingClientRect();return r.height>=44&&r.right<=innerWidth;}),'44px, inside the width');
    await scan('choices-'+width,'#msgs');
   }

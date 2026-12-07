@@ -33,7 +33,7 @@ sudo git -C /opt/pocket-voice-bridge/source checkout --detach "$bridge_revision"
 cd /opt/pocket-voice-bridge/source/integrations/voice-bridge
 sudo python3.12 -m venv /opt/pocket-voice-bridge/venv
 sudo /opt/pocket-voice-bridge/venv/bin/pip install -r requirements.txt
-sudo groupadd --system pocket-voice-bridge  # once on this host
+sudo groupadd --system pocket-voice-bridge  # once on this host; shared group, not a user
 sudo install -d -m 0700 /etc/pocket-voice-bridge
 sudo install -m 0600 deploy/bridge.env.example /etc/pocket-voice-bridge/bridge.env
 sudo install -m 0644 deploy/*.service deploy/*.socket /etc/systemd/system/
@@ -115,7 +115,9 @@ tool reports data indexed for the selected local date.
   same `/mcp` URL and choose **OAuth**. Connect with the configured Google
   account. Full custom MCP writes require an eligible workspace. OpenAI
   documents custom read/fetch on Pro and full MCP on Business and
-  Enterprise/Edu. [ChatGPT custom MCP setup](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+  Enterprise/Edu. In a December 2026 install, writes (MemStem saves and
+  Pocket sessions) also worked on a Pro plan; test yours before relying on
+  it. [ChatGPT custom MCP setup](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
 Enable the connector in a fresh chat. Ask it to use **Pocket Voice Bridge**
 to list running and waiting Pocket sessions. If MemStem is enabled, ask it

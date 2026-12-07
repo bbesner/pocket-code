@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.157.7
+checked: 1.159.0
 sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs, voice-approval-push.mjs
 -->
 # Questions and approvals
@@ -24,14 +24,16 @@ such as **Claude has a question for you** or **Codex has 2 questions for you**, 
 conversation **Needs your answer**.
 
 When it is one question with up to four options (and not a multiple-choice or secret one), the banner asks it
-directly: the question is the title and each option is a button. Tap one and the answer is sent. **Answer** opens the
+directly: the question is the title and each option is a button. The option the agent marked **(Recommended)** is the
+filled button. Tap one and the answer is sent. **Answer** opens the
 form instead, for a typed answer or to read the options' descriptions.
 
 Otherwise:
 
 1. Choose **Answer** (or **Answer all**) on the banner. The **Agent questions** sheet opens.
 2. For each question, pick an option (several when the question allows more than one), or type under **Or write an
-   answer**. A typed answer replaces the options you ticked.
+   answer**. A typed answer replaces the options you ticked. The option the agent recommends is tagged
+   **Recommended** and already chosen.
 3. Choose **Send answers**. Every question needs an answer before it sends. The sheet closes itself once no question
    is left waiting.
 
@@ -42,7 +44,7 @@ A question Codex marks as secret takes its answer in a password field. Codex sho
 first** mode (the Codex mode chip above the message box). A non-blocking Codex question says "Codex keeps working while it
 waits"; a blocking one says "The reply is paused until you answer."
 
-Questions the agent asks in its final reply, with suggested buttons, are a different thing: see
+Questions the agent asks in its final reply come as cards under that reply instead: see
 [suggested replies](conversation.md#pick-a-suggested-reply).
 
 ### Type instead of answering
@@ -185,6 +187,8 @@ test; send a new one.
 **What turns a device's Allow button off.** Turning **Push to this device** off and on again, or a browser that changes
 its push address, makes it a new device to Pocket: it needs the test again. Raising **Longest action with an Allow
 button** turns the Allow button off on every device; each says **Needs a new test**. Lowering it keeps them on.
+
+**Review an outgoing email.** On an installation with email review enabled, tap **Review and send** in the ChatGPT or Claude conversation. Sign in to Pocket if asked. Read the From, To, Cc, subject, message and signature. Tap **Send this email** to deliver that draft, or **Leave in Drafts** to close the review. Opening a link cannot deliver mail. In test mode the button says **Test approval without sending**. The draft can also be opened in the sender’s Gmail account. A changed or expired draft requires a fresh review.
 
 **ChatGPT voice pilot.** An install can let a connected ChatGPT app send writes directly.
 If your install asks for voice approval, go to **Settings → Notifications**.
@@ -392,7 +396,11 @@ Variables go in the Pocket Code directory's `.env`; restart Pocket after changin
 ## For agents
 
 - **Ask with your native question tool** when you need a decision while you work. Pocket shows it as a form and notifies the
-  user. Give 2 to 4 clear options with short descriptions; the user can always type their own answer.
+  user. Give 2 to 4 clear options with short descriptions, and add `(Recommended)` to the label of the one you
+  recommend; Pocket shows it tagged and already chosen, and returns your label unchanged. The user can always type
+  their own answer.
+- **Never leave a question only in your prose.** At the end of a reply, ask through a `choices` block (one decision),
+  a `questions` block (several) or a `question` block (a value only the user can give).
 - **Expect to be skipped.** If the tool result says the user skipped the questions and sent a message instead, respond to
   that message; ask again only if you still need the answer.
 - **A denial is final for that action.** When a tool call is denied ("The user denied this action. Do not run it through

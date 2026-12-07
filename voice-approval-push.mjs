@@ -28,16 +28,16 @@ export function voiceApprovalCard(row, now = Date.now()) {
     access: row.chatScoped || pocket ? access : null, chatScoped: row.chatScoped };
 }
 
-export function approvalSocket(path, request) {
+export function approvalSocket(path, request, { timeoutMs = 1500, maxLength = 16384 } = {}) {
   return new Promise((resolve, reject) => {
     const connection = createConnection(path);
     let reply = '';
-    const timer = setTimeout(() => connection.destroy(new Error('Approval socket timed out')), 1500);
+    const timer = setTimeout(() => connection.destroy(new Error('Approval socket timed out')), timeoutMs);
     connection.setEncoding('utf8');
     connection.once('connect', () => connection.write(JSON.stringify(request) + '\n'));
     connection.on('data', text => {
       reply += text;
-      if (reply.length > 16384) return connection.destroy(new Error('Approval socket response too large'));
+      if (reply.length > maxLength) return connection.destroy(new Error('Approval socket response too large'));
       const end = reply.indexOf('\n');
       if (end < 0) return;
       try {

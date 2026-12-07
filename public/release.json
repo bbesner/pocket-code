@@ -1,7 +1,14 @@
 {
- "version": "1.157.7",
- "assetV": 282,
+ "version": "1.159.1",
+ "assetV": 286,
  "notes": [
+  "Ask an enabled voice connector what is left on a Pocket project. It can find the card and read its open steps.",
+  "An enabled voice connector can give you a link to review a signed email draft in Pocket and send it yourself.",
+  "Questions an agent asks at the end of a reply now always come as cards: several questions open one form with the recommended answers already chosen and a box for your own answer to each.",
+  "A conversation waiting on your answer opens at the question, and a banner at the top repeats it while you are scrolled up.",
+  "Updating Pocket from Settings now keeps the two newest update backups and removes older ones, so they no longer fill the disk.",
+  "Where the Claude connectors are turned off on the server, Pocket no longer tells Claude Code to use them for email, calendar or Drive.",
+  "On enabled installs, enrolled voice connectors can create Pocket tasks and projects and propose scheduled agent assignments for owner approval.",
   "The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.",
   "Pocket notifications that need your ChatGPT approval are titled ChatGPT approval needed.",
   "Turn on ChatGPT voice approvals in Pocket’s notification settings with one switch.",

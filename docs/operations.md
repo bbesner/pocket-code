@@ -379,7 +379,9 @@ It follows the steps above: the origin must be `github.com/<POCKET_RELEASES_REPO
 the checkout on `main` (fast-forwarded) or on a detached release, tracked files unchanged and `HEAD` what it
 was when the button was pressed; the tag `v<version>` must be on `origin/main`; at least 5 GB must be free.
 It backs up the git-ignored private files to `~/backups/pocket-code-<version>-update-<time>/`
-(`private-state.tar.gz`, `prev-head.txt`, `prev-branch.txt`); a backup `tar` could not finish, or one that does
+(`private-state.tar.gz`, `prev-head.txt`, `prev-branch.txt`). Once the new version is running it keeps the two newest of these
+folders and removes older ones (1.157.10; `POCKET_UPDATE_BACKUPS=<n>` in `.env` keeps n, `0` keeps every one); newest is by
+the time in the name, and only folders with exactly that name pattern are touched, never a symlink. A backup `tar` could not finish, or one that does
 not list back, is removed and the update stops with nothing changed (1.124.2), as it does when the private files cannot be
 listed or the archive holds none of the files listed (1.124.4). It then runs `npm ci` and `check:release --released`,
 then waits until no reply is running (`busy` from `/api/health`; a reply can start after the button was pressed) for up to
@@ -818,6 +820,26 @@ those processes first; do not assume checking out old code will stop them. Downg
 earlier than 1.3 also needs queue compatibility review: `editing` and Plan-mode entries
 must not be handed to older code as runnable instructions. Use the historical release
 notes for that boundary; do not automatically replay or rewrite live queues.
+
+## Private ChatGPT voice project reads
+
+`POCKET_VOICE_PROJECT_READS=1` enables two GET routes for the private MemStem
+Voice Pilot when Projects is on. They share the existing dedicated loopback
+voice capability and request budget. Browser cookies and ordinary CLI
+credentials grant no access to these routes. This flag is independent of
+`POCKET_VOICE_ORGANIZER`.
+
+- `/api/voice/projects` takes optional `query` (project name or ID), `status`,
+  `limit`, and `offset`.
+- `/api/voice/project-card` takes an exact `id` and optional `section`,
+  `limit`, and `offset`. It serves projected board fields, checklists, linked
+  conversation metadata, scoped specialist activity, card history and reminders.
+
+Use `POCKET_VOICE_WORKSPACES` to restrict project and conversation lookups to
+approved folders, or `POCKET_VOICE_OWNER_WORKSPACES=1` for the trusted owner
+bridge. A pinned workspace still limits access. The project reads do not
+settle runs or change board records. Set `VOICE_PROJECT_READS=1` on the private
+pilot after enabling the Pocket routes, then refresh the existing connector.
 
 ## Voice engine
 

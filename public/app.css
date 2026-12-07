@@ -186,6 +186,30 @@ html:not(.raw-steps) .ledgerwrap > summary { font-family: system-ui, -apple-syst
 .choice-handoff svg.i { width: 15px; height: 15px; stroke-width: 1.7; flex: none; }
 .choice-handoff:hover { color: var(--text); background: var(--raised); }
 .choice:focus-visible, .choice-x:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+/* 1.158.0 (the owner: questions come as "action cards in the color that shows a selection is needed"). A card that
+   waits on your answer sits on the amber Needs your answer material, the state colour and the question banner's,
+   not the clay of ordinary actions: reply buttons, the questions card and the answer card alike. */
+.choices { padding: 10px; border: 1px solid var(--warn); border-radius: 12px; background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
+.choice { border-color: var(--warn); background: var(--surface); }
+.choice:hover { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
+.choice-rec { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
+.choice-rec:hover { background: color-mix(in srgb, var(--warn) 88%, var(--text)); }
+.choice-rec .choice-tag { color: var(--on-warn); }
+.choice:focus-visible, .choice-x:focus-visible { outline-color: var(--warn); }
+.choice.choice-handoff { border-color: var(--line); background: transparent; }
+.choice.choice-own { border-style: dashed; background: transparent; color: var(--dim); }
+.choice.choice-own:hover { color: var(--text); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+.qs-body { flex-direction: column; align-items: flex-start; }
+.qs-title { margin: 0; font-weight: 600; font-size: 15px; line-height: 1.35; }
+.qs-list { margin: 0; padding-left: 22px; display: grid; gap: 4px; font-size: 15px; line-height: 1.45; }
+.qs-open { align-self: flex-start; }
+.ask-form { flex-direction: column; align-items: stretch; }
+.ask-q { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.4; }
+.ask-row { display: flex; gap: 8px; align-items: stretch; }
+.ask-input { flex: 1; min-width: 0; min-height: 44px; border: 1px solid var(--warn); border-radius: 10px; background: var(--surface); color: var(--text); padding: 10px 12px; font: 16px system-ui; }
+.ask-input:focus-visible { outline: 2px solid var(--warn); outline-offset: 1px; }
+.question-rec { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--warn); color: var(--on-warn); font-size: 12px; font-weight: 600; line-height: 1.5; vertical-align: 1px; }
+.question-option input { accent-color: var(--warn); }
 /* The Complete card (1.111; 1.112 made it unmistakable, the owner: the hairline card read like one more line of the reply).
    It sits where the reply buttons would and keeps their 10px radius, but in the finished colour: an --ok wash and edge,
    a filled --ok tick badge, Complete in --ok, and Close conversation as the one filled button. It reports where the
@@ -1031,6 +1055,7 @@ header.bar { gap: 2px; padding-inline: 8px; }
 .question-banner .wb-act.wb-allow:hover, .question-banner .wb-cta:hover { background:color-mix(in srgb,var(--warn) 88%,var(--text)); }
 .question-banner .wb-act:focus-visible, .question-banner .wb-cta:focus-visible { outline:2px solid var(--warn);outline-offset:2px; }
 .question-banner .wb-act:disabled, .question-banner .wb-cta:disabled { opacity:.55; }
+.decision-banner .wb-title { display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere; } /* 1.157.11: the question a reply ends with can run long */
 @media (max-width: 600px) { .question-banner .wb-actions { flex-basis:100%;margin-left:0; } .question-banner .wb-act { max-width:100%; } }
 .approval-agent { font-size:13.5px;font-weight:600;color:var(--warn);margin:4px 0 8px; }
 .question-sheet { max-width:680px; }
@@ -3041,3 +3066,19 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
   .chatcol .composer-entry textarea { min-height: 40px; padding-block: 6px; }
   .chatcol .composer-entry :is(.voice-mic, .send) { width: 40px; height: 40px; }
 }
+
+.email-review { flex: 1; overflow-y: auto; padding: clamp(20px, 5vw, 56px); }
+.email-review section { max-width: 40rem; margin: 0 auto; overflow-wrap: anywhere; }
+.email-review h1 { margin-bottom: 1.25rem; font-size: 1.1rem; color: var(--dim); }
+.email-review h2 { font-size: clamp(1.45rem, 4vw, 2rem); line-height: 1.25; }
+.email-review dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem;
+  border-bottom: 1px solid var(--line); padding: 1.15rem 0; }
+.email-review dt, .mail-signature { color: var(--dim); }
+.email-review dd { margin: 0; }
+.email-review .mail-text { white-space: pre-wrap; margin: 1.25rem 0; line-height: 1.55; }
+.email-review footer { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
+  border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1rem; }
+.email-review footer :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; }
+.email-review footer button { padding-inline: 1rem; width: auto; }
+
+.email-review footer a { color: var(--text); text-underline-offset: .2em; }

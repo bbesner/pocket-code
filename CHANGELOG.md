@@ -3,6 +3,50 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.159.1] — 2026-12-07 · build 286
+
+- Search tracked projects by name or status from an enrolled voice connector.
+- Ask what is left to do to hear the open checklist, next step and any recorded blocker.
+- Open the project or a linked conversation from its Pocket link.
+
+## [1.159.0] — 2026-12-07 · build 285
+
+- An enabled voice connector can give you a private link to a signed email draft in Pocket.
+- Open the link and sign in to review the sender, recipients, subject, message and signature.
+- In test mode, **Test approval without sending** records your click and leaves the message in Drafts.
+
+## [1.158.0] — 2026-12-07 · build 284
+
+- A question an agent asks at the end of a reply now always arrives as a card on the amber **Needs your answer** colour, never only in the text of the reply.
+- When the agent has several questions, the card lists them and **Answer the questions** opens one form: each question with its answers, the recommended answer already chosen, and a box for your own answer to each. **Send answers** sends them together.
+- Reply buttons gain **Type my own**, which takes you to the message box to answer in your own words.
+- A question only you can answer in words (a name, an amount) has its own answer box and **Send** right on the card.
+- In an agent's live question, the answer it recommends is tagged **Recommended** and already chosen, and it is the filled button on the banner.
+
+## [1.157.11] — 2026-12-07 · build 283
+
+- A conversation that is waiting on your answer now opens at the end, where the question and its reply buttons are, instead of where you were last reading.
+- While you are scrolled up in such a conversation, a banner at the top repeats the question. Tap it, or **Show question**, to jump to the reply buttons.
+- The banner goes away once the buttons are on screen, once you start typing your own answer, or once you answer.
+
+## [1.157.10] — 2026-12-06 · build 282
+
+- Updating Pocket from Settings now keeps the two newest update backups in `~/backups` and removes older ones, so they no longer fill the disk.
+- To keep a different number, set `POCKET_UPDATE_BACKUPS` in `.env`; `0` keeps every backup.
+- Only Pocket's own update backups are removed, never the one the update just made.
+
+## [1.157.9] — 2026-12-06 · build 282
+
+- Where the Claude connectors are turned off on the server, Pocket no longer tells Claude Code to use them for email, calendar or Drive.
+- Claude Code is told the connectors are off and to use the Google access the server's own instructions name.
+- The draft-first and ask-before-inviting rules still apply. Codex apps are not affected.
+
+## [1.157.8] — 2026-12-06 · build 282
+
+- Enrolled voice connectors can create Pocket tasks on installs with the organizer enabled.
+- Choose whether a project created by voice uses Conductor.
+- Review a scheduled agent assignment proposed by voice in the Pocket conversation before it goes on the schedule.
+
 ## [1.157.7] — 2026-12-06 · build 282
 
 - The ChatGPT voice pilot can use the same workspace folders as the Pocket owner when the install enables it.

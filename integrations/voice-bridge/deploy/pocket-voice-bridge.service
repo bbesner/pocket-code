@@ -6,6 +6,9 @@ After=network-online.target
 [Service]
 Type=exec
 DynamicUser=yes
+# The user name must differ from the static pocket-voice-bridge group. Without
+# User=, systemd names the dynamic user after the unit and fails with 217/USER.
+User=pocket-voice-mcp
 SupplementaryGroups=pocket-voice-bridge
 StateDirectory=pocket-voice-bridge
 StateDirectoryMode=0700

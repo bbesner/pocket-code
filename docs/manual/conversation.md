@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.150.0
+checked: 1.158.0
 sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
 -->
 # Working in a conversation
@@ -123,15 +123,28 @@ puts the chosen one at the top of your first message.
 
 ### Pick a suggested reply
 
-When an agent recommends a next action or needs you to choose how work proceeds, it offers buttons under the reply. A question that needs your own words offers a typed answer. A fully answered standalone question can show **Complete**. If work is waiting and you have nothing to decide, the agent reports what is pending.
+When an agent recommends a next action or needs you to decide something, the question comes as a card under the reply,
+on the same amber colour as **Needs your answer**, never only in the reply's text. A fully answered standalone question
+can show **Complete**. If work is waiting and you have nothing to decide, the agent reports what is pending.
 
-- Tapping a button sends that text as your next message, exactly as if you had typed it.
+- **One decision:** the card holds the answers as buttons. Tapping one sends that text as your next message, exactly as
+  if you had typed it. **Type my own** puts you in the message box to answer in your own words.
+- **Several questions:** the card lists them, for example **3 questions for you**, with **Answer the questions**. That
+  opens a form with each question, its answers, the agent's recommended answer already chosen, and a box under each
+  for your own answer (typing there replaces the choice). Every question needs an answer, then **Send answers** sends
+  them as one message: each question followed by your answer.
+- **A question only you can answer in words** (a name, an amount, an address): the card has its own **Your answer** box
+  and **Send**.
 - When the agent has a clear recommendation, that button is filled and tagged **Recommended**. The tag is not part of what
   is sent.
 - The buttons show only under the latest reply, once it has finished, while the message box is empty. Typing hides
   them; the X dismisses them for that reply on this browser.
 - Opening a final decision leaves it in **Attention** until you answer, press **Dismiss decision**, or close it with
-  the X on its row in the list (see [Conversations](sessions.md#find-a-conversation)). Dismissal applies across devices. **Type an answer** focuses the message box for an open question.
+  the X on its row in the list (see [Conversations](sessions.md#find-a-conversation)). Dismissal applies across devices.
+- A conversation waiting on your answer opens at its end, where the buttons are, even if you were reading higher up
+  last time. While you scroll back up, a banner at the top of the conversation repeats the question; tap it, or
+  **Show question**, to return to the buttons. For several questions the banner reads **3 questions for you** and
+  **Answer** opens the form. It goes away while the card is on screen or once you start typing.
 - Questions an agent asks while it is still working use the question form instead (see
   [Questions and approvals](approvals.md#answer-a-question)).
 
@@ -622,7 +635,10 @@ and removes the tab. `POCKET_CHOICES=0` turns the card off together with suggest
 ### Suggested replies
 
 Pocket keeps the final question and options with the turn outcome. The transcript, Attention row and Complete
-card use that result after a reload. A final `question` block requests a typed answer. Pocket also recognizes a
+card use that result after a reload. A final `question` block requests a typed answer and shows the answer card.
+A final `questions` block holds several questions, each on its own line followed by its answers as `- ` lines (the
+recommended one marked `(Recommended)`); Pocket reads at most 6 questions and shows them as the questions card. A
+`questions` block with one question becomes buttons, or the answer card when it has no answers. Pocket also recognizes a
 direct closing question and can display an explicit short list of options below it. It never infers completion
 from ordinary prose. For replies saved by older versions, opening a conversation can recover its last decision.
 

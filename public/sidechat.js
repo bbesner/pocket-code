@@ -393,7 +393,7 @@ const Handoff = (() => {
     const set = last?.matches('.m-asst') ? last.querySelector('[data-choices]') : null;
     return set && set.dataset.choices !== readLocal('pc-choices-dismissed', {})[chatId] ? set : null;
   };
-  const optionsOf = set => set ? [...set.querySelectorAll('.choice:not(.choice-handoff)')].map(b => b.dataset.choice + (b.matches('.choice-rec') ? ' (Recommended)' : '')) : [];
+  const optionsOf = set => set ? [...set.querySelectorAll('.choice[data-choice]:not(.choice-handoff)')].map(b => b.dataset.choice + (b.matches('.choice-rec') ? ' (Recommended)' : '')) : [];
   const askWith = (options, base = HANDOFF_ASK) => options.length ? base + ' I have not picked one of these options yet: ' + options.map(o => '"' + o + '"').join('; ') + '. Put them in the briefing as the first decision, so the new conversation starts by offering them.' : base;
   // `ask` (1.115): the request in other words. Inbox news hands off with the new mail in it (InboxNews, inbox.js).
   function send(id = chatId, { ask: own } = {}) {
@@ -486,7 +486,7 @@ const Handoff = (() => {
         b.setAttribute('aria-label', 'Cold handoff. ' + COLD_HANDOFF_WHAT);
       }
       b.onclick = () => cold ? openCold(chatId) : send(chatId);
-      set.append(b);
+      set.insertBefore(b, set.querySelector('.choice-own')); // 1.158.0: Type my own stays last
       return;
     }
     const el = document.createElement('div'); el.className = 'handoff-offer'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Handoff suggestion');
