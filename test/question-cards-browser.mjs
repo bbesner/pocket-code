@@ -104,6 +104,22 @@ export async function runQuestionCardRegressions({browser,base,rows,out,conversa
    const m=await sent(before);assert.equal(m.text,'trafficpro-stripe');assert.equal(m.decisionAt,at);
   }
 
+  console.log('Question cards: the dark workbench');
+  reply({t:'questions',items:ITEMS},{t:'questions',items:ITEMS});await open(390);await page.waitForSelector('.decision-questions:not([hidden])');
+  await page.evaluate(()=>PocketTheme.setPreference('dark'));await page.waitForFunction(()=>document.documentElement.dataset.theme!=='light');
+  try{
+   assert.ok(await amber('.decision-questions'));
+   await scan('card-dark','.decision-questions');await page.screenshot({path:path.join(out,'questions-card-dark-390.png')});
+   await page.click('[data-open-questions]');await page.waitForSelector('.question-sheet .question-form');
+   await scan('form-dark','.question-sheet');await page.screenshot({path:path.join(out,'questions-form-dark-390.png')});
+   await page.keyboard.press('Escape');await page.waitForSelector('.question-sheet',{hidden:true});
+   const options=['Deploy now','Wait until morning'];
+   reply({t:'choices',options,rec:0},{t:'choices',options,rec:0,question:'Shall I deploy now?'});await open(390);await page.waitForSelector('[data-choices]:not([hidden]) .choice-rec');
+   await scan('choices-dark','[data-choices]:not([hidden])');await page.screenshot({path:path.join(out,'questions-choices-dark-390.png')});
+   reply({t:'question',text:'What should the new webhook be called?'},{t:'question',question:'What should the new webhook be called?'});await open(390);await page.waitForSelector('.decision-ask:not([hidden])');
+   await scan('ask-dark','.decision-ask');await page.screenshot({path:path.join(out,'questions-ask-dark-390.png')});
+  }finally{await page.evaluate(()=>PocketTheme.setPreference('light'));await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');}
+
   if(setQuestions){
    console.log('Live agent questions: the recommended answer is tagged and chosen, in the banner and the form');
    const live=rows.find(r=>r.id.startsWith('cx:'))||rows[1];const was=live.state;
