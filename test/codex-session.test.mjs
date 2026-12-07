@@ -680,7 +680,7 @@ test('owner voice reads only file and Vault projections; exposure waits for the 
  const auth = {'content-type':'application/json',authorization:'Bearer '+key};
  const env = {POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
   POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'), POCKET_VAULT_KEY:randomBytes(32).toString('base64')};
- const f = await fixture(t,18486,env);
+ const f = await fixture(t,23840,env);
  await f.call('/settings',{documents:true,vault:true});
  fs.writeFileSync(path.join(f.dir,'files','report.md'),'# Fixture report\nFinished.');
  const files = (await f.call('/voice/files?query=fixture',undefined,auth)).body;
@@ -716,13 +716,13 @@ test('owner voice reads only file and Vault projections; exposure waits for the 
  assert.ok(!JSON.stringify(vault).includes('fixture-value-only'));
  assert.ok(!JSON.stringify(vault).includes('fixture note'));
  assert.equal((await f.call('/voice/attention',undefined,auth)).body.file_requests,0);
- const locked=await fixture(t,18487,{...env,POCKET_LOCK_CWD:'1'});
+ const locked=await fixture(t,23841,{...env,POCKET_LOCK_CWD:'1'});
  assert.equal((await locked.call('/voice/files',undefined,auth)).status,404);
 });
 
 test('owner voice can launch OpenRouter but Antigravity only prepares an owner start',async t=>{
  const key=randomBytes(32).toString('hex'),auth={'content-type':'application/json',authorization:'Bearer '+key};
- const f=await fixture(t,18488,{POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
+ const f=await fixture(t,23842,{POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
   POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'),POCKET_ACP_ENABLE:'1',
   POCKET_ACP_CMD:process.execPath,POCKET_ACP_ARGS:path.join(repo,'test/fake-acp.mjs'),
   POCKET_AGY_ENABLE:'1',POCKET_AGY_CMD:path.join(repo,'test/fake-acp.mjs')});
