@@ -31,6 +31,14 @@ async def append_memory(vault, request, cli):
                         "title": title, "source": "pocket-voice", "tags": ["pocket-voice"]},
         "body": body,
     }
+    await native_upsert(vault, cli, arguments)
+    return {"memory_id": memory_id}
+
+
+async def native_upsert(vault, cli, arguments):
+    target = vault / arguments["path"]
+    if target.resolve() != target:
+        raise ValueError("Unexpected memory path")
     server = StdioServerParameters(command=cli, args=["mcp", "--vault", str(vault)])
     with open(os.devnull, "w") as quiet:
         async with stdio_client(server, errlog=quiet) as streams:
@@ -39,7 +47,6 @@ async def append_memory(vault, request, cli):
                 result = await session.call_tool("memstem_upsert", arguments)
     if result.is_error or not target.is_file():
         raise RuntimeError("MemStem did not confirm the write")
-    return {"memory_id": memory_id}
 
 
 def main():

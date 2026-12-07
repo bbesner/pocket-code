@@ -103,6 +103,12 @@ class PilotWireTest(unittest.TestCase):
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
         tmp = stack.enter_context(tempfile.TemporaryDirectory())
+        sources = getattr(cls, "journal_sources", {})
+        if sources:
+            stack.enter_context(patch.dict(os.environ, {
+                "VOICE_JOURNAL_SOURCES": json.dumps(sources),
+                "VOICE_JOURNAL_SOCKET": "/nonexistent/test-journal.sock",
+            }))
         if getattr(cls, "enable_writes", False):
             chatgpt = connector_principal("chatgpt-install", OWNER)
             claude = connector_principal("claude-install", OWNER)

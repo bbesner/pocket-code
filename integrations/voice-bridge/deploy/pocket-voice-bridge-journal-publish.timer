@@ -1,0 +1,10 @@
+[Unit]
+Description=Publish changed daily journals and retry interrupted indexing
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

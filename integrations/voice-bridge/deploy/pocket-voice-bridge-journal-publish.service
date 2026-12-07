@@ -1,0 +1,18 @@
+[Unit]
+Description=Index accepted daily journals in MemStem
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=pocket-voice-bridge-journal
+StateDirectory=pocket-voice-bridge-journal
+StateDirectoryMode=0700
+EnvironmentFile=/etc/pocket-voice-bridge/journal.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/pocket-voice-bridge/venv/bin/python /opt/pocket-voice-bridge/source/integrations/voice-bridge/journal_worker.py publish
+ProtectHome=read-only
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
