@@ -821,6 +821,26 @@ earlier than 1.3 also needs queue compatibility review: `editing` and Plan-mode 
 must not be handed to older code as runnable instructions. Use the historical release
 notes for that boundary; do not automatically replay or rewrite live queues.
 
+## Private ChatGPT voice project reads
+
+`POCKET_VOICE_PROJECT_READS=1` enables two GET routes for the private MemStem
+Voice Pilot when Projects is on. They share the existing dedicated loopback
+voice capability and request budget. Browser cookies and ordinary CLI
+credentials grant no access to these routes. This flag is independent of
+`POCKET_VOICE_ORGANIZER`.
+
+- `/api/voice/projects` takes optional `query` (project name or ID), `status`,
+  `limit`, and `offset`.
+- `/api/voice/project-card` takes an exact `id` and optional `section`,
+  `limit`, and `offset`. It serves projected board fields, checklists, linked
+  conversation metadata, scoped specialist activity, card history and reminders.
+
+Use `POCKET_VOICE_WORKSPACES` to restrict project and conversation lookups to
+approved folders, or `POCKET_VOICE_OWNER_WORKSPACES=1` for the trusted owner
+bridge. A pinned workspace still limits access. The project reads do not
+settle runs or change board records. Set `VOICE_PROJECT_READS=1` on the private
+pilot after enabling the Pocket routes, then refresh the existing connector.
+
 ## Voice engine
 
 Voice mode is optional and in beta. `scripts/voice-setup.sh` creates a Python virtual environment and downloads

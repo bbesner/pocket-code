@@ -11,13 +11,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const repo=path.resolve(import.meta.dirname,'..');
 const cleanEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(POCKET|VAPID|CODEX)_/.test(k)));
 
-async function fixture(t,port,env={}){
+async function fixture(t,port,env={},seed=()=>{}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-codex-'));
  const secret=randomUUID(),exp=Date.now()+3600000;
  const headers={'content-type':'application/json',cookie:'pc_auth='+exp+'.'+createHmac('sha256',secret).update(String(exp)).digest('hex')};
  let child,logs='';
  const start=async()=>{
-  child=spawn(process.execPath,['server.mjs'],{cwd:repo,env:{...cleanEnv(),POCKET_SKILLS:'0',PORT:String(port),POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:process.env.TEST_AUTO_TITLES??'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_DOCUMENTS_DIR:path.join(dir,'files'),POCKET_TEST_CALLS:path.join(dir,'calls'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs'),CODEX_BIN:path.join(repo,'test/fake-codex.mjs'),...env},stdio:['ignore','pipe','pipe']});
+  child=spawn(process.execPath,['server.mjs'],{cwd:repo,env:{...cleanEnv(),POCKET_SKILLS:'0',PORT:String(port),POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:process.env.TEST_AUTO_TITLES??'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_DOCUMENTS_DIR:path.join(dir,'files'),POCKET_TEST_CALLS:path.join(dir,'calls'),POCKET_ACP_STORE:path.join(dir,'acp'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs'),CODEX_BIN:path.join(repo,'test/fake-codex.mjs'),...env},stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',b=>{logs+=b});child.stderr.on('data',b=>{logs+=b});
   for(let i=0;i<100;i++){if(child.exitCode!==null)break;try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok)return;}catch{} await sleep(30)}
   if(child.exitCode!==null&&/EADDRINUSE/.test(logs)&&(start.tries=(start.tries||0)+1)<4){port+=41;logs='';return start();} // the port was taken: move, never talk to a foreign server
@@ -31,6 +31,7 @@ async function fixture(t,port,env={}){
  const idle=async id=>!(await call(`/session/${id}`)).body?.active;
  t.after(async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true});});
  fs.mkdirSync(path.join(dir,'sessions'),{recursive:true});
+ seed(dir);
  await start();
  const events=(id,signal,extra={})=>fetch(`http://127.0.0.1:${port}/api/session/${id}/events`,{headers:{...headers,...extra},signal}); // a browser with the conversation open
  return {dir,call,calls,until,procs,idle,start,stop,events,logs:()=>logs};
@@ -579,4 +580,167 @@ test('voice organizer creates an ordinary task and a Conductor card, and prepare
  assert.equal((await f.call('/voice/assignment',spec,auth)).body.proposal,proposal.body.proposal);
  const approvals = await f.call('/session/'+session+'/pending-approvals');
  assert.ok(JSON.stringify(approvals.body).includes(proposal.body.proposal));
+ assert.equal((await f.call('/voice/assignment',{...spec,access:'full',clientMessageId:randomUUID()},auth)).status,403);
+});
+
+test('voice project reads return scoped cards, linked agents and bounded pages without mutating the board', async t => {
+ const key = randomBytes(32).toString('hex');
+ const auth = {authorization:'Bearer '+key};
+ const outside = path.dirname(repo);
+ const env = {POCKET_SPECIALISTS:'1', POCKET_VOICE_PROJECT_READS:'1',
+  POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'), POCKET_VOICE_WORKSPACES:JSON.stringify({test:repo})};
+ const present = '11111111-1111-4111-8111-111111111111', missing = '22222222-2222-4222-8222-222222222222';
+ const fakeSecret = ['ghp', 'aB12cD34eF56gH78iJ90kL12mN34oP56qR78'].join('_');
+ const seed = dir => {
+  const data = path.join(dir,'data'), sessions = path.join(dir,'sessions','fixture');
+  fs.mkdirSync(data,{recursive:true});
+  fs.mkdirSync(sessions,{recursive:true});
+  const at = '2026-12-05T17:00:00Z';
+  fs.writeFileSync(path.join(sessions,present+'.jsonl'), JSON.stringify({
+   type:'user', sessionId:present, cwd:repo, timestamp:at, message:{role:'user',content:'Fixture conversation'}
+  })+'\n');
+  fs.writeFileSync(path.join(data,'projects.json'),JSON.stringify({version:1,projects:[
+   {id:'planning-assistant-northridge-agent', name:'Planning assistant (Northridge Agent)', status:'waiting', directory:repo,
+    revision:7, updated:at, verified:at, sessions:[present,missing], summary:'Review is ready', next:'Ship after review',
+    waitingFor:'Owner approval', doneWhen:'Checks pass',
+    tasks:[{id:'step-one',text:'Verify search',check:'Exact card returned'},{id:'step-two',text:'Prepare release',done:true}],
+    history:[{at,action:'note',detail:'Earlier note'},{at,action:'note',detail:fakeSecret}]},
+   {id:'second',name:'Another Northridge Agent',status:'waiting',directory:repo,updated:at},
+   {id:'hidden',name:'Hidden Northridge Agent',directory:outside,updated:at},
+   {id:'legacy:card',name:'Legacy card',status:'done',updated:at},
+  ]}));
+  fs.writeFileSync(path.join(data,'specialists.json'),JSON.stringify({version:1,agents:[{
+   id:'sam-seo',profile:{id:'sam-seo',name:'Sam'},archived:false,chats:[],
+   assignments:[{id:'weekly',source:present,task:'Review the card',repeat:'schedule',hookHash:'private',next:'2030-01-01T09:00:00Z'}]
+  }]}));
+  fs.writeFileSync(path.join(data,'job-keys.json'),JSON.stringify({version:1,keys:[],proposals:[],runs:[
+   {keyId:'sam:weekly',run:'jr-123456789012',conversation:present,startedAt:at,endedAt:at,status:'done',reply:'raw transcript'},
+   {keyId:'sam:weekly',run:'jr-111111111111',conversation:missing,startedAt:at,endedAt:at,status:'done'},
+   {keyId:'agent:unrelated:assignment',run:'jr-222222222222',conversation:randomUUID(),startedAt:at,endedAt:at,status:'done'},
+  ]}));
+ };
+ const f = await fixture(t,18480,env,seed);
+ const get = (route, headers=auth) => f.call('/voice/'+route,undefined,headers);
+ assert.equal((await get('projects')).body.code,'projects_off');
+ await f.call('/settings',{projects:true});
+ for (const headers of [{},{authorization:'Bearer invalid'},{...auth,'x-forwarded-for':'127.0.0.1'}])
+  assert.equal((await get('projects',headers)).status,404);
+ const original = fs.readFileSync(path.join(f.dir,'data','projects.json'),'utf8');
+ const query = 'projects?query=northridge-agent&status=waiting&limit=1';
+ const first = (await get(query)).body;
+ assert.deepEqual([first.items.length,first.total,first.next_offset],[1,2,1]);
+ assert.equal((await get(query+'&offset=1')).body.next_offset,null);
+ assert.equal((await get('projects?query=missing')).body.total,0);
+ assert.equal((await get('projects?limit=21')).status,400);
+ assert.equal((await get('projects?query=a&query=b')).status,400);
+ assert.equal((await get('project-card?id=hidden')).status,404);
+ assert.equal((await get('project-card?id=legacy%3Acard')).status,404);
+ assert.equal((await get('project-card?id=missing')).status,404);
+ const card = 'project-card?id=planning-assistant-northridge-agent';
+ const overview = (await get(card+'&limit=1')).body;
+ assert.equal(overview.project.status,'waiting');
+ assert.equal(overview.project.waiting_for,'Owner approval');
+ assert.equal(overview.project.done_when,'Checks pass');
+ assert.equal(overview.project.revision,7);
+ assert.equal(overview.steps.items[0].passes_when,'Exact card returned');
+ assert.equal(overview.steps.next_offset,1);
+ assert.equal((await get(card+'&section=steps&offset=1')).body.steps.items[0].done,true);
+ assert.equal(overview.updates.items[0].detail,'[sensitive text withheld]');
+ assert.equal((await get(card+'&section=updates&offset=1')).body.updates.items[0].detail,'Earlier note');
+ assert.equal(overview.sessions.total,1);
+ assert.equal(overview.sessions.items[0].id,present);
+ assert.equal(overview.sessions.items[0].agent,'Sam');
+ assert.equal(overview.assignments.items[0].task,'Review the card');
+ assert.equal(overview.agent_activity.total,1);
+ assert.equal(overview.agent_activity.items[0].status,'done');
+ assert.ok(!JSON.stringify(overview).includes('raw transcript'));
+ assert.ok(!JSON.stringify(overview).includes('hookHash'));
+ assert.equal((await f.call('/voice/project-card',{},auth)).status,404);
+ assert.equal(fs.readFileSync(path.join(f.dir,'data','projects.json'),'utf8'),original);
+
+ const owner = await fixture(t,18481,{...env,POCKET_VOICE_OWNER_WORKSPACES:'1'},seed);
+ await owner.call('/settings',{projects:true});
+ const ownerCard = (await owner.call('/voice/'+card,undefined,auth)).body;
+ assert.equal(ownerCard.sessions.total,2);
+ assert.equal(ownerCard.sessions.items.find(s=>s.id===missing).available,false);
+ assert.equal(ownerCard.agent_activity.total,2);
+ assert.equal((await owner.call('/voice/project-card?id=legacy%3Acard',undefined,auth)).body.project.status,'done');
+ assert.equal((await owner.call('/voice/project-card?id=legacy%3Acard',undefined,auth)).body.project.link,'/#/projects');
+ const locked = await fixture(t,18483,{...env,POCKET_VOICE_OWNER_WORKSPACES:'1',POCKET_LOCK_CWD:'1',POCKET_DEFAULT_CWD:repo},seed);
+ await locked.call('/settings',{projects:true});
+ assert.equal((await locked.call('/voice/project-card?id=hidden',undefined,auth)).status,404);
+ assert.equal((await locked.call('/voice/'+card,undefined,auth)).body.sessions.total,1);
+ const disabled = await fixture(t,18482,{...env,POCKET_VOICE_PROJECT_READS:'0'});
+ await disabled.call('/settings',{projects:true});
+ assert.equal((await disabled.call('/voice/projects',undefined,auth)).status,404);
+});
+
+test('owner voice reads only file and Vault projections; exposure waits for the owner and links revoke', async t => {
+ const key = randomBytes(32).toString('hex');
+ const auth = {'content-type':'application/json',authorization:'Bearer '+key};
+ const env = {POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
+  POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'), POCKET_VAULT_KEY:randomBytes(32).toString('base64')};
+ const f = await fixture(t,23840,env);
+ await f.call('/settings',{documents:true,vault:true});
+ fs.writeFileSync(path.join(f.dir,'files','report.md'),'# Fixture report\nFinished.');
+ const files = (await f.call('/voice/files?query=fixture',undefined,auth)).body;
+ assert.equal(files.total,1);
+ const id=files.items[0].id, binding=createHash('sha256').update('fixture chat').digest('hex');
+ const file=(opts='')=>f.call('/voice/file?id='+id+opts,undefined,auth);
+ const change=(visibility, request=randomUUID())=>f.call('/voice/file-visibility',{id,visibility,binding,clientMessageId:request},auth);
+ assert.equal((await file('&preview=true')).body.preview,'# Fixture report\nFinished.');
+ assert.equal((await f.call('/voice/files')).status,404);
+ const delivery=randomUUID(), pending=(await change('link',delivery)).body;
+ assert.equal(pending.status,'pending_owner_approval');
+ assert.equal((await change('link',delivery)).body.request,pending.request);
+ assert.equal((await file()).body.visibility,'private');
+ const query='&request='+pending.request+'&binding=';
+ assert.equal((await file(query+binding)).body.decision,'pending');
+ assert.equal((await file(query+'f'.repeat(64))).status,403);
+ const answer='/documents/requests/'+pending.request+'/answer';
+ assert.ok((await f.call(answer,{decision:'allow'},auth)).status >= 400);
+ assert.equal((await f.call(answer,{decision:'allow'})).status,200);
+ const shared=(await file(query+binding)).body;
+ assert.equal(shared.visibility,'link');
+ assert.match(shared.share_path,/^\/share\//);
+ assert.equal((await file()).body.share_path,undefined);
+ assert.equal((await change('private')).body.visibility,'private');
+ assert.equal((await file(query+binding)).body.share_path,undefined);
+ const publish=(await change('public')).body;
+ assert.equal((await f.call('/documents/requests/'+publish.request+'/answer',{decision:'allow'})).status,200);
+ assert.equal((await file()).body.public_path,'/files/report.md');
+ assert.equal((await f.call('/vault/act',{action:'add',kind:'token',name:'fixture-token',values:{value:'fixture-value-only'},notes:'fixture note'})).status,200);
+ const vault=(await f.call('/voice/vault',undefined,auth)).body;
+ assert.equal(vault.items[0].name,'fixture-token');
+ assert.deepEqual(vault.items[0].fields,['value']);
+ assert.ok(!JSON.stringify(vault).includes('fixture-value-only'));
+ assert.ok(!JSON.stringify(vault).includes('fixture note'));
+ assert.equal((await f.call('/voice/attention',undefined,auth)).body.file_requests,0);
+ const locked=await fixture(t,23841,{...env,POCKET_LOCK_CWD:'1'});
+ assert.equal((await locked.call('/voice/files',undefined,auth)).status,404);
+});
+
+test('owner voice can launch OpenRouter but Antigravity only prepares an owner start',async t=>{
+ const key=randomBytes(32).toString('hex'),auth={'content-type':'application/json',authorization:'Bearer '+key};
+ const f=await fixture(t,23842,{POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
+  POCKET_VOICE_WORKSPACES:JSON.stringify({test:repo}),
+  POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'),POCKET_ACP_ENABLE:'1',
+  POCKET_ACP_CMD:process.execPath,POCKET_ACP_ARGS:path.join(repo,'test/fake-acp.mjs'),
+  POCKET_AGY_ENABLE:'1',POCKET_AGY_CMD:path.join(repo,'test/fake-acp.mjs')});
+ const options=(await f.call('/voice/options',undefined,auth)).body;
+ assert.equal(options.antigravity,'owner_start_link');
+ const request={...msg('Review a fixture'),workspace:repo};
+ assert.equal((await f.call('/voice/attended-start',{...request,workspace:'/etc'},auth)).status,400);
+ const draft=await f.call('/voice/attended-start',request,auth);
+ assert.equal(draft.body.status,'awaiting_owner_start');
+ assert.equal((await f.call('/voice/attended-start',request,auth)).body.start_id,draft.body.start_id);
+ const entry=(await f.call('/start/'+draft.body.start_id)).body;
+ assert.equal(entry.provider,'antigravity');
+ assert.equal(entry.startedSession,undefined);
+ const turn={...request,model:options.acp[0].id,effort:'default'};
+ assert.equal((await f.call('/voice/start',{...turn,provider:'antigravity'},auth)).status,400);
+ const direct=await f.call('/voice/start',{...turn,provider:'acp'},auth);
+ assert.equal(direct.status,202,JSON.stringify(direct.body));
+ assert.match(direct.body.id,/^acp:/);
+ await f.call('/session/'+encodeURIComponent(direct.body.id)+'/stop',{});
 });

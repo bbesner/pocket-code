@@ -153,7 +153,16 @@ export class DocumentStore {
     this.pendingToken = r.visibility === 'link' ? this.mintShare(r, null) : null;
     return r;
   }
-  peek(p) { try { return kindOf(p) === 'html' || kindOf(p) === 'md' ? fs.readFileSync(p, 'utf8').slice(0, 20000) : ''; } catch { return ''; } }
+  peek(p) {
+    if (!['html','md'].includes(kindOf(p))) return '';
+    let file;
+    try {
+      const root = fs.realpathSync(this.dir) + path.sep;
+      file = openChecked(p, real => real.startsWith(root));
+      const buf = Buffer.alloc(Math.min(80000, file.stat.size));
+      return buf.toString('utf8', 0, fs.readSync(file.fd, buf, 0, buf.length, 0)).slice(0, 20000);
+    } catch { return ''; } finally { file?.close(); }
+  }
   // Files in the folder that have no record become private records (addedBy: folder). Missing files are flagged, never dropped.
   scan() {
     let changed = false, next = [...this.documents];
@@ -162,7 +171,7 @@ export class DocumentStore {
     for (const name of names.sort()) {
       if (name.startsWith('.') || known.has(name) || !kindOf(name)) continue;
       if (next.length >= LIMITS.documents) break;
-      let st; try { st = fs.statSync(path.join(this.dir, name)); } catch { continue; }
+      let st; try { st = fs.lstatSync(path.join(this.dir, name)); } catch { continue; }
       if (!st.isFile()) continue;
       next.push(this.record(name, { addedBy: 'folder', size: st.size, at: iso(st.mtimeMs) }, next.length));
       changed = true;

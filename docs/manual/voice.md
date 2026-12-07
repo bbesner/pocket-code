@@ -171,3 +171,11 @@ Voice mode has no CLI and no agent-side controls. A spoken message reaches you a
 | A spoken message lands in the box instead of sending | **Review before sending** is on, or there was a typed draft | Send it yourself, or turn off **Review before sending**. |
 | "That sounded like a password or key, so it was not sent." | The secret check held the message | Choose **Store and send**, **Send as is** or **Edit** in the sheet. |
 | Names come out wrong | Whisper does not know them | Add them to **Names and terms to recognize**. |
+
+### Owner tools for an external voice connector
+
+An enrolled connector on an unrestricted owner installation can search Files, return the signed-in link for a phone or computer, and preview small text files. Opening a personal link leaves the file's visibility as it was. Asking to share by link or publish a private file raises the normal Files approval and device notification. Making a file private revokes its public or shared address. The connector can return a new share address after the owner approves that request.
+
+The owner connector can also read open tasks, new Inbox items, waiting conversations, sharing requests, Vault item names and field names, and scheduled agent work. Vault commands use the existing Pocket runner and its approval policy. A Full-access assignment proposal shows its schedule and access on the owner's card before it can run.
+
+The operator enables this optional capability with `POCKET_VOICE_OWNER_TOOLS=1`, owner workspace access and a separately enrolled connector. The ordinary Pocket feature switches and the installation's Full-access setting still apply. Claude Code, Codex and enabled curated OpenRouter models can start by voice. For Antigravity, open the prepared start link, select the settings in Pocket and send the first message there.

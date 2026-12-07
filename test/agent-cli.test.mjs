@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { createHmac } from 'node:crypto';
+import { createHmac, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { killStrays } from './stray-runners.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -293,4 +293,51 @@ test('Signed-in chat activates a batch, rotates an existing webhook and keeps th
   assert.match(added.webhookVaultName, /^assignment-[a-f0-9]{16}$/);
   assert.equal(added.source, id);
 
+});
+
+
+test('voice-launched owner turn can create a Full-access agent and propose recurring work', async t => {
+  const key = randomBytes(32).toString('hex');
+  const s = await boot(t, 19819, {POCKET_VAULT_KEY:randomBytes(32).toString('base64'),POCKET_SPECIALISTS:'1', POCKET_VOICE_ORGANIZER:'1',
+    POCKET_VOICE_OWNER_TOOLS:'1', POCKET_VOICE_OWNER_WORKSPACES:'1', POCKET_VOICE_ALLOW_FULL_ACCESS:'1',
+    POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex')});
+  const auth = {authorization:'Bearer '+key};
+  const opts = (await s.call('/voice/options', undefined, auth)).body;
+  const model = opts.claude[0];
+  const start = await s.call('/voice/start', {workspace:s.home, provider:'claude', approvalMode:'full',
+    model:model.id, effort:model.efforts[0], text:'Create the fixture specialist __HANG__', clientMessageId:randomUUID()}, auth);
+  assert.equal(start.status,202,JSON.stringify(start.body));
+  const session = start.body.id, runner = await s.tokenFor(session);
+  const result = await s.cli(['create','--name','Fixture reviewer','--duty','Review test output','--access','full','--json'], runner);
+  assert.equal(result.code,0,result.err);
+  const agent = JSON.parse(result.out).agent;
+  assert.equal(agent.access,'full');
+  const spec = {agent:agent.id, session, task:'Check the fixture report', next:'2030-03-04T09:00:00-05:00',
+    cron:'0 9 * * 1', timeZone:'America/New_York', access:'full', clientMessageId:randomUUID()};
+  const proposal = await s.call('/voice/assignment', spec, auth);
+  assert.equal(proposal.body.status, 'pending_approval', JSON.stringify(proposal.body));
+  const roster = () => s.call('/voice/agents?id='+agent.id, undefined, auth).then(r=>r.body);
+  assert.equal((await roster()).assignments.total, 0);
+  const answer = '/specialists/proposals/'+proposal.body.proposal+'/answer';
+  assert.ok((await s.call(answer, {decision:'allow',session}, auth)).status >= 400);
+  assert.equal((await s.call(answer, {decision:'allow',session})).body.status, 'allowed');
+  const [assignment] = (await roster()).assignments.items;
+  assert.deepEqual([assignment.access,assignment.repeat,assignment.schedule.cron], ['full','schedule',['0 9 * * 1']]);
+  await s.call('/settings',{vault:true});
+  const value = randomUUID();
+  assert.equal((await s.call('/vault/act',{action:'add',name:'sample-token',kind:'token',values:{value}})).status,200);
+  const headers = {...s.bearer(),'x-pocket-runner':runner};
+  const run = await s.call('/vault/run',{argv:[process.execPath,'-e','console.log(process.env.SAMPLE ? "bound" : "missing")'],
+    env:{SAMPLE:'sample-token'},cwd:s.cwd,wait:1}, headers);
+  const events = run.text.trim().split('\n').map(l=>JSON.parse(l));
+  const request = events.at(-1);
+  assert.equal(request.t,'pending',run.text);
+  const pending = (await s.call('/voice/attention?section=vault_requests',undefined,auth)).body.items;
+  assert.ok(pending.some(r=>r.items.includes('sample-token')));
+  assert.ok(!JSON.stringify(pending).includes(value));
+  assert.equal((await s.call('/vault/act',{action:'answer',request:request.id,decision:'once'})).status,200);
+  const done = await s.call('/vault/wait',{request:request.id},headers);
+  assert.ok(done.text.includes('bound'),done.text);
+  assert.ok(!done.text.includes(value));
+  await s.stopTurn(session);
 });
