@@ -191,11 +191,12 @@ class WriteTargets:
         self.memory_socket = memory_socket
         self.pocket_public_origin = pocket_public_origin
 
-    def pocket(self, op, payload=None, *, timeout=140):
+    def pocket(self, op, payload=None, *, timeout=140, params=None):
         with httpx2.Client(trust_env=False, timeout=timeout) as client:
             response = client.request("GET" if payload is None else "POST",
                                       f"{self.pocket_origin}/api/voice/{op}",
-                                      headers={"Authorization": f"Bearer {self.pocket_key}"}, json=payload)
+                                      headers={"Authorization": f"Bearer {self.pocket_key}"}, json=payload,
+                                      params=params)
             if response.status_code in {400, 403, 404, 409, 422, 429}:
                 try:
                     details = response.json()
