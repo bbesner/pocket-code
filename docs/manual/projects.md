@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.150.0
+checked: 1.159.1
 sources: projects.mjs, project-mode.mjs, public/projects.js, scripts/pocket-board.mjs, scripts/owner-zone.mjs, skills/pocket-projects/SKILL.md
 -->
 # Projects
@@ -323,3 +323,7 @@ pocket-board update -p acme-hoa-camera-upgrade --summary "Installed and tested."
 | A push, email or hook run failed once and never came | Each reminder is announced once; a failed send is logged, not retried. | Check the server log; the card still shows the reminder as **Due**. |
 | "This project changed since you loaded it" | The card changed on another device or by an agent. | Review the current card, which is now shown, and make the change again. In **Edit project** the sheet names the fields that changed and shows their new values; check the form and save again. |
 | Every project is gone after a restart, and the server log says `projects.json could not be read` | `projects.json` did not hold valid JSON when Pocket started (a hand edit, or a file damaged by a power cut). Since 1.124.2 Pocket keeps it beside the original as `projects.json.corrupt-<time>`, says so in the server log, and starts with an empty board. | Stop Pocket, fix the kept copy (or take `projects.json` from your backup), move it back to `projects.json`, then start Pocket. Projects tracked since then are replaced by the old file. |
+
+## Ask your voice connector about a project
+
+On installations with project reads enabled, ask MemStem Voice Pilot “What is left to do on [project name]?” It searches the live board and reads the selected card’s open steps, next step, and waiting reason. You can ask for linked sessions or recent updates. Use the link in its response to open the project in Pocket.

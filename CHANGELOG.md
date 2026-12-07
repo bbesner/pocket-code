@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.159.1] — 2026-12-07 · build 286
+
+- Search tracked projects by name or status from an enrolled voice connector.
+- Ask what is left to do to hear the open checklist, next step and any recorded blocker.
+- Open the project or a linked conversation from its Pocket link.
+
 ## [1.159.0] — 2026-12-07 · build 285
 
 - An enabled voice connector can give you a private link to a signed email draft in Pocket.
