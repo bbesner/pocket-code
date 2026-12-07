@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.158.0
+checked: 1.159.0
 sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs, voice-approval-push.mjs
 -->
 # Questions and approvals
@@ -187,6 +187,8 @@ test; send a new one.
 **What turns a device's Allow button off.** Turning **Push to this device** off and on again, or a browser that changes
 its push address, makes it a new device to Pocket: it needs the test again. Raising **Longest action with an Allow
 button** turns the Allow button off on every device; each says **Needs a new test**. Lowering it keeps them on.
+
+**Review an outgoing email.** On an installation with email review enabled, tap **Review and send** in the ChatGPT or Claude conversation. Sign in to Pocket if asked. Read the From, To, Cc, subject, message and signature. Tap **Send this email** to deliver that draft, or **Leave in Drafts** to close the review. Opening a link cannot deliver mail. In test mode the button says **Test approval without sending**. The draft can also be opened in the sender’s Gmail account. A changed or expired draft requires a fresh review.
 
 **ChatGPT voice pilot.** An install can let a connected ChatGPT app send writes directly.
 If your install asks for voice approval, go to **Settings → Notifications**.

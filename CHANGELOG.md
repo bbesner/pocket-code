@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.159.0] — 2026-12-07 · build 285
+
+- An enabled voice connector can give you a link to review a signed email draft in Pocket and send it yourself.
+
 ## [1.158.0] — 2026-12-07 · build 284
 
 - A question an agent asks at the end of a reply now always arrives as a card on the amber **Needs your answer** colour, never only in the text of the reply.

@@ -1,7 +1,8 @@
 {
- "version": "1.158.0",
- "assetV": 284,
+ "version": "1.159.0",
+ "assetV": 285,
  "notes": [
+  "An enabled voice connector can give you a link to review a signed email draft in Pocket and send it yourself.",
   "Questions an agent asks at the end of a reply now always come as cards: several questions open one form with the recommended answers already chosen and a box for your own answer to each.",
   "A conversation waiting on your answer opens at the question, and a banner at the top repeats it while you are scrolled up.",
   "Updating Pocket from Settings now keeps the two newest update backups and removes older ones, so they no longer fill the disk.",

@@ -5244,6 +5244,52 @@ async function renderNew({ home = false, slot = '' } = {}) {
 // sidechat.js, cli-updates.js, tips.js) have arrived. The views call into those, so nothing is drawn until the page's
 // scripts are all in. The first request to the server is not held back by it.
 const scriptsIn = new Promise(done => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done, { once: true }); else done(); });
+async function renderEmailReview(id) {
+  const hash = location.hash;
+  app.innerHTML = '<main class="email-review"><section><h1>Review email</h1><p role="status">Loading draft…</p></section></main>';
+  const section = app.querySelector('.email-review section');
+  const current = () => section.isConnected && location.hash === hash;
+  const showStatus = text => {
+    if (current()) section.innerHTML = '<h1>Review email</h1><p role="status">' + esc(text) + '</p>';
+  };
+  if (window !== window.top) return showStatus('Open this link in its own tab to review the draft.');
+  const path = '/email-review/' + encodeURIComponent(id);
+  const states = {
+    sent: 'Email sent.', review_test_received: 'Approval test complete. Your email is still in Drafts.', expired: 'This review expired. The draft is still in Gmail.',
+    sending: 'Sending. Reopen this link to check the result.',
+    send_unknown: 'Delivery is unconfirmed. Check the sender’s Sent folder before taking another action.',
+    draft_unknown: 'Draft creation is unconfirmed. Check Gmail Drafts.'
+  };
+  try {
+    const draft = await api(path);
+    if (!current()) return;
+    if (draft.status !== 'drafted') return showStatus(states[draft.status] || 'This draft is unavailable.');
+    const field = (name, value) => '<dt>' + name + '</dt><dd>' + esc(value) + '</dd>';
+    section.innerHTML = '<header><h1>Review email</h1></header><h2>' + esc(draft.subject || '(No subject)') + '</h2>' +
+      '<dl>' + field('From', draft.from) + field('To', draft.to.join(', ')) +
+      (draft.cc.length ? field('Cc', draft.cc.join(', ')) : '') + '</dl>' +
+      '<p class="mail-text">' + esc(draft.body) + '</p><p class="mail-text mail-signature">' + esc(draft.signature) + '</p>' +
+      '<footer>' + (['test', 'send'].includes(draft.mode) ? '<button class="primary" type="button">' +
+        (draft.mode === 'test' ? 'Test approval without sending' : 'Send this email') + '</button>' :
+        '<p>Sending is disabled for this review.</p>') +
+      '<a href="#/">Leave in Drafts</a></footer><p role="status"></p>';
+    const button = section.querySelector('button');
+    if (button) button.onclick = async () => {
+      button.disabled = true;
+      section.querySelector('footer a').remove();
+      section.querySelector('[role=status]').textContent = draft.mode === 'test' ? 'Checking approval…' : 'Sending…';
+      try {
+        const result = await api(path + '/send', {method:'POST', body:JSON.stringify({version:draft.version})});
+        showStatus(states[result.status] || 'Review the draft status before taking another action.');
+      } catch (error) {
+        showStatus(error.message === 'Failed to fetch' ? 'Delivery is unconfirmed. Reopen this link to check.' : error.message);
+      }
+    };
+  } catch (error) {
+    showStatus(error.message);
+  }
+}
+
 async function route() {
   { const f = vaultFocusOf(location.hash); if (f) { history.replaceState(history.state, '', '#/vault'); vaultSetFocus(f); } } // 1.39: a request push opens the list at its Requests; 1.93: at one secret or one request
   // Job keys: a request's push (/#/settings/jobs/request/<id>) opens Settings → Features → Job keys at that request, over the home view.
@@ -5285,6 +5331,7 @@ async function route() {
   if (typeof coordView !== 'undefined') coordView = null; // 1.99: and for Coordination
   if (typeof linkView !== 'undefined') linkView = null; // 1.54: and for a linked page
   if (typeof inboxView !== 'undefined') inboxView = null; // 1.69: and for the inbox
+  if (h.startsWith('#/email-review/')) return renderEmailReview(h.slice('#/email-review/'.length));
   if (hasVoiceRequest && h === incomingHash) {
     const id = chatLink ? decodeChatId(chatLink[1]) : null;
     const target = id ? '#/chat/' + encodeURIComponent(id) : '#/';

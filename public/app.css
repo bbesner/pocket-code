@@ -3066,3 +3066,19 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
   .chatcol .composer-entry textarea { min-height: 40px; padding-block: 6px; }
   .chatcol .composer-entry :is(.voice-mic, .send) { width: 40px; height: 40px; }
 }
+
+.email-review { flex: 1; overflow-y: auto; padding: clamp(20px, 5vw, 56px); }
+.email-review section { max-width: 40rem; margin: 0 auto; overflow-wrap: anywhere; }
+.email-review h1 { margin-bottom: 1.25rem; font-size: 1.1rem; color: var(--dim); }
+.email-review h2 { font-size: clamp(1.45rem, 4vw, 2rem); line-height: 1.25; }
+.email-review dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem;
+  border-bottom: 1px solid var(--line); padding: 1.15rem 0; }
+.email-review dt, .mail-signature { color: var(--dim); }
+.email-review dd { margin: 0; }
+.email-review .mail-text { white-space: pre-wrap; margin: 1.25rem 0; line-height: 1.55; }
+.email-review footer { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
+  border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1rem; }
+.email-review footer :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; }
+.email-review footer button { padding-inline: 1rem; width: auto; }
+
+.email-review footer a { color: var(--text); text-underline-offset: .2em; }
