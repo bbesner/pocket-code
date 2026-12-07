@@ -132,6 +132,9 @@ When an agent recommends a next action or needs you to choose how work proceeds,
   them; the X dismisses them for that reply on this browser.
 - Opening a final decision leaves it in **Attention** until you answer, press **Dismiss decision**, or close it with
   the X on its row in the list (see [Conversations](sessions.md#find-a-conversation)). Dismissal applies across devices. **Type an answer** focuses the message box for an open question.
+- A conversation waiting on your answer opens at its end, where the buttons are, even if you were reading higher up
+  last time. While you scroll back up, a banner at the top of the conversation repeats the question; tap it, or
+  **Show question**, to return to the buttons. It goes away while the buttons are on screen or once you start typing.
 - Questions an agent asks while it is still working use the question form instead (see
   [Questions and approvals](approvals.md#answer-a-question)).
 
