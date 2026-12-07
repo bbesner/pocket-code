@@ -4900,7 +4900,9 @@ function voiceWorkspaces() {
   } catch { return new Map(); }
 }
 const voiceWorkspaceAllowed = (real, options) => Boolean(real && (voiceOwnerWorkspaces || [...options.values()].includes(real)));
+const voiceOwnerTools = () => process.env.POCKET_VOICE_OWNER_TOOLS === '1' && voiceOwnerWorkspaces && !LOCK_CWD;
 async function voiceModels(provider) {
+  if (provider === 'acp' && voiceOwnerTools() && ACP_ON) return ACP_CFG.curated.map(id => ({id, efforts: ['default', ...(acpEfforts.map[id] || [])]}));
   if (provider === 'claude') {
     const efforts = [...EFFORTS].filter(e => capEffort(e, maxEffort()) === e);
     return claudeOffer().models.filter(m => m.offered).map(({id, label}) => ({id, label, efforts}));
@@ -4912,6 +4914,7 @@ app.get('/api/voice/options', requireVoiceWrite, voiceWriteLimit, async (_req, r
   const workspaces = [...voiceWorkspaces().keys()];
   if (voiceOwnerWorkspaces) workspaces.push(...(await pocketProjects()).projects);
   res.json({ workspaces, allowWorkspacePaths:voiceOwnerWorkspaces, claude:await voiceModels('claude'), codex:await voiceModels('codex'),
+    ...(voiceOwnerTools() ? {acp:await voiceModels('acp'), antigravity:AGY_ON ? 'owner_start_link' : 'disabled'} : {}),
     approvalMode:voiceFullAccess ? 'full' : 'review' });
 });
 
@@ -4965,7 +4968,9 @@ async function voiceTurn(req, res, next) {
     return res.status(403).json({error:'Full access is disabled for Pocket voice writes.'});
   }
   const provider = isNew ? req.body.provider : engineForSessionId(id);
-  if (!['claude', 'codex'].includes(provider)) return res.status(400).json({error:'Choose Claude Code or Codex.'});
+  if (provider === 'antigravity') return res.status(400).json({error:'Antigravity requires the owner to send in Pocket. Open the conversation or prepare a start link.'});
+  if (!['claude', 'codex'].includes(provider) && !(provider === 'acp' && voiceOwnerTools() && ACP_ON))
+    return res.status(400).json({error:'Choose an enabled Pocket engine.'});
   const picked = (await voiceModels(provider)).find(m => m.id === model);
   if (!picked || !(picked.efforts || ['low','medium','high','xhigh']).includes(effort)) {
     return res.status(400).json({error:'Choose a current Pocket model and one of its offered reasoning efforts.'});
@@ -7007,14 +7012,18 @@ function docChangeWords(row) {
   if (row.change.extend) return `Keep its share link open longer, ${until}`;
   return `Create a share link, ${until}`;
 }
-async function shareRequest(req, res, id, change, { source = '', kept = null } = {}) {
-  const c = vaultCaller(req);
+async function requestDocumentExposure(id, change, c, source = '') {
   const row = await docs.raiseRequest(id, change, { caller: c, session: c.session, sessionTitle: c.sessionTitle, source });
-  const who = row.session ? (row.sessionTitle || 'An agent') : 'A terminal';
+  const who = c.actor.startsWith('voice:') ? 'The voice connector' : row.session ? (row.sessionTitle || 'An agent') : 'A terminal';
   const title = `${row.change.to === 'public' ? 'Publish' : 'Share'} ${row.title}?`, text = `${who} asks: ${docChangeWords(row)}.`;
   const opts = { tag: 'docs:' + row.id, url: '/#/documents', kind: 'vault', docRequest: row.id, actions: [{ action: 'allow', title: 'Allow' }, { action: 'deny', title: 'Deny' }] };
   const devices = await pushRaw(title, text, opts); // 1.125.3: a title cut to fit, or with unusual characters, loses Allow in pushShape
   log(`document request=${row.id} doc=${id} change=${JSON.stringify(row.change)} by ${c.actor}${c.session ? ' session=' + c.session : ''} push=${devices ?? 'off'}${allowNote(devices, null, title, text, opts)}`);
+  return row;
+}
+async function shareRequest(req, res, id, change, { source = '', kept = null } = {}) {
+  const c = vaultCaller(req);
+  const row = await requestDocumentExposure(id, change, c, source);
   return settleShare(req, res, row, c, { kept });
 }
 async function settleShare(req, res, row, c, { kept = null } = {}) {
@@ -8951,7 +8960,7 @@ function voiceProjectPage(req, res, allowed) {
   const { limit = '8', offset = '0' } = req.query;
   const integer = value => typeof value === 'string' && /^\d{1,6}$/.test(value);
   if (!integer(limit) || Number(limit) < 1 || Number(limit) > 20 || !integer(offset) || !allowed()) {
-    res.status(400).json({ error: 'Invalid project read parameters. Use a limit of 1 to 20 and a nonnegative offset.' });
+    res.status(400).json({ error: 'Invalid read parameters. Use a limit of 1 to 20 and a nonnegative offset.' });
     return null;
   }
   return { limit: Number(limit), offset: Number(offset) };
@@ -9043,9 +9052,120 @@ app.get('/api/voice/project-card', ...voiceProjectReadGate, async (req, res) => 
   res.json(result);
 });
 
-app.get('/api/voice/agents', ...voiceOrganizerGate, specialistGate, (_req, res) => {
-  res.json({ agents: specialistStore.state.agents.filter(a => !a.archived && takesUnattended(a.profile.engine || specialistDefaultEngine()))
-    .map(a => ({ id: a.id, name: a.profile.name, duty: a.profile.duty })) });
+// These libraries span workspaces and are available only on an explicitly enrolled, unrestricted owner install.
+const voiceOwnerGate = [requireVoiceWrite, voiceWriteLimit, (_req, res, next) =>
+  voiceOwnerTools() ? next() : res.status(404).json({error:'Voice owner tools are off.'})];
+const voiceOwnerWrite = [...voiceOwnerGate, (req, res, next) =>
+  UUID_RE.test(String(req.body?.clientMessageId || '')) ? next() : res.status(400).json({error:'A delivery ID is required.'})];
+const voiceFileSummary = r => ({id:r.id, title:voiceProjectText(r.title), kind:r.kind, size:r.size, visibility:r.visibility,
+  missing:Boolean(r.missing), link:'/#/documents/' + encodeURIComponent(r.id)});
+const voiceFileCaller = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key) ? {actor:'voice:' + key} : null;
+app.get('/api/voice/files', ...voiceOwnerGate, docsOn, (req, res) => {
+  const {query = ''} = req.query;
+  const page = voiceProjectPage(req, res, () => typeof query === 'string' && query.length <= 180);
+  if (page) res.json(voiceProjectSlice(docs.list({q:query}), page, voiceFileSummary));
+});
+app.get('/api/voice/file', ...voiceOwnerGate, docsOn, (req, res) => {
+  try {
+    const r = docs.get(req.query.id);
+    if (r.trashedAt || r.missing) return res.status(404).json({error:'File is unavailable.'});
+    const result = voiceFileSummary(r);
+    if (req.query.request) {
+      const caller = voiceFileCaller(req.query.binding);
+      if (!caller) return res.status(403).json({error:'Invalid share request.'});
+      const row = docs.continuation(req.query.request, caller);
+      if (row.doc !== r.id) return res.status(403).json({error:'Choose the file from the request.'});
+      result.decision = row.answer?.decision || 'pending';
+      if (result.decision === 'allow' && row.token && docs.resolveShare(row.token)?.id === r.id)
+        result.share_path = '/share/' + row.token;
+    }
+    if (r.visibility === 'public') result.public_path = '/files/' + encodeURIComponent(r.file);
+    if (req.query.preview === 'true' && /\.(?:txt|md|csv|json|html?)$/i.test(r.file)) {
+      const file = storedDocument(r);
+      if (!file) return res.status(404).json({error:'File is unavailable.'});
+      try {
+        if (file.stat.size <= 65536) {
+          const buf = Buffer.alloc(file.stat.size);
+          const size = fs.readSync(file.fd, buf, 0, buf.length, 0);
+          const safe = voiceProjectText(buf.toString('utf8', 0, size));
+          result.preview = safe.slice(0, 8000); result.truncated = safe.length > 8000;
+        }
+      } finally { file.close(); }
+    }
+    res.json(result);
+  } catch (e) { docError(res, e); }
+});
+app.post('/api/voice/file-visibility', ...voiceOwnerWrite, docsOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
+  const {id, visibility, binding} = req.body, caller = voiceFileCaller(binding);
+  if (!caller || !['private','link','public'].includes(visibility)) return res.status(400).json({error:'Invalid visibility request.'});
+  try {
+    const change = docs.exposureChange(id, {visibility});
+    if (change) {
+      const row = await requestDocumentExposure(id, change, caller);
+      return res.json({id, status:'pending_owner_approval', request:row.id});
+    }
+    if (docs.get(id).visibility !== visibility) docs.update(id, {visibility}, {actor:'cli'});
+    res.json({id, status:'applied', visibility});
+  } catch (e) { docError(res, e); }
+}));
+app.get('/api/voice/vault', ...voiceOwnerGate, (req, res) => {
+  if (!vaultLive() || vault.locked) return res.status(409).json({error:'Vault is disabled or locked.'});
+  const {query = ''} = req.query;
+  const page = voiceProjectPage(req, res, () => typeof query === 'string' && query.length <= 180);
+  if (!page) return;
+  const state = vault.snapshot();
+  res.json({...voiceProjectSlice(state.items.filter(i => i.name.includes(query.toLowerCase())), page,
+    i => ({name:i.name, kind:i.kind, fields:i.fields, policy:i.effectivePolicy})), pending:state.openRequests, link:'/#/vault'});
+});
+app.get('/api/voice/attention', ...voiceOwnerGate, async (req, res) => {
+  const {section = 'summary'} = req.query;
+  const page = voiceProjectPage(req, res, () => ['summary','tasks','inbox','file_requests','vault_requests','assignment_proposals'].includes(section));
+  if (!page) return;
+  const drafts = specialistStore?.state.setupDrafts?.filter(d => !d.done && !d.declined && d.created >= Date.now()-CHANGE_TTL_MS);
+  const vaultState = vaultLive() && !vault.locked ? vault.snapshot() : null;
+  const fileRequests = settings.documents ? docs.pendingRequests() : null;
+  if (section === 'summary') {
+    const s = await bridgeStatus();
+    return res.json({checked_at:s.checkedAt, counts:s.counts, tasks:s.tasks, inbox:s.inbox,
+      waiting:s.waiting.map(w => ({title:voiceProjectText(w.title), link:w.path})),
+      file_requests:fileRequests?.length ?? null, vault_requests:vaultState?.openRequests ?? null,
+      assignment_proposals:specialistStore ? drafts?.length || 0 : null});
+  }
+  const views = {
+    tasks:() => [settings.tasks ? taskStore.snapshot().tasks.filter(t => !t.done) : null,
+      t => ({id:t.id, text:voiceProjectText(t.text), due_at:t.dueAt || null, link:'/#/tasks'})],
+    inbox:() => [settings.inbox ? inboxStore.entries.filter(e => e.state === 'new').sort((a,b) => Date.parse(b.at)-Date.parse(a.at)) : null,
+      e => ({id:e.id, title:voiceProjectText(e.title), priority:e.priority, link:'/#/inbox/'+encodeURIComponent(e.id)})],
+    file_requests:() => [fileRequests, r => ({title:voiceProjectText(r.title), requested_visibility:r.change.to, link:'/#/documents'})],
+    vault_requests:() => [vaultState?.requests, r => ({items:r.itemNames || [], action:r.action, link:'/#/vault/request/'+encodeURIComponent(r.id)})],
+    assignment_proposals:() => [specialistStore ? drafts || [] : null, d => ({code:d.code, access:d.access,
+      tasks:d.specs.map(s => voiceProjectText(s.task)), link:'/#/chat/'+encodeURIComponent(d.session)})],
+  };
+  const [rows, view] = views[section]();
+  if (!rows) return res.status(409).json({error:'This Pocket feature is disabled or locked.'});
+  res.json(voiceProjectSlice(rows, page, view));
+});
+app.post('/api/voice/attended-start', ...voiceOwnerWrite, secretGuard, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
+  if (!AGY_ON) return res.status(409).json({error:'Antigravity is disabled in Pocket.'});
+  const {workspace, text} = req.body;
+  const cwd = voiceWorkspaces().get(workspace) || voiceWorkspacePath(workspace);
+  if (!cwd || typeof text !== 'string' || !text.trim() || text.length > 12000)
+    return res.status(400).json({error:'Choose an existing workspace and give a briefing.'});
+  const entry = starts.add({text, directory:cwd, provider:'antigravity'}, {actor:'voice', providers:startProviders()});
+  res.json({status:'awaiting_owner_start', start_id:entry.id});
+}));
+
+app.get('/api/voice/agents', ...voiceOrganizerGate, specialistGate, (req, res) => {
+  const agents = specialistStore.state.agents.filter(a => !a.archived && takesUnattended(a.profile.engine || specialistDefaultEngine()));
+  if (!req.query.id) return res.json({agents:agents.map(a => ({id:a.id, name:voiceProjectText(a.profile.name), duty:voiceProjectText(a.profile.duty)}))});
+  if (!voiceOwnerTools()) return res.status(404).json({error:'Agent detail is unavailable.'});
+  const agent = agents.find(a => a.id === req.query.id);
+  if (!agent) return res.status(404).json({error:'Agent is unavailable.'});
+  const page = voiceProjectPage(req, res, () => true);
+  if (page) res.json({id:agent.id, name:voiceProjectText(agent.profile.name), engine:agent.profile.engine || specialistDefaultEngine(),
+    access:specialistMode(null, agent.profile.approvalMode), assignments:voiceProjectSlice(agent.assignments || [], page, a =>
+      ({id:a.id, task:voiceProjectText(a.task), repeat:a.repeat, schedule:a.schedule || null, time_zone:a.timeZone || null,
+        next:a.next || null, paused:Boolean(a.paused), access:specialistMode(a.approvalMode, agent.profile.approvalMode)}))});
 });
 app.post('/api/voice/task', ...voiceOrganizerGate, tasksOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
   const { text, summary, dueAt, workspace } = req.body;
@@ -9071,14 +9191,17 @@ app.post('/api/voice/project', ...voiceOrganizerGate, boardOn, withDeliveryRecei
   } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 }));
 app.post('/api/voice/assignment', ...voiceOrganizerGate, specialistGate, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
-  const { session, agent, task, next, timeZone, cron } = req.body;
+  const { session, agent, task, next, timeZone, cron, access = 'review' } = req.body;
+  if (!['review', 'full'].includes(access) || (access === 'full' && !(voiceFullAccess && voiceOwnerTools())))
+    return res.status(403).json({error:'This voice connector cannot propose that access.'});
+  if (jobRanIn(session)) return res.status(403).json({error:'Choose your own conversation for this assignment.'});
   if (!anyId(session) || !['claude','codex'].includes(engineForSessionId(session)))
     return res.status(400).json({ error: 'Choose a Pocket conversation for the approval card.' });
   const facts = await sessionFacts(session);
   if (!facts?.cwd || !await organizerWorkspace(facts.cwd)) return res.status(403).json({ error: 'Conversation is unavailable.' });
   try {
     const spec = { agent, task, type: 'task', repeat: cron ? 'schedule' : 'once', next, timeZone, ...(cron ? { cron } : {}) };
-    const draft = prepareChatSetup(session, [spec], 'review', req.body.clientMessageId);
+    const draft = prepareChatSetup(session, [spec], access, req.body.clientMessageId);
     if (!draft.done && !draft.declined) announceAssignment(draft);
     res.json({ proposal: draft.code, session, status: draft.done ? 'assigned' : draft.declined ? 'declined' : 'pending_approval' });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }

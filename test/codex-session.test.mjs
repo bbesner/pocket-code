@@ -17,7 +17,7 @@ async function fixture(t,port,env={},seed=()=>{}){
  const headers={'content-type':'application/json',cookie:'pc_auth='+exp+'.'+createHmac('sha256',secret).update(String(exp)).digest('hex')};
  let child,logs='';
  const start=async()=>{
-  child=spawn(process.execPath,['server.mjs'],{cwd:repo,env:{...cleanEnv(),POCKET_SKILLS:'0',PORT:String(port),POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:process.env.TEST_AUTO_TITLES??'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_DOCUMENTS_DIR:path.join(dir,'files'),POCKET_TEST_CALLS:path.join(dir,'calls'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs'),CODEX_BIN:path.join(repo,'test/fake-codex.mjs'),...env},stdio:['ignore','pipe','pipe']});
+  child=spawn(process.execPath,['server.mjs'],{cwd:repo,env:{...cleanEnv(),POCKET_SKILLS:'0',PORT:String(port),POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:process.env.TEST_AUTO_TITLES??'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_DOCUMENTS_DIR:path.join(dir,'files'),POCKET_TEST_CALLS:path.join(dir,'calls'),POCKET_ACP_STORE:path.join(dir,'acp'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs'),CODEX_BIN:path.join(repo,'test/fake-codex.mjs'),...env},stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',b=>{logs+=b});child.stderr.on('data',b=>{logs+=b});
   for(let i=0;i<100;i++){if(child.exitCode!==null)break;try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok)return;}catch{} await sleep(30)}
   if(child.exitCode!==null&&/EADDRINUSE/.test(logs)&&(start.tries=(start.tries||0)+1)<4){port+=41;logs='';return start();} // the port was taken: move, never talk to a foreign server
@@ -580,6 +580,7 @@ test('voice organizer creates an ordinary task and a Conductor card, and prepare
  assert.equal((await f.call('/voice/assignment',spec,auth)).body.proposal,proposal.body.proposal);
  const approvals = await f.call('/session/'+session+'/pending-approvals');
  assert.ok(JSON.stringify(approvals.body).includes(proposal.body.proposal));
+ assert.equal((await f.call('/voice/assignment',{...spec,access:'full',clientMessageId:randomUUID()},auth)).status,403);
 });
 
 test('voice project reads return scoped cards, linked agents and bounded pages without mutating the board', async t => {
@@ -672,4 +673,72 @@ test('voice project reads return scoped cards, linked agents and bounded pages w
  const disabled = await fixture(t,18482,{...env,POCKET_VOICE_PROJECT_READS:'0'});
  await disabled.call('/settings',{projects:true});
  assert.equal((await disabled.call('/voice/projects',undefined,auth)).status,404);
+});
+
+test('owner voice reads only file and Vault projections; exposure waits for the owner and links revoke', async t => {
+ const key = randomBytes(32).toString('hex');
+ const auth = {'content-type':'application/json',authorization:'Bearer '+key};
+ const env = {POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
+  POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'), POCKET_VAULT_KEY:randomBytes(32).toString('base64')};
+ const f = await fixture(t,18486,env);
+ await f.call('/settings',{documents:true,vault:true});
+ fs.writeFileSync(path.join(f.dir,'files','report.md'),'# Fixture report\nFinished.');
+ const files = (await f.call('/voice/files?query=fixture',undefined,auth)).body;
+ assert.equal(files.total,1);
+ const id=files.items[0].id, binding=createHash('sha256').update('fixture chat').digest('hex');
+ const file=(opts='')=>f.call('/voice/file?id='+id+opts,undefined,auth);
+ const change=(visibility, request=randomUUID())=>f.call('/voice/file-visibility',{id,visibility,binding,clientMessageId:request},auth);
+ assert.equal((await file('&preview=true')).body.preview,'# Fixture report\nFinished.');
+ assert.equal((await f.call('/voice/files')).status,404);
+ const delivery=randomUUID(), pending=(await change('link',delivery)).body;
+ assert.equal(pending.status,'pending_owner_approval');
+ assert.equal((await change('link',delivery)).body.request,pending.request);
+ assert.equal((await file()).body.visibility,'private');
+ const query='&request='+pending.request+'&binding=';
+ assert.equal((await file(query+binding)).body.decision,'pending');
+ assert.equal((await file(query+'f'.repeat(64))).status,403);
+ const answer='/documents/requests/'+pending.request+'/answer';
+ assert.ok((await f.call(answer,{decision:'allow'},auth)).status >= 400);
+ assert.equal((await f.call(answer,{decision:'allow'})).status,200);
+ const shared=(await file(query+binding)).body;
+ assert.equal(shared.visibility,'link');
+ assert.match(shared.share_path,/^\/share\//);
+ assert.equal((await file()).body.share_path,undefined);
+ assert.equal((await change('private')).body.visibility,'private');
+ assert.equal((await file(query+binding)).body.share_path,undefined);
+ const publish=(await change('public')).body;
+ assert.equal((await f.call('/documents/requests/'+publish.request+'/answer',{decision:'allow'})).status,200);
+ assert.equal((await file()).body.public_path,'/files/report.md');
+ assert.equal((await f.call('/vault/act',{action:'add',kind:'token',name:'fixture-token',values:{value:'fixture-value-only'},notes:'fixture note'})).status,200);
+ const vault=(await f.call('/voice/vault',undefined,auth)).body;
+ assert.equal(vault.items[0].name,'fixture-token');
+ assert.deepEqual(vault.items[0].fields,['value']);
+ assert.ok(!JSON.stringify(vault).includes('fixture-value-only'));
+ assert.ok(!JSON.stringify(vault).includes('fixture note'));
+ assert.equal((await f.call('/voice/attention',undefined,auth)).body.file_requests,0);
+ const locked=await fixture(t,18487,{...env,POCKET_LOCK_CWD:'1'});
+ assert.equal((await locked.call('/voice/files',undefined,auth)).status,404);
+});
+
+test('owner voice can launch OpenRouter but Antigravity only prepares an owner start',async t=>{
+ const key=randomBytes(32).toString('hex'),auth={'content-type':'application/json',authorization:'Bearer '+key};
+ const f=await fixture(t,18488,{POCKET_VOICE_OWNER_TOOLS:'1',POCKET_VOICE_OWNER_WORKSPACES:'1',
+  POCKET_VOICE_KEY_SHA256:createHash('sha256').update(key).digest('hex'),POCKET_ACP_ENABLE:'1',
+  POCKET_ACP_CMD:process.execPath,POCKET_ACP_ARGS:path.join(repo,'test/fake-acp.mjs'),
+  POCKET_AGY_ENABLE:'1',POCKET_AGY_CMD:path.join(repo,'test/fake-acp.mjs')});
+ const options=(await f.call('/voice/options',undefined,auth)).body;
+ assert.equal(options.antigravity,'owner_start_link');
+ const request={...msg('Review a fixture'),workspace:repo};
+ const draft=await f.call('/voice/attended-start',request,auth);
+ assert.equal(draft.body.status,'awaiting_owner_start');
+ assert.equal((await f.call('/voice/attended-start',request,auth)).body.start_id,draft.body.start_id);
+ const entry=(await f.call('/start/'+draft.body.start_id)).body;
+ assert.equal(entry.provider,'antigravity');
+ assert.equal(entry.startedSession,undefined);
+ const turn={...request,model:options.acp[0].id,effort:'default'};
+ assert.equal((await f.call('/voice/start',{...turn,provider:'antigravity'},auth)).status,400);
+ const direct=await f.call('/voice/start',{...turn,provider:'acp'},auth);
+ assert.equal(direct.status,202,JSON.stringify(direct.body));
+ assert.match(direct.body.id,/^acp:/);
+ await f.call('/session/'+encodeURIComponent(direct.body.id)+'/stop',{});
 });
