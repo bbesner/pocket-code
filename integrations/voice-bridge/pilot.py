@@ -20,9 +20,13 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth.providers.google import GoogleProvider
 from joserfc.errors import JoseError
+from fastmcp.server.dependencies import get_context
 from pydantic import StringConstraints
 
-from voice_tools import configured_writes, lifespan_for, register
+from daily_journal import Checkpoint
+from journal_tools import INSTRUCTIONS, JournalTools
+import pocket_projects
+from voice_tools import caller, configured_writes, lifespan_for, register
 
 MAX_RESULTS = 3
 Query = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -126,9 +130,42 @@ def make_server(auth, path, writes=None):
     if memstem and not re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]{1,5}", memstem):
         raise ValueError("VOICE_MEMSTEM_ORIGIN must be an HTTP origin on loopback")
     lifespan = {"lifespan": lifespan_for(writes[2])} if writes and writes[2] else {}
-    server = FastMCP("Pocket Voice Bridge", auth=auth, mask_error_details=True, **lifespan)
+    sources = json.loads(os.environ.get("VOICE_JOURNAL_SOURCES", "{}"))
+    if not isinstance(sources, dict) or any(
+            not re.fullmatch(r"[a-f0-9]{64}", key) or not isinstance(name, str)
+            or not re.fullmatch(r"[\w .-]{1,64}", name) for key, name in sources.items()):
+        raise ValueError("VOICE_JOURNAL_SOURCES must map connector fingerprints to app names")
+    address = os.environ.get("VOICE_JOURNAL_SOCKET")
+    if sources and (not memstem or not address or not Path(address).is_absolute()):
+        raise ValueError("Journal grants require local MemStem and an absolute VOICE_JOURNAL_SOCKET")
+    project_reads = pocket_projects.project_reads_enabled(writes)
+    instructions = ([INSTRUCTIONS] if sources else []) + ([pocket_projects.INSTRUCTIONS] if project_reads else [])
+    server = FastMCP("Pocket Voice Bridge", auth=auth, mask_error_details=True,
+                     instructions="\n\n".join(instructions) or None, **lifespan)
+    tools = server
+    read = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
+    if sources:
+        tools = JournalTools(server, sources, caller, read_broker, address)
+
+        @server.tool(annotations=read)
+        def journal_context(chat_handle: UUID | None = None, offset: int = 0) -> dict:
+            """Open today's shared journal. Return topic recaps and this chat's last checkpoint.
+            Reuse the returned handle on later calls and next_offset for more headings."""
+            if not 0 <= offset <= 2**31 - 1:
+                raise ToolError("Invalid topic offset.")
+            return tools.call(get_context(), "journal_context", Checkpoint(chat_handle=chat_handle, entries=[]),
+                              context=True, offset=offset)
+
+        @tools.tool(annotations={**read, "readOnlyHint": False})
+        def update_journal() -> dict:
+            """When the owner says Update the journal or Update MemStem, save this chat's remaining updates."""
+            return {}
+
     if writes:
-        register(server, *writes[:2])
+        register(tools, *writes[:2])
+    if project_reads:
+        # Registered on the server itself so project reads never checkpoint the daily journal.
+        pocket_projects.register_project_reads(server, *writes[:2])
 
     def search_memstem(query: Query) -> dict:
         """Look up a prior decision or context in the owner's MemStem. Summarize only what
@@ -186,13 +223,12 @@ def make_server(auth, path, writes=None):
         except (OSError, ValueError, TypeError, KeyError) as exc:
             raise ToolError("Live Pocket status unavailable. Retry shortly.") from exc
 
-    read = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
     if memstem:
-        server.tool(search_memstem, annotations=read)
+        tools.tool(search_memstem, annotations=read)
     if os.environ.get("VOICE_ACTIVITY_SOCKET"):
-        server.tool(memstem_activity, annotations=read)
+        tools.tool(memstem_activity, annotations=read)
     if os.environ.get("VOICE_STATUS_SOCKET"):
-        server.tool(pocket_session_status, annotations=read)
+        tools.tool(pocket_session_status, annotations=read)
     return server
 
 

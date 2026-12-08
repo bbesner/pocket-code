@@ -103,6 +103,12 @@ class PilotWireTest(unittest.TestCase):
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
         tmp = stack.enter_context(tempfile.TemporaryDirectory())
+        sources = getattr(cls, "journal_sources", {})
+        if sources:
+            stack.enter_context(patch.dict(os.environ, {
+                "VOICE_JOURNAL_SOURCES": json.dumps(sources),
+                "VOICE_JOURNAL_SOCKET": "/nonexistent/test-journal.sock",
+            }))
         if getattr(cls, "enable_writes", False):
             chatgpt = connector_principal("chatgpt-install", OWNER)
             claude = connector_principal("claude-install", OWNER)
@@ -110,6 +116,8 @@ class PilotWireTest(unittest.TestCase):
             grants[MEMSTEM_ACTION] = frozenset({chatgpt})
             cls.writes = WriteQueue(Path(tmp) / "test-writes.sqlite3", grants)
             targets = WriteTargets(None, None, None, None)
+            if build_targets := getattr(cls, "build_targets", None):
+                targets = build_targets(stack)
             stack.enter_context(patch("pilot.configured_writes", return_value=(cls.writes, targets, None)))
         stack.enter_context(patch.dict(os.environ, {
             "VOICE_OWNER_EMAIL": OWNER,
@@ -290,6 +298,116 @@ class PilotWireTest(unittest.TestCase):
                                        pilot.configured_writes(pilot.receipt_file().parent))
         tools = asyncio.run(server.list_tools())
         self.assertEqual({tool.name for tool in tools}, {"pocket_session_status", "pocket_voice_options"})
+
+
+class ProjectReadWireTest(unittest.TestCase):
+    enable_writes = True
+    # Journaling stays on to prove project reads take no checkpoint.
+    journal_sources = {connector_principal("claude-install", OWNER): "Claude"}
+    setUpClass = classmethod(PilotWireTest.setUpClass.__func__)
+    rpc = PilotWireTest.rpc
+
+    @classmethod
+    def build_targets(cls, stack):
+        stack.enter_context(patch.dict(os.environ, {"VOICE_PROJECT_READS": "1"}))
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), ProjectReadFixture)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        stack.callback(upstream.server_close)
+        stack.callback(upstream.shutdown)
+        return WriteTargets(f"http://127.0.0.1:{upstream.server_port}", "f" * 64, None,
+                            "https://pocket.example.org")
+
+    def call(self, name, arguments, identity="claude"):
+        return self.rpc("tools/call", {"name": name, "arguments": arguments}, identity)
+
+    def test_enrolled_reads_discovery_pagination_and_no_side_effects(self):
+        definitions = {t["name"]: t for t in self.rpc("tools/list").json()["result"]["tools"]}
+        names = ("list_pocket_projects", "get_pocket_project")
+        for name in names:
+            self.assertTrue(definitions[name]["annotations"]["readOnlyHint"])
+            self.assertNotIn("journal", definitions[name]["inputSchema"]["properties"])
+        self.assertIn("journal", definitions["pocket_session_status"]["inputSchema"]["properties"])
+
+        args = {"query": "Example Project"}
+        self.assertEqual(self.call(names[0], args, "").status_code, 401)
+        self.assertEqual(self.call(names[0], args, "other").status_code, 401)
+        # Signed in, but not enrolled for Pocket actions.
+        for identity in ("owner", "other-connector"):
+            self.assertTrue(self.call(names[0], args, identity).json()["result"]["isError"])
+        self.assertTrue(self.call(names[1], {"project_id": "missing"}).json()["result"]["isError"])
+        self.assertTrue(self.call(names[0], {"limit": 21}).json()["result"]["isError"])
+
+        result = self.call(names[0], args).json()["result"]["structuredContent"]
+        self.assertEqual(result["total"], 1)
+        project = result["items"][0]
+        self.assertEqual(project["id"], "example-project")
+        self.assertEqual(project["link"], "https://pocket.example.org/#/projects/example-project")
+        params = {"project_id": project["id"], "limit": 1}
+        card = self.call(names[1], params).json()["result"]["structuredContent"]
+        self.assertEqual(card["project"]["waiting_for"], "Owner review")
+        self.assertTrue(card["sessions"]["items"][0]["link"].startswith("https://pocket.example.org/#/chat/"))
+        self.assertIsNone(card["sessions"]["items"][1]["link"])
+        page = self.call(names[1], {**params, "section": "steps",
+                                    "offset": card["steps"]["next_offset"]}).json()["result"]["structuredContent"]
+        self.assertEqual(page["steps"]["items"], [{"id": "b", "text": "Ship", "passes_when": "", "done": False}])
+        self.assertIsNone(page["steps"]["next_offset"])
+        self.assertIsNone(self.writes.claim())
+
+
+class ProjectReadSettingTest(unittest.TestCase):
+    def build(self, settings, writes=True):
+        from fastmcp.server.auth import StaticTokenVerifier
+
+        env = {"VOICE_STATUS_SOCKET": "/run/fixture.sock", **settings}
+        with patch.dict(os.environ, env, clear=True), tempfile.TemporaryDirectory() as tmp:
+            queue = targets = None
+            if writes:
+                grants = {action: frozenset({"a" * 64}) for action in POCKET_ACTIONS}
+                queue = WriteQueue(Path(tmp) / "writes.sqlite3", grants)
+                targets = WriteTargets("http://127.0.0.1:3610", "f" * 64, None, "https://pocket.example.org")
+            server = pilot.make_server(StaticTokenVerifier(tokens={}), Path(tmp) / "receipts.sqlite3",
+                                       (queue, targets, None))
+            return {tool.name for tool in asyncio.run(server.list_tools())}
+
+    def test_off_unless_enabled(self):
+        for settings in ({}, {"VOICE_PROJECT_READS": "0"}):
+            self.assertNotIn("list_pocket_projects", self.build(settings))
+        self.assertTrue({"list_pocket_projects", "get_pocket_project"} <= self.build({"VOICE_PROJECT_READS": "1"}))
+
+    def test_invalid_or_incomplete_settings_fail_at_startup(self):
+        for value in ("yes", "true", " 1"):
+            with self.assertRaisesRegex(ValueError, "must be 0 or 1"):
+                self.build({"VOICE_PROJECT_READS": value})
+        with self.assertRaisesRegex(ValueError, "VOICE_POCKET_WRITE_CONNECTORS"):
+            self.build({"VOICE_PROJECT_READS": "1"}, writes=False)
+
+
+class ProjectReadFixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        url = urlsplit(self.path)
+        params = parse_qs(url.query)
+        project = {"id": "example-project", "waiting_for": "Owner review", "link": "/#/projects/example-project"}
+        value = {"error": "Project is unavailable."}
+        if self.headers.get("Authorization") != "Bearer " + "f" * 64:
+            pass
+        elif url.path == "/api/voice/projects" and params.get("query") == ["Example Project"]:
+            value = {"items": [project], "total": 1, "next_offset": None}
+        elif url.path == "/api/voice/project-card" and params.get("id") == ["example-project"]:
+            if params.get("section") == ["overview"] and params.get("limit") == ["1"]:
+                value = {"project": project, "steps": {"items": [], "next_offset": 1},
+                         "sessions": {"items": [{"link": "/#/chat/cx:fixture"},
+                                                {"link": "https://elsewhere.example/#/chat/x"}]}}
+            elif params.get("section") == ["steps"] and params.get("offset") == ["1"]:
+                value = {"steps": {"items": [{"id": "b", "text": "Ship", "passes_when": "", "done": False}],
+                                   "next_offset": None}, "project": project}
+        self.send_response(404 if "error" in value else 200)
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+
+    def log_message(self, *args):
+        pass
 
 
 class WriteWireTest(unittest.TestCase):

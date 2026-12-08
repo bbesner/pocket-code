@@ -14,6 +14,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token
 from pydantic import StringConstraints
 
+from journal_tools import ACTION_ID
 from voice_writes import MEMSTEM_ACTION, POCKET_ACTIONS, WriteQueue, WriteRejected, WriteTargets, WriteWorker, digest
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12000)]
@@ -51,7 +52,7 @@ def register(server, queue, targets):
         if queue.full_access and action in FULL_ACCESS_ACTIONS:
             payload["full_access"] = True
         try:
-            return queue.submit(*caller(ctx), action, payload)
+            return queue.submit(*caller(ctx), action, payload, journal_action=ACTION_ID.get())
         except WriteRejected as exc:
             raise ToolError(str(exc)) from exc
 

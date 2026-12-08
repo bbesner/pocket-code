@@ -1,0 +1,12 @@
+[Unit]
+Description=Private daily journal capture
+
+[Socket]
+ListenStream=/run/pocket-voice-bridge-journal.sock
+Accept=yes
+SocketGroup=pocket-voice-bridge-journal
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
