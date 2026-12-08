@@ -2219,7 +2219,9 @@ function groupedSessionsHTML(all) {
   if (!all.length) return `<div class="empty">${sessionsStale ? 'Could not load conversations. Use Refresh to try again.' : sessionQuery || workspaceFilter || providerFilter || ['pinned','hidden'].includes(sessionFilter) ? 'No conversations match these filters.' : sessionFilter === 'active' ? 'No runs or recent external activity.' : sessionFilter === 'attention' ? 'Nothing needs your attention.' : sessionFilter === 'new' ? 'No new recorded responses.' : 'No conversations yet. Start a conversation to begin.'}</div>`;
   if(sessionsStale)return `<section class="session-group"><h2>Status unconfirmed<span>${list.length}</span></h2>${list.map(sessionRowHTML).join('')}</section>`;
   return groups.map(([key,label]) => {
-    const rows = list.filter(s => key === 'recent' ? !['running','background','observed','waiting','input'].includes(rowState(s).kind) && !needsAttention(s) : key === 'failed' ? needsAttention(s) : rowState(s).kind === key);
+    // Each conversation sits in one group. One that needs you (a pending approval while it runs or works in the
+    // background) is listed under Needs attention only; its row still shows what it is doing.
+    const rows = list.filter(s => key === 'failed' ? needsAttention(s) : !needsAttention(s) && (key === 'recent' ? !['running','background','observed','waiting','input'].includes(rowState(s).kind) : rowState(s).kind === key));
     // Pinned sessions first inside each group, then an accent-coloured rule before the rest.
     const pinned = rows.filter(s => s.pinned), rest = rows.filter(s => !s.pinned);
     const body = pinned.map(sessionRowHTML).join('') + (pinned.length && rest.length ? '<div class="pin-divider" role="separator" aria-label="Pinned conversations above, others below"></div>' : '') + rest.map(sessionRowHTML).join('');
