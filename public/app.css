@@ -1055,7 +1055,6 @@ header.bar { gap: 2px; padding-inline: 8px; }
 .question-banner .wb-act.wb-allow:hover, .question-banner .wb-cta:hover { background:color-mix(in srgb,var(--warn) 88%,var(--text)); }
 .question-banner .wb-act:focus-visible, .question-banner .wb-cta:focus-visible { outline:2px solid var(--warn);outline-offset:2px; }
 .question-banner .wb-act:disabled, .question-banner .wb-cta:disabled { opacity:.55; }
-.decision-banner .wb-title { display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere; } /* 1.157.11: the question a reply ends with can run long */
 @media (max-width: 600px) { .question-banner .wb-actions { flex-basis:100%;margin-left:0; } .question-banner .wb-act { max-width:100%; } }
 .approval-agent { font-size:13.5px;font-weight:600;color:var(--warn);margin:4px 0 8px; }
 .question-sheet { max-width:680px; }
