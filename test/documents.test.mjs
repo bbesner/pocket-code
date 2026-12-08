@@ -141,7 +141,7 @@ test('DocumentStore 1.145.1: a deletion takes only its own thumbnails; a second 
 });
 
 test('HTTP: documents are off until Settings turns them on; raw is sandboxed; public and share paths serve only what they should; keep, import, the agent line and the CLI',async t=>{
-  const dir=tmp();let port=19011;
+  const dir=tmp();let port=19033; // its own port: 19011 is checkback-routes', and both can run at once in one CI shard
   const secret=randomUUID(),exp=Date.now()+3600000;
   const cookie=exp+'.'+createHmac('sha256',secret).update(String(exp)).digest('hex');
   const headers={'content-type':'application/json',cookie:'pc_auth='+cookie};
@@ -149,10 +149,12 @@ test('HTTP: documents are off until Settings turns them on; raw is sandboxed; pu
   fs.writeFileSync(path.join(docsDir,'dashboard.html'),'<!doctype html><title>Ops dashboard</title><script>document.title="ran"</script><p>hi</p>');
   fs.writeFileSync(path.join(dir,'data','projects.json'),JSON.stringify({version:1,projects:[{id:'warehouse-stock-report',name:'Warehouse stock report'}]})); // 1.81: a file links only to a project that exists
   let child,logs='';
+  // Another test's server can hold the port and answer /api/health. Only this server takes the token it wrote in this data dir.
+  const ours=async()=>{try{const t=fs.readFileSync(path.join(dir,'data','cli-token'),'utf8').trim();const r=await fetch(`http://127.0.0.1:${port}/api/documents`,{headers:{authorization:'Bearer '+t}});return r.status!==401&&r.status!==403;}catch{return false}};
   const start=async()=>{
    child=spawn(process.execPath,['server.mjs'],{cwd:repo,env:{...cleanEnv(),POCKET_SKILLS:'0',PORT:String(port),POCKET_ENV_FILE:'',POCKET_AUTO_TITLES:'0',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_CODEX:'0',POCKET_VOICE:'off',POCKET_MEMSTEM:'0',POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_DATA_DIR:path.join(dir,'data'),POCKET_DOCUMENTS_DIR:docsDir,POCKET_TEST_CALLS:path.join(dir,'calls'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs')},stdio:['ignore','pipe','pipe']});
    child.stdout.on('data',b=>{logs+=b});child.stderr.on('data',b=>{logs+=b});
-   for(let i=0;i<100;i++){if(child.exitCode!==null)break;try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok)return;}catch{} await sleep(30)}
+   for(let i=0;i<100;i++){if(child.exitCode!==null)break;try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok&&await ours())return;}catch{} await sleep(30)}
    if(child.exitCode!==null&&/EADDRINUSE/.test(logs)&&(start.tries=(start.tries||0)+1)<4){port+=41;logs='';return start();}
    throw Error('Test server failed: '+logs);
   };
