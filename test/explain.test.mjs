@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createHmac,randomUUID} from 'node:crypto';
-import {awayDigest,explainDigest,explainAsk,parseExplain} from '../titles.mjs';
+import {awayDigest,explainDigest,explainAsk,parseExplain,runClaude,HELPER_EFFORT} from '../titles.mjs';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const repo=path.resolve(import.meta.dirname,'..');
 const cleanEnv=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(POCKET|VAPID|CODEX)_/.test(k)));
@@ -53,6 +53,16 @@ test('the reply is read by its labels; anything unlabelled joins the story; numb
   assert.ok(parseExplain('STORY: '+'word '.repeat(100)).story[0].length<=258);
 });
 
+// 1.160.1: Haiku 5.5 thinks whatever "alwaysThinkingEnabled": false says; the effort level is what it follows.
+test('every helper call asks the CLI for low effort, over a level the server\'s own environment sets',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-effort-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const bin=path.join(dir,'cli');
+  fs.writeFileSync(bin,'#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on("end",()=>console.log(JSON.stringify({result:"effort="+(process.env.CLAUDE_CODE_EFFORT_LEVEL||"unset")+" keep="+process.env.KEEP_ME,modelUsage:{"claude-haiku-5-5":{}}})));\n',{mode:0o755});
+  assert.equal(HELPER_EFFORT,'low');
+  assert.deepEqual(await runClaude(bin,'hello',{system:'s',env:{...cleanEnv(),KEEP_ME:'yes'}}),{text:'effort=low keep=yes',model:'claude-haiku-5-5'});
+  assert.equal((await runClaude(bin,'hello',{system:'s',env:{...cleanEnv(),KEEP_ME:'yes',CLAUDE_CODE_EFFORT_LEVEL:'xhigh'}})).text,'effort=low keep=yes');
+});
+
 test('HTTP: /explain recaps the whole conversation with the card\'s decision, caches it, and needs the owner',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-explain-'));const port=18694;let logs='';
   const secret=randomUUID(),exp=Date.now()+3600000;
@@ -82,6 +92,7 @@ test('HTTP: /explain recaps the whole conversation with the card\'s decision, ca
   assert.deepEqual(r.body.recap,{story:['You asked: Move the docs site to S3','The agent worked through it.'],why:'It needs your decision before going on.',
     options:[{i:0,text:'About Delete it.'},{i:1,text:'About Keep it two weeks.'}],questions:[]},'the option the card does not have is dropped');
   assert.equal(calls().length,1);
+  assert.deepEqual([...new Set(fs.readFileSync(path.join(dir,'calls.helper-effort'),'utf8').trim().split('\n'))],['low'],'1.160.1: the server\'s helper calls ask for low effort');
   assert.match(calls()[0],/^Owner: Move the docs site to S3 \| Tools: Bash \(last: Bash aws s3 sync\) \| Agent: Copied 3,114 files\. \| Owner: Now switch DNS \| Agent: DNS is switched\./,'the whole conversation, not a span of it');
   assert.match(calls()[0],/ \|\| The agent's latest reply: DNS is switched\. Should I delete the old install\? \| Option 1: Delete it \| Option 2: Keep it two weeks$/);
   assert.deepEqual((await call(`/session/${id}/explain`,ask)).body,r.body);assert.equal(calls().length,1,'cached');

@@ -46,6 +46,13 @@ const framed = text => 'Below is the opening message of a session, between <requ
 // One short model call: no tools, no MCP servers, no settings files, no saved session. Resolves to
 // { text, model } (model: the id that answered, e.g. claude-haiku-5-5) or null.
 // model 'haiku' is the CLI's alias for its newest Haiku, so a CLI update moves titles to the new model.
+// 1.160.1: the helper asks for low effort. Haiku 5.5 (what the haiku alias names since Claude Code 2.1.293) always
+// uses adaptive thinking, so "alwaysThinkingEnabled": false below does nothing for it: a recap spent about 1,000
+// tokens and 4 seconds thinking before a 250-token answer. Effort is the one control it follows, and low is for
+// short, scoped work like this. Measured on the recap prompt: thinking in 2 of 6 calls instead of every call, about
+// 4 s instead of 7. The setting stays for the models that can turn thinking off. It is passed in the environment,
+// which outranks a level set anywhere else, and which a CLI too old to know it ignores (an unknown flag is an error).
+export const HELPER_EFFORT = 'low';
 export function runClaude(bin, input, { system, timeoutMs = 30_000, model = 'haiku', env = process.env } = {}) {
   return new Promise(resolve => {
     let out = '', done = false;
@@ -54,7 +61,7 @@ export function runClaude(bin, input, { system, timeoutMs = 30_000, model = 'hai
     try {
       child = spawn(bin, ['-p', '--model', model, '--no-session-persistence', '--tools', '', '--strict-mcp-config',
         '--setting-sources', '', '--system-prompt', system, '--settings', '{"alwaysThinkingEnabled":false}',
-        '--output-format', 'json'], { stdio: ['pipe', 'pipe', 'ignore'], env, cwd: env.HOME || process.cwd() });
+        '--output-format', 'json'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, CLAUDE_CODE_EFFORT_LEVEL: HELPER_EFFORT }, cwd: env.HOME || process.cwd() });
     } catch { return finish(null); }
     // 1.135.3: past timeoutMs the title is given up on, but the CLI is left to finish (up to CLI_LIMIT_MS).
     // This call can be the one that renews the claude.ai sign-in, and killing it mid-renewal loses the new
