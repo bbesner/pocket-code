@@ -94,6 +94,10 @@ test('HTTP: generated titles, automated runs, 304 session lists, gzip and failur
   assert.equal(titleCalls().length,2,'one call for the new session, one failed attempt; none for cron, ai-titled or renamed: '+titleCalls().join(' | '));
 
   // Conditional list: the same content answers 304 with a fresh check time in a header.
+  // The list has to be at rest first. The opening reply can still be running here on a slow machine, and its row
+  // changes (Running to Response ready) when it ends: between the two requests that is a new list and a fair 200.
+  let rested;for(let i=0;i<100&&!rested;i++){const r=await row(id);if(r?.state.kind==='finished')rested=r;else await sleep(100);}
+  assert.ok(rested,'the opening reply ended: '+JSON.stringify((await row(id))?.state));
   const first=await fetch(`http://127.0.0.1:${port}/api/sessions?limit=200`,{headers});
   const etag=first.headers.get('etag');assert.ok(etag);assert.equal(first.headers.get('content-encoding'),'gzip');
   const firstBody=await first.json();assert.ok(firstBody.checkedAt>0);

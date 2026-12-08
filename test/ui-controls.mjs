@@ -15,19 +15,26 @@ export async function clickControl(page, selector, options) {
  return clickAttached(page,selector,options);
 }
 
-// page.click finds the element, then scrolls to it, then clicks. The session list repaints its filter buttons and rows
-// on every refresh (the 5-second poll, a seen marker, a stream event), and a repaint between the find and the scroll
-// fails the click with "Node is detached from document" though an identical control is on the page: a release check
-// failed on exactly that (1.160.1, the Attention filter). Puppeteer raises it before any mouse event, so clicking the
-// control that replaced it cannot click twice. Any other failure is the test's to report, and so is a control that
-// keeps being replaced.
+// A click finds the element, then scrolls to it, then measures it, then clicks. The session list repaints its filter
+// buttons and rows on every refresh (the 5-second poll, a seen marker, a stream event), and a repaint after the find
+// fails the click though an identical control is on the page: before the scroll with "Node is detached from document"
+// (the 1.160.1 release check, the Attention filter), after it with "Node is either not clickable or not an Element"
+// (the same check on main an hour later: a removed node has no box to measure). Puppeteer raises both before any mouse
+// event, so clicking the control that replaced it cannot click twice. The second message is also what a hidden control
+// gets, so it is retried only when the node that was tried has left the page. Any other failure is the test's to
+// report, and so is a control that keeps being replaced.
+const BEFORE_THE_MOUSE=/detached from document|not clickable or not an Element/i;
 export async function clickAttached(page, selector, options, tries=3) {
  for(let n=1;;n++){
-  try{return await page.click(selector,options);}
+  const handle=await page.$(selector);
+  if(!handle)throw new Error(`No element found for selector: ${selector}`);
+  try{return await handle.click(options);}
   catch(e){
-   if(n>=tries||!/detached from document/i.test(String(e?.message)))throw e;
+   const replaced=BEFORE_THE_MOUSE.test(String(e?.message))&&!(await handle.evaluate(el=>el.isConnected).catch(()=>false));
+   if(n>=tries||!replaced)throw e;
    await page.waitForSelector(selector);
   }
+  finally{await handle.dispose().catch(()=>{});}
  }
 }
 

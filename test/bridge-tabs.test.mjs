@@ -424,7 +424,6 @@ async function boot(t, { dir = null, env = {} } = {}) {
   dir = dir || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridgetabs-')));
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data'), port = await freePort();
   for (const d of [cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
-  if (made) t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const secret = 'bridgetabs-secret', exp = Date.now() + 3600_000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
@@ -436,6 +435,10 @@ async function boot(t, { dir = null, env = {} } = {}) {
   const exited = new Promise(r => child.once('exit', r));
   const stop = async () => { try { child.kill('SIGKILL'); } catch { } await exited; };
   t.after(async () => { await stop(); killStrays(data); });
+  // Removed after the server and its replies have stopped (hooks run in order). The other way round, a server still
+  // writing makes rmdir fail, a failed hook skips the ones after it, and the server nobody stopped keeps this file's
+  // process open until the shard's 15-minute limit.
+  if (made) t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 300) throw new Error('server did not start: ' + logs); await sleep(30); }
   const seen = [];
   const raw = async (method, p, body, headers = {}) => {
