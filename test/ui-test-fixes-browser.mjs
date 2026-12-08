@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {clickAttached} from './ui-controls.mjs';
 
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const PHONE={width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true};
@@ -97,7 +98,7 @@ export async function runUiTestFixes({browser,base,rows,out,settingsState=()=>({
   try{
    await page.goto(base+'/#/');await page.waitForSelector('[data-filter="attention"]');
    await page.evaluate(id=>{localStorage.removeItem('pc-seen-'+id);serverSeen.delete(id);seenPending.delete(id);return refreshSessions();},done.id);
-   await page.click('[data-filter="attention"]');await page.waitForSelector('[data-mark-all-reviewed]');
+   await clickAttached(page,'[data-filter="attention"]');await page.waitForSelector('[data-mark-all-reviewed]');
    await page.click('[data-mark-all-reviewed]');await page.waitForSelector('[data-undo-reviewed]');
    assert.equal(await page.evaluate(()=>document.activeElement?.hasAttribute('data-undo-reviewed')),true,'Mark all moves focus to Undo');
    await page.keyboard.press('Enter');await page.waitForSelector('[data-mark-all-reviewed]');
@@ -468,7 +469,7 @@ export async function runUiTestFixes({browser,base,rows,out,settingsState=()=>({
   try{
    await page.goto(base+'/?ui-fix=12#/');await page.waitForSelector('[data-filter="attention"]');
    await page.evaluate(id=>{localStorage.removeItem('pc-seen-'+id);serverSeen.delete(id);seenPending.delete(id);return refreshSessions();},done.id);
-   await page.click('[data-filter="attention"]');await page.waitForSelector('[data-mark-all-reviewed]');
+   await clickAttached(page,'[data-filter="attention"]');await page.waitForSelector('[data-mark-all-reviewed]');
    n=await unread();assert.ok(n>=1,'the fixture has something to review');
    await page.click('[data-mark-all-reviewed]');await page.waitForSelector('[data-undo-reviewed]');
    await page.waitForFunction(()=>!seenPending.size&&!seenFlushing); // the marks are saved
