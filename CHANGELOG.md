@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.160.1] — 2026-12-08 · build 288
+
+- Conversation titles, **While you were away** summaries, task summaries and **How did we get here?** recaps come back sooner: a recap usually takes about 3 seconds instead of 7.
+- Cause: the newest Haiku always thinks before it answers and ignores Pocket's thinking-off setting. Pocket now asks Claude Code for low effort on these short calls, so it thinks far less often.
+- Nothing to set up. Applies to installs whose summaries are written by Claude Code.
+
 ## [1.160.0] — 2026-12-08 · build 288
 
 - Action cards have a new **How did we get here?** button once a conversation has some length. It opens a short recap above the card: how the conversation got here, why it is asking, and what each option or question means. The card and its replies stay as they are.
