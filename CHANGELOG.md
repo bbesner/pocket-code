@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.159.2] — 2026-12-08 · build 287
+
+- Inbox entries now show the green conversation icon when you start an Antigravity session. Tap it to reopen that conversation.
+- A conversation waiting on your answer opens at its action card. The card stays under the reply as you scroll through earlier messages.
+
 ## [1.159.1] — 2026-12-07 · build 286
 
 - Search tracked projects by name or status from an enrolled voice connector.
