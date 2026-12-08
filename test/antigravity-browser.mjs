@@ -15,6 +15,8 @@ import { createHmac } from 'node:crypto';
 import puppeteer from 'puppeteer-core';
 import { freePort } from './free-port.mjs';
 import { modelPanel } from './model-panel.mjs';
+import { InboxStore } from '../inbox.mjs';
+import { StartStore } from '../starts.mjs';
 import { noteContext } from '../conversation-notes.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -26,10 +28,15 @@ const secret = 'agy-browser-secret', port = await freePort();
 const out = process.env.POCKET_AGY_BROWSER_OUT, hold = process.env.POCKET_AGY_BROWSER_HOLD, cdp = Number(process.env.POCKET_AGY_BROWSER_CDP) || 0;
 const [vw, vh] = (process.env.POCKET_AGY_BROWSER_VIEWPORT || '390x844').split('x').map(Number);
 
+const data = path.join(dir, 'data');
+const briefing = new StartStore(path.join(data, 'starts.json')).add({ text: 'do the thing', directory: cwd });
+const alert = new InboxStore(path.join(data, 'inbox.json')).add({ title: 'Inbox session test', url: '/#/start/' + briefing.id });
+fs.writeFileSync(path.join(data, 'pocket-settings.json'), JSON.stringify({ inbox: true }));
+
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(POCKET|VAPID|CODEX|CLAUDE|OPENCODE|GEMINI|GOOGLE)_/.test(k)));
 const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
   ...env, HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_UPDATE_CHECK: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret,
-  POCKET_CODEX: '0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'), POCKET_DOCUMENTS_DIR: path.join(dir, 'documents'), CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
+  POCKET_CODEX: '0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: data, POCKET_INBOX_RUNNER: '0', POCKET_DOCUMENTS_DIR: path.join(dir, 'documents'), CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
   POCKET_AGY_ENABLE: '1', POCKET_AGY_CMD: path.join(repo, 'test/fake-agy.mjs'), FAKE_AGY_STORE: store, FAKE_AGY_SIGNED_OUT: signedOut,
 } });
 let logs = ''; server.stdout.on('data', d => logs += d); server.stderr.on('data', d => logs += d);
@@ -54,7 +61,11 @@ try {
   const view = async name => { await shot(name); if (hold === name) { held = true; console.log(JSON.stringify({ holding: name, cdp, viewport: `${vw}x${vh}` })); await new Promise(() => { }); } };
 
   console.log('Antigravity: New offers it where the server has it on, with the plan\'s models and each model\'s levels');
-  await page.goto(base + '/#/new');
+  await page.goto(base + '/#/inbox');
+  const inboxRow = '#inbox-main [data-item="' + alert.id + '"]';
+  await page.locator(inboxRow + ' [data-inbox-open]').click();
+  assert.equal(await page.$(inboxRow + ' .inbox-chat'), null);
+  await page.locator('.inbox-sheet [data-go]').click();
   await page.waitForSelector('#apick [data-a="antigravity"]:not([hidden])');
   await page.waitForFunction(() => /Gemini 4 Neon/.test(document.querySelector('#c-model')?.textContent || ''));
   assert.equal((await mp.chosen()).agent, 'antigravity', 'Antigravity is the agent');
@@ -103,7 +114,7 @@ try {
   assert.match(await mp.chip(), /Gemini 3\.8 Flash · High$/, 'the picks made before are still there');
 
   console.log('Antigravity: the reply asks before its command, Allow runs it, and it ran on the picked model and level');
-  await page.type('#first', 'do the thing');
+  assert.equal(await page.$eval('#first', el => el.value), briefing.text);
   await page.click('#start');
   await page.waitForFunction(() => location.hash.startsWith('#/chat/agy%3A') || location.hash.startsWith('#/chat/agy:'), { timeout: 15000 });
   const id = decodeURIComponent(await page.evaluate(() => location.hash.slice('#/chat/'.length)));
@@ -129,6 +140,15 @@ try {
   await view('usage');
   await page.keyboard.press('Escape');
   await closeSheet();
+
+  await page.goto(base + '/?check=inbox#/inbox');
+  const sessionIcon = inboxRow + ' .inbox-chat';
+  await page.waitForSelector(sessionIcon, { visible: true });
+  assert.equal(await page.$eval(sessionIcon, el => el.hash), '#/chat/' + id);
+  await view('inbox-session');
+  await page.locator(sessionIcon).click();
+  await page.waitForFunction(id => decodeURIComponent(location.hash) === '#/chat/' + id, {}, id);
+  await page.waitForSelector('#ctx-ring');
 
   // Some Pocket links escape the provider separator; follow one directly, as on a fresh page.
   await page.goto(base + '/?usage=deep-link#/chat/' + encodeURIComponent(id));

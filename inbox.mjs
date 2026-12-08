@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { shellArg } from './skills.mjs';
+import { validConversationId } from './engines.mjs';
 import { readStore } from './store-file.mjs';
 
 // 1.95: a digest carries its items (one per story: title, text, story, Gmail thread, a `ref` the watcher knows), each with
@@ -48,8 +49,11 @@ const checkMerged = v => Array.isArray(v) ? v.filter(m => m && typeof m === 'obj
   const keep = (f, x) => { try { return f(x); } catch { return ''; } };
   return { id: typeof m.id === 'string' && /^[0-9a-f]{12}$/.test(m.id) ? m.id : '', title: line(m.title, LIMITS.title), gmail: keep(checkGmail, m.gmail), url: keep(checkUrl, m.url), at: Number.isNaN(ms(m.at)) ? null : m.at };
 }).filter(m => m.gmail || m.url || m.id).slice(-MERGED_MAX) : [];
-const DOC_RE = /^[0-9a-f]{12}$/, START_RE = /^[0-9a-f]{12}$/, SESSION_RE = /^(cx:)?[0-9A-Za-z][0-9A-Za-z_-]{7,79}$/;
-const checkSessions = v => Array.isArray(v) ? v.filter(s => s && SESSION_RE.test(String(s.id)) && !Number.isNaN(ms(s.at))).slice(-SESSIONS_MAX)
+const DOC_RE = /^[0-9a-f]{12}$/, START_RE = /^[0-9a-f]{12}$/;
+// Older Inbox records also allow non-UUID Claude and Codex IDs.
+const legacySessionId = /^(?:cx:)?[0-9A-Za-z][0-9A-Za-z_-]{7,79}$/;
+const validInboxSession = id => typeof id === 'string' && (validConversationId(id) || legacySessionId.test(id));
+const checkSessions = v => Array.isArray(v) ? v.filter(s => s && validInboxSession(s.id) && !Number.isNaN(ms(s.at))).slice(-SESSIONS_MAX)
   .map(s => ({ id: s.id, at: s.at, ...(Number.isInteger(s.seen) && s.seen >= 0 ? { seen: s.seen } : {}), ...(s.story === true ? { story: true } : {}), ...(s.handed === true ? { handed: true } : {}) })) : [];
 // 1.113.1 (owner request): what reached an entry after a conversation started from it, so that conversation can catch up instead of a
 // second one starting. `n` counts up per entry (newsN); the last NEWS_MAX are kept.
@@ -207,7 +211,7 @@ function checkProfile(p) {
 export function inboxInstructions(cli, sessionId) {
   cli = shellArg(cli); // 1.73.8: one shell word even with a space in the install path
   // 1.113: a conversation started from an entry may fold a same-story duplicate into it; the session id finds that entry
-  const sid = typeof sessionId === 'string' && SESSION_RE.test(sessionId) ? sessionId : '<this conversation id>';
+  const sid = validInboxSession(sessionId) ? sessionId : '<this conversation id>';
   return `This Pocket Code keeps Inbox Watch: the alerts, digests and look-aheads the user's inbox watcher sent. \`node ${cli} list\` shows the new ones (\`--state all\` for the rest, \`show <id>\` for one in full), and \`node ${cli} act <id> resolve|not_useful|dismiss\` records what the user decided; act only when the user asks. In a conversation started from an Inbox entry, \`node ${cli} merge <other id> --session ${sid}\` folds another open entry on the same story into it; say which you merged. The pocket-inbox skill (\`${path.join(path.dirname(cli), '..', 'skills', 'pocket-inbox', 'SKILL.md')}\`) has the procedure.`;
 }
 
@@ -403,7 +407,7 @@ export class InboxStore {
   }
   // The open alerts a conversation was started from (or took in by a merge) that have something it has not seen.
   newsFor(session) {
-    const sid = str(session, 90); if (!SESSION_RE.test(sid)) return [];
+    const sid = str(session, 90); if (!validInboxSession(sid)) return [];
     const out = [];
     for (const e of this.entries) {
       if (e.kind !== 'alert' || !(e.state === 'new' || e.state === 'opened')) continue;
@@ -421,7 +425,7 @@ export class InboxStore {
   // POST /api/inbox/caught-up: the conversation was given the news (by Bring it in, or steered). `upTo` is the newsN the message
   // carried, so news that arrived in between still shows.
   caughtUp({ session, id, upTo } = {}) {
-    const sid = str(session, 90); if (!SESSION_RE.test(sid)) throw fail('caught-up needs the conversation id.', 400, { code: 'bad_session' });
+    const sid = str(session, 90); if (!validInboxSession(sid)) throw fail('caught-up needs the conversation id.', 400, { code: 'bad_session' });
     const list = id ? [this.get(str(id, 40))] : this.entries.filter(e => e.sessions.some(x => x.id === sid));
     let n = 0;
     for (const e of list) {
@@ -450,7 +454,7 @@ export class InboxStore {
   // stays listed as handed off and is offered nothing more.
   linkHandoff(from, to) {
     const a = str(from, 90), b = str(to, 90);
-    if (!SESSION_RE.test(a) || !SESSION_RE.test(b) || a === b) return [];
+    if (!validInboxSession(a) || !validInboxSession(b) || a === b) return [];
     const at = iso(this.now()), out = [];
     const carry = (x, news) => {
       const s = x.sessions.find(y => y.id === a);
@@ -658,7 +662,7 @@ export class InboxStore {
   // Returns the entries changed; an unknown link or a session already recorded changes nothing.
   linkStart(startId, session) {
     const sid = str(startId, 20), sess = str(session, 90);
-    if (!START_RE.test(sid) || !SESSION_RE.test(sess)) return [];
+    if (!START_RE.test(sid) || !validInboxSession(sess)) return [];
     const tail = '#/start/' + sid, at = iso(this.now()), out = [];
     for (const e of this.entries) {
       let hit = (e.url.endsWith(tail) || e.merged.some(m => m.url.endsWith(tail))) && remember(e, sess, at, e.url.endsWith(tail) ? {} : { story: true }); // 1.113: a start link the entry took in (briefed with older news, so it catches up on the story)
