@@ -191,7 +191,10 @@ comes first: the conversation reads **Needs your answer**, is listed in **Attent
 notification is sent at once and reads *Needs your answer. The rest of the work continues in the background*, and the
 line above the conversation still shows what is running. It goes back to **Working in background** when you answer or
 dismiss the decision. While the agent writes a reply it started by itself (a job finished), the conversation reads
-**Running**; the decision returns when that reply ends, unless the reply asked a new one. Scheduled runs
+**Running**; the decision returns when that reply ends, unless the reply asked a new one. Each conversation is
+listed once: one that is running or working in the background while an approval waits for you (a Vault secret, a
+Files share link, an agent change) sits under **Needs attention** only, and its row still shows what it is doing;
+it returns to its own group when you answer. Scheduled runs
 (a first message starting `[cron:<id> Job name]`) are titled by the job name and sit in a collapsed
 **Automated** group at the end of All, unless they are pinned, running or need you.
 

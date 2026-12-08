@@ -183,6 +183,29 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    if(saved===undefined)delete row.state;else row.state=saved;
    await page.goto(base+'/#/');await page.evaluate(()=>refreshSessions());await page.waitForFunction(id=>!document.querySelector(`[data-session-results] [data-id="${id}"] .state-background`),{},row.id);
   });
+  await check('A conversation with an approval pending while it works is listed once, under Needs attention',async()=>{
+   // Reported from a tenant install: a share request waiting for Allow while a background job polled for the answer
+   // put the same conversation under Working in background and under Needs attention.
+   const row=rows.find(r=>r.id===idle);const saved=row.state;
+   const placed=()=>page.$$eval('[data-session-results] .session-group',(gs,id)=>gs.filter(g=>g.querySelector(`[data-id="${id}"]`)).map(g=>g.querySelector('h2').firstChild.textContent),row.id);
+   try{
+    for(const state of [{kind:'background',label:'Working in background · 1 job',confirmed:true,background:{count:1,summary:'1 job',jobs:[{kind:'job',description:'Wait for the Allow on the share link'}]}},{kind:'running',label:'Running',confirmed:true}]){
+     row.state=state;row.pendingApprovals=1;
+     await page.goto(base+'/#/');await page.evaluate(()=>{sessionFilter='all';sessionQuery='';return refreshSessions();});
+     await page.waitForFunction(id=>[...document.querySelectorAll('[data-session-results] .session-group')].some(g=>g.querySelector('h2')?.firstChild.textContent==='Needs attention'&&g.querySelector(`[data-id="${id}"]`)),{},row.id);
+     assert.deepEqual(await placed(),['Needs attention'],state.kind+' with an approval pending');
+     assert.equal(await page.$$eval(`[data-session-results] [data-id="${row.id}"]`,e=>e.length),1,'one row for the conversation');
+     assert.ok(await page.$(`[data-session-results] [data-id="${row.id}"] .state-${state.kind}`),'the row still shows what it is doing');
+     if(state.kind==='background'){await scan('sessions-approval-background-mobile');await page.screenshot({path:path.join(out,'sessions-approval-background-mobile.png')});}
+     delete row.pendingApprovals;
+     await page.evaluate(()=>refreshSessions());
+     await page.waitForFunction((id,label)=>{const gs=[...document.querySelectorAll('[data-session-results] .session-group')].filter(g=>g.querySelector(`[data-id="${id}"]`));return gs.length===1&&gs[0].querySelector('h2').firstChild.textContent===label;},{},row.id,state.kind==='running'?'Running':'Working in background');
+    }
+   } finally {
+    delete row.pendingApprovals;if(saved===undefined)delete row.state;else row.state=saved;
+   }
+   await page.goto(base+'/#/');await page.evaluate(()=>refreshSessions());await page.waitForFunction(id=>!document.querySelector(`[data-session-results] [data-id="${id}"] .state-background, [data-session-results] [data-id="${id}"] .state-running`),{},row.id);
+  });
   setMode({workerFailed:false});
   await page.setViewport({width:1440,height:900});
   await page.goto(base+'/#/new');await page.waitForSelector('#first');
