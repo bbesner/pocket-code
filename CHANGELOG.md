@@ -6,6 +6,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 ## [1.159.2] — 2026-12-08 · build 287
 
 - Inbox entries now show the green conversation icon when you start an Antigravity session. Tap it to reopen that conversation.
+- Inbox also keeps conversation links on installations that use OpenRouter.
 - A conversation waiting on your answer opens at its action card. The card stays under the reply as you scroll through earlier messages.
 
 ## [1.159.1] — 2026-12-07 · build 286
