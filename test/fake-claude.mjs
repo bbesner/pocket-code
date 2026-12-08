@@ -61,6 +61,8 @@ if (process.argv.includes('--fork-session') && process.argv.includes('--no-sessi
 if (process.argv.includes('--no-session-persistence')) {
   // 1.52: which --model each helper call named (titles, summaries), one per line.
   if(process.env.POCKET_TEST_CALLS)fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.helper-models',(process.argv.includes('--model')?process.argv[process.argv.indexOf('--model')+1]:'')+'\n');
+  // 1.160.1: and the effort level each one asked for.
+  if(process.env.POCKET_TEST_CALLS)fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.helper-effort',(process.env.CLAUDE_CODE_EFFORT_LEVEL||'')+'\n');
   let input=''; process.stdin.on('data',c=>input+=c); process.stdin.on('end',()=>{
     const tr=input.match(/<transcript>\n([\s\S]*?)\n<\/transcript>/);
     // Living titles (titles.mjs retitle): a digest of the whole session plus its current title. KEEPTITLE in the
