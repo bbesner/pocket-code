@@ -501,6 +501,13 @@ const server=http.createServer(async(req,res)=>{
   return json({backend:'memstem',tookMs:12,results:[
    {id:rows[3].id,title:rows[3].title,provider:'claude',cwd:rows[3].cwd,mtimeMs:rows[3].mtimeMs,role:'assistant',snippet:'…Incoming stock is separate from the on-hand count for each recorder.',related:false},
    {id:rows[1].id,title:rows[1].title,provider:'codex',cwd:rows[1].cwd,mtimeMs:rows[1].mtimeMs,role:null,snippet:'Product photos and listing updates for the new cameras',related:true}]});}
+ if(url.pathname.endsWith('/dismiss-decision')){const r=rows.find(x=>x.id===decodeURIComponent(url.pathname.split('/').at(-2)));if(r)r.state={...r.state,kind:'finished',label:'Response ready',card:{t:'dismissed'}};return json({ok:true});} // the X on a card that waits on you
+ if(url.pathname.endsWith('/explain')){let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw||'{}'); // 1.160: How did we get here?
+  uiModes.explainCalls=[...(uiModes.explainCalls||[]),{id:decodeURIComponent(url.pathname.split('/').at(-2)),...body}];
+  if(uiModes.explainDelay)await new Promise(r=>setTimeout(r,uiModes.explainDelay));
+  if(uiModes.explain)return json({recap:null,reason:uiModes.explain});
+  return json({recap:{story:['You asked to move the SCK Docs site off Kinsta to S3 and CloudFront.','All 3,114 files were copied and DNS now points at CloudFront.','The old Kinsta install is still running as a fallback.'],
+   why:'Archiving the old install removes the fallback, so it wants your go-ahead.',options:(body.options||[]).map((_,i)=>({i,text:'About option '+(i+1)+'.'})),questions:(body.questions||[]).map((_,i)=>({i,text:'About question '+(i+1)+'.'}))},model:'claude-haiku-5-5',provider:'claude'});}
  if(url.pathname.endsWith('/away')){let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw||'{}');uiModes.awayCalls=[...(uiModes.awayCalls||[]),body.since];
   return json(fixtureSettings.awaySummaries===false?{summary:null,reason:'off'}:{summary:'Checked stock for 24 products\nThree are below their reorder level\nWaiting on you: approve the order',model:'claude-haiku-5-5',provider:'claude',messages:3});}
  if(url.pathname.endsWith('/results'))return json({results:[{kind:'link',target:'https://example.com/inventory',label:'Inventory report',detail:'example.com'},{kind:'file',target:'/home/test/reports/stock.csv',label:'Stock CSV',detail:'CSV file'}]});
@@ -563,6 +570,7 @@ try{
  if(process.env.POCKET_HANDOFF_ONLY){const {runHandoffRegressions}=await import('./handoff-browser.mjs');await runHandoffRegressions({browser,base,rows,out,settings:fixtureSettings,received,side:sideFixture,conversations,modes:uiModes});throw Object.assign(Error('handoff only'),{docsOnly:true});}
  if(process.env.POCKET_SIDE_ONLY){const {runSideChatRegressions}=await import('./sidechat-browser.mjs');await runSideChatRegressions({browser,base,rows,out,side:sideFixture,conversations});console.log(JSON.stringify({ok:true,sideOnly:true,screenshots:out}));throw Object.assign(Error('side only'),{docsOnly:true});}
  if(process.env.POCKET_DECISION_ONLY){const {runDecisionScrollRegressions}=await import('./decision-scroll-browser.mjs');await runDecisionScrollRegressions({browser,base,rows,out,conversations,received});console.log(JSON.stringify({ok:true,decisionOnly:true,screenshots:out}));throw Object.assign(Error('decision only'),{docsOnly:true});}
+ if(process.env.POCKET_EXPLAIN_ONLY){const {runExplainRegressions}=await import('./explain-browser.mjs');await runExplainRegressions({browser,base,rows,out,conversations,received,uiModes});console.log(JSON.stringify({ok:true,explainOnly:true,screenshots:out}));throw Object.assign(Error('explain only'),{docsOnly:true});}
  if(process.env.POCKET_QUESTIONS_ONLY){const {runQuestionCardRegressions}=await import('./question-cards-browser.mjs');await runQuestionCardRegressions({browser,base,rows,out,conversations,received,setQuestions:q=>{questionRequests=q;questionAnswers=null;},questionAnswers:()=>questionAnswers});console.log(JSON.stringify({ok:true,questionsOnly:true,screenshots:out}));throw Object.assign(Error('questions only'),{docsOnly:true});}
  if(process.env.POCKET_COMPLETE_ONLY){const {runCompleteRegressions}=await import('./complete-browser.mjs');await runCompleteRegressions({browser,base,rows,out,conversations,releases,settings:fixtureSettings});console.log(JSON.stringify({ok:true,completeOnly:true,screenshots:out}));throw Object.assign(Error('complete only'),{docsOnly:true});}
  if(process.env.POCKET_PROJECT_MODE_ONLY){const {runProjectModeRegressions}=await import('./project-mode-browser.mjs');await runProjectModeRegressions({browser,base,rows,out,repo,settings:fixtureSettings,modes:uiModes,boardActs,conversations,scan:null});console.log(JSON.stringify({ok:true,projectModeOnly:true,screenshots:out}));throw Object.assign(Error('project mode only'),{docsOnly:true});}
@@ -1133,6 +1141,8 @@ try{
  await runDecisionScrollRegressions({browser,base,rows,out,conversations,received});
  const {runQuestionCardRegressions}=await import('./question-cards-browser.mjs'); // 1.158.0
  await runQuestionCardRegressions({browser,base,rows,out,conversations,received,setQuestions:q=>{questionRequests=q;questionAnswers=null;},questionAnswers:()=>questionAnswers});
+ const {runExplainRegressions}=await import('./explain-browser.mjs'); // 1.160
+ await runExplainRegressions({browser,base,rows,out,conversations,received,uiModes});
  const {runSlashRegressions}=await import('./slash-browser.mjs');
  await runSlashRegressions({browser,base,rows,received,out});
  const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs'); // 1.127.1

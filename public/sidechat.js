@@ -486,7 +486,7 @@ const Handoff = (() => {
         b.setAttribute('aria-label', 'Cold handoff. ' + COLD_HANDOFF_WHAT);
       }
       b.onclick = () => cold ? openCold(chatId) : send(chatId);
-      set.insertBefore(b, set.querySelector('.choice-own')); // 1.158.0: Type my own stays last
+      set.insertBefore(b, set.querySelector('.choice-explain')); // 1.160: How did we get here? stays last
       return;
     }
     const el = document.createElement('div'); el.className = 'handoff-offer'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Handoff suggestion');

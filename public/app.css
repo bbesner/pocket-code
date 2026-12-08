@@ -197,8 +197,6 @@ html:not(.raw-steps) .ledgerwrap > summary { font-family: system-ui, -apple-syst
 .choice-rec .choice-tag { color: var(--on-warn); }
 .choice:focus-visible, .choice-x:focus-visible { outline-color: var(--warn); }
 .choice.choice-handoff { border-color: var(--line); background: transparent; }
-.choice.choice-own { border-style: dashed; background: transparent; color: var(--dim); }
-.choice.choice-own:hover { color: var(--text); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
 .qs-body { flex-direction: column; align-items: flex-start; }
 .qs-title { margin: 0; font-weight: 600; font-size: 15px; line-height: 1.35; }
 .qs-list { margin: 0; padding-left: 22px; display: grid; gap: 4px; font-size: 15px; line-height: 1.45; }
@@ -1414,6 +1412,27 @@ html.assistant .status-in-header:not(.compact-header) header.bar h1 .tag:not(:em
 .away-body ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .away-source { margin: 8px 0 0; font-size: 12.5px; color: var(--dim); }
 @media (min-width: 700px) { .away-card { max-width: 68ch; } }
+/* ---------- 1.160: How did we get here? ----------
+   One quiet button on a card that waits on your answer, and the recap it opens above that card. The button is not a
+   reply, so it takes Hand off first's material (no fill, a --line border, --dim words, a drawn mark), never the amber
+   of an answer. The recap is the New since card's material: a summary the helper model wrote looks the same wherever
+   Pocket shows one. Its title is the card's 15px/600 line; the two labels under it are 13px/600 --dim. */
+.choice.choice-explain { display: inline-flex; align-items: center; gap: 6px; border-color: var(--line); background: transparent; color: var(--dim); }
+.choice-explain svg.i { width: 15px; height: 15px; stroke-width: 1.7; flex: none; }
+.choice.choice-explain:hover, .choice.choice-explain[aria-expanded="true"] { color: var(--text); }
+.choice.choice-explain:hover { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
+.qs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask-form > .choice-explain { align-self: flex-start; }
+.explain-card { margin: 14px 0 0; }
+.explain-card .away-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; font-size: 15px; color: var(--text); }
+.explain-card li { margin: 0; }
+.explain-card li, .explain-card p, .explain-card dd { text-wrap: pretty; } /* no one-word last line at phone width */
+.explain-card .explain-h { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.explain-card .explain-why { margin: 0; }
+.explain-each { margin: 0; display: grid; gap: 8px; }
+.explain-each dt { font-weight: 600; overflow-wrap: anywhere; }
+.explain-each dd { margin: 0; }
+.explain-card .away-source { margin: 10px 0 0; }
 
 /* ---------- 1.22: search inside conversations (session-row language; the snippet reads like a quote) ---------- */
 .convo-note { padding: 0 18px 8px; font-size: 13px; line-height: 1.5; color: var(--dim); }

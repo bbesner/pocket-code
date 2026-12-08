@@ -128,7 +128,7 @@ on the same amber colour as **Needs your answer**, never only in the reply's tex
 can show **Complete**. If work is waiting and you have nothing to decide, the agent reports what is pending.
 
 - **One decision:** the card holds the answers as buttons. Tapping one sends that text as your next message, exactly as
-  if you had typed it. **Type my own** puts you in the message box to answer in your own words.
+  if you had typed it. To answer in your own words, type in the message box: it takes over from the buttons.
 - **Several questions:** the card lists them, for example **3 questions for you**, with **Answer the questions**. That
   opens a form with each question, its answers, the agent's recommended answer already chosen, and a box under each
   for your own answer (typing there replaces the choice). Every question needs an answer, then **Send answers** sends
@@ -139,6 +139,15 @@ can show **Complete**. If work is waiting and you have nothing to decide, the ag
   is sent.
 - The buttons show only under the latest reply, once it has finished, while the message box is empty. Typing hides
   them; the X dismisses them for that reply on this browser.
+- **How did we get here?** is on every one of these cards once a conversation has some length (a second message of
+  yours, or three steps of work). Tap it when you have lost the thread: a **How we got here** recap opens above the
+  card with a few lines on what you asked for and what happened since, **Why it is asking**, and **What each option
+  does** (or **Why each question matters**). The card and its buttons stay as they are, so you answer as usual.
+  **Hide** or a second tap closes the recap; it is written once and reopens without another wait. The recap stays
+  while you type your own answer. The model that writes titles and catch-up summaries writes it (**Settings →
+  Conversations → Model for titles and summaries**), from the conversation as it stands. Nothing is sent to the
+  agent and nothing is added to the conversation, and it works with **Catch-up summary** switched off. It is a
+  summary: read the messages for the details.
 - Opening a final decision leaves it in **Attention** until you answer, press **Dismiss decision**, or close it with
   the X on its row in the list (see [Conversations](sessions.md#find-a-conversation)). Dismissal applies across devices.
 - A conversation waiting on your answer opens at its end, where the buttons are, even if you were reading higher up

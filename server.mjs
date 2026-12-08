@@ -53,7 +53,7 @@ import { proposeAgentChange, findAgentChange, markAgentChange, collectSessionApp
 import {CHOICE_INSTRUCTIONS} from './choices.mjs';
 import {AgentActivity,ClaudeAgentFiles,SubagentIndex,subagentDir} from './subagents.mjs';
 import {VoiceService} from './voice.mjs';
-import {automation,createTitler,cleanTitle,generateTitle,generateCodexTitle,TITLE_VERSION,summarizeAway,awayDigest,awayWorthSummary,createRetitler,retitle,summarizeForTask} from './titles.mjs';
+import {automation,createTitler,cleanTitle,generateTitle,generateCodexTitle,TITLE_VERSION,summarizeAway,awayDigest,awayWorthSummary,createRetitler,retitle,summarizeForTask,explainAsk,explainDigest,explainHowWeGotHere} from './titles.mjs';
 import zlib from 'node:zlib';
 import { staticGzip } from './static-gzip.mjs';
 import {sessionIdFromRef,bestSnippet,cleanMemstemSnippet} from './search.mjs';
@@ -3925,6 +3925,35 @@ app.post('/api/session/:id/away', requireAuth, async (req, res) => {
   const r = await awayInFlight.get(key);
   const body = r ? { summary: r.summary, model: r.model, provider, messages: after.length } : { summary: null, reason: 'failed' };
   if (r) { awayCache.set(key, body); if (awayCache.size > 100) awayCache.delete(awayCache.keys().next().value); log(`away summary session=${id} provider=${provider} model=${r.model} messages=${after.length}`); }
+  res.json(body);
+});
+// ---------- 1.160: How did we get here? ----------
+// The button on a card that waits on your answer. A recap of the whole conversation and of the decision it ends on,
+// from the titles helper model, the way While you were away is. Asked for by a tap, so the catch-up setting does not
+// switch it off; every engine's history can be read for it. Nothing is saved to the transcript.
+const explainCache = new Map(), explainInFlight = new Map();
+app.post('/api/session/:id/explain', requireAuth, async (req, res) => {
+  const id = req.params.id;
+  if (!anyId(id)) return res.status(400).json({ error: 'Invalid conversation' });
+  const ask = explainAsk(req.body);
+  refreshTitleProviders();
+  const provider = helperProvider();
+  if (!provider) return res.json({ recap: null, reason: 'unavailable' });
+  let msgs;
+  try {
+    if (isAcpId(id)) { if (!acpOn(id)) return res.status(404).json({ error: 'not found' }); msgs = await acpMessages(id, acp.ownedAcpTurn(id)); }
+    else if (isCx(id)) msgs = (await codex.readCodexThread(codex.bareId(id), 600)).msgs;
+    else { const file = await findSessionFile(id); if (!file) return res.status(404).json({ error: 'not found' }); msgs = (await readTranscript(file, 600)).msgs; }
+  } catch { return res.status(502).json({ error: 'Could not read the conversation.' }); }
+  const { digest, stats, latest } = explainDigest(msgs);
+  if (!stats.assistant) return res.json({ recap: null, reason: 'short' });
+  const key = createHash('sha256').update(JSON.stringify([id, provider, msgs.length, digest.length, digest.slice(-400), ask])).digest('hex');
+  if (explainCache.has(key)) return res.json(explainCache.get(key));
+  if (!explainInFlight.has(key)) explainInFlight.set(key, explainHowWeGotHere({ provider, claudeBin: CLAUDE_BIN, codexBin: codex.CODEX_BIN, models: helperModels(), env: spawnEnv() }, digest, latest, ask)
+    .finally(() => explainInFlight.delete(key)));
+  const r = await explainInFlight.get(key);
+  const body = r ? { recap: r.recap, model: r.model, provider } : { recap: null, reason: 'failed' };
+  if (r) { explainCache.set(key, body); if (explainCache.size > 100) explainCache.delete(explainCache.keys().next().value); log(`explain recap session=${id} provider=${provider} model=${r.model} messages=${msgs.length}`); }
   res.json(body);
 });
 app.get('/api/session/:id/results', requireAuth, async (req,res) => {

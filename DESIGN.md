@@ -192,6 +192,35 @@ glyph, not Projects, and the paper clip means Attach, not Files.
 Below 300px of rail it is icons with only the pressed entry named. Pressed = the rail's list; `aria-current` = the
 main area's view, drawn as a 16×2px clay bar under the entry when the two differ. No new colour.
 
+## How did we get here? (1.160)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 6; existing tokens, no new colour
+and no new motion. Read: an owner (or a colleague new to the conversation) who comes back to a card that waits on an
+answer after a long session and no longer knows how the conversation got there or why it is asking. They need the
+thread back in a few lines, beside the question, without the card changing under them.
+
+- **Type my own is gone** (added 1.158.0). The message box under the card already takes over from the buttons, and
+  the X dismisses them: a third way to say the same thing was clutter.
+- **The button.** One quiet `.choice-explain` at the end of the card's buttons (after Hand off first when both show;
+  beside **Answer the questions** on a questions card; under the box on an answer card). It is not a reply, so it takes
+  Hand off first's material, never the amber of an answer: no fill, 1px `--line`, `--dim` words, a 15px drawn route
+  mark, 44px tall. `aria-expanded` says whether its recap is open. It is offered only once a conversation has some
+  length (a second message of the owner's, or three steps of work): one short exchange is its own explanation, and a
+  button that explains nothing is clutter.
+- **The recap.** Opens above the card, inside the same reply, on the New since card's material (`--surface`, 1px
+  `--line`, 14px radius, 68ch): a summary the helper model wrote looks the same wherever Pocket shows one. Title **How
+  we got here** at 15px/600 with **Hide** opposite; two to four bullets; then two 13px/600 `--dim` labels, **Why it is
+  asking** and **What each option does** (or **Why each question matters**), each option named in 600 exactly as its
+  button names it, with one plain line under it; the 12.5px `--dim` source line last. The option names come from the
+  card, never from the model.
+- **Behaviour.** The card and its replies stay as they were. Typing your own answer hides the replies as before but not
+  an open recap, since you may be answering from it. Written once per card: Hide or a second tap closes it and it
+  reopens at once. Dismissing the card takes the recap with it. Loading says **Reading back through the conversation…**
+  in a polite live region; a failure says so and the button tries again. With room for both, the view rests at the end
+  with the replies on screen; on a phone the recap's first line comes to the top of the view.
+- Not a modal and not a sheet: it is something to read beside the question, not an interruption. Not in the composer
+  row: it explains a card, so it lives on the card, and the composer keeps its controls.
+
 ## Waiting-on-you banners (1.75.4)
 
 The question and approval banners under the conversation header are a thing to do, not a notice. Same pinned Operate
