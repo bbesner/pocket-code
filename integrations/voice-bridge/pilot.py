@@ -25,6 +25,7 @@ from pydantic import StringConstraints
 
 from daily_journal import Checkpoint
 from journal_tools import INSTRUCTIONS, JournalTools
+import pocket_projects
 from voice_tools import caller, configured_writes, lifespan_for, register
 
 MAX_RESULTS = 3
@@ -137,8 +138,10 @@ def make_server(auth, path, writes=None):
     address = os.environ.get("VOICE_JOURNAL_SOCKET")
     if sources and (not memstem or not address or not Path(address).is_absolute()):
         raise ValueError("Journal grants require local MemStem and an absolute VOICE_JOURNAL_SOCKET")
+    project_reads = pocket_projects.project_reads_enabled(writes)
+    instructions = ([INSTRUCTIONS] if sources else []) + ([pocket_projects.INSTRUCTIONS] if project_reads else [])
     server = FastMCP("Pocket Voice Bridge", auth=auth, mask_error_details=True,
-                     instructions=INSTRUCTIONS if sources else None, **lifespan)
+                     instructions="\n\n".join(instructions) or None, **lifespan)
     tools = server
     read = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
     if sources:
@@ -160,6 +163,9 @@ def make_server(auth, path, writes=None):
 
     if writes:
         register(tools, *writes[:2])
+    if project_reads:
+        # Registered on the server itself so project reads never checkpoint the daily journal.
+        pocket_projects.register_project_reads(server, *writes[:2])
 
     def search_memstem(query: Query) -> dict:
         """Look up a prior decision or context in the owner's MemStem. Summarize only what
