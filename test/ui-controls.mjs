@@ -12,7 +12,23 @@ export async function clickControl(page, selector, options) {
   if(hidden)await openSettingsPage(page,section.category);
  }
  if(section?.setup)await page.click('#choose-workspace');
- return page.click(selector,options);
+ return clickAttached(page,selector,options);
+}
+
+// page.click finds the element, then scrolls to it, then clicks. The session list repaints its filter buttons and rows
+// on every refresh (the 5-second poll, a seen marker, a stream event), and a repaint between the find and the scroll
+// fails the click with "Node is detached from document" though an identical control is on the page: a release check
+// failed on exactly that (1.160.1, the Attention filter). Puppeteer raises it before any mouse event, so clicking the
+// control that replaced it cannot click twice. Any other failure is the test's to report, and so is a control that
+// keeps being replaced.
+export async function clickAttached(page, selector, options, tries=3) {
+ for(let n=1;;n++){
+  try{return await page.click(selector,options);}
+  catch(e){
+   if(n>=tries||!/detached from document/i.test(String(e?.message)))throw e;
+   await page.waitForSelector(selector);
+  }
+ }
 }
 
 // Screenshot one element without resizing the page. Puppeteer captures an element "beyond the viewport" by default,
