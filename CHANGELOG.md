@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.160.0] — 2026-12-08 · build 288
+
+- Action cards have a new **How did we get here?** button once a conversation has some length. It opens a short recap above the card: how the conversation got here, why it is asking, and what each option or question means. The card and its replies stay as they are.
+- The recap is written by the same helper model as the While you were away summary. It is made only when you tap, and **Hide** closes it.
+- Reply cards no longer have a **Type my own** button. Type in the message box or close the card with X, as before.
+
 ## [1.159.2] — 2026-12-08 · build 287
 
 - Inbox entries now show the green conversation icon when you start an Antigravity session. Tap it to reopen that conversation.
