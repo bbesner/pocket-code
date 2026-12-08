@@ -57,6 +57,7 @@ const IC = {
   columns: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M12 4.5v15"/></svg>',
   tab: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17M10.5 4.5V9"/></svg>',
   list: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></svg>',
+  route: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6.5a3 3 0 000-6h-5a3 3 0 010-6H16"/></svg>', // 1.160: How did we get here?
   grid: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
   external: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5h5.5V10M19.5 4.5L11 13M18 13.5v6H4.5V6H10"/></svg>',
   link: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 13.5a3.8 3.8 0 005.4 0l3-3a3.8 3.8 0 00-5.4-5.4l-1.3 1.3M13.5 10.5a3.8 3.8 0 00-5.4 0l-3 3a3.8 3.8 0 005.4 5.4l1.3-1.3"/></svg>',
@@ -2910,7 +2911,7 @@ function choicesHTML(options, rec, replyAt) {
     options.map((o, i) => i === rec
       ? `<button type="button" class="choice choice-rec" data-choice="${esc(o)}"><span class="choice-text">${esc(o)}</span><span class="choice-tag">Recommended</span></button>`
       : `<button type="button" class="choice" data-choice="${esc(o)}">${esc(o)}</button>`).join('')
-  }<button type="button" class="choice choice-own" data-type-answer>Type my own</button></div><button type="button" class="choice-x" aria-label="${replyAt ? 'Dismiss decision' : 'Dismiss suggested replies and type your own'}" title="${replyAt ? 'Dismiss decision' : 'Dismiss'}">${IC.x}</button></div>`;
+  }</div><button type="button" class="choice-x" aria-label="${replyAt ? 'Dismiss decision' : 'Dismiss suggested replies and type your own'}" title="${replyAt ? 'Dismiss decision' : 'Dismiss'}">${IC.x}</button></div>`;
 }
 // 1.158.0 (the owner: "it should never be a question somewhere in the text of the turn with just a plain text box").
 // Every reply that waits on an answer ends in a card on the amber Needs your answer material: reply buttons for one
@@ -2927,7 +2928,7 @@ function wireOwnAnswers(form) {
 function questionsHTML(items, replyAt) {
   const n = items.length;
   return `<div class="choices decision-questions" role="group" aria-label="${n} questions for you" data-choices="" data-questions="${esc(JSON.stringify(items))}" ${replyAt ? `data-reply-at="${Number(replyAt)}"` : ''} hidden><div class="choice-opts qs-body"><p class="qs-title">${n} questions for you</p><ol class="qs-list">${
-    items.map(q => `<li>${esc(q.question)}</li>`).join('')}</ol><button type="button" class="choice choice-rec qs-open" data-open-questions>Answer the questions</button></div><button type="button" class="choice-x" aria-label="Dismiss decision" title="Dismiss decision">${IC.x}</button></div>`;
+    items.map(q => `<li>${esc(q.question)}</li>`).join('')}</ol><div class="qs-actions"><button type="button" class="choice choice-rec qs-open" data-open-questions>Answer the questions</button></div></div><button type="button" class="choice-x" aria-label="Dismiss decision" title="Dismiss decision">${IC.x}</button></div>`;
 }
 function askHTML(question, replyAt) {
   const id = 'ask-' + Number(replyAt);
@@ -2997,6 +2998,7 @@ function paintChoices() {
   const msgs = $('#msgs'); if (!msgs) return;
   paintTryHarder(msgs);
   paintSuggestedReplies(msgs);
+  paintExplain(msgs);                                        // 1.160: How did we get here? on the card that waits on you
   paintDone(msgs);
   if (typeof Handoff !== 'undefined') Handoff.paintHint(msgs); // 1.102: after the choices, which it joins when they show
   if (typeof InboxNews !== 'undefined') InboxNews.paint(msgs); // 1.113.1: the entry this conversation started from got more mail
@@ -3115,6 +3117,108 @@ function paintTryHarder(msgs) {
   last.after(b); // beside the reply, not in it, so copying or reading the reply aloud never includes the button
   scrollBottom(); // 1.63.1: it arrives after the reply has scrolled into view; keep it in view if you're at the bottom
 }
+// ---------- 1.160: How did we get here? ----------
+// (the owner, for a colleague: after a long session "you forget how you got to where you are" and "why it's asking
+// the questions it's asking"). A card that waits on your answer carries one quiet button. A tap puts a recap above the
+// card: how the conversation reached this point, why the agent stopped to ask, and what each option does. The helper
+// model writes it (the one that writes catch-up summaries); nothing is sent to the agent or saved to the conversation,
+// and the card and its replies stay as they were. It is offered once a conversation has some length (a second message
+// of yours, or three steps of work): one short exchange is its own explanation.
+const explainRecaps = new Map(); // conversation|card -> { open, status: 'loading' | 'ready' | 'failed', data, note }
+const explainKey = set => chatId + '|' + (set.dataset.replyAt || set.dataset.choices || 'card');
+const explainWorth = msgs => msgs.querySelectorAll(':scope > .m-user').length >= 2 || msgs.querySelectorAll('.ledger').length >= 3;
+const explainCardOf = (msgs, key) => [...msgs.querySelectorAll('.explain-card')].find(c => c.dataset.explainFor === key);
+// What the card asks, as it shows it: the server reads the conversation itself, and names nothing the card does not.
+function explainAskOf(set) {
+  if (set.matches('.decision-questions')) { try { return { questions: JSON.parse(set.dataset.questions || '[]').map(q => q.question) }; } catch { return {}; } }
+  if (set.matches('.decision-ask')) return { question: set.querySelector('.ask-q')?.textContent || '' };
+  return { options: [...set.querySelectorAll('.choice[data-choice]:not(.choice-handoff)')].map(b => b.dataset.choice) };
+}
+function explainBodyHTML(set, st) {
+  if (st.status === 'loading') return '<div class="away-body">Reading back through the conversation…</div>';
+  if (st.status === 'failed') return `<div class="away-body">${esc(st.note)}</div>`;
+  const ask = explainAskOf(set), r = st.data.recap, names = ask.options || ask.questions || [];
+  const each = (ask.options ? r.options : r.questions || []).filter(o => names[o.i]);
+  return '<div class="away-body">' + (r.story.length ? '<ul>' + r.story.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '')
+    + (r.why ? `<p class="explain-h">Why it is asking</p><p class="explain-why">${esc(r.why)}</p>` : '')
+    + (each.length ? `<p class="explain-h">${ask.options ? 'What each option does' : 'Why each question matters'}</p><dl class="explain-each">${each.map(o => `<div><dt>${esc(names[o.i])}</dt><dd>${esc(o.text)}</dd></div>`).join('')}</dl>` : '')
+    + `</div><p class="away-source">Summary by ${esc(st.data.provider === 'codex' ? (st.data.model || 'Codex') : modelLabel(st.data.model) || 'Claude')}. Read the messages for the details.</p>`;
+}
+function paintExplain(msgs = $('#msgs')) {
+  if (!msgs) return;
+  const last = [...msgs.children].filter(e => e.matches('.m-user, .m-asst:not(.live)')).pop();
+  const row = allSessions.find(s => s.id === chatId), dismissed = readLocal('pc-choices-dismissed', {})[chatId];
+  // Typing your own answer hides the replies, not a recap you opened: you may be writing the answer from it.
+  const idle = !composerWorking && !sendsInFlight.has(chatId) && !loadOutbox(chatId) && explainWorth(msgs), kept = new Set();
+  for (const set of msgs.querySelectorAll('[data-choices]')) {
+    const current = idle && cardIsCurrent(set, row) && set.closest('.m-asst') === last && Boolean(set.dataset.replyAt || set.dataset.choices !== dismissed);
+    let b = set.querySelector('.choice-explain');
+    if (!current) { b?.remove(); continue; }
+    const key = explainKey(set), st = explainRecaps.get(key);
+    if (!b) {
+      b = document.createElement('button'); b.type = 'button'; b.className = 'choice choice-explain'; b.dataset.explain = '';
+      b.innerHTML = IC.route + '<span>How did we get here?</span>';
+      b.title = 'A short recap of how this conversation reached this point and why it is asking. Nothing is sent to the agent.';
+      (set.querySelector('.qs-actions') || set.querySelector('.choice-opts')).append(b);
+    }
+    b.setAttribute('aria-expanded', String(Boolean(st?.open)));
+    if (!st?.open) continue;
+    kept.add(key);
+    let card = explainCardOf(msgs, key);
+    if (!card) {
+      const id = 'explain-' + (Number(set.dataset.replyAt) || 'card');
+      set.insertAdjacentHTML('beforebegin', `<section class="away-card explain-card" aria-labelledby="${id}"><p class="away-label"><span id="${id}">How we got here</span><button type="button" class="away-jump" data-explain-hide>Hide</button></p><div class="explain-live" aria-live="polite"></div></section>`);
+      card = set.previousElementSibling; card.dataset.explainFor = key;
+    }
+    if (card.dataset.status !== st.status) { card.dataset.status = st.status; card.querySelector('.explain-live').innerHTML = explainBodyHTML(set, st); }
+  }
+  msgs.querySelectorAll('.explain-card').forEach(c => { if (!kept.has(c.dataset.explainFor)) c.remove(); });
+}
+// The recap opens above the card it explains. Its first line comes to the top of the view when the recap and the card
+// are taller than the screen; otherwise the view rests at the end, with the card's replies still in reach.
+function revealExplain(key) {
+  requestAnimationFrame(() => {
+    const msgs = $('#msgs'), card = msgs && explainCardOf(msgs, key), m = app.querySelector('main.scroll');
+    if (!card || !m) return;
+    m.scrollTop = card.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 12;
+  });
+}
+function loadExplain(set, key) {
+  const id = chatId, st = { open: true, status: 'loading' };
+  explainRecaps.delete(key); explainRecaps.set(key, st);
+  if (explainRecaps.size > 30) explainRecaps.delete(explainRecaps.keys().next().value);
+  paintExplain(); revealExplain(key);
+  api(`/session/${encodeURIComponent(id)}/explain`, { method: 'POST', body: JSON.stringify(explainAskOf(set)), signal: AbortSignal.timeout(100000) })
+    .then(r => {
+      if (r.recap) { st.status = 'ready'; st.data = r; return; }
+      st.status = 'failed';
+      st.note = r.reason === 'unavailable' ? 'No recap: no signed-in Claude Code or Codex on this server can write summaries.'
+        : r.reason === 'short' ? 'There is not enough in this conversation to recap yet.'
+        : 'The recap could not be written. Tap How did we get here? to try again.';
+    })
+    .catch(() => { st.status = 'failed'; st.note = 'The recap could not be written. Check the connection, then tap How did we get here? to try again.'; })
+    .finally(() => { if (chatId === id && explainRecaps.get(key) === st) { paintExplain(); if (st.open) revealExplain(key); } });
+}
+function dropExplain(set) {
+  explainRecaps.delete(explainKey(set));
+  if (set.previousElementSibling?.matches('.explain-card')) set.previousElementSibling.remove();
+}
+document.addEventListener('click', e => {
+  const hide = e.target.closest?.('[data-explain-hide]');
+  if (hide) {
+    const card = hide.closest('.explain-card'), st = explainRecaps.get(card.dataset.explainFor), set = card.nextElementSibling;
+    if (st) st.open = false;
+    paintExplain();
+    set?.querySelector('.choice-explain')?.focus({ preventScroll: true });
+    return;
+  }
+  const b = e.target.closest?.('[data-explain]'), set = b?.closest('[data-choices]');
+  if (!set || !chatId) return;
+  const key = explainKey(set), st = explainRecaps.get(key);
+  if (!st || st.status === 'failed') return loadExplain(set, key);                    // the first tap, or another try
+  st.open = !st.open; paintExplain();                                                 // written once; after that it opens and closes
+  if (st.open) revealExplain(key);
+});
 async function dismissDecision(id, at) {
   try {
     await api('/session/' + id + '/dismiss-decision', { method: 'POST', body: JSON.stringify({ at }) });
@@ -3123,7 +3227,6 @@ async function dismissDecision(id, at) {
   finally { refreshSessions(); }
 }
 document.addEventListener('click', async e => {
-  if (e.target.closest?.('[data-type-answer]')) { $('#box')?.focus(); return; }
   const oq = e.target.closest?.('[data-open-questions]');
   if (oq) { openReplyQuestions(oq.closest('[data-choices]')); return; } // 1.158.0
   const x = e.target.closest?.('.choice-x');
@@ -3133,7 +3236,7 @@ document.addEventListener('click', async e => {
       const id = chatId;
       x.disabled = true;
       if (await dismissDecision(id, Number(set.dataset.replyAt))) {
-        set.remove();
+        dropExplain(set); set.remove();
         if (id === chatId) {
           const msgs = $('#msgs');
           if (msgs?.replyState?.at === Number(set.dataset.replyAt)) msgs.replyState = { ...msgs.replyState, kind: 'finished', card: { t: 'dismissed' } };
@@ -3144,12 +3247,12 @@ document.addEventListener('click', async e => {
     }
     delete m[chatId]; m[chatId] = set.dataset.choices;                          // newest last, so pruning drops the oldest
     const keys = Object.keys(m); keys.slice(0, Math.max(0, keys.length - 100)).forEach(k => delete m[k]);
-    writeLocal('pc-choices-dismissed', m); set.hidden = true; $('#box')?.focus();
+    writeLocal('pc-choices-dismissed', m); set.hidden = true; dropExplain(set); $('#box')?.focus();
     return;
   }
   const dc = e.target.closest?.('.done-card');
   if (dc && chatId) { dc.disabled = true; closeCompleted(chatId, { completeAt: Number(dc.dataset.replyAt) }).finally(() => { dc.disabled = false; }); return; }
-  const b = e.target.closest?.('.choice[data-choice]:not(.choice-handoff)'); // Hand off first runs its own handler; 1.158.0: only real replies (not Send, Answer or Type my own)
+  const b = e.target.closest?.('.choice[data-choice]:not(.choice-handoff)'); // Hand off first runs its own handler; 1.158.0: only real replies (not Send, Answer or How did we get here?)
   if (b && chatId) {
     const set = b.closest('[data-choices]');
     if (set.querySelector('.choice-handoff')) Handoff.dismiss(chatId); // you chose to stay: no offer again at this size
@@ -3291,7 +3394,7 @@ document.addEventListener('click', e => {
     e.stopPropagation();
     const clone = msg.closest('.m-asst')?.cloneNode(true);
     if (!clone) return;
-    clone.querySelectorAll('.copybtn, .ledgerwrap, .choices, .done-card, .away-card').forEach(n => n.remove()); // prose + code, not machinery
+    clone.querySelectorAll('.copybtn, .ledgerwrap, .choices, .done-card, .away-card, .explain-card').forEach(n => n.remove()); // prose + code, not machinery
     return copyText((clone.innerText || '').trim(), msg);
   }
 });

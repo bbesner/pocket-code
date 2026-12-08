@@ -1,5 +1,5 @@
 // 1.158.0 Questions as cards in the browser (the owner: "it should never be a question somewhere in the text of the
-// turn with just a plain text box"). The questions card and its form, the amber reply buttons with Type my own, the
+// turn with just a plain text box"). The questions card and its form, the amber reply buttons (1.160: without Type my own), the
 // answer card with its own box, scrolling back to the questions, and the recommended answer in the live agent form.
 // Runs against browser.mjs's fixtures. POCKET_QUESTIONS_ONLY=1 runs these checks alone.
 // POCKET_DESIGN_SCANNER: the impeccable detector on each scanned view; its findings are written beside the screenshots.
@@ -77,17 +77,13 @@ export async function runQuestionCardRegressions({browser,base,rows,out,conversa
   await page.keyboard.press('Escape');await page.waitForSelector('.question-sheet',{hidden:true});
 
   for(const width of [1440,390]){
-   console.log('Reply buttons: amber, the pick filled, and Type my own at '+width);
+   console.log('Reply buttons: amber, the pick filled, at '+width);
    const options=['Deploy now','Wait until morning'];
    reply({t:'choices',options,rec:0},{t:'choices',options,rec:0,question:'Shall I deploy now?'});await open(width);
    await page.waitForSelector('[data-choices]:not([hidden]) .choice-rec');
    assert.ok(await amber('[data-choices]:not([hidden])'));assert.ok(await amber('[data-choices]:not([hidden]) .choice[data-choice]:not(.choice-rec)'));
-   assert.deepEqual(await page.$$eval('[data-choices]:not([hidden]) .choice',bs=>bs.map(b=>b.textContent)),['Deploy nowRecommended','Wait until morning','Type my own']);
+   assert.deepEqual(await page.$$eval('[data-choices]:not([hidden]) .choice',bs=>bs.map(b=>b.textContent)),['Deploy nowRecommended','Wait until morning']);
    await scan('choices-'+width,'[data-choices]:not([hidden])');await page.screenshot({path:path.join(out,'questions-choices-'+width+'.png')});
-   const before=received.length;
-   await page.click('.choice-own');
-   assert.equal(await page.evaluate(()=>document.activeElement?.id),'box','Type my own goes to the message box');
-   await new Promise(r=>setTimeout(r,200));assert.equal(received.length,before,'and sends nothing');
   }
 
   for(const width of [1440,390]){

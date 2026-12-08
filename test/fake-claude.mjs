@@ -69,6 +69,12 @@ if (process.argv.includes('--no-session-persistence')) {
     if(se){if(process.env.POCKET_TEST_CALLS)fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.live',se[2]+' => '+se[1].replace(/\n/g,' | ').slice(0,300)+'\n');
       const owners=se[1].split('\n').filter(l=>l.startsWith('Owner: '));const last=(owners.at(-1)||'').replace(/^Owner: /,'');
       console.log(JSON.stringify({type:'result',modelUsage:{'claude-haiku-test':{}},is_error:false,result:/KEEPTITLE/.test(se[1])?'KEEP':/__LIVEFAIL__/.test(se[1])?'I cannot title this session.':'Reply: Now '+last.split(/\s+/).filter(w=>!/^__/.test(w)).slice(0,3).join(' ')}));return;}
+    // 1.160 How did we get here? (titles.mjs explainHowWeGotHere): the digest plus the pending decision. Labelled lines
+    // back, one per numbered option or question; __EXPLAINFAIL__ in the digest refuses. Recorded as "digest || decision".
+    const de=input.match(/<decision>\n([\s\S]*?)\n<\/decision>/);
+    if(tr&&de){if(process.env.POCKET_TEST_CALLS)fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.explain',tr[1].replace(/\n/g,' | ').slice(0,300)+' || '+de[1].replace(/\n/g,' | ')+'\n');
+      const each=de[1].split('\n').map(l=>/^(Option|Question) (\d+): (.*)$/.exec(l)).filter(Boolean).map(m=>m[1].toUpperCase()+' '+m[2]+': About '+m[3].slice(0,40)+'.');
+      console.log(JSON.stringify({type:'result',modelUsage:{'claude-haiku-test':{}},is_error:false,result:/__EXPLAINFAIL__/.test(tr[1])?"Sorry, I can't help with that":['STORY: You asked: '+tr[1].split('\n')[0].replace(/^Owner: /,'').slice(0,60),'- **STORY:** The agent worked through it.','WHY: It needs your decision before going on.',...each,'OPTION 9: Not on the card.'].join('\n')}));return;}
     if(tr){if(process.env.POCKET_TEST_CALLS)fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.away',tr[1].replace(/\n/g,' | ')+'\n');
       console.log(JSON.stringify({type:'result',modelUsage:{'claude-haiku-test':{}},is_error:false,result:'- Worked on: '+tr[1].split('\n')[0].replace(/^Owner: /,'').slice(0,40)+'\n- Nothing is waiting on you.'}));return;}
     const req=(input.match(/<request>\n([\s\S]*?)\n<\/request>/)||[,input])[1];

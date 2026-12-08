@@ -424,7 +424,9 @@ device, and when you open them, so an item an agent adds shows up without a relo
 
 - **Suggested replies.** When the agent recommends a next step or needs you to choose, the options
   appear as buttons, the recommended one marked. A tap sends it; the X hides them so you can
-  type your own answer.
+  type your own answer. After a long conversation, **How did we get here?** on the card opens a
+  short recap above it: what you asked for, what happened since, why the agent is asking and
+  what each option does.
 - **The Complete card (1.111).** When the agent has finished everything you asked for and has
   nothing more to recommend, its reply ends with a card that states the outcome in one line.
   A tap closes the conversation: it leaves Attention on every device, its tab closes and its
