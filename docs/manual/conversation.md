@@ -142,9 +142,7 @@ can show **Complete**. If work is waiting and you have nothing to decide, the ag
 - Opening a final decision leaves it in **Attention** until you answer, press **Dismiss decision**, or close it with
   the X on its row in the list (see [Conversations](sessions.md#find-a-conversation)). Dismissal applies across devices.
 - A conversation waiting on your answer opens at its end, where the buttons are, even if you were reading higher up
-  last time. While you scroll back up, a banner at the top of the conversation repeats the question; tap it, or
-  **Show question**, to return to the buttons. For several questions the banner reads **3 questions for you** and
-  **Answer** opens the form. It goes away while the card is on screen or once you start typing.
+  last time. The action card stays under the reply as you scroll through earlier messages.
 - Questions an agent asks while it is still working use the question form instead (see
   [Questions and approvals](approvals.md#answer-a-question)).
 

@@ -1,6 +1,6 @@
 // 1.158.0 Questions as cards in the browser (the owner: "it should never be a question somewhere in the text of the
 // turn with just a plain text box"). The questions card and its form, the amber reply buttons with Type my own, the
-// answer card with its own box, the banner for several questions, and the recommended answer in the live agent form.
+// answer card with its own box, scrolling back to the questions, and the recommended answer in the live agent form.
 // Runs against browser.mjs's fixtures. POCKET_QUESTIONS_ONLY=1 runs these checks alone.
 // POCKET_DESIGN_SCANNER: the impeccable detector on each scanned view; its findings are written beside the screenshots.
 import assert from 'node:assert/strict';
@@ -67,11 +67,13 @@ export async function runQuestionCardRegressions({browser,base,rows,out,conversa
    assert.equal(m.decisionAt,at,'sent as the answer to this reply');
   }
 
-  console.log('Questions card: scrolled up, the banner names the questions and Answer opens the form');
+  console.log('Questions card: return to the inline card after reading earlier messages');
   reply({t:'questions',items:ITEMS},{t:'questions',items:ITEMS},{long:true});await open(390);await page.waitForSelector('.decision-questions:not([hidden])');
-  await page.$eval('main.scroll',s=>{s.scrollTop=0;s.dispatchEvent(new Event('scroll'));});await page.waitForSelector('#decision-open:not([hidden])');
-  assert.deepEqual(await page.$eval('#decision-open',b=>[b.querySelector('.wb-title').textContent,b.querySelector('.wb-note').textContent,b.querySelector('.wb-cta').textContent]),['3 questions for you','Answer them in one form.','Answer']);
-  await page.click('#decision-open .wb-cta');await page.waitForSelector('.question-sheet .question-form');
+  await page.$eval('main.scroll', s => { s.scrollTop = 0; });
+  await page.waitForFunction(() => document.querySelector('.decision-questions').getBoundingClientRect().top >= document.querySelector('main.scroll').getBoundingClientRect().bottom);
+  assert.equal(await page.$('.question-banner:not([hidden])'), null);
+  await page.$eval('main.scroll', s => { s.scrollTop = s.scrollHeight; });
+  await page.click('[data-open-questions]');await page.waitForSelector('.question-sheet .question-form');
   await page.keyboard.press('Escape');await page.waitForSelector('.question-sheet',{hidden:true});
 
   for(const width of [1440,390]){
