@@ -205,6 +205,23 @@ test('InboxStore: unread takes an open back, and a session started from a start 
   fs.rmSync(dir,{recursive:true,force:true});
 });
 
+test('Inbox start links preserve engine session IDs across reloads', t => {
+  const dir = tmp(), file = path.join(dir, 'inbox.json');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new InboxStore(file);
+  const start = '0123456789ab';
+  const entry = store.add({ title: 'Email alert', url: '/#/start/' + start });
+  const sessions = ['agy:' + randomUUID(), 'acp:ses_abc123'];
+  for (const id of sessions) {
+    assert.deepEqual(store.linkStart(start, id).map(e => e.id), [entry.id]);
+    assert.deepEqual(store.linkStart(start, id), []);
+  }
+  for (const id of ['agy:not-a-uuid', 'acp:not-a-session', 'unknown:' + randomUUID()]) {
+    assert.deepEqual(store.linkStart(start, id), []);
+  }
+  assert.deepEqual(new InboxStore(file).get(entry.id).sessions.map(s => s.id), sessions);
+});
+
 // 1.70: the owner's Inbox Watch settings and the watcher's profile, kept per source.
 const PROFILE={version:1,timezone:'America/New_York',defaults:{paused:false,every:5,periods:[],quietHours:[22,8],digestHour:8,lookahead:{morning:8,evening:17},models:{decisions:{model:'sonnet',reasoning:'medium'},lookahead:{model:'opus',reasoning:'medium'}}},
   options:{every:[0,5,10,15,30],models:[{id:'sonnet',label:'Sonnet 5.5'},{id:'opus',label:'Opus 5.5'}],reasoning:[{id:'default',label:'Model default'},{id:'medium',label:'Medium'}]},
