@@ -1,7 +1,8 @@
 {
- "version": "1.161.0",
- "assetV": 291,
+ "version": "1.161.1",
+ "assetV": 292,
  "notes": [
+  "The model and effort chip in a conversation now shows what its replies actually run on, on every device and after a reload, including in a conversation your voice assistant started. A model or effort someone picked stays until someone picks another: a reply sent with the chip on Default no longer switches it, so a conversation Dot started on Opus at Medium stays on Medium instead of quietly moving to the High default. Picking Default in the panel on purpose still goes back to the default. Reported by the owner.",
   "A conversation your voice assistant starts is its own agent conversation: marked Agent with the assistant's name, and the assistant can keep working there without an approval first. Off until the server turns it on.",
   "Take back, on every device, makes that conversation yours for good: the agent mark goes and the assistant can only read it. In every other conversation a voice assistant can read and check, never send or answer.",
   "An enabled voice connector can read a conversation's complete replies, and open the full MemStem record behind a search result. Both are off until turned on.",

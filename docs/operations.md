@@ -876,6 +876,13 @@ which conversations are in reach.
   `taken_back` in a conversation of its own the owner took back.
 - The assistant's replies are unattended work: `429` with the limit's reason
   when a limit holds them, `409` while Pocket is paused.
+- 1.161.1: `/api/voice/start` still names both `model` and `effort`.
+  `/api/voice/message` may leave out either or both; the conversation then
+  keeps what it runs on (an effort alone is checked against that model's
+  levels). `GET /api/session/:id` reports it as `effective`
+  (`{ model, effort, chosen: { model, effort } }`, or `null` when Pocket has
+  no record), and the owner's message routes take `resetPick`
+  (`["model"|"effort"]`) to go back to the default on purpose.
 - `GET /api/voice/agent-session?id=` tells the asking connector whether it may
   continue one conversation. Only its own record says anything.
 - The owner takes a conversation back with
