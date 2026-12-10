@@ -1,6 +1,6 @@
 {
  "version": "1.161.0",
- "assetV": 290,
+ "assetV": 291,
  "notes": [
   "Let an enrolled voice assistant watch one conversation for you. It asks with a card in that conversation, nothing starts until you tap Allow supervision, and it can answer only the questions and options you named. Off until the server turns it on.",
   "A supervised conversation shows Supervised by and a Take back button on every device. Sending a message, answering or pressing Stop takes it back too, and whatever the assistant had on its way never reaches the agent.",

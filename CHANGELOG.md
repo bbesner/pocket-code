@@ -3,9 +3,9 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.161.0] — 2026-12-10 · build 290
+## [1.161.0] — 2026-12-10 · build 291
 
-Everything here is off until the server turns it on. With nothing set, Pocket and the voice bridge work as they did in 1.160.2.
+Everything here is off until the server turns it on. With nothing set, Pocket and the voice bridge work as they did in 1.160.3.
 
 - **Let a voice assistant watch one conversation for you.** Ask an enrolled voice assistant, such as Dot, to supervise one conversation: you tell it the goal, the finish line, the evidence to bring back, the exact answers it may give and when it ends. Pocket shows the request as a card in that conversation, with every term in full, and as a notification with **Allow** and **Deny**. Nothing starts until you tap **Allow supervision**. The assistant cannot allow, renew or extend its own request, from a chat or from a schedule.
 - **Take it back with one tap, or by doing anything.** While it runs, the conversation shows **Supervised by Dot** and **Take back from Dot** on every device, whether it is idle, waiting or working. Sending a message, answering, starting a queued message, pressing **Stop** or tapping **Take back** ends the supervision first; whatever the assistant had on its way never reaches the agent. A reply it had already started stays visible and **Stop** still stops it. Opening or reading the conversation changes nothing.
@@ -15,6 +15,12 @@ Everything here is off until the server turns it on. With nothing set, Pocket an
 - **Read a conversation's complete replies by voice.** A new voice bridge tool, `read_pocket_session_output`, returns the whole newest finished reply with its formatting, or pages the whole conversation, 32 KiB at a time. It returns visible text and reply cards only, withholds anything that looks like a secret, and marks nothing as read.
 - **Open the full MemStem record behind a search result.** `search_memstem` results now carry a record ID, and a new tool, `read_memstem_record`, opens it: a note in full, one journal entry, or the messages around the match in a session.
 - For the person running the server: `POCKET_VOICE_SUPERVISION`, `POCKET_VOICE_SUPERVISORS` and `POCKET_VOICE_SESSION_OUTPUT` in Pocket; `VOICE_SUPERVISION`, `VOICE_POCKET_OUTPUT` and `VOICE_MEMSTEM_READ` in the bridge. Setup, rollout order and rollback are in [Operations](docs/operations.md#voice-supervision-and-complete-output) and the [voice bridge README](integrations/voice-bridge/README.md). The security model is in [SECURITY.md](SECURITY.md#delegated-supervision-by-a-voice-connector-1161).
+## [1.160.3] — 2026-12-10 · build 290
+
+- **A share link opens in a new browser tab.** A share link to one of your files (`/share/…`) in a conversation opened in Pocket's link view, set to open as a tab or beside the conversation, and showed the browser's refused-to-connect page: a share page refuses to be shown inside another page. It now opens in a new browser tab, which is also what the person you send it to will see.
+- A link to one of your public files (`/files/…`) still opens the file in Files. A public link that is not in your library opens in a new tab too, for the same reason.
+- Cause: the link view only recognizes a public file's address, so a share link always fell through to a frame its page refuses.
+
 
 ## [1.160.2] — 2026-12-10 · build 289
 

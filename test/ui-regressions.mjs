@@ -2997,6 +2997,16 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
      // A Vault intake link is this Pocket's own address, but its page refuses to be framed, so it is the browser's as well.
      const intake=await page.evaluate(()=>{const a=document.createElement('a');a.href='/intake/'+'a'.repeat(43);a.target='_blank';a.textContent='enter the login';document.querySelector('#msgs .m-asst').append(a);const e=new MouseEvent('click',{bubbles:true,cancelable:true,button:0});const r=[openLinkPreferred(a,e),e.defaultPrevented,document.querySelectorAll('#panes .split-pane').length,location.hash];a.remove();return r;});
      assert.deepEqual(intake,[false,false,1,'#/chat/'+chat],pref+': the intake link is left to the browser');
+     // 1.160.3: so is a share link (frame-ancestors 'none'); the link view showed a refused-to-connect page for it.
+     const share=await page.evaluate(()=>{const a=document.createElement('a');a.href=location.origin+'/share/'+'s'.repeat(43);a.target='_blank';a.textContent='the mockup';document.querySelector('#msgs .m-asst').append(a);const e=new MouseEvent('click',{bubbles:true,cancelable:true,button:0});const r=[openLinkPreferred(a,e),e.defaultPrevented,document.querySelectorAll('#panes .split-pane').length,location.hash];a.remove();return r;});
+     assert.deepEqual(share,[false,false,1,'#/chat/'+chat],pref+': the share link is left to the browser');
+     // A /files/ link that is not one of your files opens in a new tab, not in a link view it would refuse.
+     const other=await page.evaluate(async()=>{const opened=[];const was=window.open;window.open=(...args)=>{opened.push(args);return null;};
+      try{const a=document.createElement('a');a.href=location.origin+'/files/not-in-the-library.html';a.target='_blank';a.textContent='someone else';document.querySelector('#msgs .m-asst').append(a);
+       const e=new MouseEvent('click',{bubbles:true,cancelable:true,button:0});const handled=openLinkPreferred(a,e);a.remove();
+       for(let i=0;i<40&&!opened.length;i++)await new Promise(r=>setTimeout(r,25));
+       return [handled,opened.map(o=>[new URL(o[0]).pathname,o[1]]),document.querySelectorAll('#panes .split-pane').length,location.hash];}finally{window.open=was;}});
+     assert.deepEqual(other,pref==='window'?[false,[],1,'#/chat/'+chat]:[true,[['/files/not-in-the-library.html','_blank']],1,'#/chat/'+chat],pref+': an unmatched /files/ link opens in a new tab');
     }
     await page.evaluate(()=>writeLocal('pc-documents-open','beside'));
     const ctrl=await page.evaluate(sel=>{const a=document.querySelector(sel);const e=new MouseEvent('click',{bubbles:true,cancelable:true,button:0,ctrlKey:true});return [openLinkPreferred(a,e),e.defaultPrevented,document.querySelectorAll('#panes .split-pane').length];},fileLink);
