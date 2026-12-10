@@ -1,7 +1,7 @@
 /* Links (1.54): a link in a conversation to one of this Pocket's own things opens the way files do (Settings → Features → Files →
    Open files and links): as a tab, beside the conversation in a split pane, or in a new browser window. A Pocket
-   address (#/documents/…, #/projects/…, a session) opens that view; a share or public link to one of your own
-   files opens the file; an image or file served by this Pocket shows in a small link view (#/link/<address>). A
+   address (#/documents/…, #/projects/…, a session) opens that view; a public link to one of your own files opens
+   the file, and a share link opens in a new browser tab (1.160.3); an image or file served by this Pocket shows in a small link view (#/link/<address>). A
    download stays a download, and a link to an outside website is left to the browser, as before (1.54.1: the owner —
    "I really only meant for links that are to our own internal documents"). */
 let linkView=null;
@@ -72,9 +72,14 @@ function openLinkPreferred(a,e){
  if(/^\/api\/session\/[^/]+\/artifact$/.test(u.pathname)&&u.searchParams.get('inline')!=='1'||u.searchParams.get('download')==='1')return false; // a download stays a download (1.61: an inline view of a file opens like any link)
  const pref=readLocal('pc-documents-open','tab');
  if(pref==='window')return false;                                   // the link's own target already opens the browser's window
- if(/^\/(share|files)\/[^/]+$/.test(u.pathname)&&typeof documentsOn==='function'&&documentsOn()){
+ // 1.160.3: a share link is the browser's, like an intake link. Its page refuses to be framed (frame-ancestors 'none'),
+ // so the link view showed a refused-to-connect page, and it never matches one of your files (the library keeps only a
+ // hash of its address). A new tab also shows what the person you send it to will see.
+ if(/^\/share\/[^/]+$/.test(u.pathname))return false;
+ if(/^\/files\/[^/]+$/.test(u.pathname)&&typeof documentsOn==='function'&&documentsOn()){
   e.preventDefault();
-  resolveSharedLink(u).then(id=>{if(id)openIdPreferred('documents/'+id,'pc-documents-open');else location.hash=tabHref(linkViewId(u.href));});
+  // A public link to one of your files opens that file; any other refuses to be framed too, so it opens in a new tab.
+  resolveSharedLink(u).then(id=>{if(id)openIdPreferred('documents/'+id,'pc-documents-open');else window.open(u.href,'_blank','noopener');});
   return true;
  }
  const id=linkViewId(u.href);if(!LINK_ID_RE.test(id))return false;   // too long an address to be a view
