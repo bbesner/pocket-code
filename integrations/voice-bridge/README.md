@@ -233,6 +233,44 @@ This is off unless you turn it on, and it needs the Pocket session setup above.
 To turn it off, set `VOICE_PROJECT_READS=0` (or remove it), restart the bridge
 and refresh the tools. There is no data to migrate.
 
+### Optional: read a full MemStem record
+
+`search_memstem` results include each record's `record_id`, `type`, a short
+`source` label when the record has a plain one, and for journal days and
+sessions a `match_anchor`. Search still makes one MemStem lookup and reads no
+record bodies. `read_memstem_record` opens one of those records by ID:
+
+- A note, memory or decision returns its full text. A distillation is marked
+  `"text": "summary"` because it summarizes other records.
+- A journal day returns a list of entries (topic, time, source, first line),
+  each with its own anchor. Pass an entry's anchor to open just that entry.
+- A session returns the visible user and assistant messages around the match,
+  three either side, with `before_cursor` and `after_cursor` to page further.
+  Without a usable anchor it says so and reads from the first message.
+
+Each response is at most 32 KiB. Long text is split at a character boundary and
+continues with a cursor. A cursor works only for the connection and record it
+came from. If the record changed since, the reply says `cursor_invalid` with
+reason `record_changed`; open the record again. `created` is when the record
+was made and `updated` is its last change.
+
+The bridge returns visible prose only. It drops injected instruction blocks,
+tool calls and results, and diffs, and replaces anything that looks like a key,
+token, password or card number with `[sensitive text withheld]`. A session it
+cannot recognise as a transcript is withheld rather than shown. A record of a
+type you have not allowed, or from a source you withhold, gets the same "not
+available" reply as a record that does not exist, both in search and in reads.
+
+To turn it on, set `VOICE_MEMSTEM_READ=1` in `bridge.env` (it needs
+`VOICE_MEMSTEM_ORIGIN`), restart the bridge and refresh the tools in each app.
+`VOICE_MEMSTEM_READ_TYPES` lists the record types connectors may see (default
+`memory decision distillation daily session`), and
+`VOICE_MEMSTEM_DENY_SOURCES` lists frontmatter `source` values to withhold.
+Both apply to search whether or not reads are on. The cursor signing key is
+`memstem-read.key` beside `receipts.sqlite3`; deleting it ends every
+outstanding anchor and cursor. To turn reads off, set `VOICE_MEMSTEM_READ=0`
+and restart.
+
 ## Verify, revoke, or remove
 
 Check `journalctl -u pocket-voice-bridge.service` and the matching worker unit

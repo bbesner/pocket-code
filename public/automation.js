@@ -18,6 +18,7 @@ const Automation = (() => {
   function originLabel(origin, ref) {
     if (!origin || origin === 'owner') return '';
     if (origin === 'job') return ref ? `Started by job ${ref}` : 'Started by a job';
+    if (origin === 'supervisor') return ref ? `Started by ${ref}` : 'Started by the supervisor';
     return ORIGIN[origin] || '';
   }
   // The server sends lastOrigin on list rows and the session (set when the turn starts, cleared by the owner's next one),

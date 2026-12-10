@@ -740,6 +740,65 @@ export async function codexThreadMeta(threadId) {
   return threadToSession(t);
 }
 
+// ---------- complete output (session-output.mjs) ----------
+// The complete-output reader needs every item up to now with its id, its turn id and that turn's status, which the
+// display path above does not keep (it caches display messages only, as far back as a view needs). This reads them
+// fresh through the shared reader and keeps nothing: no transcript-cache entry, no save. Each item is reduced to its
+// display message as soon as it is parsed, so image payloads are dropped at once (as txEntry does).
+// Turn statuses are read BEFORE the items: a turn that ends between the two reads then shows as still running, never
+// as completed with its last items missing. A build without thread/turns/list, or a legacy-format thread, is read
+// with one thread/read (includeTurns), which carries both.
+// -> { turns: [{id, status, startedAt, completedAt}] (seconds), rows: [{id, turnId, type, phase, msg, startedAtMs,
+//      completedAtMs}] oldest first, complete, reason? }
+const OUTPUT_PAGE = 200, OUTPUT_TURN_PAGE = 100, OUTPUT_MAX_PAGES = 500;
+const outputRow = row => {
+  const it = row?.item || row; if (!it || typeof it !== 'object') return null;
+  const turnId = row.turnId || it.__turnId || null;
+  return { id: typeof it.id === 'string' ? it.id : null, turnId, type: String(it.type || ''), phase: it.phase ?? null,
+    msg: forClient(normalizeItem(it, uuid7Time(turnId))), startedAtMs: row.startedAtMs ?? null, completedAtMs: row.completedAtMs ?? null };
+};
+const outputTurn = t => (t?.id ? { id: t.id, status: typeof t.status === 'string' ? t.status : null, startedAt: t.startedAt ?? null, completedAt: t.completedAt ?? null } : null);
+export async function readCodexOutput(threadId, { maxPages = OUTPUT_MAX_PAGES } = {}) {
+  const whole = async () => {
+    const r = await rpc('thread/read', { threadId, includeTurns: true }, 60_000);
+    const t = r?.thread || r, turns = [], rows = [];
+    for (const turn of t?.turns || []) {
+      const s = outputTurn(turn); if (s) turns.push(s);
+      for (const it of turn?.items || []) { const row = outputRow({ item: it, turnId: turn?.id || null }); if (row) rows.push(row); }
+    }
+    return { turns, rows, complete: true };
+  };
+  if (legacyThreads.has(threadId)) return whole();
+  const turns = [];
+  try {
+    let cursor = null, pages = 0;
+    do {
+      const r = await rpc('thread/turns/list', { threadId, limit: OUTPUT_TURN_PAGE, itemsView: 'notLoaded', ...(cursor ? { cursor } : {}) }, 60_000);
+      for (const t of r?.data || []) { const s = outputTurn(t); if (s) turns.push(s); }
+      cursor = r?.nextCursor || null;
+    } while (cursor && ++pages < maxPages);
+    if (cursor) return { turns, rows: [], complete: false, reason: 'history_too_long' };
+  } catch (e) {
+    if (isLegacyError(e) || e?.rpc?.code === -32602) return whole();
+    throw e;
+  }
+  const rows = [];
+  try {
+    let cursor = null, pages = 0;
+    do {
+      const r = await rpc('thread/items/list', { threadId, limit: OUTPUT_PAGE, sortDirection: 'asc', ...(cursor ? { cursor } : {}) }, 60_000);
+      for (const row of r?.data || []) { const x = outputRow(row); if (x) rows.push(x); }
+      cursor = r?.nextCursor || null;
+    } while (cursor && ++pages < maxPages);
+    if (cursor) return { turns, rows, complete: false, reason: 'history_too_long' };
+  } catch (e) {
+    if (!isLegacyError(e)) throw e;
+    legacyThreads.add(threadId);
+    return whole();
+  }
+  return { turns, rows, complete: true };
+}
+
 // ---------- sessions and turns ----------
 // 1.7: one app-server per thread, kept between turns, so MCP connections, tools and
 // question handling stay up the way they do in code-server. While it is open it holds

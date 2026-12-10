@@ -22,6 +22,7 @@ import { readPolicy, cleanPolicy, claudeLaunch, codexLaunch, isDefaultPolicy, LI
 import {migrateSmeta, readEngineConfig, overlayIds, VERSION_KEY} from './session-schema.mjs';
 import {fetchOpenRouterModels, tierModels} from './openrouter.mjs';
 import { DeliveryReceipts, withDeliveryReceipt } from './delivery.mjs';
+import * as sup from './supervision.mjs';
 import { sessionState, prioritizeSessions, wrapUpRequest, replyAsksNothing, finalReplyCard, isDecision } from './session-state.mjs';
 import { collectResults } from './results.mjs';
 import { pipeDirs, ensurePipeDir } from './pipes.mjs';
@@ -738,6 +739,15 @@ const AUTO_AUDIT_FILE = path.join(DATA_DIR, 'automation-audit.jsonl');
 const autoState = new auto.AutomationState(path.join(DATA_DIR, 'automation-state.json'), { zone: () => ownerZone(), log }); // 1.124.4: a failed save is logged
 const autoAudit = auto.auditWriter(AUTO_AUDIT_FILE, { log }); // 1.124.4: a line that cannot be written is logged, at most once a minute
 const autoValues = group => auto.groupValues(settings.automation, group);
+// ---------- delegated supervision and take-back (supervision.mjs) ----------
+// Off unless POCKET_VOICE_SUPERVISION says read, answers or replies. POCKET_VOICE_SUPERVISORS enrolls the connectors that
+// may supervise: {"<connector fingerprint>": "Label"}. The routes are with the other voice routes, further down.
+const SUPERVISION_LEVEL = sup.levelOf(process.env.POCKET_VOICE_SUPERVISION);
+const SUPERVISORS = sup.parseSupervisors(process.env.POCKET_VOICE_SUPERVISORS);
+let supervisionLive = false; // true once the server below is set up; a change before then (a grant ended at startup) is only logged
+const supervision = new sup.Supervision(path.join(DATA_DIR, 'supervision.json'), { log, enrolled: () => SUPERVISORS, onChange: (g, event) => supervisionChanged(g, event) });
+if (SUPERVISION_LEVEL === 'off') supervision.endAll('disabled'); else supervision.live(); // the time limits and enrollment, applied to what a restart found
+const supervisionAt = need => sup.levelAtLeast(SUPERVISION_LEVEL, need);
 const pausedNow = () => settings.paused && typeof settings.paused === 'object' && settings.paused.at ? settings.paused : null;
 const ownMessagesBlocked = () => Boolean(pausedNow()) && autoValues('pause').ownMessages === 'blocked';
 const AUTOMATION_TICK_MS = msSetting('POCKET_AUTOMATION_TICK_MS', 60_000);
@@ -753,6 +763,12 @@ const startOrigin = o => { const origin = auto.normOrigin(o?.origin); return ori
 const startsPending = new Set();
 async function gateUnattended(info) {
   const lim = autoValues('limits'), root = auto.normRoot(info.rootOrigin), apply = auto.limitsApply(root, lim), paused = Boolean(pausedNow());
+  // Work a supervisor started (its retry after a usage limit, a reply held over a restart) belongs to its grant: once the
+  // owner has taken the conversation back, or the grant has ended any other way, it never starts.
+  if (root === 'supervisor' && supervision.active(info.sessionId)?.id !== info.originRef) {
+    log(`unattended start refused (supervision ended) origin=${info.origin} session=${info.sessionId}`);
+    return { ok: false, reason: 'supervision_ended' };
+  }
   const codexReading = !paused && apply.ceilings && info.engine === 'codex' && CODEX_ON && (lim.codexWeekly !== 'off' || lim.codexFiveHour !== 'off')
     ? await codex.codexRateLimits().catch(() => null) : null;
   const counts = autoState.counts(); counts.startedRoot = (counts.startedRoot || 0) + startsPending.size; // a pending start is a job's or (1.124.3) a check-back's: root job or checkback
@@ -809,6 +825,7 @@ function agentReplyStarted(id, turn, engine, stop) {
 // A job's turns carry their run id as originRef (how the run's end is found, a retry's included); what the app and the
 // pushes show is the job's name ("Started by job disk-check").
 function shownOriginRef(t) {
+  if (t?.originRef && auto.normRoot(t.rootOrigin) === 'supervisor') return supervision.labelOfGrant(t.originRef);
   if (!t?.originRef || auto.normRoot(t.rootOrigin) !== 'job' || !JOB_RUN_RE.test(t.originRef)) return t?.originRef;
   return jobStore.run(t.originRef)?.keyName || t.originRef;
 }
@@ -2026,6 +2043,11 @@ async function fireRetryNow(m) {
     const g = await gateUnattended({ ...o, engine: engineForSessionId(m.sessionId), sessionId: m.sessionId });
     if (retryTimers.has(m.sessionId) && !g.ok) {
       if (g.reason === 'paused') return holdRetry(m);
+      if (g.reason === 'supervision_ended') {
+        retryTimers.delete(m.sessionId); retryUnsaved.delete(m.sessionId);
+        try { fs.unlinkSync(turnFiles(m.sessionId).retry); } catch { }
+        return log(`auto-resume dropped (supervision ended) session=${m.sessionId}`);
+      }
       if (g.reason === 'feature_off' && g.feature === 'job') { // Job keys off: the job's retry is dropped and its run ends, not tried every tick
         retryTimers.delete(m.sessionId);
         try { fs.unlinkSync(turnFiles(m.sessionId).retry); } catch { }
@@ -3286,7 +3308,7 @@ function recordOutcome(id, turn, result, retryAt = null) {
       checkbacks.active().some(c => c.sessionId === id && !(turn.origin === 'checkback' && c.id === turn.originRef)) ||
       (!isCx(id) && !isAcpId(id) && backgroundJobs(id).length))) card = { t: 'answer' };
   const prior = smeta[id]?.outcome?.card;
-  const backgroundReply = turn.autonomous || (turn.origin && !['owner', 'queue'].includes(turn.origin));
+  const backgroundReply = turn.autonomous || (turn.origin && !['owner', 'queue', 'supervisor'].includes(turn.origin));
   if (card && !isDecision(card) && backgroundReply && isDecision(prior)) card = { ...prior, carried: true };
   const at = Math.max(Date.now(), (smeta[id]?.outcome?.at || 0) + 1), settled = kind === 'finished' && !turn.autonomous && !turn.controlOnly && wrapUpRequest(turn.userText)
     && !isDecision(card) && replyAsksNothing(replies);
@@ -3431,7 +3453,8 @@ app.get('/api/sessions', requireAuth, async (req, res) => {
     const cbRows = checkbackRows(); // 1.119: the row's clock (how many check-backs wait, and the next one's time)
     for (const s of sessions) if (cbRows.has(s.id)) s.checkback = cbRows.get(s.id);
     for (const s of sessions) Object.assign(s, jobRequestFor(s.id)); // a job key it proposed waits for the owner's Allow
-    for (const s of sessions) { const pa = sessionApprovalsFor(s.id).length; if (pa) s.pendingApprovals = pa; }
+    for (const s of sessions) { const pa = sessionApprovalsFor(s.id).length + supervisionPending(s.id).length; if (pa) s.pendingApprovals = pa; }
+    for (const s of sessions) { const v = supervision.view(s.id); if (v) s.supervision = v; } // "Supervised by …" on every device
     if (specialistStore) {
       const sessionIds = new Set(sessions.map(s => s.id));
       const agentByConv = new Map();
@@ -3531,6 +3554,7 @@ app.get('/api/session/:id', requireAuth, async (req, res) => {
   const agentId = sessionAgentId(req.params.id);
   const agent = agentId && specialistStore?.get(agentId);
   const identity = {};
+  { const v = supervision.view(req.params.id); if (v) identity.supervision = v; }
   if (agent) {
     const { id, name, avatar, avatarImage } = agent.profile;
     identity.agent = { id, name, avatar, ...(avatarImage && { avatarImage }), archived: agent.archived, activeRuns: specialistActiveRuns().byAgent.get(agent.id) || 0 };
@@ -3784,7 +3808,7 @@ app.get('/api/session/:id/pending-approvals', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (!anyId(req.params.id)) return res.status(400).json({ error: 'Invalid conversation' });
   if (jobsOn()) expireJobRequests();
-  const id = req.params.id, items = sessionApprovalsFor(id);
+  const id = req.params.id, items = [...supervisionPending(id), ...sessionApprovalsFor(id)];
   if (voiceApprovalSocket) {
     const voice = await approvalSocket(voiceApprovalSocket, {action:'pocket.list', session:id}).catch(() => []);
     if (Array.isArray(voice)) items.push(...voice.map(row => voiceApprovalCard(row)).filter(card => card?.session === id));
@@ -3857,7 +3881,7 @@ app.get('/api/session/:id/questions',requireAuth,(req,res)=>{
   const turn=ownedTurn(req.params.id);
   res.json({supported:true,interrupted:Boolean(turn?.inputUnavailable),requests:turn?.questions?.list()||[]});
 });
-app.post('/api/session/:id/questions/:request/answer',requireAuth,(req,res)=>{
+app.post('/api/session/:id/questions/:request/answer',requireAuth,ownerSteer,(req,res)=>{
   if(!anyId(req.params.id))return res.status(400).json({error:'Invalid conversation'});
   const turn=ownedTurn(req.params.id);
   if(!turn?.questions||turn.done)return res.status(409).json({error:'This question is no longer active. Refresh the conversation.'});
@@ -4264,6 +4288,7 @@ async function runNextFollowup(id, cwd, { replaceStale = false, by = 'queue' } =
   const from = rowStart(head, by);
   if (from.origin !== 'owner' || by === 'held') {
     const g = await gateUnattended({ ...from, engine: engineForSessionId(id), sessionId: id });
+    if (!g.ok && g.reason === 'supervision_ended') { try { followups.discard(head.id); } catch (e) { log(`supervised reply not removed from the queue session=${id}: ${e.message}`); } }
     if (!g.ok) return null;
     if (followups.list(id)[0]?.id !== head.id || ownedTurn(id)) return null; // the queue changed, or a reply started, while the gate read
   } else if (ownMessagesBlocked()) return null; // 1.117: the owner's own row (Start, or a message held for background jobs) while Blocked
@@ -4345,7 +4370,7 @@ app.patch('/api/session/:id/queue/:item',requireAuth,(req,res)=>{
 app.delete('/api/session/:id/queue/:item',requireAuth,(req,res)=>{
   try {followups.remove(req.params.id,req.params.item,req.body.revision);res.json({ok:true});}catch(e){queueError(res,e);}
 });
-app.post('/api/session/:id/queue/start',requireAuth,ownerSendGate,async(req,res)=>{
+app.post('/api/session/:id/queue/start',requireAuth,ownerSteer,ownerSendGate,async(req,res)=>{
   const id=req.params.id;if(!anyId(id))return res.status(400).json({error:'Invalid conversation'});
   if(ownedTurn(id)|| (isCx(id)?codex.codexExtActive(codex.bareId(id)):extActive(id)))return res.status(409).json({error:'A reply is running or activity was seen elsewhere. Wait before starting queued work.'});
   if(followups.list(id)[0]?.id!==req.body.itemId)return res.status(409).json({error:'The queue changed. Refresh before starting the next message.'});
@@ -4395,6 +4420,7 @@ function decisionCurrent(id, at) {
 }
 function mayStartReply(id, from, body) {
   refuseIfPaused(from);
+  if (typeof body?.supervisionGuard === 'function') body.supervisionGuard(); // set by the server only (supervisedReply)
   if (!decisionCurrent(id, body?.decisionAt)) throw Object.assign(new Error('This decision has changed. Open the latest reply.'), { code: 409 });
 }
 async function startCodexFromApi({ id, threadId, forkFrom, cwd, text, body, onForked, projectMode, from, specialistId }) {
@@ -4790,7 +4816,7 @@ async function sendToConversation(req, res, id, text, mode, stillWaiting) {
     res.status(e.code === 409 ? 409 : e.notStarted ? 503 : 500).json({ error: String(e.message), ...(e.reason && { code: e.reason, jobs: e.jobs }), ...(e.code !== 409 && e.notStarted && { code: 'not_started' }) });
   }
 }
-app.post('/api/session/:id/message', requireAuth, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard, deliverMessage);
+app.post('/api/session/:id/message', requireAuth, ownerSteer, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard, deliverMessage);
 
 // ---------- 1.23: saved prompts and recent starts (New session screen) ----------
 const promptStore = new PromptStore(path.join(DATA_DIR, 'saved-prompts.json'), { write: atomicWrite });
@@ -5042,8 +5068,9 @@ async function voiceTurn(req, res, next) {
 }
 app.post('/api/voice/start', requireVoiceWrite, voiceWriteLimit, voiceTurn, ownerSendGate, secretGuard,
   withDeliveryReceipt(deliveryReceipts, newConversation));
-app.post('/api/voice/message', requireVoiceWrite, voiceWriteLimit, voiceTurn, ownerSendGate, secretGuard, deliverMessage);
-app.post('/api/voice/answer', requireVoiceWrite, voiceWriteLimit, ownerSendGate, async (req, res) => {
+app.post('/api/voice/message', requireVoiceWrite, voiceWriteLimit, voiceActor, (req, res, next) => req.body?.supervision != null ? supervisedReply(req, res) : next(),
+  unsupervisedOnly, voiceTurn, ownerSendGate, secretGuard, deliverMessage);
+app.post('/api/voice/answer', requireVoiceWrite, voiceWriteLimit, voiceActor, unsupervisedOnly, ownerSendGate, async (req, res) => {
   const { id, request, answers } = req.body || {};
   if (!anyId(id) || typeof request !== 'string' || !UUID_RE.test(request) ||
       !answers || typeof answers !== 'object' || Array.isArray(answers)) {
@@ -5053,6 +5080,7 @@ app.post('/api/voice/answer', requireVoiceWrite, voiceWriteLimit, ownerSendGate,
   if (!voiceWorkspaceAllowed(voiceWorkspacePath(cwd), voiceWorkspaces())) {
     return res.status(403).json({error:'This workspace is not enabled for voice writes.'});
   }
+  if (req.body.supervision != null) return supervisedAnswer(req, res);
   const turn = ownedTurn(id);
   const current = turn?.questions?.list().find(item => item.id === request);
   if (!current || turn.done) return res.status(409).json({error:'This question is no longer waiting. Check its current status.'});
@@ -5065,6 +5093,338 @@ app.post('/api/voice/answer', requireVoiceWrite, voiceWriteLimit, ownerSendGate,
   try { res.json({ ...turn.questions.answer(request, answers), id }); }
   catch (e) { res.status(e.status || 503).json({error:e.status ? e.message : 'Answer could not be confirmed. Check Pocket Code.'}); }
 });
+
+// ---------- delegated supervision: who is asking ----------
+// The bridge names the connector it verified on every call (X-Pocket-Voice-Actor: the connector's fingerprint). Pocket
+// reads it only on a request that carries the bridge's own key, and only a fingerprint enrolled in
+// POCKET_VOICE_SUPERVISORS is a supervisor. The key proves the bridge; it never proves the owner, and a scheduled run of
+// the connector looks the same as a chat with it. So a grant starts only when the signed-in owner allows it here.
+const UNAVAILABLE = Object.freeze({ error: 'Pocket conversation unavailable.', code: 'unavailable' });
+function voiceActor(req, _res, next) {
+  const a = req.get('x-pocket-voice-actor') || '';
+  req.voiceActor = sup.FINGERPRINT.test(a) ? a : null;
+  next();
+}
+// One answer for every reason a supervisor may not see a conversation: the feature off, not enrolled, no such
+// conversation, a workspace voice may not use, another supervisor's grant.
+const requireSupervisor = (req, res, next) => supervisionAt('read') && req.voiceActor && SUPERVISORS.has(req.voiceActor) ? next() : res.status(404).json(UNAVAILABLE);
+// The conversation exists, runs on an engine voice may write to, and is in a workspace voice may use.
+async function supervisedSession(id) {
+  if (!anyId(id) || !['claude', 'codex'].includes(engineForSessionId(id))) return false;
+  if (!await engineOf(id).exists(id).catch(() => false)) return false;
+  return voiceWorkspaceAllowed(voiceWorkspacePath(await engineOf(id).cwd(id).catch(() => null)), voiceWorkspaces());
+}
+const supervisionLink = id => '/#/chat/' + encodeURIComponent(id);
+const supFail = (res, e) => res.status(e.status || 500).json({ error: e.status ? e.message : 'Pocket could not complete this supervision request.', ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.ownerInControl ? { owner_in_control: true } : {}) });
+// What a supervisor is told about its own grant. `ownership_version` with `delegation_id` is the fence a write names.
+function grantReport(g) {
+  return {
+    id: g.session, delegation_id: g.id, status: g.status, ownership_version: g.version, link: supervisionLink(g.session),
+    owner_in_control: g.status !== 'active', poll_minutes: sup.POLL_MINUTES, level: SUPERVISION_LEVEL,
+    ...(g.status === 'pending' ? { waiting_for: 'The owner has to allow this in Pocket Code.', pending_until: new Date(g.pendingUntil).toISOString() } : {}),
+    ...(g.status === 'active' ? { expires_at: new Date(g.expiresAt).toISOString() } : {}),
+    ...(g.status === 'ended' ? { ended: { reason: g.endReason, by: g.endedBy, at: new Date(g.endedAt).toISOString(), ...(g.result ? { result: g.result } : {}) } } : {}),
+  };
+}
+const withheld = s => { try { return globalThis.PocketSecrets.scan(String(s), { mode: 'message' }).length ? null : String(s); } catch { return null; } };
+
+// Everything a supervised write depends on, read in one step with nothing awaited. `revision` changes when any of it
+// does, so a write that names an old revision is refused.
+function supervisionState(id, g) {
+  const turn = ownedTurn(id), state = stateFor({ id }), outcome = smeta[id]?.outcome || null;
+  const requests = turn && !turn.done ? turn.questions?.list() || [] : [];
+  const approvals = (turn?.approvals?.list().length || 0) + (turn?.approvalUnavailable ? 1 : 0) + sessionApprovalsFor(id).length;
+  const queued = followups.list(id).length, retry = retryTimers.has(id) || heldRetries.has(id);
+  const external = !turn && (isCx(id) ? codex.codexExtActive(codex.bareId(id)) : extActive(id) || busyElsewhere(id));
+  const background = !isCx(id) && backgroundJobs(id).length > 0;
+  const card = !turn && outcome?.card ? outcome.card : null;
+  const interrupted = Boolean(turn?.approvalUnavailable || turn?.inputUnavailable || turn?.stalled || (!turn && outcome && outcome.kind !== 'finished'));
+  // Idle: a finished reply is the newest thing, and nothing is running, waiting, queued or held behind it.
+  const idle = !turn && !external && !queued && !retry && !approvals && !background && outcome?.kind === 'finished';
+  const revision = sup.revisionOf([g.id, g.version, state.kind, state.label || '', turn ? turn.startedAt || 0 : null, outcome?.at ?? null,
+    card ? [card.t, card.options || null, card.rec ?? null] : null, requests.map(r => r.id), approvals, queued, retry, Boolean(external), background]);
+  return { turn, state, outcome, requests, approvals, queued, retry, external, background, card, interrupted, idle, revision };
+}
+// The status a supervisor reads: what is there, what it may do about it under its grant, and why not when it may not.
+function supervisionStatus(id, g) {
+  const st = supervisionState(id, g), t = g.terms, mayAnswer = supervisionAt('answers'), mayReply = supervisionAt('replies');
+  let sensitive = false, incomplete = false;
+  const show = s => { const v = withheld(s); if (v === null) { sensitive = true; return '[sensitive text withheld]'; } return v; };
+  const question_requests = st.requests.map(r => {
+    const questions = r.questions.map(q => {
+      const labels = (q.options || []).map(o => o.label), rec = sup.recommendedIndex(labels);
+      if (q.isSecret) sensitive = true;
+      return { id: q.id, question: q.isSecret ? '[sensitive question: answer it in Pocket Code]' : show(q.question), options: labels.map(show), multiple: Boolean(q.multiple),
+        permitted: q.isSecret || q.multiple ? [] : labels.filter(l => sup.decisionPermitted(t, l, labels, rec)) };
+    });
+    const why = !mayAnswer ? 'supervised_answers_off' : st.approvals ? 'owner_only' : questions.some(q => !q.permitted.length) ? 'not_delegated' : sensitive ? 'sensitive' : null;
+    return { request_id: r.id, blocking: Boolean(r.blocking), questions, actionable: !why, ...(why ? { why } : {}) };
+  });
+  let decision = null, idle = null;
+  if (st.card && isDecision(st.card)) {
+    const options = st.card.t === 'choices' && Array.isArray(st.card.options) ? st.card.options : [], rec = Number.isInteger(st.card.rec) ? st.card.rec : null;
+    const permitted = options.filter(o => sup.decisionPermitted(t, o, options, rec));
+    const why = !mayReply ? 'supervised_replies_off' : !st.idle ? (st.approvals ? 'owner_only' : 'not_idle') : st.card.t !== 'choices' ? 'not_delegated' : !permitted.length ? 'not_delegated' : null;
+    decision = { decision_at: st.outcome.at, type: st.card.t, options: options.map(show), ...(rec != null ? { recommended: options[rec] } : {}), permitted, actionable: !why, ...(why ? { why } : {}) };
+    if (st.card.t !== 'choices') incomplete = true; // an open question: its wording is in the reply, not on the card
+  } else if (!st.turn && st.outcome) {
+    const why = !mayReply ? 'supervised_replies_off' : !st.idle ? (st.approvals ? 'owner_only' : st.interrupted ? 'interrupted' : 'not_idle') : st.outcome.done ? 'complete' : !t.idleText ? 'not_delegated' : null;
+    idle = { decision_at: st.outcome.at, complete: Boolean(st.outcome.done), ...(st.outcome.done && st.outcome.summary ? { summary: show(st.outcome.summary) } : {}), may_continue: !why, ...(why ? { why } : {}), ...(!why ? { text: t.idleText } : {}) };
+  }
+  return {
+    revision: st.revision,
+    state: { kind: st.state.kind, label: st.state.label || '', running: Boolean(st.turn), ...(st.outcome ? { last_reply: { kind: st.outcome.kind, at: st.outcome.at } } : {}),
+      queued: st.queued, retry_waiting: st.retry, background: st.background, ...(st.outcome?.kind === 'failed' && st.outcome.error ? { error: show(st.outcome.error) } : {}) },
+    turn: st.turn ? { started_at: st.turn.startedAt || null, origin: st.turn.origin || 'owner' } : null,
+    question_requests, decision, idle,
+    flags: { incomplete, sensitive, owner_only: st.approvals > 0, interrupted: st.interrupted },
+    terms: { goal: t.goal, finish_line: t.finishLine, evidence: t.evidence, decisions: t.decisions, recommended: t.recommended, idle_text: t.idleText, exclusions: t.exclusions, model: t.model, effort: t.effort },
+  };
+}
+
+// ---------- delegated supervision: begin, end, status ----------
+app.post('/api/voice/supervision', requireVoiceWrite, voiceWriteLimit, voiceActor, requireSupervisor, async (req, res) => {
+  const b = req.body && typeof req.body === 'object' ? req.body : {}, actor = req.voiceActor;
+  try {
+    if (b.action === 'end') {
+      if (!anyId(b.id) || typeof b.delegation !== 'string') return res.status(404).json(UNAVAILABLE);
+      return res.json(grantReport(supervision.supervisorEnd({ session: b.id, supervisor: actor, grantId: b.delegation, reason: b.reason, result: b.result })));
+    }
+    if (b.action !== 'begin') return res.status(400).json({ error: 'Say begin or end.', code: 'invalid_request' });
+    if (!await supervisedSession(b.id)) return res.status(404).json(UNAVAILABLE);
+    if (pausedNow()) return res.status(409).json({ error: 'Pocket is paused. Supervision cannot start while it is paused.', code: 'paused' });
+    const { terms, deadline } = sup.cleanTerms(b.terms);
+    if ([terms.goal, terms.finishLine, terms.evidence, terms.idleText, terms.exclusions, ...terms.decisions].some(s => s && withheld(s) === null))
+      return res.status(422).json({ error: 'The supervision terms look like they contain a secret. Leave it out.', code: 'secret_detected' });
+    if (sup.startsReplies(terms)) {
+      // A reply the supervisor starts runs on the model and effort the owner allows here, whatever a later call says.
+      const picked = (await voiceModels(engineForSessionId(b.id))).find(m => m.id === terms.model);
+      if (!picked || !(picked.efforts || ['low', 'medium', 'high', 'xhigh']).includes(terms.effort))
+        return res.status(400).json({ error: 'Name a current Pocket model and one of its reasoning efforts for the replies this grant may start.', code: 'invalid_terms' });
+    } else { terms.model = ''; terms.effort = ''; }
+    if (b.startRequest != null) {
+      // Bound to the conversation this connector has just started: its start receipt must name this exact conversation,
+      // and the owner must not have steered it since. Otherwise the owner keeps it, and the link is the answer.
+      const mine = typeof b.startRequest === 'string' && deliveryReceipts.records['/api/voice/start:' + b.startRequest]?.response?.body?.id === b.id;
+      if (!supervisionAt('replies') || !mine || ownerSteeredAt.has(b.id))
+        return res.status(409).json({ error: 'This conversation could not be bound to supervision. The owner is in control of it.', code: ownerSteeredAt.has(b.id) ? 'owner_in_control' : 'bind_failed', owner_in_control: true, id: b.id, link: supervisionLink(b.id) });
+    }
+    const g = supervision.request({ session: b.id, supervisor: actor, terms, deadline, key: b.requestId });
+    res.status(g.status === 'pending' ? 202 : 200).json(grantReport(g));
+  } catch (e) { supFail(res, e); }
+});
+app.get('/api/voice/supervision', requireVoiceWrite, voiceWriteLimit, voiceActor, requireSupervisor, async (req, res) => {
+  const id = String(req.query.id || '');
+  const g = anyId(id) ? supervision.latestFor(id, req.voiceActor) : null;
+  if (!g) return res.status(404).json(UNAVAILABLE);
+  if (g.status !== 'active') return res.json(grantReport(g));
+  if (!await supervisedSession(id)) return res.status(404).json(UNAVAILABLE);
+  const live = supervision.active(id); // the awaits above may have outlasted it
+  if (live?.id !== g.id) return res.json(grantReport(supervision.latestFor(id, req.voiceActor) || g));
+  res.json({ ...grantReport(g), ...supervisionStatus(id, g) });
+});
+
+// ---------- delegated supervision: the fenced writes ----------
+// Both writes reserve a receipt first (supervision.deliver), then prepare, then pass `fence` with nothing awaited
+// between it and the provider write. The owner's take-back is one synchronous step, so it lands either before the fence
+// (the write never reaches the provider) or after the write (the owner sees it answered).
+const refused = (status, code, error, extra) => ({ status, body: { error, code, ...extra } });
+const fenceRefusal = e => {
+  const status = Number.isInteger(e?.status) ? e.status : Number.isInteger(e?.code) ? e.code : null;
+  if (status && status >= 400 && status < 500) return refused(status, typeof e.code === 'string' ? e.code : e.paused ? 'paused' : 'refused', String(e.message), e.ownerInControl ? { owner_in_control: true } : {});
+  if (e?.notStarted) return refused(503, 'not_started', String(e.message));
+  return null; // not known to have stopped short of the provider
+};
+function supervisedFence(req, level) {
+  const s = req.body?.supervision;
+  if (!s || typeof s !== 'object' || typeof s.delegation !== 'string' || !Number.isSafeInteger(s.version)) throw sup.fail(400, 'invalid_request', 'Name the delegation and its ownership version.');
+  if (!req.voiceActor || !SUPERVISORS.has(req.voiceActor) || !supervisionAt('read')) throw sup.fail(404, 'unavailable', UNAVAILABLE.error);
+  if (!supervisionAt(level)) throw sup.fail(403, 'supervision_off', level === 'answers' ? 'Supervised answers are turned off on this Pocket.' : 'Supervised replies are turned off on this Pocket.');
+  const fence = { supervisor: req.voiceActor, grantId: s.delegation, version: s.version };
+  return { fence, grant: supervision.check(req.body.id, fence), key: typeof s.action === 'string' && s.action ? s.action : req.body.clientMessageId };
+}
+// An exact answer to a live question request, in the turn that asked (its model and turn are untouched).
+async function supervisedAnswer(req, res) {
+  const { id, request, answers } = req.body;
+  try {
+    const { fence, grant: g, key } = supervisedFence(req, 'answers');
+    const out = await supervision.deliver({ grant: g, key, payload: { kind: 'answer', request, answers }, target: 'q:' + request }, async () => {
+      try {
+        if (pausedNow()) return refused(409, 'paused', 'Pocket is paused.');
+        supervision.check(id, fence); // ---- the fence: nothing is awaited from here to the write
+        const turn = ownedTurn(id), current = turn && !turn.done ? turn.questions?.list().find(q => q.id === request) : null;
+        if (!current) return refused(409, 'stale', 'This question is no longer waiting. Read the current status.');
+        if (turn.approvals?.list().length || turn.approvalUnavailable) return refused(409, 'owner_only', 'This reply is waiting for the owner\'s approval.');
+        const ok = sup.answersPermitted(g.terms, current, answers);
+        if (!ok.ok) return refused(ok.why === 'sensitive' ? 422 : 403, ok.why === 'sensitive' ? 'sensitive' : 'not_delegated', ok.why === 'sensitive' ? 'Answer this sensitive question in Pocket Code.' : 'This answer is not one the owner delegated.', { why: ok.why });
+        let r;
+        try { r = turn.questions.answer(request, answers); }
+        catch (e) { if (e.status) return refused(e.status, 'stale', e.message); throw e; }
+        log(`supervised answer session=${id} grant=${g.id}`);
+        return { status: 200, body: { ...r, id, delegation_id: g.id } };
+      } catch (e) { const r = fenceRefusal(e); if (r) return r; throw e; }
+    });
+    res.status(out.status).json(out.body);
+  } catch (e) { supFail(res, e); }
+}
+// A reply to an idle conversation: one option of the choice card the newest reply ended with, or the grant's exact idle
+// text when it ended with no decision. It starts a new reply on the grant's model and effort, as unattended work.
+async function supervisedReply(req, res) {
+  const b = req.body || {}, id = b.id, s = b.supervision || {}, text = typeof b.text === 'string' ? b.text.trim() : '';
+  if (!anyId(id) || !text || text.length > 12000 || typeof b.clientMessageId !== 'string' || !UUID_RE.test(b.clientMessageId) || typeof s.revision !== 'string' || !Number.isFinite(s.decisionAt))
+    return res.status(400).json({ error: 'A supervised reply names the conversation, the text, the revision it read and the reply it answers.', code: 'invalid_request' });
+  try {
+    const { fence, grant: g, key } = supervisedFence(req, 'replies');
+    if (!await supervisedSession(id)) return res.status(403).json({ error: 'This workspace is not enabled for voice writes.', code: 'workspace' });
+    const engine = engineForSessionId(id), from = { origin: 'supervisor', originRef: g.id, rootOrigin: 'supervisor' };
+    const fenceNow = () => { // the whole check, with nothing awaited inside it
+      supervision.check(id, fence);
+      if (pausedNow()) throw sup.fail(409, 'paused', 'Pocket is paused.');
+      const st = supervisionState(id, g);
+      if (st.revision !== s.revision || st.outcome?.at !== s.decisionAt) throw sup.fail(409, 'stale', 'The conversation changed. Read the current status.');
+      if (!st.idle) throw sup.fail(409, st.approvals ? 'owner_only' : 'not_idle', 'The conversation is not idle. Read the current status.');
+      const permitted = isDecision(st.card)
+        ? st.card.t === 'choices' && sup.decisionPermitted(g.terms, text, st.card.options || [], Number.isInteger(st.card.rec) ? st.card.rec : null)
+        : !st.outcome.done && Boolean(g.terms.idleText) && sup.sameText(g.terms.idleText, text);
+      if (!permitted) throw sup.fail(403, 'not_delegated', 'This reply is not one the owner delegated.');
+    };
+    const out = await supervision.deliver({ grant: g, key, payload: { kind: 'reply', text, revision: s.revision, decisionAt: s.decisionAt }, target: 'd:' + s.decisionAt }, async () => {
+      try {
+        fenceNow();
+        if (secretsIn(text)) return refused(422, 'sensitive', 'This reply looks like it contains a secret.');
+        const picked = (await voiceModels(engine)).find(m => m.id === g.terms.model);
+        if (!picked || !(picked.efforts || ['low', 'medium', 'high', 'xhigh']).includes(g.terms.effort)) return refused(409, 'model_unavailable', 'The model or effort the owner allowed is no longer offered. The owner needs to decide.');
+        const gate = await gateUnattended({ ...from, engine, sessionId: id });
+        if (!gate.ok) return refused(gate.reason === 'paused' ? 409 : 429, gate.reason, 'Unattended work is held on this Pocket right now.');
+        // A supervised reply keeps the conversation's own access and never raises a Review actions conversation.
+        const opts = { model: g.terms.model, effort: g.terms.effort, approvalMode: b.approvalMode === 'full' && voiceFullAccess && smeta[id]?.replyApprovalMode === 'full' ? 'full' : 'review' };
+        await supervisedStart(id, text, opts, fenceNow, from, g);
+        log(`supervised reply started session=${id} grant=${g.id}`);
+        return { status: 202, body: { ok: true, id, delegation_id: g.id, started: true } };
+      } catch (e) { const r = fenceRefusal(e); if (r) return r; throw e; }
+    });
+    res.status(out.status).json(out.body);
+  } catch (e) { supFail(res, e); }
+}
+const secretsIn = text => { try { return globalThis.PocketSecrets.scan(text, { mode: 'message' }).length > 0; } catch { return true; } };
+// Start the reply. `fenceNow` runs with nothing awaited between it and the provider write: on Codex inside
+// startCodexTurn's mayStart (just before the turn exists); on Claude just before startTurn, which is synchronous down to
+// the prompt. A Claude reply that has to wait for the conversation's old process to exit is marked with its grant, so the
+// grant's end cancels it before any process starts (supervisionChanged).
+async function supervisedStart(id, text, opts, fenceNow, from, g) {
+  const busy = () => Object.assign(new Error('The conversation is not idle. Read the current status.'), { status: 409, code: 'not_idle' });
+  if (isCx(id)) {
+    const tid = codex.bareId(id);
+    if (codex.codexTurns.get(tid)) throw busy();
+    return startCodexFromApi({ id, threadId: tid, text, body: { ...opts, supervisionGuard: fenceNow }, from });
+  }
+  const file = await findSessionFile(id);
+  if (!file) throw Object.assign(new Error(UNAVAILABLE.error), { status: 404, code: 'unavailable' });
+  const meta = await sessionMeta(file, id);
+  if (!meta.cwd || !fs.existsSync(meta.cwd)) throw Object.assign(new Error('This conversation\'s folder is gone. The owner needs to decide where it continues.'), { status: 409, code: 'folder_gone' });
+  if (turns.get(id) || busyElsewhere(id) || staleJobs(id).length) throw busy();
+  fenceNow(); // ---- the fence: nothing is awaited from here to the prompt
+  const turn = startTurn({ sessionId: id, cwd: meta.cwd, text, resume: true, ...turnOpts(opts), from });
+  if (turn.pending) turn.supervisionGrant = g.id;
+  return turn;
+}
+// A write from the connector that names no delegation, to a conversation under an active grant: refused, so the old
+// routes are not a way round the fence. The owner takes the conversation back first, or the connector uses its grant.
+function unsupervisedOnly(req, res, next) {
+  const id = req.body?.id;
+  if (req.body?.supervision == null && anyId(id) && supervision.active(id))
+    return res.status(409).json({ error: 'This conversation is supervised. Use the delegation, or ask the owner to take it back in Pocket Code.', code: 'supervised' });
+  next();
+}
+
+// ---------- delegated supervision: the owner's side ----------
+// The owner acted in the conversation: an active grant on it ends at once, before the owner's own action is looked at
+// (which then passes or fails on its own). Reading the conversation is not acting.
+const ownerSteeredAt = new Map(); // conversation -> when the owner last steered it (this run of Pocket)
+function ownerSteers(id, reason = 'owner_steered') {
+  if (!anyId(id)) return;
+  ownerSteeredAt.set(id, Date.now());
+  if (ownerSteeredAt.size > 2000) ownerSteeredAt.delete(ownerSteeredAt.keys().next().value);
+  if (supervision.active(id)) supervision.end(id, { by: 'owner', reason });
+}
+function ownerSteer(req, _res, next) { if (!req.voiceWrite) ownerSteers(req.params.id); next(); }
+const supervisionUntil = ms => fmtOwnerWhen(ms);
+// The request as the owner reads it, whole: on the card in the conversation and in the push.
+function supervisionCard(g) {
+  const label = supervision.label(g.supervisor), t = g.terms, until = g.deadline ? Math.min(g.deadline, Date.now() + sup.MAX_EXPIRY_MS) : Date.now() + sup.DEFAULT_EXPIRY_MS;
+  const may = [
+    ...t.decisions.map(d => `Choose "${d}" when a reply offers it`),
+    ...(t.recommended ? ['Choose the option the agent marks Recommended'] : []),
+    ...(t.idleText ? [`Send "${t.idleText}" when a reply ends with nothing to decide`] : []),
+  ];
+  return {
+    kind: 'supervision', id: g.id, session: g.session, label, title: `Let ${label} supervise this conversation?`,
+    summary: t.goal, expiresAt: new Date(g.pendingUntil).toISOString(),
+    terms: { goal: t.goal, finishLine: t.finishLine, evidence: t.evidence, may, exclusions: t.exclusions,
+      replies: sup.startsReplies(t) ? `${t.model}, ${t.effort} effort` : '', until: supervisionUntil(until), notify: t.notify === 'push' },
+    level: SUPERVISION_LEVEL,
+  };
+}
+const supervisionPending = id => { const g = supervision.current(id); return g?.status === 'pending' ? [supervisionCard(g)] : []; };
+function supervisionPushText(c) {
+  const t = c.terms;
+  return [`Goal: ${t.goal}`, `Finished when: ${t.finishLine}`, `Evidence: ${t.evidence}`, t.may.length ? `May: ${t.may.join('; ')}` : 'May: read only',
+    t.replies ? `Replies run on ${t.replies}` : '', t.exclusions ? `Not allowed: ${t.exclusions}` : '', `Until ${t.until}, or until you take it back`].filter(Boolean).join('. ');
+}
+// Every change to a grant: the audit line, the screens, the pushes, and a supervised reply that had not started yet.
+function supervisionChanged(g, event) {
+  const id = g.session;
+  log(`supervision ${event} session=${id} grant=${g.id} supervisor=${g.supervisor.slice(0, 12)}${g.endReason ? ` (${g.endReason} by ${g.endedBy})` : ''}`);
+  if (!supervisionLive) return;
+  try { autoAudit({ action: 'supervision', event, sessionId: id, grant: g.id, supervisor: g.supervisor.slice(0, 12), ...(g.endReason ? { reason: g.endReason, by: g.endedBy } : {}) }); } catch { }
+  if (event === 'ended') { const t = turns.get(id); if (t?.pending && t.supervisionGrant === g.id) { try { t.cancel(); } catch (e) { log(`supervised reply not cancelled session=${id}: ${e.message}`); } } }
+  try { emitSessionApprovals(id); } catch { }
+  const label = supervision.label(g.supervisor);
+  if (event === 'requested') {
+    const c = supervisionCard(g);
+    pushRaw(c.title, supervisionPushText(c), { kind: 'vault', tag: 'supervision:' + g.id, url: supervisionLink(id), supervision: { session: id, grant: g.id },
+      actions: [{ action: 'allow', title: 'Allow' }, { action: 'deny', title: 'Deny' }] }).catch(e => log(`supervision push: ${e.message}`));
+  }
+  // The end, once, with its reason and the one result or blocker the supervisor gave. Not when the owner ended it.
+  if (event === 'ended' && g.activatedAt && g.endedBy !== 'owner' && g.terms.notify === 'push') {
+    const body = [sup.END_REASONS[g.endReason] || 'Supervision ended', g.result || ''].filter(Boolean).join('. ').slice(0, 1500);
+    pushRaw(`${label} stopped supervising`, `${titleOf(id) || 'Conversation'}: ${body}`, { kind: 'turns', tag: 'supervision:' + g.id, url: supervisionLink(id) }).catch(e => log(`supervision push: ${e.message}`));
+  }
+}
+// The owner's answer to a request: in the conversation, or from the notification.
+app.post('/api/session/:id/supervision/:grant/decision', requireAuth, sameOrigin, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const id = req.params.id, d = req.body?.decision;
+  if (!anyId(id) || !['allow', 'deny'].includes(d)) return res.status(400).json({ error: 'Invalid request' });
+  if (d === 'allow' && !supervisionAt('read')) return res.status(409).json({ error: 'Supervision is turned off on this Pocket.' });
+  if (d === 'allow' && pausedNow()) return res.status(409).json({ error: 'Pocket is paused. Resume before allowing supervision.', paused: true });
+  try { const g = supervision.decide(id, req.params.grant, d === 'allow'); res.json({ ok: true, status: g.status, supervision: supervision.view(id) }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not record your decision.' }); }
+});
+// Take back: the grant ends in this one step, and the answer is sent after it. Whatever the supervisor had not yet
+// delivered never arrives; a reply it already started stays in the conversation, with Stop as usual.
+app.post('/api/session/:id/supervision/take-back', requireAuth, sameOrigin, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const id = req.params.id;
+  if (!anyId(id)) return res.status(400).json({ error: 'Invalid conversation' });
+  const g = supervision.end(id, { by: 'owner', reason: 'taken_back' });
+  ownerSteeredAt.set(id, Date.now());
+  res.json({ ok: true, took: Boolean(g), ...(g ? { label: supervision.label(g.supervisor) } : {}), saved: !supervision.unsaved, supervision: null });
+});
+// The owner's names for the enrolled supervisors (Settings). A name is words on the strip; it grants nothing.
+app.get('/api/supervisors', requireAuth, (_req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const live = supervision.live();
+  res.json({ level: SUPERVISION_LEVEL, supervisors: [...SUPERVISORS.keys()].map(id => ({ id, label: supervision.label(id), defaultLabel: SUPERVISORS.get(id),
+    supervising: live.filter(g => g.supervisor === id && g.status === 'active').length })) });
+});
+app.post('/api/supervisors/:id/label', requireAuth, sameOrigin, (req, res) => {
+  if (!SUPERVISORS.has(req.params.id)) return res.status(404).json({ error: 'Unknown supervisor.' });
+  try { res.json({ ok: true, id: req.params.id, label: supervision.setLabel(req.params.id, req.body?.label) }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save the name.' }); }
+});
+supervisionLive = true;
+setInterval(() => { try { supervision.tick(); } catch (e) { log(`supervision sweep: ${e.message}`); } }, 30_000).unref();
 
 // Reviewed markers: the newest reply or failure time each session was opened or marked reviewed at.
 // Stored here so every device agrees on what is still waiting. `seen` only moves forward; `restore`
@@ -5312,7 +5672,7 @@ app.post('/api/session/:id/mute', requireAuth, (req, res) => {
 
 // Closing a session view ends its CLI process now rather than at the idle timeout.
 // 409 while a turn (or a background job) is running unless the caller chose to stop it.
-app.post('/api/session/:id/dismiss-decision', requireAuth, sameOrigin, (req, res) => {
+app.post('/api/session/:id/dismiss-decision', requireAuth, sameOrigin, ownerSteer, (req, res) => {
   const id = req.params.id, outcome = smeta[id]?.outcome;
   if (!anyId(id) || !outcome || outcome.at !== req.body?.at || ownedTurn(id))
     return res.status(409).json({ error: 'The reply changed. Open the latest reply.' });
@@ -5379,6 +5739,7 @@ app.post('/api/session/:id/close', requireAuth, sameOrigin, (req, res) => {
     seen: Math.max(outcome.at, smeta[id].seen || 0),
   });
   const [, released] = releaseSession(id, false);
+  supervision.end(id, { by: 'owner', reason: 'closed' }); // a closed conversation is no longer supervised; a request still waiting goes with it
   endChromeFor(id, 'completed'); // 1.140: the X is a close too, so the lend ends with it; Undo does not lend Chrome again
   log(`closed from Attention session=${id}${decision ? ' (decision dismissed)' : ''}`);
   res.json({ ok: true, dismissed: decision, released: Boolean(released.released) });
@@ -5403,7 +5764,7 @@ function stopNativeTurn(id) {
   signalTurn(turn);
   return true;
 }
-app.post('/api/session/:id/stop', requireAuth, (req, res) => {
+app.post('/api/session/:id/stop', requireAuth, ownerSteer, (req, res) => {
   if (!stopNativeTurn(req.params.id)) return res.status(404).json({ error: 'nothing is running' });
   log(`stop requested session=${req.params.id}`);
   res.json({ ok: true });
@@ -5591,7 +5952,7 @@ function sideNotePrep(req, res, next) {
     ...(b.clientMessageId === undefined ? {} : { clientMessageId: b.clientMessageId }) };
   next();
 }
-app.post('/api/session/:id/side/note', requireAuth, sideNotePrep, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard, async (req, res) => {
+app.post('/api/session/:id/side/note', requireAuth, ownerSteer, sideNotePrep, ownerSendGate, validateApprovalMode, validateTurnModel, secretGuard, async (req, res) => {
   const { chat, key, note, text, how } = req.sideNote, id = req.params.id;
   // again, now that the checks that wait are behind: from here to noteBegin nothing else runs, so two presses cannot both pass
   try { sideChats.noteReady(key); } catch (e) { return res.status(e.code).json({ error: e.message, code: e.reason }); }
@@ -7687,6 +8048,7 @@ function pauseAll() {
   settings.paused = record;
   try { saveSettings(); } catch (e) { pauseUnsaved = true; log(`Pause all: the pause could not be saved (${e.message}); it holds until Pocket restarts`); }
   const step = (what, fn) => { try { fn(); } catch (e) { log(`Pause all: ${what}: ${e.message}`); } };
+  step('supervision not ended', () => supervision.endAll('paused', 'owner')); // a grant does not outlive Pause all; Resume does not bring it back
   step('Chrome sessions not ended', () => endTabs(tabHub.releaseWide('paused'), 'paused')); // 1.140: whole Chrome and the agent browser go back; one lent tab waits
   for (const r of runningJobRunners(live)) log(`stopping ${r.bgTasks.length} background job(s) with the running reply (Pause all) session=${r.sessionId}`);
   for (const [id, turn] of live.claude) step(`stop failed session=${id}`, () => { turn.stopped = true; signalTurn(turn); log(`stop requested (Pause all) session=${id}`); });
@@ -7908,7 +8270,7 @@ app.get('/api/approval-push/answers', requireAuth, (_req, res) => {
 // reply started) is stopped and the owner told. Time waiting on an approval or question is left out unless the owner
 // counts it. Checked every POCKET_AUTOMATION_TICK_MS.
 function stampReplyLimit(turn) {
-  if (!turn || (turn.rootOrigin !== 'checkback' && turn.rootOrigin !== 'job') || turn.autoLimit) return;
+  if (!turn || !auto.unattendedRoot(turn.rootOrigin) || turn.autoLimit) return;
   const lim = autoValues('limits');
   turn.autoLimit = { limit: lim.longestReply, countWaiting: lim.countWaiting === true, waitingMs: 0, waitingSince: null };
 }
@@ -7916,7 +8278,7 @@ function longestReplyTick(now = Date.now()) {
   const live = liveTurns();
   const all = [...live.claude.map(([id, t]) => [id, t, 'claude']), ...live.codex.map(([tid, t]) => [codex.CX + tid, t, 'codex']), ...live.openrouter.map(([, t]) => [t.fullId, t, 'acp']), ...live.antigravity.map(([, t]) => [t.fullId, t, 'antigravity'])];
   for (const [id, t, engine] of all) {
-    if (t.rootOrigin !== 'checkback' && t.rootOrigin !== 'job') continue;
+    if (!auto.unattendedRoot(t.rootOrigin)) continue;
     stampReplyLimit(t);
     const a = t.autoLimit, waiting = Boolean(t.questions?.list().length || t.approvals?.list().length);
     if (waiting && !a.waitingSince) a.waitingSince = now;
