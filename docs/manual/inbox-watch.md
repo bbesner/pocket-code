@@ -332,6 +332,8 @@ until it has. **Use the config file's settings** hands control back to `config.t
   them; **Add** takes a name it has not listed). Mail outside the scope is never fetched or judged, for alerts or the digest; an
   email you label Pocket Inbox always joins the check, your replies count wherever the thread sits, so the watcher sees that you
   answered, and the research the judge does on a story is not bounded. A new email you start yourself is not read.
+  A notice another system sends to you from your own mailbox (a booking page, a call report; Gmail files it in Sent) is
+  read as mail for you (1.160.2).
 - **Your rules**: your own words about what you always or never want to hear about ("Tell me when a customer asks for
   a quote", "Never alert me about newsletters"). The watcher follows them in every decision, when it skips routine mail, in the
   look-ahead and the tidy pass, and they win over its own judgment, even for something it would call critical. The

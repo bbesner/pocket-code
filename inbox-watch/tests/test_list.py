@@ -243,6 +243,13 @@ def test_a_message_says_where_the_owner_was():
     assert E.parse_message(raw("Alex <ALEX@example.com>", ""))["addressed"] == "to"
     assert E.parse_message(raw("sam@example.com", "alex@example.com"))["addressed"] == "cc"
     assert E.parse_message(raw("info@example.com", ""))["addressed"] == "none"
+    # 1.160.2: a notice sent as the owner's mailbox under another address, to the owner, is not the owner's own message
+    sent = lambda frm, to: {**raw(to, ""), "labelIds": ["SENT"], "payload": {"headers": [{"name": "From", "value": frm}, {"name": "To", "value": to}]}}
+    booked = E.parse_message(sent('"Nova, Ultra" <agents@example.com>', "alex@example.com"))
+    assert booked["from_owner"] == 0 and booked["addressed"] == "to", booked
+    assert E.parse_message(sent("Alex <alex@example.com>", "alex@example.com"))["from_owner"] == 1, "a note to self"
+    assert E.parse_message(sent("agents@example.com", "pat@vendor.example"))["from_owner"] == 1, "sent from the mailbox to someone else"
+    assert E.parse_message(sent("alex@example.com", "pat@vendor.example"))["from_owner"] == 1
     rows = [{"thread_id": "t1", "message_id": "m0", "subject": "Quote", "labels": "[]", "ts": 900, "sender": "pat@vendor.example", "recipients": "x", "from_owner": 0, "body": "old"},
             {"thread_id": "t1", "message_id": "m1", "subject": "Quote", "labels": "[]", "ts": 1000, "sender": "pat@vendor.example", "recipients": "x", "from_owner": 0, "body": "b", "addressed": "cc"},
             {"thread_id": "t1", "message_id": "m2", "subject": "Quote", "labels": '["SENT"]', "ts": 1100, "sender": "alex@example.com", "recipients": "x", "from_owner": 1, "body": "b", "addressed": "none"}]

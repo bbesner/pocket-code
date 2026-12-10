@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.160.2] — 2026-12-10 · build 289
+
+- **Inbox Watch sees notices sent to you from your own mailbox.** A booking page, a phone agent's call report or another system that sends as your mailbox and writes to you produces mail Gmail files in **Sent**, already read. Inbox Watch had treated it as mail you started: with the watch limited to your inbox it skipped it, and otherwise it showed it to the judge as your own message. It now reads it as mail for you. The same check covers the Gmail sign-in and the Claude and Codex connectors. A note you write to yourself is still yours.
+- **A meeting an outside contact books with you goes on your list.** A customer or prospect booking, moving or cancelling a call or meeting is now an entry on your list, not a quiet update. Meetings you or your own staff arranged stay off, as before.
+- Cause: a booking portal that sent as Damon's mailbox to Damon put 34 of 35 notices since Dec 2 in Sent, including a customer's booking nobody saw.
+- **A conversation waiting on your approval is listed once.** In **All**, a conversation that was working or running in the background while an approval waited for you (a Vault secret, a share link, an agent change) appeared twice: in its own group and under **Needs attention**. It is now listed once, under **Needs attention**, and still shows what it is doing.
+
 ## [1.160.1] — 2026-12-08 · build 288
 
 - Conversation titles, **While you were away** summaries, task summaries and **How did we get here?** recaps come back sooner: a recap usually takes about 3 seconds instead of 7.
