@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.160.0
-sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js
+checked: 1.161.0
+sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js, supervision.mjs, public/supervision.js
 -->
 # Working in a conversation
 
@@ -166,6 +166,18 @@ With **Job keys** on ([Automation](automation.md#job-keys)), a script on the ser
 ### A conversation asks for a job key
 
 With **Job keys** on, you can ask a conversation to set up something that runs by itself. It writes the script and the instruction, then asks Pocket for a job key. Nothing exists yet. While the request waits for you, the conversation shows a line, *Waiting for you: job key disk-check*, that opens the request in **Settings → Features → Job keys**, where you read the whole instruction and tap **Allow**, **Edit first** or **Deny** ([Let a conversation set one up](automation.md#let-a-conversation-set-one-up)). The conversation doesn't wake by itself when you answer: tell it you did, and it gets the path of the key file, never the key. Only a reply to a message you sent can ask.
+
+### A conversation an assistant is supervising
+
+On a server where it is switched on ([Operations](../operations.md#voice-supervision-and-complete-output)), you can ask an enrolled voice assistant to watch one conversation for you: check on it, answer the routine questions you named, and tell you when it is finished. The assistant asks first, with a card in that conversation ([A request to supervise a conversation](approvals.md#a-request-to-supervise-a-conversation)). Nothing starts until you tap **Allow supervision**.
+
+While it runs, the conversation shows a strip above the message box, on every device and whether the conversation is idle, waiting or working: **Supervised by Dot · until 6:30 PM**, with **Take back from Dot**. The conversation's row in the list says **Supervised by Dot**. The name is the one you gave the assistant in [Settings](settings.md#agents).
+
+**You take it back by doing anything.** Tapping **Take back from Dot**, sending a message, answering a question or a reply card, starting a queued message, pressing **Stop** or closing a reply card ends the supervision at once. Pocket confirms *You took this conversation back from Dot* after it has ended, and anything the assistant had on its way is refused before it reaches the agent. A reply the assistant already started keeps running and stays visible; **Stop** stops it as usual. Opening or reading the conversation changes nothing, and allowing or denying an action card does not end it.
+
+If the assistant answered a question before you did, you see the question already answered. If you got there first, its answer is refused and it is told you are in control.
+
+Supervision also ends by itself: at the time on the strip (4 hours after you allowed it, unless you named a time; never more than 24 hours), when you close the conversation, when you press **Pause all**, when the assistant reports it is finished or needs you, or when the feature is switched off. It does not come back after any of these. Ask the assistant again and allow the new card.
 
 ### Close a finished conversation (the Complete card)
 

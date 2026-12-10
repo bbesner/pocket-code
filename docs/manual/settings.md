@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.160.0
-sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs
+checked: 1.161.0
+sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, supervision.mjs, public/supervision.js
 -->
 # Settings
 
@@ -208,6 +208,13 @@ is still there with what you typed, and you save again.
 ## Agents
 
 When Pocket Agents is enabled, **Open agents** chooses where agents open on this device. The default opens a side pane when there is room and a separate browser tab otherwise. Choose **In a new browser tab** to use a tab every time.
+
+**Supervisors** appears here, in both layouts and for all your devices, when the server has enrolled a voice assistant that may
+supervise conversations ([A conversation an assistant is supervising](conversation.md#a-conversation-an-assistant-is-supervising)).
+Each one has a field, **Your name for …**, and **Save**. The name shows on its requests, on the **Supervised by** strip and
+beside **Take back**, and updates everywhere at once. It is a label: renaming a supervisor, or giving two the same name,
+changes nothing about what either may do. Leave it empty to go back to the server's name. The line under the field says how
+many conversations it is supervising now.
 
 ### Agents (Developer mode)
 
@@ -648,6 +655,7 @@ opens Settings. The rule for each pair:
 | **Email due tasks and reminders to** | `POCKET_SMTP_URL`, `POCKET_SMTP_FROM`, `POCKET_PUBLIC_URL` | The field is disabled without `POCKET_SMTP_URL` |
 | **Vault** | `POCKET_VAULT_KEY` | Created by the switch; set by hand only when there is no `.env` |
 | **Voice (beta)** | `POCKET_VOICE=off` | Turns voice off on the server |
+| **Supervisors** | `POCKET_VOICE_SUPERVISION`, `POCKET_VOICE_SUPERVISORS` | The variables decide whether supervision exists and who is enrolled; Settings only names them |
 | **Unattended work**, **Check-backs** and **Job keys** | `POCKET_AUTOMATION_<NAME>`, for example `POCKET_AUTOMATION_WEEKLY_CEILING=60` | Settings, for each value saved there; the variable presets the default for the install. The names are in [Automation](automation.md#presets-for-an-install) |
 | **Answers from notifications** | `POCKET_APPROVAL_PUSH_ANSWERS`, `_SHOW` (`action` or `waits`), `_ALLOW_FOR`, `_CHECKBACKS`, `_JOBS`, `_ENGINE_CLAUDE`, `_ENGINE_CODEX`, `_ENGINE_OPENROUTER`, `_ENGINE_ANTIGRAVITY`, `_LONGEST_ACTION`, `_PER_CONVERSATION`, `_UPDATE_OTHERS`, each after `POCKET_APPROVAL_PUSH` | Settings, for each value saved there. A bad value is ignored and named on the page. The device rows have no variable |
 

@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.144.0
-sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs
+checked: 1.161.0
+sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs, supervision.mjs, session-output.mjs
 -->
 # Operations, upgrades and recovery
 
@@ -846,6 +846,53 @@ then refresh the existing connector. In the Pocket Voice Bridge package the
 setting is off by default and limits reads to the connections listed in
 `VOICE_POCKET_WRITE_CONNECTORS`. Its README covers setup under "Optional: read
 Pocket projects".
+
+## Voice supervision and complete output
+
+Both are off unless set, both use the dedicated loopback voice capability
+(`POCKET_VOICE_KEY_SHA256`), and neither is reachable with a browser cookie or
+an ordinary CLI credential. The voice key proves the bridge, not the person:
+the bridge names the connector it verified on each request
+(`X-Pocket-Voice-Actor`, the connector's 64-character fingerprint) and Pocket
+honours that header only on a request carrying the voice key.
+
+| Variable | Values | Effect |
+|---|---|---|
+| `POCKET_VOICE_SUPERVISORS` | JSON object, fingerprint to name: `{"<64 hex>":"Dot"}` | Enrolls the connectors that may ask to supervise and may read complete output. The name is the default label; the owner can rename it in Settings |
+| `POCKET_VOICE_SUPERVISION` | `off` (default), `read`, `answers`, `replies` | `read`: a grant lets the connector read and report. `answers`: it may also answer waiting questions the grant permits. `replies`: it may also answer reply cards, send the grant's idle text and bind a conversation it just started |
+| `POCKET_VOICE_SESSION_OUTPUT` | `1` | Enables `GET /api/voice/session-output` for enrolled connectors |
+
+`POCKET_VOICE_WORKSPACES` (or `POCKET_VOICE_OWNER_WORKSPACES=1`) still limits
+which conversations are in reach. Every refusal about a conversation the
+connector may not see is the same `404`, with nothing about the conversation.
+
+**Routes.** `POST /api/voice/supervision` (`begin`, `end`) and
+`GET /api/voice/supervision?id=` for the bridge; the existing
+`/api/voice/answer` and `/api/voice/message` take a `supervision` fence. A
+`begin` only creates a request: the grant starts when the signed-in owner
+allows it (`POST /api/session/:id/supervision/:grant/decision`, cookie and
+same origin), and a request unanswered for 15 minutes lapses. The owner takes
+a conversation back with `POST /api/session/:id/supervision/take-back`.
+
+**State.** Grants, their versions and the delivery receipts are in
+`supervision.json` in the data folder (mode `0600`, written atomically).
+Receipts are kept 7 days. A write that was reserved but not confirmed when
+Pocket stopped is marked uncertain at the next start and is never sent again
+by Pocket: its grant ends and the connector is told to stop and ask the owner.
+Each request, Allow and ending is a line in the audit file.
+
+**Rollout.** Enroll the connector and set `POCKET_VOICE_SESSION_OUTPUT=1` and
+`POCKET_VOICE_SUPERVISION=read` first: reads and grants work, writes do not.
+Raise to `answers`, then `replies`, when the owner has seen take-back work.
+Without any of these set, Pocket behaves as it did before 1.161.
+
+**Rollback.** Set `POCKET_VOICE_SUPERVISION=off` (or remove it) and restart:
+every grant ends at start-up, every supervised write is refused, and the
+owner's controls keep working. A connector removed from
+`POCKET_VOICE_SUPERVISORS` loses its grants the same way. Then turn the tools
+off in the bridge (`VOICE_SUPERVISION=0`, `VOICE_POCKET_OUTPUT=0`). The bridge
+README covers its side under "Optional: let an app supervise one conversation"
+and "Optional: read a conversation's complete output".
 
 ## Voice engine
 

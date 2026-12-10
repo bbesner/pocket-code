@@ -1,7 +1,10 @@
 {
- "version": "1.160.2",
- "assetV": 289,
+ "version": "1.161.0",
+ "assetV": 290,
  "notes": [
+  "Let an enrolled voice assistant watch one conversation for you. It asks with a card in that conversation, nothing starts until you tap Allow supervision, and it can answer only the questions and options you named. Off until the server turns it on.",
+  "A supervised conversation shows Supervised by and a Take back button on every device. Sending a message, answering or pressing Stop takes it back too, and whatever the assistant had on its way never reaches the agent.",
+  "An enabled voice connector can read a conversation's complete replies, and open the full MemStem record behind a search result. Both are off until turned on.",
   "Inbox Watch now sees notices another system sends to you from your own mailbox, such as a booking page or a phone agent's call report. Gmail files these in Sent, so the watcher had skipped them or treated them as mail you wrote.",
   "Inbox Watch puts a meeting a customer or other outside contact books, moves or cancels with you on your list.",
   "In All, a conversation waiting on your approval while it works is listed once, under Needs attention, instead of twice.",

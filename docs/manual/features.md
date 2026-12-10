@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.151.0
-sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
+checked: 1.161.0
+sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, supervision.mjs, session-output.mjs
 -->
 # Feature reference
 
@@ -67,6 +67,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Gmail, Calendar and Drive](#gmail-calendar-and-drive) | Agents use Google through their own connectors | Available once connected | Both | **Accounts & sign-in → Connectors** | [google.md](google.md) |
 | [Vault](#vault) | Encrypted credentials agents use by name | Off | Both (fewer settings in Assistant) | **Features → Vault** | [vault.md](vault.md) |
 | [Voice](#voice) | Dictation, hands-free conversation, spoken replies (beta) | Off until installed | Both | **Voice (beta)** | [voice.md](voice.md) |
+| [Supervised conversations](#supervised-conversations) | An enrolled voice assistant watches one conversation and answers what you allowed, until you take it back | Off | Both | Environment variables; names in **Agents → Supervisors** | [conversation.md](conversation.md#a-conversation-an-assistant-is-supervising) |
 | [Automatic model choice](#automatic-model-choice) | A small model picks the level of model per request | Off | Assistant only | **Features → Automatic model choice** | [settings.md](settings.md#automatic-model-choice-page) |
 | [Notifications](#notifications-push-email-and-reminders) | Push, chime, icon count, email and hook for reminders | Push off until turned on | Both | **Notifications** | [settings.md](settings.md#notifications) |
 | [Usage](#usage) | Plan usage, what ran without you, limits reached | On | Both | **Usage** | [settings.md](settings.md#usage) |
@@ -390,6 +391,20 @@ A conversation can **ask** for a key (`pocket-jobkey propose`): the request wait
 
 **More.** [Job keys](automation.md#job-keys), [Let a conversation set one up](automation.md#let-a-conversation-set-one-up), [Call it with pocket-run](automation.md#call-it-with-pocket-run), [Job settings](automation.md#job-settings).
 
+### Supervised conversations
+
+**What it is.** A voice assistant connected through a voice bridge can watch one conversation for you, answer the routine questions you named and report when it is finished. You allow each one in the conversation, and anything you do there takes it back.
+
+**How it works.** The assistant asks for a grant on one exact conversation, with a goal, a finish line, the exact decisions it may make and an end time. The request is an approval card; only your **Allow supervision** starts it. Pocket keeps one grant per conversation with a version that changes on every change of hands, and checks it when the assistant's answer arrives and again just before the agent receives it: the same assistant, the same grant, not expired, not paused, the same question, a permitted answer. A late answer is refused, never sent as a message. Sending a message, answering, **Stop** or **Take back** ends the grant first. The same assistant can also read a conversation's complete replies (`read_pocket_session_output`), which changes nothing in Pocket.
+
+**Where to control it.** `POCKET_VOICE_SUPERVISION` (`off`, `read`, `answers`, `replies`) and `POCKET_VOICE_SUPERVISORS` on the server; `POCKET_VOICE_SESSION_OUTPUT=1` for complete replies. **Settings → Agents → Supervisors** names each assistant. **Take back** is in the conversation.
+
+**Agents' interface.** None for the agents Pocket runs. The assistant uses the voice bridge's tools ([its README](../../integrations/voice-bridge/README.md)).
+
+**Limits and gotchas.** Claude Code and Pocket-managed Codex conversations. Command, Vault and sharing approvals always stay yours. A grant ends after 4 hours unless you named a time, 24 hours at most, and on **Pause all**. Replies it starts count as unattended work.
+
+**More.** [A conversation an assistant is supervising](conversation.md#a-conversation-an-assistant-is-supervising), [A request to supervise a conversation](approvals.md#a-request-to-supervise-a-conversation), [Operations](../operations.md#voice-supervision-and-complete-output).
+
 ## Connected services
 
 ### Inbox Watch
@@ -625,6 +640,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `POCKET_VAULT_FILL_WAIT`, `POCKET_VAULT_FILL_TOOLS`, `POCKET_VAULT_PICTURE_TOOLS`, `POCKET_VAULT_PICTURE_WAIT` | Browser relay timing and tool lists | [Browser logins](vault.md#browser-logins) |
 | `POCKET_INTAKE_ORG`, `POCKET_INTAKE_ACCENT`, `POCKET_INTAKE_LOGO` | Branding of the Vault intake page | [Ask someone outside for a secret](vault.md#ask-someone-outside-for-a-secret) |
 | `POCKET_VOICE`, `POCKET_VOICE_HOME`, `POCKET_VOICE_IDLE_MS`, `POCKET_VOICE_COMMAND` | Voice engine on or off, install folder, idle unload (15 minutes), custom command | [Server settings](voice.md#server-settings) |
+| `POCKET_VOICE_SUPERVISION`, `POCKET_VOICE_SUPERVISORS`, `POCKET_VOICE_SESSION_OUTPUT` | Whether a voice assistant may supervise conversations and how far (`off`, `read`, `answers`, `replies`), which connectors are enrolled and under what name, and whether they may read complete replies (`1`) | [Operations](../operations.md#voice-supervision-and-complete-output) |
 | `POCKET_MEMSTEM_URL`, `POCKET_MEMSTEM` | MemStem address for searching inside conversations; `0` turns it off | [How search works](sessions.md#how-search-works) |
 | `POCKET_SPECIALISTS`, `POCKET_SPECIALIST_INSTALL_SLOTS` | Enable Pocket Agents (`1`) and set the install-wide background slot limit (default 4) | [Pocket Agents](agents.md#installation-and-pilot-migration) |
 | `POCKET_SELF_UPDATE` | `1` lets the owner install Pocket releases from Settings | [Updating from Pocket](../operations.md#updating-from-pocket) |
