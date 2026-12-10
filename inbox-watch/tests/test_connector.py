@@ -281,7 +281,7 @@ def test_a_scoped_read_keeps_the_owners_replies_not_a_new_email():
     b = Box()
     now = int(time.time())
     b.data["threads"] = [{"id": "reply", "messages": [msg("r1", "reply", now - 900), msg("r2", "reply", now - 60, labels=("SENT",))]},
-                         {"id": "new", "messages": [msg("n1", "new", now - 60, labels=("SENT",))]},
+                         {"id": "new", "messages": [msg("n1", "new", now - 60, sender="Alex <alex@example.com>", labels=("SENT",))]},
                          {"id": "got", "messages": [msg("g1", "got", now - 60)]}]
     b.save()
     changed, _, _ = b.mail(scope={"mode": "inbox"}).changed_threads(f"t:{now - 300}")
@@ -292,6 +292,29 @@ def test_a_scoped_read_keeps_the_owners_replies_not_a_new_email():
     assert not new_outbound({"messageCount": 1, "messages": [{"labelIds": ["SENT", "INBOX"]}]}), "an email to yourself"
     assert not new_outbound({"messageCount": 1, "messages": [{"labelIds": ["SENT", "Label_2"]}]}), "under a label"
     assert not new_outbound({"messages": [sent]}), "Codex's search does not say how long a thread is, so the email is read"
+
+
+def test_a_notice_sent_to_the_owner_as_their_own_mailbox_is_read():
+    """1.160.2 (Damon, 2026-12-09): a booking portal sends as the owner's mailbox under an alias (agents@ for damon@) and writes to
+    the owner. Gmail files it SENT only, like an email the owner started, and the scoped read dropped it: 34 of 35 notices."""
+    from inbox_monitor.mail_connector import new_outbound
+    b = Box()
+    now = int(time.time())
+    notice = msg("b1", "booked", now - 60, sender='"Nova, UltraWeb Labs" <agents@example.com>', labels=("SENT",))
+    b.data["threads"] = [{"id": "booked", "messages": [notice]},
+                         {"id": "new", "messages": [msg("n1", "new", now - 60, sender="Alex <alex@example.com>", labels=("SENT",))]}]
+    b.save()
+    changed, _, _ = b.mail(scope={"mode": "inbox"}).changed_threads(f"t:{now - 300}")
+    assert changed == {"booked"}, changed
+    head = lambda frm, to, cc="": {"labelIds": ["SENT"], "payload": {"headers": [{"name": "From", "value": frm}, {"name": "To", "value": to}, {"name": "Cc", "value": cc}]}}
+    one = lambda m: {"messageCount": 1, "messages": [m]}
+    assert not new_outbound(one(head("agents@example.com", "Alex <ALEX@example.com>")), "alex@example.com"), "a notice to the owner"
+    assert not new_outbound(one(head("agents@example.com", "pat@vendor.example", "alex@example.com")), "alex@example.com"), "copied to the owner"
+    assert new_outbound(one(head("Alex <alex@example.com>", "alex@example.com")), "alex@example.com"), "a note to self the owner wrote"
+    assert new_outbound(one(head("agents@example.com", "pat@vendor.example")), "alex@example.com"), "sent under an alias to someone else"
+    assert new_outbound(one({"labelIds": ["SENT"], "sender": "alex@example.com"}), "alex@example.com"), "the owner's own, by sender"
+    assert not new_outbound(one({"labelIds": ["SENT"], "sender": "agents@example.com"}), "alex@example.com"), "unknown recipients: read it"
+    assert new_outbound(one({"labelIds": ["SENT"]}), "alex@example.com"), "nothing to go on: as before"
 
 
 def test_gmail_history_keeps_the_owners_replies_inside_a_scope():

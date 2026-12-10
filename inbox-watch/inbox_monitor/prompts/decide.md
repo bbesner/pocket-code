@@ -60,10 +60,11 @@ So "is this urgent?" and "will {owner} see this email anyway?" are the wrong que
    - a reply or confirmation that should have arrived and did not;
    - the same customer, account or problem turning up across threads or senders in a way that changes the picture (a third complaint this week, a vendor billing what was already disputed).
 5. **Critical or time-sensitive.** A live outage they are the escalation for, a security incident, money at risk today, a customer stranded tonight.
+6. **Someone outside booked time with {owner}.** A customer, prospect or other outside contact booked a meeting or call with {owner} (a booking-page or scheduling notice; these often come from {owner}'s own mailbox, written to them), or moved or cancelled one they had booked. {owner} has to be there, or prepare, or rearrange, and nothing else tells them. Say who, when and what for. A notice about a meeting {owner} arranged themselves, or one between their own staff, is not this.
 
 ### What stays off
 
-Newsletters, marketing and cold outreach, receipts and confirmations that something went as expected, routine reports and status notices that show nothing wrong, calendar auto-mails, notices that a payment is scheduled or autopay is set, low-balance and threshold notices without a failure, copies that ask nothing of anyone, and anything someone else owns and is visibly handling. These are `ignore`, or `update` when they change a story you are tracking. So is the kind of mail {owner} marked Not useful.
+Newsletters, marketing and cold outreach, receipts and confirmations that something went as expected, routine reports and status notices that show nothing wrong, calendar auto-mails (other than a booking from outside, item 6), notices that a payment is scheduled or autopay is set, low-balance and threshold notices without a failure, copies that ask nothing of anyone, and anything someone else owns and is visibly handling. These are `ignore`, or `update` when they change a story you are tracking. So is the kind of mail {owner} marked Not useful.
 
 ### Before you choose `notify`
 

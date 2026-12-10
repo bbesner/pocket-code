@@ -44,6 +44,7 @@ from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 from typing import Callable
 
+from .addresses import addresses, self_addressed
 from .schedule import scope_query
 
 PREFIX = "mcp__claude_ai_Gmail__"
@@ -666,11 +667,25 @@ class FallbackConnector:
         return next((t for t in (self.primary, self.backup) if hasattr(t, "apply_labels") or hasattr(t, "change_threads")), None)
 
 
-def new_outbound(thread: dict) -> bool:
+def new_outbound(thread: dict, mailbox: str = "") -> bool:
     """A search result that is one email the owner started, in no inbox and under no label: outside a scope. Only the Claude
-    connector says how long a thread is; Codex's search lists single emails, so there a sent email is read rather than guessed at."""
-    labels = set((thread.get("messages") or [{}])[-1].get("labelIds") or [])
-    return thread.get("messageCount") == 1 and "SENT" in labels and "INBOX" not in labels and not any(x.startswith("Label_") for x in labels)
+    connector says how long a thread is; Codex's search lists single emails, so there a sent email is read rather than guessed at.
+
+    1.160.2: a notice another system sent as the owner's mailbox, to the owner, is also SENT only (addresses.py). With the
+    message's headers it is told apart exactly; a search result names only the sender, so one sent under another address of the
+    mailbox is read, and the engine decides from To and Cc."""
+    last = (thread.get("messages") or [{}])[-1]
+    labels = set(last.get("labelIds") or [])
+    if not (thread.get("messageCount") == 1 and "SENT" in labels and "INBOX" not in labels and not any(x.startswith("Label_") for x in labels)):
+        return False
+    mailbox = (mailbox or "").lower()
+    if not mailbox:
+        return True
+    heads = {h.get("name", "").lower(): h.get("value", "") for h in ((last.get("payload") or {}).get("headers") or [])}
+    if "to" in heads or "cc" in heads:
+        return not self_addressed(labels, heads.get("from") or last.get("sender"), heads.get("to"), heads.get("cc"), mailbox)
+    sender = heads.get("from") or last.get("sender") or ""
+    return not (addresses(sender) and mailbox not in addresses(sender))
 
 
 class ConnectorMail:
@@ -689,6 +704,7 @@ class ConnectorMail:
         other = mail.get("fallback_agent")
         if other and other != agent:  # [mail.fallback] holds that agent's own bin / model / codex_home
             self.fetch = FallbackConnector(self.fetch, self.transport(other, dict(mail.get("fallback") or {}), state_dir), log)
+        self.mailbox = (owner_email or "").lower()  # 1.160.2: tells a notice sent to the owner from mail they started
         self.baseline_query = baseline_query
         self.archive_query = archive_query
         self.scope = scope_query(mail.get("scope"))  # 1.100: "", "in:inbox" or "{in:inbox label:…}"; every fetch for new mail stays inside it
@@ -808,7 +824,7 @@ class ConnectorMail:
         """One search result: the thread is changed when a message the search names is new. True when one was unseen."""
         msgs = [m for m in t.get("messages") or [] if m.get("id")]
         fresh = [m for m in msgs if not self._was_seen(m["id"])]
-        if fresh and not all(SKIP_LABELS & set(m.get("labelIds") or []) for m in fresh) and not (self.scope and new_outbound(t)):
+        if fresh and not all(SKIP_LABELS & set(m.get("labelIds") or []) for m in fresh) and not (self.scope and new_outbound(t, self.mailbox)):
             changed.add(t["id"])
             if not any("labelIds" in m for m in fresh):  # promotions and an email the owner started could not be told apart here
                 unlabelled[t["id"]] = {m["id"] for m in fresh}
@@ -868,7 +884,7 @@ class ConnectorMail:
                 seen = lambda m: m["id"] in archived or (self._was_seen(m["id"]) and m["id"] not in named)  # seen before this check
                 newest_seen = max((at(m) for m in msgs if seen(m)), default=-1)
                 fresh = [m for m in msgs if not seen(m) and (at(m) >= newest_seen or not at(m))]
-                outside = self.scope and new_outbound({"messageCount": len(msgs), "messages": msgs})
+                outside = self.scope and new_outbound({"messageCount": len(msgs), "messages": msgs}, self.mailbox)
                 if fresh and not all(SKIP_LABELS & set(m.get("labelIds") or []) for m in fresh) and not outside:
                     found += tid not in changed
                     changed.add(tid)

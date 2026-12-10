@@ -71,6 +71,7 @@ def oauth_consent(mail: dict, label: bool = True) -> Path:
     return token
 
 
+from .addresses import self_addressed  # noqa: E402
 from .schedule import scope_query  # noqa: E402
 
 SKIP_LABELS = {"SPAM", "TRASH", "DRAFT", "CHAT", "CATEGORY_PROMOTIONS"}
@@ -112,6 +113,19 @@ class Gmail:
             raise
         return len(thread.get("messages", [])) > 1
 
+    def sent_to_owner(self, message_id: str | None) -> bool:
+        """Whether a sent message is a notice another address of this mailbox sent to the owner (addresses.py)."""
+        if not message_id:
+            return False
+        try:
+            m = self.u.messages().get(userId="me", id=message_id, format="metadata", metadataHeaders=["From", "To", "Cc"]).execute()
+        except HttpError as e:
+            if e.resp.status == 404:
+                return False
+            raise
+        heads = {h.get("name", "").lower(): h.get("value", "") for h in (m.get("payload") or {}).get("headers") or []}
+        return self_addressed(m.get("labelIds"), heads.get("from"), heads.get("to"), heads.get("cc"), self.owner_email)
+
     def label_map(self) -> dict[str, str]:
         rows = self.u.labels().list(userId="me").execute().get("labels", [])
         return {row["id"]: row["name"] for row in rows if row.get("id") and row.get("name")}
@@ -142,8 +156,10 @@ class Gmail:
                         if SKIP_LABELS & set(m.get("labelIds", [])):
                             continue
                         want, labels = self.scope_label_ids(), set(m.get("labelIds", []))
-                        if want is not None and not (want & labels) and not ("SENT" in labels and self.is_reply(m.get("threadId"))):
-                            continue  # outside the scope (1.100): not in the inbox nor under a chosen label, and not the owner's reply
+                        if want is not None and not (want & labels) and not ("SENT" in labels and (self.is_reply(m.get("threadId"))
+                                                                                                    or self.sent_to_owner(m.get("id")))):
+                            continue  # outside the scope (1.100): not in the inbox nor under a chosen label, not the owner's reply,
+                            # and not a notice another system sent to the owner as their own mailbox (1.160.2, addresses.py)
                         if m.get("threadId"):
                             threads.add(m["threadId"])
                             # a label a message carries as it is added was put on by a Gmail filter; one the owner adds by

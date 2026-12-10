@@ -44,6 +44,7 @@ from . import schedule as schedmod
 from .delivery import CITE_RX, GMAIL_THREAD_URL, cite_html, make_deliveries, start_link
 from .firstpass import FirstPass
 from .judges import make_judge
+from .addresses import self_addressed
 from .mail_connector import ConnectorMail, MailError
 try:  # Google's client only for mail.provider = "gmail"; a connector install needs none of it
     from googleapiclient.errors import HttpError
@@ -511,6 +512,14 @@ def addressed(to: str, cc: str) -> str:
     return "to" if MAILBOX in (to or "").lower() else "cc" if MAILBOX in (cc or "").lower() else "none"
 
 
+def from_owner(labels, frm: str, to: str, cc: str) -> bool:
+    """The owner wrote it: sent from their mailbox or from their address. Not a notice another system sent to the owner as
+    their own mailbox (a booking portal, a call report), which Gmail also labels SENT (1.160.2, addresses.py)."""
+    if self_addressed(labels, frm, to, cc, MAILBOX):
+        return False
+    return "SENT" in (labels or []) or bool(MAILBOX and MAILBOX in (frm or "").lower())
+
+
 def parse_message(m: dict) -> dict:
     labels = m.get("labelIds", []) or []
     frm = header(m, "From")
@@ -525,7 +534,7 @@ def parse_message(m: dict) -> dict:
         "addressed": addressed(header(m, "To"), header(m, "Cc")),
         "subject": header(m, "Subject"),
         "labels": json.dumps(labels),
-        "from_owner": int("SENT" in labels or MAILBOX in frm.lower()),
+        "from_owner": int(from_owner(labels, frm, header(m, "To"), header(m, "Cc"))),
         "body": body,
     }
 
@@ -564,7 +573,7 @@ def mail_event(m: dict) -> dict:
         "attachments": attachment_names(m.get("payload", {})),
         "at": dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat().replace("+00:00", "Z"),
         "gmail": f"https://mail.google.com/mail/u/0/#all/{m.get('threadId', '')}",
-        "fromOwner": "SENT" in labels or bool(MAILBOX and MAILBOX in frm.lower()),
+        "fromOwner": from_owner(labels, frm, header(m, "To"), header(m, "Cc")),
     }
 
 

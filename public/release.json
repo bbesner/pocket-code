@@ -1,7 +1,9 @@
 {
- "version": "1.160.1",
+ "version": "1.160.2",
  "assetV": 288,
  "notes": [
+  "Inbox Watch now sees notices another system sends to you from your own mailbox, such as a booking page or a phone agent's call report. Gmail files these in Sent, so the watcher had skipped them or treated them as mail you wrote.",
+  "Inbox Watch puts a meeting a customer or other outside contact books, moves or cancels with you on your list.",
   "Conversation titles, While you were away summaries and How did we get here? recaps come back sooner: the helper model no longer stops to think before most of them.",
   "Lost the thread? Tap How did we get here? on an action card for a short recap of the conversation, why it is asking, and what each option does.",
   "Reply cards no longer have a Type my own button. Type in the message box or close the card with X, as before.",
