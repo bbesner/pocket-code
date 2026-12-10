@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.160.3
-sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js, public/links.js
+checked: 1.161.0
+sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js, public/links.js, voice-agents.mjs, public/voice-agent.js
 -->
 # Working in a conversation
 
@@ -166,6 +166,20 @@ With **Job keys** on ([Automation](automation.md#job-keys)), a script on the ser
 ### A conversation asks for a job key
 
 With **Job keys** on, you can ask a conversation to set up something that runs by itself. It writes the script and the instruction, then asks Pocket for a job key. Nothing exists yet. While the request waits for you, the conversation shows a line, *Waiting for you: job key disk-check*, that opens the request in **Settings → Features → Job keys**, where you read the whole instruction and tap **Allow**, **Edit first** or **Deny** ([Let a conversation set one up](automation.md#let-a-conversation-set-one-up)). The conversation doesn't wake by itself when you answer: tell it you did, and it gets the path of the key file, never the key. Only a reply to a message you sent can ask.
+
+### A conversation a voice assistant started
+
+On a server where it is switched on ([Operations](../operations.md#voice-assistant-conversations-and-complete-output)), a conversation that an enrolled voice assistant starts for you is its own agent conversation. You tell the assistant what to start, with which model and effort, and it starts it. Nothing waits for an approval in Pocket.
+
+The conversation is marked **Agent · Dot** in the list and on Home, the way a Pocket agent's conversation is. Open it and a strip above the message box says **Agent · Dot · started this and can keep working here**, with **Take back**. The strip is there on every device, whether the conversation is idle, waiting or working. The name is the one you gave the assistant in [Settings](settings.md#agents).
+
+While the conversation is the assistant's, the assistant can send the next message there and answer a waiting question. You can work in it too: your own messages, answers and **Stop** do what they always do, and the conversation stays the assistant's.
+
+**Take back** makes it yours, in one tap and for good. The mark and the strip go away, Pocket confirms *This conversation is yours again. Dot can only read it now*, and from then on the assistant can read the conversation but cannot send a message or an answer there. Anything it had waiting to start (a queued message, a retry after a usage limit) never starts. A reply it had already started keeps running and stays visible; **Stop** stops it as usual. A conversation cannot be given back. Ask the assistant to start a new one instead.
+
+Every other conversation is read-only to a voice assistant: one you started, one another assistant started, and one you took back. It can check on them and read them, and it cannot steer them. A conversation an assistant started before this was switched on counts as yours.
+
+A reply the assistant starts is unattended work ([Automation](automation.md#who-started-a-reply)). **Pause all** stops it and holds new ones until you resume, without taking the conversation back. Command, Vault and sharing approvals in the conversation stay yours.
 
 ### Close a finished conversation (the Complete card)
 

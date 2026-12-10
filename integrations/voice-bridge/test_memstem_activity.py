@@ -48,6 +48,7 @@ class ActivityTest(unittest.TestCase):
         self.assertEqual(result["date"], "2026-12-05")
         self.assertEqual(result["indexed_records"], 3)
         self.assertEqual([item["id"] for item in result["results"]], ["last", "continued", "first"])
+        self.assertTrue(all(item["record_id"] == item["id"] for item in result["results"]))
         self.assertEqual(self.activity("yesterday")["results"][0]["id"], "prior")
 
     def test_topic_matches_inside_the_date_and_distinguishes_empty_results(self):

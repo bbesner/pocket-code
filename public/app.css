@@ -428,6 +428,17 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 .afile.tab-live .h { color: var(--dim); }
 .afile.tab-held svg.i { color: var(--dim); } /* given in the New conversation box: nothing controls it until the first message */
 .afile.tab-live .chip { flex: none; white-space: nowrap; padding: 2px 10px; min-height: 28px; color: var(--text); }
+/* Agent · [name] / Take back: the same strip, with a full-size target (taking a conversation back is the one control
+   that must never be missed). The strip takes the button's height instead of adding its own padding. */
+.afile.va-live { padding: 0 4px 0 10px; max-width: 100%; flex-wrap: wrap; row-gap: 0; }
+/* The words share the first line with the mark and give way to the button: their end is cut before the button moves.
+   Only on a screen too narrow for both does the button drop to its own line. */
+.afile.va-live .n { min-width: 0; flex: 1 1 14ch; padding-block: 5px; }
+.afile.va-live .chip { min-height: 44px; padding: 0 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 42px; }
+@media (pointer: fine) { .afile.va-live .chip { min-height: 36px; line-height: 34px; } }
+/* Settings → Agents → Voice assistants: a name is prose, so the field reads in the interface face, not the command one */
+.va-names .trusted-add-row input { font: inherit; font-size: 15px; }
+.va-names .trusted-add + .trusted-add { margin-top: 16px; }
 @media (max-width: 899px) {
   .sheet.tab-sheet .tab-acts { justify-content: stretch; }
   .sheet.tab-sheet .tab-acts > * { flex: 1 1 auto; }

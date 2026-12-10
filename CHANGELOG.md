@@ -3,11 +3,25 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.161.0] — 2026-12-10 · build 291
+
+Everything here is off until the server turns it on. With nothing set, Pocket and the voice bridge work as they did in 1.160.3.
+
+- **A conversation your voice assistant starts is its own agent conversation.** When an enrolled voice assistant, such as Dot, starts a conversation for you, Pocket marks it **Agent · Dot** in the list, on Home and in the conversation, the way a Pocket agent's conversation is marked. The assistant can keep working there: send the next message, answer a waiting question. Nothing waits for an approval in Pocket first. You already told the assistant what to start.
+- **Take back with one tap.** The conversation shows **Take back** on every device. Tap it and the conversation is yours for good: the agent mark goes away and the assistant can only read it from then on. Anything it had waiting to start there never starts. Your own messages, answers and **Stop** in the conversation do not take it back; only the button does.
+- **Every other conversation is read-only to the assistant.** It cannot send a message or answer a question in a conversation you started, one another assistant started, or one you took back. It can still check on them and read them.
+- **Its replies count as unattended work**, like a Pocket agent's: they count toward the unattended daily limit, the plan ceilings hold them and **Pause all** stops them. Command, Vault and sharing approvals stay yours.
+- **Name your voice assistants.** **Settings → Agents → Voice assistants** lists the enrolled assistants and lets you rename each. The name is a label and gives no access.
+- **Read a conversation's complete replies by voice.** A new voice bridge tool, `read_pocket_session_output`, returns the whole newest finished reply with its formatting, or pages the whole conversation, 32 KiB at a time. It returns visible text and reply cards only, withholds anything that looks like a secret, and marks nothing as read. It works for any conversation in the assistant's workspaces, whoever started it.
+- **Open the full MemStem record behind a search result.** `search_memstem` results now carry a record ID, and a new tool, `read_memstem_record`, opens it: a note in full, one journal entry, or the messages around the match in a session.
+- For the person running the server: `POCKET_VOICE_AGENTS`, `POCKET_VOICE_AGENT_SESSIONS` and `POCKET_VOICE_SESSION_OUTPUT` in Pocket; `VOICE_AGENT_SESSIONS`, `VOICE_POCKET_OUTPUT` and `VOICE_MEMSTEM_READ` in the bridge. Setup, rollout order and rollback are in [Operations](docs/operations.md#voice-assistant-conversations-and-complete-output) and the [voice bridge README](integrations/voice-bridge/README.md). The security model is in [SECURITY.md](SECURITY.md#conversations-a-voice-connector-started-1161).
+
 ## [1.160.3] — 2026-12-10 · build 290
 
 - **A share link opens in a new browser tab.** A share link to one of your files (`/share/…`) in a conversation opened in Pocket's link view, set to open as a tab or beside the conversation, and showed the browser's refused-to-connect page: a share page refuses to be shown inside another page. It now opens in a new browser tab, which is also what the person you send it to will see.
 - A link to one of your public files (`/files/…`) still opens the file in Files. A public link that is not in your library opens in a new tab too, for the same reason.
 - Cause: the link view only recognizes a public file's address, so a share link always fell through to a frame its page refuses.
+
 
 ## [1.160.2] — 2026-12-10 · build 289
 

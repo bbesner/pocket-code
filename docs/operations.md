@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.144.0
-sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs
+checked: 1.161.0
+sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Operations, upgrades and recovery
 
@@ -846,6 +846,68 @@ then refresh the existing connector. In the Pocket Voice Bridge package the
 setting is off by default and limits reads to the connections listed in
 `VOICE_POCKET_WRITE_CONNECTORS`. Its README covers setup under "Optional: read
 Pocket projects".
+
+## Voice assistant conversations and complete output
+
+Both are off unless set, both use the dedicated loopback voice capability
+(`POCKET_VOICE_KEY_SHA256`), and neither is reachable with a browser cookie or
+an ordinary CLI credential. The voice key proves the bridge, not the person:
+the bridge names the connector it verified on each request
+(`X-Pocket-Voice-Actor`, the connector's 64-character fingerprint) and Pocket
+honours that header only on a request carrying the voice key.
+
+| Variable | Values | Effect |
+|---|---|---|
+| `POCKET_VOICE_AGENTS` | JSON object, fingerprint to name: `{"<64 hex>":"Dot"}` | Enrolls the voice connectors. The name is the default label; the owner can rename it in Settings |
+| `POCKET_VOICE_AGENT_SESSIONS` | `1` | A conversation an enrolled connector starts is that assistant's agent conversation until the owner takes it back; every other conversation is read-only by voice |
+| `POCKET_VOICE_SESSION_OUTPUT` | `1` | Enables `GET /api/voice/session-output` for enrolled connectors |
+
+`POCKET_VOICE_WORKSPACES` (or `POCKET_VOICE_OWNER_WORKSPACES=1`) still limits
+which conversations are in reach.
+
+**What changes with `POCKET_VOICE_AGENT_SESSIONS=1`.**
+
+- `POST /api/voice/start` from an enrolled connector starts a conversation
+  recorded as that assistant's. From a connector that is not enrolled, or a
+  bridge that sends no connector name, it is refused (`403`, `not_enrolled`).
+- `POST /api/voice/message` and `/api/voice/answer` work only in a
+  conversation that assistant started. Anywhere else they answer `403`
+  `read_only`, the same for a conversation that does not exist, and `403`
+  `taken_back` in a conversation of its own the owner took back.
+- The assistant's replies are unattended work: `429` with the limit's reason
+  when a limit holds them, `409` while Pocket is paused.
+- `GET /api/voice/agent-session?id=` tells the asking connector whether it may
+  continue one conversation. Only its own record says anything.
+- The owner takes a conversation back with
+  `POST /api/session/:id/voice-agent/take-back` (cookie and same origin).
+  `GET /api/voice-agents` and `POST /api/voice-agents/:id/label` list and
+  rename the enrolled assistants.
+
+Conversations started by voice before the setting was on have no record, so
+they are the owner's and read-only by voice. A connector that reconnects and
+gets a new fingerprint is a new assistant: enroll the new fingerprint; what the
+old one started stays recorded under the old one.
+
+**State.** `voice-agents.json` in the data folder (mode `0600`, written
+atomically) holds which assistant started which conversation, when the owner
+took one back, and the owner's names. The newest 5,000 conversations are
+kept; an older one falls back to read-only. Each start and Take back is a line
+in the audit file.
+
+**Rollout.** Update the bridge first, so it names the connector on every
+write. Then enroll the connector and set `POCKET_VOICE_SESSION_OUTPUT=1` and
+`POCKET_VOICE_AGENT_SESSIONS=1` in Pocket and restart it. Then set
+`VOICE_AGENT_SESSIONS=1` in the bridge, so the assistant is told the rule.
+Without any of these set, Pocket behaves as it did before 1.161.
+
+**Rollback.** Remove `POCKET_VOICE_AGENT_SESSIONS` and restart: voice writes
+are the owner's own again and reach any conversation in a voice workspace, the
+agent marks disappear and the records are kept for the next time it is on. A
+connector removed from `POCKET_VOICE_AGENTS` can start nothing and continue
+nothing while the setting is on. Then turn the bridge's side off
+(`VOICE_AGENT_SESSIONS=0`, `VOICE_POCKET_OUTPUT=0`). The bridge README covers
+its side under "Optional: conversations the app started are its own" and
+"Optional: read a conversation's complete output".
 
 ## Voice engine
 

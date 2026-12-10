@@ -108,7 +108,8 @@ def preview(db, row, stamp, zone):
         """, (row["id"],)).fetchone()[0]
         excerpt = " ".join(text.split())
     return {
-        "id": row["id"], "title": (row["title"] or "Untitled")[:180],
+        # record_id matches search_memstem results; id stays for existing callers.
+        "id": row["id"], "record_id": row["id"], "title": (row["title"] or "Untitled")[:180],
         "type": row["type"], "activity_at": stamp.isoformat(), "excerpt": excerpt,
     }
 

@@ -254,6 +254,7 @@ const SessionApprovals = (() => {
     const req = api('/session/' + encodeURIComponent(sessionId) + '/pending-approvals', { signal: AbortSignal.timeout(8000) })
       .then(d => {
         if (typeof chatId !== 'undefined' && chatId === sessionId) paint(sessionId, d?.items || []);
+        if (d && 'voiceAgent' in d && typeof VoiceAgent !== 'undefined') VoiceAgent.set(sessionId, d.voiceAgent); // the assistant that holds it now
         return d;
       })
       .catch(() => null)

@@ -11,8 +11,12 @@ import { readStore } from './store-file.mjs';
 // ---------- origin ----------
 // `origin` is what started this turn; `rootOrigin` is who asked for the work in the first place (a retry carries the
 // root of the turn it retries, a queue row the origin of whoever wrote it). Only `owner` is attended.
-export const ORIGINS = ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job'];
-export const ROOT_ORIGINS = ['owner', 'checkback', 'job'];
+// 'voice': a reply an enrolled voice assistant started, in a conversation that assistant started (voice-agents.mjs).
+export const ORIGINS = ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job', 'voice'];
+export const ROOT_ORIGINS = ['owner', 'checkback', 'job', 'voice'];
+// The roots nobody was at the keyboard for: they count toward the day, the plan ceilings hold them, and the longest
+// reply limit stops them.
+export const unattendedRoot = root => root === 'checkback' || root === 'job' || root === 'voice';
 const LABELS = { queue: 'Queued message', retry: 'Continued after a usage limit', coordination: 'Woken by a hold', checkback: 'Started by a check-back' };
 export const normOrigin = o => ORIGINS.includes(o) ? o : 'owner';
 export const normRoot = o => ROOT_ORIGINS.includes(o) ? o : 'owner';
@@ -20,6 +24,7 @@ export const normRoot = o => ROOT_ORIGINS.includes(o) ? o : 'owner';
 export function originLabel(origin, ref) {
   if (!origin || origin === 'owner') return null;
   if (origin === 'job') return `Started by job ${ref || ''}`.trim();
+  if (origin === 'voice') return `Started by ${ref || 'a voice assistant'}`;
   return LABELS[origin] || null;
 }
 
@@ -264,8 +269,8 @@ export function describe(saved, env = process.env) {
 // Which limits hold this work: always for check-back and job work, and for owner-rooted queue drains, retries and
 // coordination wakes only when the owner switched that on (both Off by default, so such work behaves as in 1.116).
 export function limitsApply(rootOrigin, lim) {
-  const unattendedRoot = rootOrigin === 'checkback' || rootOrigin === 'job';
-  return { ceilings: unattendedRoot || lim.ceilingsHoldOwnerWork === true, daily: unattendedRoot || lim.countOwnerWork === true };
+  const unattended = unattendedRoot(rootOrigin);
+  return { ceilings: unattended || lim.ceilingsHoldOwnerWork === true, daily: unattended || lim.countOwnerWork === true };
 }
 const WINDOW_LABEL = { weekly: 'weekly', five_hour: '5-hour' };
 // A plan window over its ceiling, or null. Claude: usage.mjs accountSummary() (utilization 0..1, resetsAt ms); a reading
@@ -342,7 +347,7 @@ export function noticeFor(r, fmtTime = ms => new Date(ms).toISOString()) {
 // Only check-back and job replies have this limit. `limit` is the value snapshotted when the reply started (a changed
 // setting applies to the next start); waiting on an approval or question is excluded unless countWaiting was on.
 export function replyOverLimit({ rootOrigin, startedAt, waitingMs = 0, waitingSince = null, limit, countWaiting = false, now = Date.now() }) {
-  if (rootOrigin !== 'checkback' && rootOrigin !== 'job') return false;
+  if (!unattendedRoot(rootOrigin)) return false;
   if (limit === 'off' || !Number.isFinite(limit) || !Number.isFinite(startedAt)) return false;
   const waited = countWaiting ? 0 : waitingMs + (waitingSince ? now - waitingSince : 0);
   return now - startedAt - waited >= limit * 60_000;
@@ -405,14 +410,14 @@ export class AutomationState {
   // the countOwnerWork setting can include it or not without losing the tally.
   recordStart({ rootOrigin }) {
     const t = this.rollover();
-    if (rootOrigin === 'checkback' || rootOrigin === 'job') t.startedRoot++; else t.startedOwnerRoot++;
+    if (unattendedRoot(rootOrigin)) t.startedRoot++; else t.startedOwnerRoot++;
     this.save();
   }
   // A finished unattended reply: what it cost, for Settings and the OpenRouter daily limit.
   recordFinish({ rootOrigin, engine, cost, tokens }) {
     const t = this.rollover(), c = Number.isFinite(cost) && cost > 0 ? cost : 0;
     t.replies++; t.cost = Math.round((t.cost + c) * 1e6) / 1e6; t.tokens += Number.isFinite(tokens) && tokens > 0 ? tokens : 0;
-    if (engine === 'acp') { const k = rootOrigin === 'checkback' || rootOrigin === 'job' ? 'openrouterRoot' : 'openrouterOwnerRoot'; t[k] = Math.round((t[k] + c) * 1e6) / 1e6; }
+    if (engine === 'acp') { const k = unattendedRoot(rootOrigin) ? 'openrouterRoot' : 'openrouterOwnerRoot'; t[k] = Math.round((t[k] + c) * 1e6) / 1e6; }
     this.save();
   }
   // Once per reason per day: true the first time today (the caller then pushes, if the owner wants a push).

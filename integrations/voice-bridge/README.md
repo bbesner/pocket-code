@@ -233,6 +233,148 @@ This is off unless you turn it on, and it needs the Pocket session setup above.
 To turn it off, set `VOICE_PROJECT_READS=0` (or remove it), restart the bridge
 and refresh the tools. There is no data to migrate.
 
+### Optional: read a conversation's complete output
+
+Ask "Read me the last reply in that Pocket conversation." `pocket_session_status`
+keeps returning its short clipped view. `read_pocket_session_output` returns
+the whole thing for one exact conversation ID:
+
+- `latest_final` (the default) returns every visible part of the newest
+  finished reply, with its Markdown, tables, code fences and line breaks, and
+  its reply card. If a newer turn is still running it says so and returns the
+  previous finished reply. Before the first finished reply it answers
+  `no_final_reply`. Progress notes and stopped replies are never returned as
+  the final answer.
+- `history` pages the conversation oldest first, 20 messages a page (50 at
+  most), with each message labelled as the owner's, a progress note, a final
+  reply or an interrupted one.
+
+Each page is at most 32 KiB. A longer message is split at a character boundary
+and continues with `next_cursor`. The same cursor returns the same page after a
+restart or after new messages arrive. If the conversation was rewound or
+compacted underneath it, the reply says the snapshot is no longer valid; start
+again without a cursor. The tool returns visible text and reply cards only: no
+reasoning, instructions, tool data, diffs or attachments, and anything that
+looks like a key, token or password is replaced by a marker before paging. It
+changes nothing in Pocket: no seen state, no read snapshot, no journal entry.
+Reading works for any conversation in the app's workspaces, whoever started it.
+
+This is off unless you turn it on, and it needs the Pocket session setup above.
+
+1. In the **live Pocket environment**, set `POCKET_VOICE_SESSION_OUTPUT=1` and
+   enroll each connector that may read, by fingerprint, with the name Pocket
+   shows for it: `POCKET_VOICE_AGENTS='{"<fingerprint>":"Dot"}'`. Restart
+   Pocket. `POCKET_VOICE_WORKSPACES` still limits which conversations are in
+   reach.
+2. In `bridge.env`, set `VOICE_POCKET_OUTPUT=1` and restart the bridge. It
+   refuses to start with this set unless the Pocket key is loaded.
+3. Refresh the tools in each app and ask for the last reply of a conversation
+   by its exact ID.
+
+The Pocket key proves the bridge, not the person. The bridge therefore names
+the signed-in connector on every request, and Pocket checks that connector,
+the workspace and the conversation on every page. A conversation that does not
+exist and one the connector may not read get the same "unavailable" answer,
+with no other detail.
+
+### Optional: conversations the app started are its own
+
+Ask "Start a Pocket session in the website workspace on GPT-6 Sol, high effort,
+to fix the footer," and later "Tell it to run the tests too." With this on in
+Pocket, the conversation the app started is the app's own agent conversation:
+
+- Pocket marks it **Agent · Dot** in the list and in the conversation, the way
+  a Pocket agent's conversation is marked. Nothing waits for an approval in
+  Pocket first; you already told the app what to start.
+- The app can continue it with `send_pocket_message` and
+  `answer_pocket_question` until you tap **Take back** in that conversation.
+  Take back is yours alone, takes one tap and is permanent: the mark goes
+  away, and from then on the app can read the conversation but not write to it.
+  Your own messages, answers and Stop there do not take it back.
+- Every other conversation is read-only to the app: one you started in Pocket,
+  one another app started, and one you took back. It can still check on them
+  with `pocket_session_status` and read them. A write there is refused by
+  Pocket (`read_only` or `taken_back`) and the app is told to say so once and
+  not retry.
+- The app's replies count as unattended work in Pocket: the daily limit and
+  plan ceilings hold them and Pause all stops them. Command, Vault and sharing
+  approvals stay yours.
+
+Pocket enforces all of this, whatever the bridge sends. The bridge's part is
+small: it names the signed-in connector on every Pocket write
+(`X-Pocket-Voice-Actor`), which it always does, and with `VOICE_AGENT_SESSIONS=1`
+it also tells the app the rule and adds a `control` block to
+`pocket_session_status` for an exact conversation ID (`may_continue`,
+`taken_back`), so the app knows before it tries. The setting adds no tool.
+
+This is off unless you turn it on, and it needs the Pocket session setup above.
+
+1. Update the bridge first, so every write names its connector. A Pocket with
+   the rule on refuses a start that names no enrolled connector.
+2. In the **live Pocket environment**, enroll each connector by fingerprint
+   with the name Pocket shows for it
+   (`POCKET_VOICE_AGENTS='{"<fingerprint>":"Dot"}'`; the fingerprint is
+   `connector_fingerprint` in `pocket_voice_options`) and set
+   `POCKET_VOICE_AGENT_SESSIONS=1`. Restart Pocket.
+3. In `bridge.env`, set `VOICE_AGENT_SESSIONS=1` and restart the bridge. It
+   refuses to start with this set unless the Pocket key is loaded and
+   `VOICE_POCKET_WRITE_CONNECTORS` has at least one connection.
+4. Refresh the tools, ask the app to start a test conversation, and check that
+   Pocket shows it as the app's. Rename the app in Pocket under Settings; the
+   name is only a label and gives no access.
+
+To turn it off, remove `POCKET_VOICE_AGENT_SESSIONS` in Pocket and restart it:
+voice writes work as they did before and the agent marks disappear. Then set
+`VOICE_AGENT_SESSIONS=0`, restart the bridge and refresh the tools. If the app
+reconnects and gets a new fingerprint, it is a new connector: enroll the new
+fingerprint. Conversations the old fingerprint started stay read-only to the
+new one. Conversations the app started before the rule was on are yours.
+
+### Optional: read a full MemStem record
+
+`search_memstem` results include each record's `record_id`, `type`, a short
+`source` label when the record has a plain one, and for journal days and
+sessions a `match_anchor`. `read_memstem_record` opens one of those records by
+ID. With reads on, search makes one MemStem lookup and reads no record bodies
+(a distillation's excerpt is the start of its summary; the read returns all of
+it). With reads off, search makes the same lookups as before and a distillation
+still shows its whole summary. In both cases excerpts and titles pass the same
+filter as reads: anything that looks like a secret, and any injected
+instruction block, is withheld, and a session snippet that is not conversation
+text is replaced by a withheld marker. A read returns:
+
+- A note, memory or decision returns its full text. A distillation is marked
+  `"text": "summary"` because it summarizes other records.
+- A journal day returns a list of entries (topic, time, source, first line),
+  each with its own anchor. Pass an entry's anchor to open just that entry.
+- A session returns the visible user and assistant messages around the match,
+  three either side, with `before_cursor` and `after_cursor` to page further.
+  Without a usable anchor it says so and reads from the first message.
+
+Each response is at most 32 KiB. Long text is split at a character boundary and
+continues with a cursor. A cursor works only for the connection and record it
+came from. If the record changed since, the reply says `cursor_invalid` with
+reason `record_changed`; open the record again. `created` is when the record
+was made and `updated` is its last change.
+
+The bridge returns visible prose only. It drops injected instruction blocks,
+tool calls and results, and diffs, and replaces anything that looks like a key,
+token, password or card number with `[sensitive text withheld]`. A session it
+cannot recognise as a transcript is withheld rather than shown. A record of a
+type you have not allowed, or from a source you withhold, gets the same "not
+available" reply as a record that does not exist, both in search and in reads.
+
+To turn it on, set `VOICE_MEMSTEM_READ=1` in `bridge.env` (it needs
+`VOICE_MEMSTEM_ORIGIN`), restart the bridge and refresh the tools in each app.
+`VOICE_MEMSTEM_READ_TYPES` limits the record types connectors may see (for
+example `memory decision distillation daily session`; unset means every type
+search already returns), and `VOICE_MEMSTEM_DENY_SOURCES` lists frontmatter
+`source` values to withhold. Both apply to search whether or not reads are on.
+The cursor signing key is
+`memstem-read.key` beside `receipts.sqlite3`; deleting it ends every
+outstanding anchor and cursor. To turn reads off, set `VOICE_MEMSTEM_READ=0`
+and restart.
+
 ## Verify, revoke, or remove
 
 Check `journalctl -u pocket-voice-bridge.service` and the matching worker unit

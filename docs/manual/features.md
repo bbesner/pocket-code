@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.151.0
-sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs
+checked: 1.161.0
+sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
 
@@ -67,6 +67,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Gmail, Calendar and Drive](#gmail-calendar-and-drive) | Agents use Google through their own connectors | Available once connected | Both | **Accounts & sign-in → Connectors** | [google.md](google.md) |
 | [Vault](#vault) | Encrypted credentials agents use by name | Off | Both (fewer settings in Assistant) | **Features → Vault** | [vault.md](vault.md) |
 | [Voice](#voice) | Dictation, hands-free conversation, spoken replies (beta) | Off until installed | Both | **Voice (beta)** | [voice.md](voice.md) |
+| [Voice assistant conversations](#voice-assistant-conversations) | A conversation your voice assistant starts is its own agent conversation until you take it back; it only reads the rest | Off | Both | Environment variables; names in **Agents → Voice assistants** | [conversation.md](conversation.md#a-conversation-a-voice-assistant-started) |
 | [Automatic model choice](#automatic-model-choice) | A small model picks the level of model per request | Off | Assistant only | **Features → Automatic model choice** | [settings.md](settings.md#automatic-model-choice-page) |
 | [Notifications](#notifications-push-email-and-reminders) | Push, chime, icon count, email and hook for reminders | Push off until turned on | Both | **Notifications** | [settings.md](settings.md#notifications) |
 | [Usage](#usage) | Plan usage, what ran without you, limits reached | On | Both | **Usage** | [settings.md](settings.md#usage) |
@@ -390,6 +391,20 @@ A conversation can **ask** for a key (`pocket-jobkey propose`): the request wait
 
 **More.** [Job keys](automation.md#job-keys), [Let a conversation set one up](automation.md#let-a-conversation-set-one-up), [Call it with pocket-run](automation.md#call-it-with-pocket-run), [Job settings](automation.md#job-settings).
 
+### Voice assistant conversations
+
+**What it is.** A conversation that a voice assistant connected through a voice bridge starts for you is its own agent conversation. It can keep working there until you take the conversation back, and it can only read every other conversation.
+
+**How it works.** The bridge names the connector that asked on every write. Pocket records which enrolled assistant started which conversation, marks those conversations **Agent · Name**, and admits that assistant's messages and answers only there. The record is checked when the assistant's message arrives and again just before the agent receives it, so a **Take back** lands either before a reply exists or after you can see it. Take back is one tap, permanent, and only yours. The same assistant can also read a conversation's complete replies (`read_pocket_session_output`), which changes nothing in Pocket.
+
+**Where to control it.** `POCKET_VOICE_AGENTS` and `POCKET_VOICE_AGENT_SESSIONS=1` on the server; `POCKET_VOICE_SESSION_OUTPUT=1` for complete replies. **Settings → Agents → Voice assistants** names each assistant. **Take back** is in the conversation.
+
+**Agents' interface.** None for the agents Pocket runs. The assistant uses the voice bridge's tools ([its README](../../integrations/voice-bridge/README.md)).
+
+**Limits and gotchas.** Claude Code and Pocket-managed Codex conversations. Command, Vault and sharing approvals always stay yours. The assistant's replies count as unattended work, and **Pause all** holds them. A conversation it started before the setting was on is yours. A conversation you took back cannot be given back.
+
+**More.** [A conversation a voice assistant started](conversation.md#a-conversation-a-voice-assistant-started), [Operations](../operations.md#voice-assistant-conversations-and-complete-output).
+
 ## Connected services
 
 ### Inbox Watch
@@ -625,6 +640,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `POCKET_VAULT_FILL_WAIT`, `POCKET_VAULT_FILL_TOOLS`, `POCKET_VAULT_PICTURE_TOOLS`, `POCKET_VAULT_PICTURE_WAIT` | Browser relay timing and tool lists | [Browser logins](vault.md#browser-logins) |
 | `POCKET_INTAKE_ORG`, `POCKET_INTAKE_ACCENT`, `POCKET_INTAKE_LOGO` | Branding of the Vault intake page | [Ask someone outside for a secret](vault.md#ask-someone-outside-for-a-secret) |
 | `POCKET_VOICE`, `POCKET_VOICE_HOME`, `POCKET_VOICE_IDLE_MS`, `POCKET_VOICE_COMMAND` | Voice engine on or off, install folder, idle unload (15 minutes), custom command | [Server settings](voice.md#server-settings) |
+| `POCKET_VOICE_AGENTS`, `POCKET_VOICE_AGENT_SESSIONS`, `POCKET_VOICE_SESSION_OUTPUT` | Which voice connectors are enrolled and under what name, whether a conversation one starts is its own agent conversation (`1`), and whether they may read complete replies (`1`) | [Operations](../operations.md#voice-assistant-conversations-and-complete-output) |
 | `POCKET_MEMSTEM_URL`, `POCKET_MEMSTEM` | MemStem address for searching inside conversations; `0` turns it off | [How search works](sessions.md#how-search-works) |
 | `POCKET_SPECIALISTS`, `POCKET_SPECIALIST_INSTALL_SLOTS` | Enable Pocket Agents (`1`) and set the install-wide background slot limit (default 4) | [Pocket Agents](agents.md#installation-and-pilot-migration) |
 | `POCKET_SELF_UPDATE` | `1` lets the owner install Pocket releases from Settings | [Updating from Pocket](../operations.md#updating-from-pocket) |
