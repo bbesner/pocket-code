@@ -345,7 +345,11 @@ fingerprint, it is a new connector: enroll the new fingerprint and ask again.
 sessions a `match_anchor`. `read_memstem_record` opens one of those records by
 ID. With reads on, search makes one MemStem lookup and reads no record bodies
 (a distillation's excerpt is the start of its summary; the read returns all of
-it). With reads off, search works as it did before. A read returns:
+it). With reads off, search makes the same lookups as before and a distillation
+still shows its whole summary. In both cases excerpts and titles pass the same
+filter as reads: anything that looks like a secret, and any injected
+instruction block, is withheld, and a session snippet that is not conversation
+text is replaced by a withheld marker. A read returns:
 
 - A note, memory or decision returns its full text. A distillation is marked
   `"text": "summary"` because it summarizes other records.
