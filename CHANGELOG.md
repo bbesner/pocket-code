@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.160.3] — 2026-12-10 · build 290
+
+- **A share link opens in a new browser tab.** A share link to one of your files (`/share/…`) in a conversation opened in Pocket's link view, set to open as a tab or beside the conversation, and showed the browser's refused-to-connect page: a share page refuses to be shown inside another page. It now opens in a new browser tab, which is also what the person you send it to will see.
+- A link to one of your public files (`/files/…`) still opens the file in Files. A public link that is not in your library opens in a new tab too, for the same reason.
+- Cause: the link view only recognizes a public file's address, so a share link always fell through to a frame its page refuses.
+
 ## [1.160.2] — 2026-12-10 · build 289
 
 - **Inbox Watch sees notices sent to you from your own mailbox.** A booking page, a phone agent's call report or another system that sends as your mailbox and writes to you produces mail Gmail files in **Sent**, already read. Inbox Watch had treated it as mail you started: with the watch limited to your inbox it skipped it, and otherwise it showed it to the judge as your own message. It now reads it as mail for you. The same check covers the Gmail sign-in and the Claude and Codex connectors. A note you write to yourself is still yours.
