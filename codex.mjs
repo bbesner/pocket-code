@@ -748,6 +748,9 @@ export async function codexThreadMeta(threadId) {
 // Turn statuses are read BEFORE the items: a turn that ends between the two reads then shows as still running, never
 // as completed with its last items missing. A build without thread/turns/list, or a legacy-format thread, is read
 // with one thread/read (includeTurns), which carries both.
+// Codex (checked against 0.166.0) answers both list methods with an EMPTY page, not an error, for a thread whose
+// history is not in its paged store. So an empty answer is never taken as "nothing was said": it is checked with
+// thread/read, and a thread that has a first message on record but no readable turns is reported incomplete.
 // -> { turns: [{id, status, startedAt, completedAt}] (seconds), rows: [{id, turnId, type, phase, msg, startedAtMs,
 //      completedAtMs}] oldest first, complete, reason? }
 const OUTPUT_PAGE = 200, OUTPUT_TURN_PAGE = 100, OUTPUT_MAX_PAGES = 500;
@@ -766,6 +769,8 @@ export async function readCodexOutput(threadId, { maxPages = OUTPUT_MAX_PAGES } 
       const s = outputTurn(turn); if (s) turns.push(s);
       for (const it of turn?.items || []) { const row = outputRow({ item: it, turnId: turn?.id || null }); if (row) rows.push(row); }
     }
+    // a first message on record with no turn to show for it: the history is not readable here
+    if (!rows.length && typeof t?.preview === 'string' && t.preview.trim()) return { turns, rows, complete: false, reason: 'history_unavailable' };
     return { turns, rows, complete: true };
   };
   if (legacyThreads.has(threadId)) return whole();
@@ -796,6 +801,7 @@ export async function readCodexOutput(threadId, { maxPages = OUTPUT_MAX_PAGES } 
     legacyThreads.add(threadId);
     return whole();
   }
+  if (!turns.length || !rows.length) return whole(); // an empty page is not proof of an empty conversation
   return { turns, rows, complete: true };
 }
 

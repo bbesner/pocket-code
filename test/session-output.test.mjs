@@ -405,7 +405,7 @@ test('8b. Codex: the real readCodexOutput reads statuses before items, pages bot
     assert.equal(p.status, 0, p.stdout + p.stderr);
     return { ...JSON.parse(p.stdout), calls: fs.readFileSync(log, 'utf8').trim().split('\n') };
   };
-  for (const mode of ['normal', 'noturns', 'legacy']) {
+  for (const mode of ['normal', 'noturns', 'legacy', 'unpaged']) {
     const { raw, out, calls } = run(mode);
     assert.equal(raw.complete, true);
     assert.deepEqual(raw.rows.map(r => r.id), ['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8'], mode);
@@ -419,6 +419,12 @@ test('8b. Codex: the real readCodexOutput reads statuses before items, pages bot
     } else assert.ok(calls.includes('thread/read'), mode);
     assert.ok(calls.every(c => ['initialize', 'thread/turns/list', 'thread/items/list', 'thread/read'].includes(c)), 'read methods only');
   }
+  // Codex answers an empty page, not an error, for a thread outside its paged store. With no turns from thread/read
+  // either, and a first message on record, that is missing history: never "no reply yet".
+  const gone = run('nohistory');
+  assert.deepEqual([gone.raw.complete, gone.raw.reason, gone.raw.rows.length], [false, 'history_unavailable', 0]);
+  assert.deepEqual(gone.out.coverage, { complete: false, reason: 'history_unavailable' });
+  assert.ok(gone.calls.includes('thread/read'), 'an empty page is checked');
   assert.deepEqual(fs.readdirSync(dir).filter(f => !['calls.log', 'thread.json', 'codex'].includes(f)), [], 'nothing written to the data folder');
 });
 

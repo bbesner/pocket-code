@@ -3,6 +3,9 @@
 //   mode 'normal'   thread/turns/list + thread/items/list (small pages, so paging is exercised)
 //   mode 'noturns'  a build without thread/turns/list: the reader falls back to thread/read includeTurns
 //   mode 'legacy'   a legacy-format thread: thread/items/list is "not supported yet"
+//   mode 'unpaged'  what Codex 0.166.0 does for a thread outside its paged store: both lists answer with an empty
+//                   page and no error, while thread/read still has the turns
+//   mode 'nohistory' the same, and thread/read has no turns either, only the first message as the thread's preview
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -18,15 +21,18 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   switch (m.method) {
     case 'initialize': return send({ id: m.id, result: {} });
     case 'thread/turns/list':
+      if (data.mode === 'unpaged' || data.mode === 'nohistory') return send({ id: m.id, result: { data: [], nextCursor: null, backwardsCursor: null } });
       if (data.mode !== 'normal') return fail(m.id, -32601, 'method not found');
       if (p.itemsView !== 'notLoaded') return fail(m.id, -32602, 'expected itemsView notLoaded');
       return send({ id: m.id, result: page([...data.turns].reverse().map(t => ({ ...t, items: [], itemsView: 'notLoaded' })), 2) });
     case 'thread/items/list':
+      if (data.mode === 'unpaged' || data.mode === 'nohistory') return send({ id: m.id, result: { data: [], nextCursor: null, backwardsCursor: null } });
       if (data.mode === 'legacy') return fail(m.id, -32601, 'thread/items/list is not supported yet');
       if (p.sortDirection !== 'asc') return fail(m.id, -32602, 'expected ascending');
       return send({ id: m.id, result: page(data.items, 3) });
     case 'thread/read':
-      return send({ id: m.id, result: { thread: { id: p.threadId, turns: p.includeTurns ? data.turns.map(t => ({ ...t, items: data.items.filter(i => i.turnId === t.id).map(i => i.item) })) : [] } } });
+      if (data.mode === 'nohistory') return send({ id: m.id, result: { thread: { id: p.threadId, preview: 'Plan it', turns: [] } } });
+      return send({ id: m.id, result: { thread: { id: p.threadId, preview: 'Plan it', turns: p.includeTurns ? data.turns.map(t => ({ ...t, items: data.items.filter(i => i.turnId === t.id).map(i => i.item) })) : [] } } });
     default: return fail(m.id, -32601, 'unsupported in fake: ' + m.method);
   }
 });
