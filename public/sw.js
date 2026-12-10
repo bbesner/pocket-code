@@ -1,6 +1,6 @@
 /* Pocket Code SW — cache the shell, never the API; handle push notifications */
 const V = 'pc-v289';
-const SHELL = ['/theme.js?v=289', '/', '/release.json?v=289', '/app.css?v=289', '/app.js?v=289', '/specialists.js?v=289', '/chrome-updates.js?v=289', '/cli-updates.js?v=289', '/workspace.js?v=289', '/sidechat.js?v=289', '/projects.js?v=289', '/documents.js?v=289', '/links.js?v=289', '/listtools.js?v=289', '/tasks.js?v=289', '/coordination.js?v=289', '/conversation-notes.js?v=289', '/inbox.js?v=289', '/vault.js?v=289', '/secret-detect.js?v=289', '/phrases.js?v=289', '/approvals.js?v=289', '/session-approvals.js?v=289', '/automation.js?v=289', '/checkbacks.js?v=289', '/jobs.js?v=289', '/bridge.js?v=289', '/chrome-tabs.js?v=289', '/split.js?v=289', '/tips.js?v=289', '/format.js?v=289', '/voice-text.js?v=289', '/voice.js?v=289', '/voice-worklet.js?v=289', '/vendor/marked.js?v=289', '/vendor/purify.js?v=289', '/manifest.webmanifest', '/icon-192.png'];
+const SHELL = ['/theme.js?v=289', '/', '/release.json?v=289', '/app.css?v=289', '/app.js?v=289', '/specialists.js?v=289', '/chrome-updates.js?v=289', '/cli-updates.js?v=289', '/workspace.js?v=289', '/sidechat.js?v=289', '/projects.js?v=289', '/documents.js?v=289', '/links.js?v=289', '/listtools.js?v=289', '/tasks.js?v=289', '/coordination.js?v=289', '/conversation-notes.js?v=289', '/inbox.js?v=289', '/vault.js?v=289', '/secret-detect.js?v=289', '/phrases.js?v=289', '/approvals.js?v=289', '/session-approvals.js?v=289', '/supervision.js?v=289', '/automation.js?v=289', '/checkbacks.js?v=289', '/jobs.js?v=289', '/bridge.js?v=289', '/chrome-tabs.js?v=289', '/split.js?v=289', '/tips.js?v=289', '/format.js?v=289', '/voice-text.js?v=289', '/voice.js?v=289', '/voice-worklet.js?v=289', '/vendor/marked.js?v=289', '/vendor/purify.js?v=289', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -28,6 +28,7 @@ const approvalOf = d => d && d.approval && typeof d.approval === 'object' && typ
 const voiceApprovalOf = ({ voiceApproval: a }) => a && typeof a.id === 'string' && /^[a-f0-9]{32}$/.test(a.id)
   && typeof a.proof === 'string' && /^[a-f0-9]{64}$/.test(a.proof) && Number.isSafeInteger(a.at)
   ? { id: a.id, at: a.at, proof: a.proof } : null;
+const supervisionOf = d => { const s = d && d.supervision; return s && typeof s === 'object' && typeof s.session === 'string' && typeof s.grant === 'string' ? { session: s.session, grant: s.grant } : null; };
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json(); } catch { }
   const voiceApproval = d.silent !== true && voiceApprovalOf(d);
@@ -39,7 +40,9 @@ self.addEventListener('push', e => {
     data: { url: d.url || '/', ...(d.vaultRequest ? { vaultRequest: String(d.vaultRequest) } : {}), ...(d.docRequest ? { docRequest: String(d.docRequest) } : {}), ...(d.agentProposal && typeof d.agentProposal === 'object' ? { agentProposal: d.agentProposal } : {}), ...(d.snooze && typeof d.snooze === 'object' ? { snooze: d.snooze } : {}),
       // 1.126: an action approval names its own conversation, request and the hash of what the server built for this device
       ...(approvalOf(d) && d.silent !== true ? { approval: approvalOf(d) } : {}), ...(d.approvalTest === true ? { approvalTest: true } : {}),
-      ...(voiceApproval ? { voiceApproval } : {}) },
+      ...(voiceApproval ? { voiceApproval } : {}),
+      // a request to supervise a conversation names that conversation and the request itself
+      ...(supervisionOf(d) ? { supervision: supervisionOf(d) } : {}) },
   };
   // 1.41: a Vault request carries Allow and Deny, answered from the notification without opening Pocket.
   // 1.50: a due task or reminder carries Tomorrow (and Done for a task), answered the same way.
@@ -133,6 +136,15 @@ const answerApproval = (a, action) => {
     body: JSON.stringify({ decision: tap, via: 'notification', shown: a.shown, endpoint }),
   })).then(r => r.ok && r.type !== 'opaqueredirect' ? undefined : approvalMissedWhy(r).then(missed), () => missed('offline'));
 };
+// Allow or Deny on a request to supervise a conversation is posted to that one request with the signed-in cookie. If the
+// answer does not land (signed out, already answered, the request ran out, offline), the conversation opens at its card.
+const answerSupervision = (s, action, url) => {
+  if (!SAFE_ID.test(s.session) || !SAFE_ID.test(s.grant)) return openUrl(url);
+  return fetch('/api/session/' + encodeURIComponent(s.session) + '/supervision/' + encodeURIComponent(s.grant) + '/decision', {
+    method: 'POST', credentials: 'same-origin', redirect: 'manual', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ decision: action === 'allow' ? 'allow' : 'deny' }),
+  }).then(r => { if (!r.ok || r.type === 'opaqueredirect') return openUrl(url); }, () => openUrl(url));
+};
 async function answerVoiceApproval(approval, decision, url) {
   try {
     const endpoint = await ownEndpoint();
@@ -159,6 +171,7 @@ self.addEventListener('notificationclick', e => {
   const voiceApproval = voiceApprovalOf(data);
   if ((e.action === 'allow' || e.action === 'deny') && voiceApproval) { e.waitUntil(answerVoiceApproval(voiceApproval, e.action, url)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.approval && typeof data.approval === 'object') { e.waitUntil(answerApproval(data.approval, e.action)); return; }
+  if ((e.action === 'allow' || e.action === 'deny') && data.supervision && typeof data.supervision === 'object') { e.waitUntil(answerSupervision(data.supervision, e.action, url)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.vaultRequest) { e.waitUntil(answerVault(data.vaultRequest, e.action, url)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.docRequest) { e.waitUntil(answerDoc(data.docRequest, e.action)); return; }
   if ((e.action === 'allow' || e.action === 'deny') && data.agentProposal && typeof data.agentProposal === 'object') { e.waitUntil(answerAgentProposal(data.agentProposal, e.action, url)); return; }

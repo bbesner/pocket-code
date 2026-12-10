@@ -863,7 +863,7 @@ function organizeSettings(sh, {category='',scrollTop=0}={}) {
   ['notifications','Notifications','What reaches this device, and reminders by email',[[DEVICE,['#s-chime','#s-push','#s-push-kinds','#s-allow-device','#s-badge']],[ALL,['#s-ahead','#s-email-wrap']]]],
   ['voice','Voice (beta)','Spoken replies and dictation on this device',[[DEVICE,['#s-voice']]]],
   ['accounts','Accounts & sign-in','Claude and Codex accounts, Gmail, Calendar and Drive, signing in and out',[['',['#s-environment','#s-connectors','!#s-access','#s-signout']]]],
-  ['agents','Agents','Models offered, long conversations and helpers, actions that run without asking',[[DEVICE,['^#s-agents-open']],[ALL,['!#s-models','!#s-context','!#s-trusted']]]],
+  ['agents','Agents','Models offered, long conversations and helpers, actions that run without asking',[[DEVICE,['^#s-agents-open']],[ALL,['!#s-models','!#s-context','!#s-trusted','#s-supervisors']]]],
   ['features','Features',locked?'Which parts of Pocket are on':'Turn parts of Pocket on or off, each with its own settings',[[ALL,['#s-features-list']]]],
   ['unattended','Unattended work','Pause all, and limits on work that runs while you’re away',[[ALL,['#s-automation']]]],
   ['usage','Usage','Plan usage, what ran without you, and limits reached',[['',['#s-usage','#s-auto-usage','#s-answers-usage','!#s-usage-inbox']]]],

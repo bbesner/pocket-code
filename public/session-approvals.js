@@ -10,6 +10,7 @@ const SessionApprovals = (() => {
     'agent-assignment': 'Pocket Agent',
     'agent-change': 'Pocket Agent',
     'voice-write': 'ChatGPT',
+    supervision: 'Supervision',
   };
   let lastSession = '', lastSig = '', inFlight = null;
   const localOutcomes = new Map(); // key ("kind:id") -> { text, ok, at }
@@ -32,6 +33,22 @@ const SessionApprovals = (() => {
   }
 
   function bodyHTML(item) {
+    if (item.kind === 'supervision') {
+      // The whole request, in the owner's order of questions: what for, when it stops, what it may do, until when.
+      const t = item.terms || {}, who = esc(item.label || 'The supervisor');
+      const may = Array.isArray(t.may) ? t.may : [];
+      const rows = [
+        ['Goal', esc(t.goal || '')],
+        ['Finished when', esc(t.finishLine || '')],
+        ['Evidence it will bring', esc(t.evidence || '')],
+        ['It may', may.length ? (may.length === 1 ? esc(may[0]) : `<ul class="sa-list">${may.map(m => `<li>${esc(m)}</li>`).join('')}</ul>`) : 'Read this conversation and report back. It cannot answer or send.'],
+        ...(t.replies ? [['Replies it starts run on', esc(t.replies)]] : []),
+        ...(t.exclusions ? [['Not allowed', esc(t.exclusions)]] : []),
+        ['Ends', `${esc(t.until || '')}, or when you take it back`],
+      ].filter(([, v]) => v);
+      return `<dl class="sa-terms">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+        <p class="sa-meta-line">Commands, secrets and sharing still ask you. Sending a message, answering or pressing Stop here takes the conversation back from ${who}.${t.notify ? ` You get a notification when ${who} stops.` : ''}</p>`;
+    }
     if (item.kind === 'voice-write' && item.workspace) {
       return `<p class="sa-summary">${esc(item.summary)}</p><p class="sa-meta-line">Workspace <code>${esc(item.workspace)}</code></p>`;
     }
@@ -89,6 +106,7 @@ const SessionApprovals = (() => {
 
   function actionsHTML(item) {
     const deny = `<button type="button" class="chip sa-deny" data-sa-action="deny">Deny</button>`;
+    if (item.kind === 'supervision') return `${deny}<button type="button" class="sa-allow" data-sa-action="allow">Allow supervision</button>`;
     if (item.kind === 'voice-write') {
       return `${deny}<button type="button" class="sa-allow" data-sa-action="allow">${esc(item.allowLabel)}</button>`;
     }
@@ -129,7 +147,12 @@ const SessionApprovals = (() => {
     if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
     try {
       let msg = '';
-      if (item.kind === 'voice-write') {
+      if (item.kind === 'supervision') {
+        const decision = action === 'allow' ? 'allow' : 'deny';
+        const r = await api('/session/' + encodeURIComponent(item.session || sessionId) + '/supervision/' + encodeURIComponent(item.id) + '/decision', { method: 'POST', body: JSON.stringify({ decision }) });
+        msg = decision === 'allow' ? `${item.label || 'The supervisor'} is supervising this conversation. Take it back at any time.` : 'Denied. Nobody is supervising this conversation.';
+        if (typeof Supervision !== 'undefined') Supervision.set(item.session || sessionId, r.supervision || null);
+      } else if (item.kind === 'voice-write') {
         await api('/voice/approvals/' + encodeURIComponent(item.id) + '/decision', { method: 'POST', body: JSON.stringify({ decision: action }) });
         msg = action === 'deny' ? 'Denied. Nothing was written.' : item.allowLabel.replace('Approve', 'Approved') + '.';
       } else if (item.kind === 'vault') {
@@ -254,6 +277,7 @@ const SessionApprovals = (() => {
     const req = api('/session/' + encodeURIComponent(sessionId) + '/pending-approvals', { signal: AbortSignal.timeout(8000) })
       .then(d => {
         if (typeof chatId !== 'undefined' && chatId === sessionId) paint(sessionId, d?.items || []);
+        if (d && 'supervision' in d && typeof Supervision !== 'undefined') Supervision.set(sessionId, d.supervision); // who supervises it now
         return d;
       })
       .catch(() => null)

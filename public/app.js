@@ -537,6 +537,7 @@ function renderToolbar() {
   if (typeof paintChatTask === 'function') paintChatTask(); // 1.36: Add task beside it
   SideChat.paintButton(); // 1.78.2: Side chat beside them on a desktop
   if (typeof ChromeTabs !== 'undefined') ChromeTabs.paint(); // 1.138: the Chrome tab button beside the paperclip, and the strip for a tab in use
+  if (typeof Supervision !== 'undefined') Supervision.paint(); // who supervises this conversation, and Take back
   bindToolbarScroll(bar);
   updateNewSummary();
   if(focusedControl)document.getElementById(focusedControl)?.focus({preventScroll:true});
@@ -1159,6 +1160,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     <div class="title-settings" id="s-tasks-order-wrap"><label class="voice-field">Default order<select id="s-tasks-order" aria-describedby="s-tasks-order-note">${TASK_ORDERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label><p class="title-note" id="s-tasks-order-note">How the Tasks list is sorted when it opens, on every device. Picking an order in the list changes this too.</p></div>
     ${assistantMode() ? '' : '<button class="opt" id="s-coordination" disabled aria-pressed="false"><span class="dot"></span><span>Coordination<span class="sub" id="s-coordination-state">Loading the Coordination setting…</span></span></button>'}
     ${Bridge.settingsHTML()}
+    ${typeof Supervision !== 'undefined' ? Supervision.settingsHTML() : ''}
     <button class="opt" id="s-inbox" disabled aria-pressed="false"><span class="dot"></span><span>Inbox Watch<span class="sub" id="s-inbox-state">Loading the Inbox setting…</span></span></button>
     <button class="opt" id="s-inbox-watch" hidden>${IC.sliders}<span>${assistantMode() ? 'Inbox Watch schedule' : 'Schedule, models and cost'}<span class="sub">${assistantMode() ? 'When it checks your mail, quiet hours, the digest and look-ahead' : 'When Inbox Watch checks your mail, which models judge it, what it cost each day'}</span></span></button>
     <button class="opt" id="s-vault" disabled aria-pressed="false"><span class="dot"></span><span>Vault<span class="sub" id="s-vault-state">Loading the Vault setting…</span></span></button>
@@ -1208,6 +1210,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
   Voice.bindSettings(sh);
   Automation.bindSettings(sh); // 1.117
   Bridge.bindSettings(sh); // the browser bridge: its switch and Settings → Features → Browser bridge
+  if (typeof Supervision !== 'undefined') Supervision.bindSettings(sh); // Settings → Agents → Supervisors: the owner's names
   Automation.bindDevice(sh, { approvalTest }); // 1.126: Allow button on this device (approvalTest: the test notification's link)
   sh.querySelector('#s-environment').onclick = openEnvironment;
   sh.querySelector('#s-connectors').onclick = () => openConnectors();
@@ -2098,7 +2101,7 @@ function sessionRowHTML(s) {
       <span class="body"><span class="title">${esc(s.title)}</span>
       ${s.agent ? `<span class="session-agent" title="Managed by agent ${esc(s.agent.name)}">${IC.agents}<span>Agent · ${esc(s.agent.name)}</span></span>` : ''}
       ${project ? `<span class="session-project" title="Project: ${esc(project.name)}">${IC.railProjects}<span>Project · ${esc(project.name)}</span></span>` : ''}
-      <span class="meta">${metaCwd ? esc(metaCwd) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : s.pendingApprovals ? `<span class="origin-label job-request-label">Waiting for your approval (${s.pendingApprovals})</span>` : ''}
+      <span class="meta">${metaCwd ? esc(metaCwd) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${typeof Supervision !== 'undefined' && Supervision.rowLabel(s) ? `<span class="origin-label">${esc(Supervision.rowLabel(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : s.pendingApprovals ? `<span class="origin-label job-request-label">Waiting for your approval (${s.pendingApprovals})</span>` : ''}
       <span class="session-status state-${sessionsStale ? 'unknown' : state.kind}">${running && !sessionsStale ? '<span class="ember" aria-hidden="true"></span>' : background && !sessionsStale ? '<span class="ember dim" aria-hidden="true"></span>' : ''}${sessionsStale ? 'Status unavailable' : esc(state.label)}${isUnread(s) ? '<span class="unread">New</span>' : ''}${running && state.queued ? ` · ${state.queued} queued` : ''}${typeof CheckBacks !== 'undefined' ? CheckBacks.rowClock(s) : ''}</span>
       <span class="activity-detail">${esc(detail)}${running?' · <span data-run-age></span>':''}</span></span>
     </button>${rowCloseHTML(s)}<button class="pin-toggle" type="button" data-pin-toggle="${esc(s.id)}" aria-pressed="${s.pinned ? 'true' : 'false'}" aria-label="${s.pinned ? 'Unpin' : 'Pin'} ${esc(s.title)}" title="${s.pinned ? 'Unpin' : 'Pin to the top'}">${IC.pin}</button>${s.pinned ? `<button class="pin-grip" type="button" data-grip="${esc(s.id)}" aria-label="Reorder pinned conversation ${esc(s.title)}: drag it, or press the up and down arrow keys">${IC.grip}</button>` : ''}<button class="session-more icon" data-more="${esc(s.id)}" aria-label="Options for ${esc(s.title)}">${IC.more}</button>
@@ -2309,7 +2312,8 @@ function paintSessionPanels() {
   // The banner shown again asks for its questions: one drawn earlier with none read "has 0 questions for you".
   const qb=$('#questions-open');if(qb){const wasHidden=qb.hidden;qb.hidden=!current?.state?.questions;if(wasHidden&&!qb.hidden&&!startedElsewhere&&typeof refreshQuestions==='function')refreshQuestions(chatId);if(!qb.hidden&&!qb.querySelector('.wb-cta'))paintWaitBanner(qb,{title:(ENGINE_LABELS[providerOf(chatId)])+' is waiting for your answer',note:current.state.label==='Needs your answer'?'The reply is paused until you answer.':'',cta:'Answer'});} // refreshQuestions fills in the count
   const ab=$('#approvals-open');if(ab){ab.hidden=!current?.state?.approvals;if(current?.state?.approvals&&!ab.querySelector('.wb-cta'))paintWaitBanner(ab,{title:current.state.label||'Action needs approval',note:current.state.label==='Needs approval'?'The reply is paused until you allow or deny it.':'',cta:'Review',mark:IC.info});} // refreshApprovals paints the request itself
-  if(chatId&&typeof SessionApprovals!=='undefined'&&(current?.pendingApprovals||$('#session-approvals')?.childElementCount))SessionApprovals.refresh(chatId);
+  if(chatId&&current&&!sessionsStale&&typeof Supervision!=='undefined')Supervision.set(chatId,current.supervision||null); // the strip follows the list on every device
+  if(chatId&&typeof SessionApprovals!=='undefined'&&(current?.pendingApprovals||$('#session-approvals')?.childElementCount||(!current&&typeof Supervision!=='undefined'&&Supervision.shown())))SessionApprovals.refresh(chatId);
   if(typeof paintAgents==='function')paintAgents(); // 1.82: the row under the controls also reports background jobs
   if (current && $('#chat-statebar') && !sessionsStale) markRead(chatId, current.state); // 1.35: the header's run status names the state; no second copy
   const queueButton=$('#queue-open');if(queueButton)queueButton.textContent='Queue'+(current?.state?.queued?' ('+current.state.queued+')':'');
@@ -4471,6 +4475,7 @@ function setComposer(working) {
   if (typeof paintChatProject === 'function') paintChatProject(); // the toolbar's chip, or the working row's folder button
   if (typeof paintChatTask === 'function') paintChatTask();
   SideChat.paintButton();
+  if (working && typeof Supervision !== 'undefined') Supervision.paint(); // Take back stays in reach while a reply runs
   if (working && typeof ChromeTabs !== 'undefined') ChromeTabs.paint(); // the Chrome tab button and the tab in use stay in reach while a reply runs
   if (working) {
     paintRunConfirmation();

@@ -3223,7 +3223,7 @@ const sessionStatusLimit = rateLimit({
   keyGenerator: req => ipKeyGenerator((TRUSTED_PROXY && req.get('cf-connecting-ip')) || req.socket.remoteAddress || 'unknown'),
   message: { error: 'Too many sign-in status checks. Try again in a minute.' },
 });
-app.get('/api/me', sessionStatusLimit, async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), bridge: bridgeOn() } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
+app.get('/api/me', sessionStatusLimit, async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), bridge: bridgeOn(), supervisors: SUPERVISION_LEVEL === 'off' ? 0 : SUPERVISORS.size } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
 
 // One list, both providers. Codex threads carry their own recency and titles, so the
 // merge is just a sort — pins still float, and a Codex failure never costs the Claude
@@ -3814,7 +3814,7 @@ app.get('/api/session/:id/pending-approvals', requireAuth, async (req, res) => {
     const voice = await approvalSocket(voiceApprovalSocket, {action:'pocket.list', session:id}).catch(() => []);
     if (Array.isArray(voice)) items.push(...voice.map(row => voiceApprovalCard(row)).filter(card => card?.session === id));
   }
-  res.json({ sessionId: id, items });
+  res.json({ sessionId: id, items, supervision: supervision.view(id) }); // supervision: who supervises it now, for the strip on every device
 });
 // 1.126 (notification-approvals.md, Part 3): same origin for every caller. An answer from the app (`via` absent or 'app')
 // is checked as before. From a notification (`via: 'notification'`): only while answers from notifications are on (404
@@ -5398,17 +5398,22 @@ function ownerSteer(req, _res, next) { if (!req.voiceWrite) ownerSteers(req.para
 const supervisionUntil = ms => fmtOwnerWhen(ms);
 // The request as the owner reads it, whole: on the card in the conversation and in the push.
 function supervisionCard(g) {
-  const label = supervision.label(g.supervisor), t = g.terms, until = g.deadline ? Math.min(g.deadline, Date.now() + sup.MAX_EXPIRY_MS) : Date.now() + sup.DEFAULT_EXPIRY_MS;
-  const may = [
-    ...t.decisions.map(d => `Choose "${d}" when a reply offers it`),
-    ...(t.recommended ? ['Choose the option the agent marks Recommended'] : []),
-    ...(t.idleText ? [`Send "${t.idleText}" when a reply ends with nothing to decide`] : []),
+  // The time it ends: the owner's deadline when one was named; otherwise it runs from the moment of Allow, so the
+  // card says how long, not a clock time that would be minutes out by then.
+  const label = supervision.label(g.supervisor), t = g.terms, hours = Math.round(sup.DEFAULT_EXPIRY_MS / 3_600_000);
+  const until = g.deadline ? supervisionUntil(Math.min(g.deadline, Date.now() + sup.MAX_EXPIRY_MS)) : `${hours} hours after you allow it`;
+  // Only what this Pocket's level lets a supervisor do is listed: the owner allows what is written here, no more.
+  const answers = supervisionAt('answers'), replies = supervisionAt('replies'), where = replies ? 'in a question or at the end of a reply' : 'in a question';
+  const may = !answers ? [] : [
+    ...t.decisions.map(d => `Choose "${d}" when the agent offers it, ${where}`),
+    ...(t.recommended ? [`Choose the option the agent marks Recommended, ${where}`] : []),
+    ...(replies && t.idleText ? [`Send "${t.idleText}" when a reply ends with nothing to decide`] : []),
   ];
   return {
     kind: 'supervision', id: g.id, session: g.session, label, title: `Let ${label} supervise this conversation?`,
     summary: t.goal, expiresAt: new Date(g.pendingUntil).toISOString(),
     terms: { goal: t.goal, finishLine: t.finishLine, evidence: t.evidence, may, exclusions: t.exclusions,
-      replies: sup.startsReplies(t) ? `${t.model}, ${t.effort} effort` : '', until: supervisionUntil(until), notify: t.notify === 'push' },
+      replies: replies && sup.startsReplies(t) ? `${t.model}, ${t.effort} effort` : '', until, notify: t.notify === 'push' },
     level: SUPERVISION_LEVEL,
   };
 }
@@ -5416,7 +5421,7 @@ const supervisionPending = id => { const g = supervision.current(id); return g?.
 function supervisionPushText(c) {
   const t = c.terms;
   return [`Goal: ${t.goal}`, `Finished when: ${t.finishLine}`, `Evidence: ${t.evidence}`, t.may.length ? `May: ${t.may.join('; ')}` : 'May: read only',
-    t.replies ? `Replies run on ${t.replies}` : '', t.exclusions ? `Not allowed: ${t.exclusions}` : '', `Until ${t.until}, or until you take it back`].filter(Boolean).join('. ');
+    t.replies ? `Replies run on ${t.replies}` : '', t.exclusions ? `Not allowed: ${t.exclusions}` : '', `Ends ${t.until}, or when you take it back`].filter(Boolean).join('. ');
 }
 // Every change to a grant: the audit line, the screens, the pushes, and a supervised reply that had not started yet.
 function supervisionChanged(g, event) {

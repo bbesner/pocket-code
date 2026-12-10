@@ -132,8 +132,8 @@ test('read level: a connector asks, only the signed-in owner can allow it, and e
   const cards = (await f.call(`/session/${id}/pending-approvals`)).body.items.filter(c => c.kind === 'supervision');
   assert.equal(cards.length, 1);
   assert.equal(cards[0].title, 'Let Dot supervise this conversation?');
-  assert.deepEqual(cards[0].terms.may, ['Choose "Merge it" when a reply offers it', 'Choose "Merge and deploy" when a reply offers it', 'Send "Continue." when a reply ends with nothing to decide']);
-  assert.equal(cards[0].terms.replies, `${MODEL}, ${EFFORT} effort`);
+  assert.deepEqual([cards[0].terms.may, cards[0].terms.replies], [[], ''], 'at the read level the card promises reading only');
+  assert.equal((await f.call(`/session/${id}/pending-approvals`)).body.supervision, null);
   // nobody but the owner's browser can allow it: not the bridge key, not the loopback CLI token, not another site
   const decide = `/session/${id}/supervision/${asked.body.delegation_id}/decision`;
   assert.equal((await f.call(decide, { decision: 'allow' }, f.as(DOT))).status, 401);
@@ -272,7 +272,13 @@ test('the owner and the supervisor answer at the same moment: the provider hears
 test('idle replies: one permitted choice or the exact idle text, on the model the owner allowed, against the revision it read', async t => {
   const f = await fixture(t, 18516, 'replies');
   const id = await f.session('__CHOICES__');
-  const g = await f.grant(id);
+  const asked = await f.begin(id);
+  const card = (await f.call(`/session/${id}/pending-approvals`)).body.items.find(c => c.kind === 'supervision');
+  assert.deepEqual(card.terms.may, ['Choose "Merge it" when the agent offers it, in a question or at the end of a reply', 'Choose "Merge and deploy" when the agent offers it, in a question or at the end of a reply', 'Send "Continue." when a reply ends with nothing to decide']);
+  assert.equal(card.terms.replies, `${MODEL}, ${EFFORT} effort`);
+  assert.equal((await f.call(`/session/${id}/supervision/${asked.body.delegation_id}/decision`, { decision: 'allow' })).status, 200);
+  assert.equal((await f.call(`/session/${id}/pending-approvals`)).body.supervision.label, 'Dot');
+  const g = (await f.status(id)).body;
   assert.deepEqual([g.decision.type, g.decision.options, g.decision.permitted, g.decision.actionable], ['choices', ['Merge and deploy', 'Not yet'], ['Merge and deploy'], true]);
   assert.equal(g.idle, null);
   const n = f.prompts().length;
