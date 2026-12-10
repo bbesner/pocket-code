@@ -30,6 +30,11 @@ def digest(value):
 class WriteRejected(Exception):
     """An operation that is known not to have been applied."""
 
+    def __init__(self, message, details=None):
+        super().__init__(message)
+        # Pocket's own explanation (its error code and any link), when it gave one.
+        self.details = details if isinstance(details, dict) else {}
+
 
 class WriteQueue:
     def __init__(self, path, grants, clock=time.time, *, full_access=False):
@@ -173,9 +178,11 @@ class WriteWorker:
             payload = json.loads(row["payload"])
             if payload.get("full_access") and not self.store.full_access:
                 raise WriteRejected("Full access was turned off before this request ran.")
-            result = self.dispatch(row["action"], payload, row["id"])
+            # The connector that asked rides along, so Pocket can tell whose write this is.
+            result = self.dispatch(row["action"], payload, row["id"], row["owner"])
         except WriteRejected as exc:
-            self.store.finish(row["id"], "rejected", {"message": str(exc)})
+            code = exc.details.get("code")
+            self.store.finish(row["id"], "rejected", {"message": str(exc), **({"code": code} if isinstance(code, str) else {})})
         except Exception:
             self.store.finish(row["id"], "uncertain")
             LOG.warning("Voice write outcome could not be confirmed")
@@ -191,11 +198,15 @@ class WriteTargets:
         self.memory_socket = memory_socket
         self.pocket_public_origin = pocket_public_origin
 
-    def pocket(self, op, payload=None, *, timeout=140, params=None):
+    def pocket(self, op, payload=None, *, timeout=140, params=None, actor=None):
+        headers = {"Authorization": f"Bearer {self.pocket_key}"}
+        if actor:
+            # The signed-in connector this call is for. The key proves the bridge; this names who asked.
+            headers["X-Pocket-Voice-Actor"] = actor
         with httpx2.Client(trust_env=False, timeout=timeout) as client:
             response = client.request("GET" if payload is None else "POST",
                                       f"{self.pocket_origin}/api/voice/{op}",
-                                      headers={"Authorization": f"Bearer {self.pocket_key}"}, json=payload,
+                                      headers=headers, json=payload,
                                       params=params)
             if response.status_code in {400, 403, 404, 409, 422, 429}:
                 try:
@@ -206,12 +217,13 @@ class WriteTargets:
                     details = {}
                 if details.get("code") == "delivery_uncertain":
                     raise RuntimeError(PUBLIC_FAILURE)
-                raise WriteRejected(details.get("error") or "Pocket Code refused the request.")
+                raise WriteRejected(details.get("error") or "Pocket Code refused the request.", details)
             response.raise_for_status()
             return response.json()
 
-    def dispatch(self, action, payload, request_id):
+    def dispatch(self, action, payload, request_id, actor=None):
         full_access = payload.pop("full_access", False) is True
+        fence = payload.pop("supervision", None)
         if action == "save_memstem_summary":
             return self.save_summary(payload, request_id)
         op = {"start_pocket_session": "start", "send_pocket_message": "message",
@@ -219,7 +231,15 @@ class WriteTargets:
         if op in {"start", "message"}:
             # Pocket also checks its own opt-in and never elevates a Review actions session.
             payload["approvalMode"] = "full" if full_access else "review"
-        result = self.pocket(op, {**payload, "clientMessageId": str(UUID(request_id))})
+        body = {**payload, "clientMessageId": str(UUID(request_id))}
+        if fence:
+            # A supervised write: the grant and ownership version it was read under, the exact state it
+            # answers, and one action id per queued request so a retry returns the same receipt.
+            body["supervision"] = {"delegation": fence["delegation"], "version": fence["version"],
+                                   "action": str(UUID(request_id))}
+            if op == "message":
+                body["supervision"].update(revision=fence.get("revision") or "", decisionAt=fence.get("decision_at"))
+        result = self.pocket(op, body, **({"actor": actor} if actor else {}))
         session_id = result.get("id") or payload.get("id")
         if session_id:
             result["id"] = session_id
