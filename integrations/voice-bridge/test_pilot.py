@@ -46,8 +46,7 @@ class SearchFixture(BaseHTTPRequestHandler):
             "path": "/private/source", "frontmatter": {"internal": "private"}
         }]
         if params["query"] == "prior decision":
-            payload[0].update(type="distillation", id="be45640e-d628-44df-bad6-47d6cf86109a",
-                              snippet="## Summary Real decision text. ## Work log Other details.")
+            payload[0].update(type="distillation", id="be45640e-d628-44df-bad6-47d6cf86109a")
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(payload).encode())
@@ -59,7 +58,8 @@ class SearchFixture(BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(json.dumps({"body": "## Summary\n\nReal decision text.\n## Work log\nOther details."}).encode())
+        self.wfile.write(json.dumps({"id": "be45640e-d628-44df-bad6-47d6cf86109a", "type": "distillation",
+                                     "body": "## Summary\n\nReal decision text.\n## Work log\nOther details."}).encode())
 
     def log_message(self, *args):
         pass
@@ -257,7 +257,7 @@ class PilotWireTest(unittest.TestCase):
     def test_lookup_and_receipt(self):
         first = self.lookup("decision")["structuredContent"]
         second = self.lookup("no results")["structuredContent"]
-        self.assertEqual(SearchFixture.calls[-2], ("/search", {"query":"decision","limit":8}))
+        self.assertEqual(SearchFixture.calls[-2], ("/search", {"query":"decision","limit":3}))
         self.assertEqual(first["results"], [{"title": "Recorded decision",
                                             "excerpt": "The pilot uses read-only search.",
                                             "record_id": "5d0c3c2e-4f1a-4d5e-9a8b-0c1d2e3f4a5b",
@@ -282,9 +282,10 @@ class PilotWireTest(unittest.TestCase):
     def test_distilled_decision(self):
         before = len(SearchFixture.calls)
         result = self.lookup("prior decision")["structuredContent"]
-        # The summary comes from the ranked hit itself; the record body is never fetched.
+        # Record reads are off here, so a distillation still shows its whole Summary section.
         self.assertEqual(result["results"][0]["excerpt"], "Real decision text.")
-        self.assertEqual([path for path, _ in SearchFixture.calls[before:]], ["/search"])
+        self.assertEqual([path for path, _ in SearchFixture.calls[before:]],
+                         ["/search", "/memory/be45640e-d628-44df-bad6-47d6cf86109a"])
 
     def test_failures(self):
         before = len(SearchFixture.calls)

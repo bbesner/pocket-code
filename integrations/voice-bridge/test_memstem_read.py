@@ -158,8 +158,9 @@ class ReadWireTest(unittest.TestCase):
     def setUpClass(cls):
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
-        stack.enter_context(patch.dict(os.environ, {"VOICE_MEMSTEM_READ": "1",
-                                                    "VOICE_MEMSTEM_DENY_SOURCES": "private-notes"}))
+        stack.enter_context(patch.dict(os.environ, {
+            "VOICE_MEMSTEM_READ": "1", "VOICE_MEMSTEM_DENY_SOURCES": "private-notes",
+            "VOICE_MEMSTEM_READ_TYPES": "memory decision distillation daily session"}))
         stack.enter_context(patch.object(test_pilot, "SearchFixture", VaultFixture))
         test_pilot.PilotWireTest.setUpClass.__func__(cls)
 

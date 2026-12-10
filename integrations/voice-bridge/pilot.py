@@ -93,11 +93,11 @@ def verify_receipt(path, code):
                           "AND created >= unixepoch() - 86400", (code,)).fetchone()
 
 
-def search_excerpt(hit):
+def search_excerpt(hit, summary=None):
     # Built from the ranked hit alone: no record body is fetched. A distillation's
     # snippet starts with its summary. Secrets and injected blocks are withheld.
     title = memstem_read.redact(str(hit.get("title") or "Untitled"))
-    return {"title": title[:180], "excerpt": memstem_read.excerpt(hit)}
+    return {"title": title[:180], "excerpt": summary or memstem_read.excerpt(hit)}
 
 
 def read_broker(address, request, timeout):
@@ -168,7 +168,7 @@ def make_server(auth, path, writes=None):
         # Registered on the server itself so project reads never checkpoint the daily journal.
         pocket_projects.register_project_reads(server, *writes[:2])
     # Full-record reads are also registered on the server itself, so they never checkpoint the journal.
-    memstem_read.register_record_reads(server, memstem, path.parent)
+    record_reads = memstem_read.register_record_reads(server, memstem, path.parent)
 
     def search_memstem(query: Query) -> dict:
         """Look up a prior decision or context in the owner's MemStem. Summarize only what
@@ -183,17 +183,23 @@ def make_server(auth, path, writes=None):
         try:
             policy = memstem_read.Policy.from_env()
             with httpx2.Client(trust_env=False, timeout=45) as client:
-                # Exactly one ranked lookup and no record-body fetches. Withheld hits are
+                # One ranked lookup. With a type or source policy set, withheld hits are
                 # dropped before the top three are taken, so ask for a few more.
-                response = client.post(f"{memstem}/search",
-                                       json={"query": query, "limit": memstem_read.SEARCH_LIMIT})
+                limit = memstem_read.SEARCH_LIMIT if policy.restricted else MAX_RESULTS
+                response = client.post(f"{memstem}/search", json={"query": query, "limit": limit})
                 response.raise_for_status()
                 hits = response.json()
                 if not isinstance(hits, list):
                     raise ValueError("Unexpected search response")
+                hits = memstem_read.permitted(hits, policy)[:MAX_RESULTS]
+                # With record reads on, search fetches no record body: read_memstem_record
+                # returns the full text. With reads off, a distillation keeps its whole
+                # Summary section as the excerpt, as it did before reads existed.
+                summaries = [None if record_reads else memstem_read.distilled_summary(client, memstem, hit, policy)
+                             for hit in hits]
             anchors = memstem_read.Tokens.load(path.parent)
-            excerpts = [{**search_excerpt(hit), **memstem_read.reference(hit, anchors, actor, query)}
-                        for hit in memstem_read.permitted(hits, policy)[:MAX_RESULTS]]
+            excerpts = [{**search_excerpt(hit, summary), **memstem_read.reference(hit, anchors, actor, query)}
+                        for hit, summary in zip(hits, summaries)]
             receipt = record_receipt(path, len(excerpts))
         except (httpx2.HTTPError, ValueError, KeyError, TypeError, sqlite3.Error, OSError) as exc:
             raise ToolError("Lookup could not be completed and receipted. Try again.") from exc

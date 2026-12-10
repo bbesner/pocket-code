@@ -233,12 +233,119 @@ This is off unless you turn it on, and it needs the Pocket session setup above.
 To turn it off, set `VOICE_PROJECT_READS=0` (or remove it), restart the bridge
 and refresh the tools. There is no data to migrate.
 
+### Optional: read a conversation's complete output
+
+Ask "Read me the last reply in that Pocket conversation." `pocket_session_status`
+keeps returning its short clipped view. `read_pocket_session_output` returns
+the whole thing for one exact conversation ID:
+
+- `latest_final` (the default) returns every visible part of the newest
+  finished reply, with its Markdown, tables, code fences and line breaks, and
+  its reply card. If a newer turn is still running it says so and returns the
+  previous finished reply. Before the first finished reply it answers
+  `no_final_reply`. Progress notes and stopped replies are never returned as
+  the final answer.
+- `history` pages the conversation oldest first, 20 messages a page (50 at
+  most), with each message labelled as the owner's, a progress note, a final
+  reply or an interrupted one.
+
+Each page is at most 32 KiB. A longer message is split at a character boundary
+and continues with `next_cursor`. The same cursor returns the same page after a
+restart or after new messages arrive. If the conversation was rewound or
+compacted underneath it, the reply says the snapshot is no longer valid; start
+again without a cursor. The tool returns visible text and reply cards only: no
+reasoning, instructions, tool data, diffs or attachments, and anything that
+looks like a key, token or password is replaced by a marker before paging. It
+changes nothing in Pocket: no seen state, no read snapshot, no journal entry.
+
+This is off unless you turn it on, and it needs the Pocket session setup above.
+
+1. In the **live Pocket environment**, set `POCKET_VOICE_SESSION_OUTPUT=1` and
+   enroll each connector that may read, by fingerprint, with the name Pocket
+   shows for it: `POCKET_VOICE_SUPERVISORS='{"<fingerprint>":"Dot"}'`. Restart
+   Pocket. `POCKET_VOICE_WORKSPACES` still limits which conversations are in
+   reach.
+2. In `bridge.env`, set `VOICE_POCKET_OUTPUT=1` and restart the bridge. It
+   refuses to start with this set unless the Pocket key is loaded.
+3. Refresh the tools in each app and ask for the last reply of a conversation
+   by its exact ID.
+
+The Pocket key proves the bridge, not the person. The bridge therefore names
+the signed-in connector on every request, and Pocket checks that connector,
+the workspace and the conversation on every page. A conversation that does not
+exist and one the connector may not read get the same "unavailable" answer,
+with no other detail.
+
+### Optional: let an app supervise one conversation
+
+Ask "Watch that Pocket conversation until the tests pass, and answer its
+routine questions." The app calls `supervise_pocket_session` to ask for a
+grant on one exact conversation ID, with the goal, the finish line, the
+evidence to bring back, the exact decisions it may make, any idle
+continuation text, what is excluded, and when the grant ends (4 hours unless
+you name a time, 24 hours at most).
+
+**Nothing starts until you allow it in Pocket Code.** The request appears as a
+card in that conversation and as a notification, with every term shown in full
+and Allow and Deny. A connector, in a chat or on a schedule, can ask for a
+grant, use one and end one. It can never give itself one or renew one, and a
+request left unanswered for 15 minutes lapses.
+
+While a grant is active:
+
+- `pocket_session_status` for that exact ID carries a `supervision` block: the
+  grant, a revision of the conversation's actionable state, which question or
+  reply card can be answered and with which permitted options, and a `fence`
+  to pass back unchanged.
+- `answer_pocket_question` and `send_pocket_message` take that fence as
+  `supervision`. Pocket rechecks it when the request arrives and again just
+  before the agent receives anything: the same connector, the same grant and
+  version, not expired, not paused, the same question or the same idle state,
+  and an answer the grant permits. A stale answer is refused, never sent as a
+  message instead.
+- Command, Vault and sharing approvals stay yours. So does any decision the
+  grant does not name.
+- The conversation shows "Supervised by Dot" with **Take back from Dot**.
+  Sending a message, answering, pressing Stop or tapping Take back ends the
+  grant at once; anything the app had queued is refused. Opening or reading
+  the conversation changes nothing.
+- An identical retry of a write returns the first receipt. A write whose
+  outcome is not known is reported `uncertain` and is never retried for you.
+
+The app is told to check about every 20 minutes, to act at most once per check
+and to stop when the finish line is met, when you take the conversation back,
+at expiry, on Pause all, or when something needs you. Pocket enforces the end
+of a grant on every write whether or not the app is still checking.
+
+This is off unless you turn it on, and it needs the Pocket session setup above.
+
+1. In the **live Pocket environment**, enroll the connector as above
+   (`POCKET_VOICE_SUPERVISORS`) and set `POCKET_VOICE_SUPERVISION` to the
+   level you want: `read` (a grant lets the app read and report; it cannot
+   answer or send), `answers` (it may also answer the waiting questions the
+   grant permits) or `replies` (it may also answer reply cards and send the
+   idle text). Unset or `off` refuses every grant and ends any that exist.
+   Restart Pocket.
+2. In `bridge.env`, set `VOICE_SUPERVISION=1` and restart the bridge. It
+   refuses to start with this set unless the Pocket key is loaded and
+   `VOICE_POCKET_WRITE_CONNECTORS` has at least one connection.
+3. Refresh the tools, ask the app to watch a test conversation, and allow the
+   card in Pocket. Rename the supervisor in Pocket under Settings; the name is
+   only a label and gives no access.
+
+To turn it off, set `POCKET_VOICE_SUPERVISION=off` in Pocket and restart it.
+Every grant ends and Pocket works as before. Then set `VOICE_SUPERVISION=0`,
+restart the bridge and refresh the tools. If the app reconnects and gets a new
+fingerprint, it is a new connector: enroll the new fingerprint and ask again.
+
 ### Optional: read a full MemStem record
 
 `search_memstem` results include each record's `record_id`, `type`, a short
 `source` label when the record has a plain one, and for journal days and
-sessions a `match_anchor`. Search still makes one MemStem lookup and reads no
-record bodies. `read_memstem_record` opens one of those records by ID:
+sessions a `match_anchor`. `read_memstem_record` opens one of those records by
+ID. With reads on, search makes one MemStem lookup and reads no record bodies
+(a distillation's excerpt is the start of its summary; the read returns all of
+it). With reads off, search works as it did before. A read returns:
 
 - A note, memory or decision returns its full text. A distillation is marked
   `"text": "summary"` because it summarizes other records.
@@ -263,10 +370,11 @@ available" reply as a record that does not exist, both in search and in reads.
 
 To turn it on, set `VOICE_MEMSTEM_READ=1` in `bridge.env` (it needs
 `VOICE_MEMSTEM_ORIGIN`), restart the bridge and refresh the tools in each app.
-`VOICE_MEMSTEM_READ_TYPES` lists the record types connectors may see (default
-`memory decision distillation daily session`), and
-`VOICE_MEMSTEM_DENY_SOURCES` lists frontmatter `source` values to withhold.
-Both apply to search whether or not reads are on. The cursor signing key is
+`VOICE_MEMSTEM_READ_TYPES` limits the record types connectors may see (for
+example `memory decision distillation daily session`; unset means every type
+search already returns), and `VOICE_MEMSTEM_DENY_SOURCES` lists frontmatter
+`source` values to withhold. Both apply to search whether or not reads are on.
+The cursor signing key is
 `memstem-read.key` beside `receipts.sqlite3`; deleting it ends every
 outstanding anchor and cursor. To turn reads off, set `VOICE_MEMSTEM_READ=0`
 and restart.

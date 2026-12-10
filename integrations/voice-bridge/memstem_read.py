@@ -29,7 +29,7 @@ from fastmcp.exceptions import ToolError
 from voice_tools import READ, caller
 
 MAX_RESULTS = 3
-SEARCH_LIMIT = 8  # One ranked lookup; withheld hits are dropped before the top three are taken.
+SEARCH_LIMIT = 8  # With a policy set, withheld hits are dropped before the top three are taken.
 EXCERPT_CHARS = 650
 PAGE_BYTES = 32768
 WINDOW = 3
@@ -37,7 +37,6 @@ PAGE_MESSAGES = 6
 PAGE_SELECTORS = 20
 MAX_TOPICS = 40
 MIN_SPLIT = 256
-DEFAULT_TYPES = "memory decision distillation daily session"
 KEY_FILE = "memstem-read.key"
 REFUSAL = "That record is not available."
 UNAVAILABLE = "MemStem reads are unavailable. Try again."
@@ -244,18 +243,24 @@ def parse_daily(body):
 # Policy, signing and fetch.
 # ---------------------------------------------------------------------------
 class Policy:
-    """Which records connectors may see: allowed types, withheld frontmatter sources."""
+    """Which records connectors may see: allowed types, withheld frontmatter sources.
+
+    With neither setting, every record search already returns stays available, as before."""
 
     def __init__(self, types, deny):
-        self.types = frozenset(types)
+        self.types = None if types is None else frozenset(types)
         self.deny = frozenset(source.casefold() for source in deny)
+
+    @property
+    def restricted(self):
+        return self.types is not None or bool(self.deny)
 
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
-        types = env.get("VOICE_MEMSTEM_READ_TYPES", DEFAULT_TYPES).split()
-        deny = env.get("VOICE_MEMSTEM_DENY_SOURCES", "").split()
-        if not all(TYPE_NAME.fullmatch(name) for name in types):
+        types = (env.get("VOICE_MEMSTEM_READ_TYPES") or "").split() or None
+        deny = (env.get("VOICE_MEMSTEM_DENY_SOURCES") or "").split()
+        if not all(TYPE_NAME.fullmatch(name) for name in types or ()):
             raise ValueError("VOICE_MEMSTEM_READ_TYPES must list MemStem record types")
         if not all(SLUG.fullmatch(name) for name in deny):
             raise ValueError("VOICE_MEMSTEM_DENY_SOURCES must list source names")
@@ -264,7 +269,8 @@ class Policy:
     def permits(self, kind, frontmatter):
         frontmatter = frontmatter if isinstance(frontmatter, dict) else {}
         source = frontmatter.get("source")
-        return (isinstance(kind, str) and kind in self.types and frontmatter.get("type") in (None, kind)
+        return (isinstance(kind, str) and (self.types is None or kind in self.types)
+                and frontmatter.get("type") in (None, kind)
                 and (source is None or (isinstance(source, str) and source.strip().casefold() not in self.deny)))
 
 
@@ -409,6 +415,19 @@ def excerpt(hit):
         text = " ".join(TOOL_MARK.sub("", text).split())
     text = redact(text)
     return (text + "…" if truncated else text)[:EXCERPT_CHARS]
+
+
+def distilled_summary(client, origin, hit, policy):
+    """A distillation's whole Summary section, read from the ranked record. Search does this
+    only while record reads are off, which is what it did before reads existed; with reads
+    on, search fetches no record and the read tool returns the full text."""
+    if hit.get("type") != "distillation":
+        return None
+    data = fetch(client, origin, hit["id"])
+    if data is None or not policy.permits(data["type"], data["frontmatter"]):
+        return None
+    summary = re.search(r"(?ims)^## Summary[^\S\n]*\n(.*?)(?=^## |\Z)", clean(data["body"]).strip())
+    return redact(summary[1].strip())[:EXCERPT_CHARS] or None if summary else None
 
 
 def reference(hit, tokens, actor_id, query):
