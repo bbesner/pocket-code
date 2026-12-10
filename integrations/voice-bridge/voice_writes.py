@@ -223,7 +223,6 @@ class WriteTargets:
 
     def dispatch(self, action, payload, request_id, actor=None):
         full_access = payload.pop("full_access", False) is True
-        fence = payload.pop("supervision", None)
         if action == "save_memstem_summary":
             return self.save_summary(payload, request_id)
         op = {"start_pocket_session": "start", "send_pocket_message": "message",
@@ -231,15 +230,9 @@ class WriteTargets:
         if op in {"start", "message"}:
             # Pocket also checks its own opt-in and never elevates a Review actions session.
             payload["approvalMode"] = "full" if full_access else "review"
-        body = {**payload, "clientMessageId": str(UUID(request_id))}
-        if fence:
-            # A supervised write: the grant and ownership version it was read under, the exact state it
-            # answers, and one action id per queued request so a retry returns the same receipt.
-            body["supervision"] = {"delegation": fence["delegation"], "version": fence["version"],
-                                   "action": str(UUID(request_id))}
-            if op == "message":
-                body["supervision"].update(revision=fence.get("revision") or "", decisionAt=fence.get("decision_at"))
-        result = self.pocket(op, body, **({"actor": actor} if actor else {}))
+        # The connector that asked is named to Pocket, which decides whose conversation this is.
+        result = self.pocket(op, {**payload, "clientMessageId": str(UUID(request_id))},
+                             **({"actor": actor} if actor else {}))
         session_id = result.get("id") or payload.get("id")
         if session_id:
             result["id"] = session_id

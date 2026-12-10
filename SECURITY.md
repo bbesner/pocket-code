@@ -711,59 +711,51 @@ command beside Allow, was fixed in 1.125.3. These still apply:
    not been checked against a real Access login. A Vault answer still follows the redirect, and what it reports then has
    not been checked either.
 
-## Delegated supervision by a voice connector (1.161)
+## Conversations a voice connector started (1.161)
 
-Off unless `POCKET_VOICE_SUPERVISION` is `read`, `answers` or `replies` and a connector is enrolled in
-`POCKET_VOICE_SUPERVISORS`. With it on, an enrolled voice connector can be given a time-limited grant on one conversation:
-to read it, and at the higher levels to answer the questions the grant names.
+Off unless `POCKET_VOICE_AGENT_SESSIONS=1` and a connector is enrolled in `POCKET_VOICE_AGENTS`. With nothing set, a
+voice write is treated as before 1.161.
 
 **Who is asking.** The voice key (`POCKET_VOICE_KEY_SHA256`) proves a request came from the bridge. It proves nothing about
 which connector or person is behind it, so a shared bridge credential is never treated as the owner. The bridge names the
 connector it verified with OAuth in `X-Pocket-Voice-Actor`; Pocket reads that header only alongside the voice key, and only
-a fingerprint in `POCKET_VOICE_SUPERVISORS` is a supervisor. Anyone who holds the voice key can name any enrolled
+a fingerprint in `POCKET_VOICE_AGENTS` is a voice assistant. Anyone who holds the voice key can name any enrolled
 connector, so the key is as sensitive as before and the bridge is trusted to report the connector honestly.
 
-**Only the owner grants.** A connector's `begin` creates a pending request. The grant becomes active only when the
-signed-in owner allows it in Pocket (cookie and same origin, the inline card or its notification). Pocket cannot tell a
-connector's chat from one of its scheduled runs, since both arrive with the same fingerprint, and does not try to: neither
-can grant, renew or extend. A grant has one owner, one supervisor and one conversation, ends after 4 hours unless the
-owner named a time (24 hours at most), and is never revived. A new one needs a new request and a new Allow.
+**The rule.** A voice write is the assistant's act, not the owner's.
 
-**The fence.** Each grant carries a version from a counter that only goes up, and it changes on request, on Allow and on
-every ending. A supervised write names the grant, its version and what it read (the exact question request, or the idle
-revision and reply-card time). Pocket checks all of it when the request arrives and again, synchronously, at the last step
-before the provider receives anything: the same connector, the grant active and unexpired, Pocket not paused, the level
-still allowing it, the question or idle state unchanged, and the payload one the grant permits (an option on the card that
-the owner named, the option marked Recommended only if the owner allowed that, or the exact idle text). A write that fails
-any check is refused; a stale answer is never delivered as a message. A voice write with no fence to a supervised
-conversation is refused as well, so the older voice routes cannot go around it.
+- A start creates a conversation recorded as that assistant's, before its first reply exists where the engine allows
+  (Claude) and immediately after the start where the engine mints the ID (Codex). A start from a connector that is not
+  enrolled is refused.
+- A message or an answer is admitted only into a conversation that assistant started and the owner has not taken back.
+  The check uses Pocket's own record (`voice-agents.json`), never anything in the request.
+- Every other conversation is read-only by voice. The refusal for a conversation that does not exist, one out of reach,
+  the owner's and another assistant's is one identical answer, given before anything about the conversation is looked up.
+  Only an assistant's own former conversation is told it was taken back.
 
-**Owner first.** The owner sending a message, answering, starting a queued message, pressing Stop, dismissing a reply card
-or tapping Take back ends the grant before the owner's own action is admitted, in the same per-conversation order the
-supervisor's writes go through. After that, nothing of the supervisor's that had not already reached the provider can.
-Closing the conversation and Pause all end it too. Reading or opening the conversation changes nothing. Command, Vault,
-sharing and job-key approvals are not answerable by a supervisor at any level.
+**Take back.** Only the signed-in owner can take a conversation back (cookie and same origin; the bridge key and the CLI
+token are refused), with the **Take back** button. It is one synchronous step and is permanent: a record is never given
+back or replaced. The rule is checked when a voice write arrives and again at the last step before the provider receives
+anything, with nothing awaited between that check and the write. So a Take back lands either before the reply exists (it
+never starts) or after (the owner sees the reply and can stop it). The same check holds what the assistant left waiting: a
+queued message, a retry after a usage limit, a reply held over a restart, and a reply the agent would start by itself
+under the assistant's name. The owner's own message, answer or Stop does not change whose conversation it is.
 
-**Receipts.** A write is reserved under the connector, conversation, grant and an idempotency key, with a hash of its
-payload, before it is sent. The same key with the same payload returns the first receipt; with a different payload it is a
-conflict. A question request or idle revision can be consumed once, whatever key is used. If Pocket stops between
-reserving and confirming, the receipt is marked uncertain at the next start, its grant ends and Pocket does not send it
-again.
-
-**Unattended limits.** A reply a supervisor starts is unattended work: it counts toward the daily limit, the plan ceilings
-hold it and Pause all stops it.
+**What an assistant cannot do** in any conversation: answer a command, Vault, sharing or job-key approval, take a
+conversation back, rename itself, or change the unattended limits. A reply it starts is unattended work: it counts
+toward the daily limit, the plan ceilings hold it and Pause all stops it.
 
 **Reading complete output** (`POCKET_VOICE_SESSION_OUTPUT=1`). `GET /api/voice/session-output` returns the visible text
 and reply cards of one conversation to an enrolled connector: no reasoning, system or injected instructions, tool input or
-output, diffs or attachments. Text is passed through the secret detector before it is paged, so a secret cannot be split
-across a page boundary to escape it. Cursors are signed and bound to the connector, the conversation, the mode and the
-position; a cursor from another connector or conversation is refused. Enrollment, the workspace limit and any grant the
-read names are checked on every page. Unknown, out-of-reach and unauthorized conversations get one identical `404`. The
-read writes nothing: no seen marker, no snapshot, no journal entry.
+output, diffs or attachments. Reading does not depend on who started the conversation. Text is passed through the secret
+detector before it is paged, so a secret cannot be split across a page boundary to escape it. Cursors are signed and
+bound to the connector, the conversation, the mode and the position; a cursor from another connector or conversation is
+refused. Enrollment and the workspace limit are checked on every page. Unknown, out-of-reach and unauthorized
+conversations get one identical `404`. The read writes nothing: no seen marker, no snapshot, no journal entry.
 
 **What is not verified.** These checks were tested with a fixture bridge and simulated identities. No live connector has
-been enrolled, and the bridge-side tools in this repository are a reference: a separately deployed bridge has to carry the
-same actor header and fence before any of this is turned on.
+been enrolled, and the bridge-side code in this repository is a reference: a separately deployed bridge has to send the
+same actor header before the rule is turned on, or every voice start is refused as not enrolled.
 
 ## Projects, Files, Tasks and the Vault
 

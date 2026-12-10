@@ -73,11 +73,11 @@ const NUMBERS = [
 
 // ======================= 2. origins =======================
 test('origins: exact arrays and normalisers', () => {
-  assert.deepEqual(ORIGINS, ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job', 'supervisor']); // 1.161: a delegated supervisor's reply
-  assert.deepEqual(ROOT_ORIGINS, ['owner', 'checkback', 'job', 'supervisor']);
+  assert.deepEqual(ORIGINS, ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job', 'voice']); // 1.161: a voice assistant's reply in a conversation it started
+  assert.deepEqual(ROOT_ORIGINS, ['owner', 'checkback', 'job', 'voice']);
   for (const o of ORIGINS) assert.equal(normOrigin(o), o);
   assert.equal(normOrigin('nope'), 'owner'); assert.equal(normOrigin(undefined), 'owner');
-  assert.equal(normRoot('job'), 'job'); assert.equal(normRoot('checkback'), 'checkback'); assert.equal(normRoot('supervisor'), 'supervisor');
+  assert.equal(normRoot('job'), 'job'); assert.equal(normRoot('checkback'), 'checkback'); assert.equal(normRoot('voice'), 'voice');
   assert.equal(normRoot('queue'), 'owner'); assert.equal(normRoot(null), 'owner');
 });
 

@@ -11,12 +11,12 @@ import { readStore } from './store-file.mjs';
 // ---------- origin ----------
 // `origin` is what started this turn; `rootOrigin` is who asked for the work in the first place (a retry carries the
 // root of the turn it retries, a queue row the origin of whoever wrote it). Only `owner` is attended.
-// 'supervisor': a reply a delegated supervisor started in a conversation the owner let it supervise (supervision.mjs).
-export const ORIGINS = ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job', 'supervisor'];
-export const ROOT_ORIGINS = ['owner', 'checkback', 'job', 'supervisor'];
+// 'voice': a reply an enrolled voice assistant started, in a conversation that assistant started (voice-agents.mjs).
+export const ORIGINS = ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job', 'voice'];
+export const ROOT_ORIGINS = ['owner', 'checkback', 'job', 'voice'];
 // The roots nobody was at the keyboard for: they count toward the day, the plan ceilings hold them, and the longest
 // reply limit stops them.
-export const unattendedRoot = root => root === 'checkback' || root === 'job' || root === 'supervisor';
+export const unattendedRoot = root => root === 'checkback' || root === 'job' || root === 'voice';
 const LABELS = { queue: 'Queued message', retry: 'Continued after a usage limit', coordination: 'Woken by a hold', checkback: 'Started by a check-back' };
 export const normOrigin = o => ORIGINS.includes(o) ? o : 'owner';
 export const normRoot = o => ROOT_ORIGINS.includes(o) ? o : 'owner';
@@ -24,7 +24,7 @@ export const normRoot = o => ROOT_ORIGINS.includes(o) ? o : 'owner';
 export function originLabel(origin, ref) {
   if (!origin || origin === 'owner') return null;
   if (origin === 'job') return `Started by job ${ref || ''}`.trim();
-  if (origin === 'supervisor') return `Started by ${ref || 'the supervisor'}`;
+  if (origin === 'voice') return `Started by ${ref || 'a voice assistant'}`;
   return LABELS[origin] || null;
 }
 

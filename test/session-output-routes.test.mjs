@@ -51,7 +51,7 @@ async function fixture(t, port, env = {}) {
       POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'), POCKET_DOCUMENTS_DIR: path.join(dir, 'files'),
       POCKET_TEST_CALLS: path.join(dir, 'calls'), CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'),
       POCKET_VOICE_KEY_SHA256: createHash('sha256').update(key).digest('hex'), POCKET_VOICE_WORKSPACES: JSON.stringify({ test: repo }),
-      POCKET_VOICE_SUPERVISORS: JSON.stringify({ [DOT]: 'Dot', [ARI]: 'Ari' }), POCKET_VOICE_SESSION_OUTPUT: '1', ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
+      POCKET_VOICE_AGENTS: JSON.stringify({ [DOT]: 'Dot', [ARI]: 'Ari' }), POCKET_VOICE_SESSION_OUTPUT: '1', ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', b => { logs += b; }); child.stderr.on('data', b => { logs += b; });
     for (let i = 0; i < 200; i++) { if (child.exitCode !== null) break; try { const r = await fetch(`http://127.0.0.1:${port}/api/health`); if (r.ok) return; } catch { } await sleep(30); }
     if (child.exitCode !== null && /EADDRINUSE/.test(logs) && (start.tries = (start.tries || 0) + 1) < 4) { port += 43; logs = ''; return start(more); }
@@ -105,7 +105,7 @@ test('who may read: an enrolled connector, a voice workspace, and one answer for
   transcript(f.root, elsewhere, f.outside, [['Private', 'Not for voice.']]);
   await f.start();
   const refusals = { unnamed: await f.read(id, {}, null), stranger: await f.read(id, {}, STRANGER), unknown: await f.read(randomUUID()), notAnId: await f.read('../etc/passwd'),
-    otherWorkspace: await f.read(elsewhere), noSuchGrant: await f.read(id, { delegation: randomUUID() }) };
+    otherWorkspace: await f.read(elsewhere) };
   for (const [name, r] of Object.entries(refusals)) assert.deepEqual([r.status, r.body], [404, UNAVAILABLE], name);
   // neither the owner's cookie nor the loopback CLI token is this capability
   assert.equal((await f.call('/voice/session-output?id=' + id)).status, 404);
@@ -187,22 +187,18 @@ test('reading changes nothing, and a reply still running is named beside the las
   await f.call(`/session/${id}/stop`, {});
 });
 
-test('a read that names a delegation is held to that grant, page by page', async t => {
-  const f = await fixture(t, 18535, { POCKET_VOICE_SUPERVISION: 'read' });
+test('reading is not writing: with the started-by rule on, the owner\'s conversation is read in full and takes no message', async t => {
+  const f = await fixture(t, 18535, { POCKET_VOICE_AGENT_SESSIONS: '1' });
   const id = randomUUID();
   transcript(f.root, id, repo, Array.from({ length: 30 }, (_, i) => [`q${i}`, `a${i}`]));
   await f.start();
-  const asked = await f.call('/voice/supervision', { action: 'begin', id, requestId: randomUUID(), terms: { goal: 'Watch it', finishLine: 'Done card', evidence: 'The Complete card' } }, f.as(DOT));
-  assert.equal(asked.status, 202, JSON.stringify(asked.body));
-  const delegation = asked.body.delegation_id;
-  assert.deepEqual((await f.read(id, { delegation })).body, UNAVAILABLE, 'a request the owner has not allowed opens nothing');
-  assert.equal((await f.call(`/session/${id}/supervision/${delegation}/decision`, { decision: 'allow' })).status, 200);
-  const first = await f.read(id, { mode: 'history', delegation });
+  const first = await f.read(id, { mode: 'history' });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.ok(first.body.next_cursor);
-  assert.deepEqual((await f.read(id, { mode: 'history', delegation }, ARI)).body, UNAVAILABLE, 'another connector cannot borrow the grant');
-  assert.equal((await f.call(`/session/${id}/supervision/take-back`, {})).body.took, true);
-  const next = await f.read(id, { mode: 'history', delegation, cursor: first.body.next_cursor });
-  assert.deepEqual([next.status, next.body], [404, UNAVAILABLE], 'the next page is refused once the owner has taken it back');
-  assert.equal((await f.read(id, { mode: 'history', cursor: first.body.next_cursor })).status, 200, 'the connector\'s own chat read, with no delegation, is unaffected');
+  const said = await f.call('/voice/message', { id, text: 'go on', clientMessageId: randomUUID() }, f.as(DOT));
+  assert.deepEqual([said.status, said.body.code], [403, 'read_only'], 'the owner started it, so the assistant only reads');
+  assert.deepEqual((await f.call(`/session/${id}/voice-agent/take-back`, {})).body.took, false, 'nothing to take back');
+  assert.equal((await f.read(id, { mode: 'history', cursor: first.body.next_cursor })).status, 200, 'the next page still opens');
+  assert.equal((await f.read(id, { mode: 'history' }, ARI)).status, 200, 'any enrolled connector reads');
+  assert.deepEqual((await f.read(id, {}, STRANGER)).body, UNAVAILABLE);
 });

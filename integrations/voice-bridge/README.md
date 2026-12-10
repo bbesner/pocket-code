@@ -257,12 +257,13 @@ again without a cursor. The tool returns visible text and reply cards only: no
 reasoning, instructions, tool data, diffs or attachments, and anything that
 looks like a key, token or password is replaced by a marker before paging. It
 changes nothing in Pocket: no seen state, no read snapshot, no journal entry.
+Reading works for any conversation in the app's workspaces, whoever started it.
 
 This is off unless you turn it on, and it needs the Pocket session setup above.
 
 1. In the **live Pocket environment**, set `POCKET_VOICE_SESSION_OUTPUT=1` and
    enroll each connector that may read, by fingerprint, with the name Pocket
-   shows for it: `POCKET_VOICE_SUPERVISORS='{"<fingerprint>":"Dot"}'`. Restart
+   shows for it: `POCKET_VOICE_AGENTS='{"<fingerprint>":"Dot"}'`. Restart
    Pocket. `POCKET_VOICE_WORKSPACES` still limits which conversations are in
    reach.
 2. In `bridge.env`, set `VOICE_POCKET_OUTPUT=1` and restart the bridge. It
@@ -276,67 +277,58 @@ the workspace and the conversation on every page. A conversation that does not
 exist and one the connector may not read get the same "unavailable" answer,
 with no other detail.
 
-### Optional: let an app supervise one conversation
+### Optional: conversations the app started are its own
 
-Ask "Watch that Pocket conversation until the tests pass, and answer its
-routine questions." The app calls `supervise_pocket_session` to ask for a
-grant on one exact conversation ID, with the goal, the finish line, the
-evidence to bring back, the exact decisions it may make, any idle
-continuation text, what is excluded, and when the grant ends (4 hours unless
-you name a time, 24 hours at most).
+Ask "Start a Pocket session in the website workspace on GPT-6 Sol, high effort,
+to fix the footer," and later "Tell it to run the tests too." With this on in
+Pocket, the conversation the app started is the app's own agent conversation:
 
-**Nothing starts until you allow it in Pocket Code.** The request appears as a
-card in that conversation and as a notification, with every term shown in full
-and Allow and Deny. A connector, in a chat or on a schedule, can ask for a
-grant, use one and end one. It can never give itself one or renew one, and a
-request left unanswered for 15 minutes lapses.
+- Pocket marks it **Agent · Dot** in the list and in the conversation, the way
+  a Pocket agent's conversation is marked. Nothing waits for an approval in
+  Pocket first; you already told the app what to start.
+- The app can continue it with `send_pocket_message` and
+  `answer_pocket_question` until you tap **Take back** in that conversation.
+  Take back is yours alone, takes one tap and is permanent: the mark goes
+  away, and from then on the app can read the conversation but not write to it.
+  Your own messages, answers and Stop there do not take it back.
+- Every other conversation is read-only to the app: one you started in Pocket,
+  one another app started, and one you took back. It can still check on them
+  with `pocket_session_status` and read them. A write there is refused by
+  Pocket (`read_only` or `taken_back`) and the app is told to say so once and
+  not retry.
+- The app's replies count as unattended work in Pocket: the daily limit and
+  plan ceilings hold them and Pause all stops them. Command, Vault and sharing
+  approvals stay yours.
 
-While a grant is active:
-
-- `pocket_session_status` for that exact ID carries a `supervision` block: the
-  grant, a revision of the conversation's actionable state, which question or
-  reply card can be answered and with which permitted options, and a `fence`
-  to pass back unchanged.
-- `answer_pocket_question` and `send_pocket_message` take that fence as
-  `supervision`. Pocket rechecks it when the request arrives and again just
-  before the agent receives anything: the same connector, the same grant and
-  version, not expired, not paused, the same question or the same idle state,
-  and an answer the grant permits. A stale answer is refused, never sent as a
-  message instead.
-- Command, Vault and sharing approvals stay yours. So does any decision the
-  grant does not name.
-- The conversation shows "Supervised by Dot" with **Take back from Dot**.
-  Sending a message, answering, pressing Stop or tapping Take back ends the
-  grant at once; anything the app had queued is refused. Opening or reading
-  the conversation changes nothing.
-- An identical retry of a write returns the first receipt. A write whose
-  outcome is not known is reported `uncertain` and is never retried for you.
-
-The app is told to check about every 20 minutes, to act at most once per check
-and to stop when the finish line is met, when you take the conversation back,
-at expiry, on Pause all, or when something needs you. Pocket enforces the end
-of a grant on every write whether or not the app is still checking.
+Pocket enforces all of this, whatever the bridge sends. The bridge's part is
+small: it names the signed-in connector on every Pocket write
+(`X-Pocket-Voice-Actor`), which it always does, and with `VOICE_AGENT_SESSIONS=1`
+it also tells the app the rule and adds a `control` block to
+`pocket_session_status` for an exact conversation ID (`may_continue`,
+`taken_back`), so the app knows before it tries. The setting adds no tool.
 
 This is off unless you turn it on, and it needs the Pocket session setup above.
 
-1. In the **live Pocket environment**, enroll the connector as above
-   (`POCKET_VOICE_SUPERVISORS`) and set `POCKET_VOICE_SUPERVISION` to the
-   level you want: `read` (a grant lets the app read and report; it cannot
-   answer or send), `answers` (it may also answer the waiting questions the
-   grant permits) or `replies` (it may also answer reply cards and send the
-   idle text). Unset or `off` refuses every grant and ends any that exist.
-   Restart Pocket.
-2. In `bridge.env`, set `VOICE_SUPERVISION=1` and restart the bridge. It
+1. Update the bridge first, so every write names its connector. A Pocket with
+   the rule on refuses a start that names no enrolled connector.
+2. In the **live Pocket environment**, enroll each connector by fingerprint
+   with the name Pocket shows for it
+   (`POCKET_VOICE_AGENTS='{"<fingerprint>":"Dot"}'`; the fingerprint is
+   `connector_fingerprint` in `pocket_voice_options`) and set
+   `POCKET_VOICE_AGENT_SESSIONS=1`. Restart Pocket.
+3. In `bridge.env`, set `VOICE_AGENT_SESSIONS=1` and restart the bridge. It
    refuses to start with this set unless the Pocket key is loaded and
    `VOICE_POCKET_WRITE_CONNECTORS` has at least one connection.
-3. Refresh the tools, ask the app to watch a test conversation, and allow the
-   card in Pocket. Rename the supervisor in Pocket under Settings; the name is
-   only a label and gives no access.
+4. Refresh the tools, ask the app to start a test conversation, and check that
+   Pocket shows it as the app's. Rename the app in Pocket under Settings; the
+   name is only a label and gives no access.
 
-To turn it off, set `POCKET_VOICE_SUPERVISION=off` in Pocket and restart it.
-Every grant ends and Pocket works as before. Then set `VOICE_SUPERVISION=0`,
-restart the bridge and refresh the tools. If the app reconnects and gets a new
-fingerprint, it is a new connector: enroll the new fingerprint and ask again.
+To turn it off, remove `POCKET_VOICE_AGENT_SESSIONS` in Pocket and restart it:
+voice writes work as they did before and the agent marks disappear. Then set
+`VOICE_AGENT_SESSIONS=0`, restart the bridge and refresh the tools. If the app
+reconnects and gets a new fingerprint, it is a new connector: enroll the new
+fingerprint. Conversations the old fingerprint started stay read-only to the
+new one. Conversations the app started before the rule was on are yours.
 
 ### Optional: read a full MemStem record
 

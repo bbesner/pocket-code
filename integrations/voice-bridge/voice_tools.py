@@ -46,16 +46,7 @@ def caller(ctx):
     return owner, chat
 
 
-def register(server, queue, targets, supervised=False):
-    from pocket_supervision import Fence  # imported here: that module imports this one
-
-    def fenced(payload, supervision):
-        if supervision is None:
-            return payload
-        if not supervised:
-            raise ToolError("Supervised writes are not enabled on this bridge.")
-        return {**payload, "supervision": supervision.model_dump()}
-
+def register(server, queue, targets):
     def submit(ctx, action, **payload):
         # The mode is part of the request, so a Review actions receipt is never reused for Full access.
         if queue.full_access and action in FULL_ACCESS_ACTIONS:
@@ -100,34 +91,22 @@ def register(server, queue, targets, supervised=False):
         return submit(ctx, "start_pocket_session", workspace=workspace, provider=provider,
                       model=model, effort=effort, text=briefing)
 
-    def send_pocket_message(session_id: Short, message: Text, model: Short, effort: Effort, ctx: Context,
-                            supervision: Fence | None = None) -> dict:
+    def send_pocket_message(session_id: Short, message: Text, model: Short, effort: Effort, ctx: Context) -> dict:
         """Start a new reply in an idle Pocket conversation. Ask what model and
         effort to use unless the owner has picked both for this reply. Use the
         exact session id returned by Pocket status. If it has a live question,
-        use answer_pocket_question instead.
-        While supervising a conversation, pass the status block's fence unchanged
-        as supervision, with one permitted decision or the exact idle text as the
-        message and the model and effort from the grant's terms. A refusal means
-        the conversation changed or the owner took it back: read the status again
-        and never resend."""
-        return submit(ctx, "send_pocket_message", **fenced(
-            dict(id=session_id, text=message, model=model, effort=effort), supervision))
+        use answer_pocket_question instead."""
+        return submit(ctx, "send_pocket_message", id=session_id, text=message, model=model, effort=effort)
 
-    def answer_pocket_question(session_id: Short, question_request_id: Short, answers: dict[str, list[str]], ctx: Context,
-                               supervision: Fence | None = None) -> dict:
+    def answer_pocket_question(session_id: Short, question_request_id: Short, answers: dict[str, list[str]], ctx: Context) -> dict:
         """Deliver the user's answer to an exact live question request. Use
         question and request ids from Pocket status. Map every question id to
-        the answer text or selected choices. An existing turn keeps its model.
-        While supervising, pass the status block's fence unchanged as supervision
-        and answer only a request marked actionable, with its permitted options.
-        If the request is no longer live, never send the answer as a message."""
+        the answer text or selected choices. An existing turn keeps its model."""
         if not 1 <= len(answers) <= 10 or any(not re.fullmatch(r".{1,180}", key) or
                 not 1 <= len(values) <= 30 or any(not v.strip() or len(v) > 10000 for v in values)
                 for key, values in answers.items()) or len(json.dumps(answers)) > 20000:
             raise ToolError("Provide the requested answer for each question.")
-        return submit(ctx, "answer_pocket_question", **fenced(
-            dict(id=session_id, request=question_request_id, answers=answers), supervision))
+        return submit(ctx, "answer_pocket_question", id=session_id, request=question_request_id, answers=answers)
 
     def voice_write_status(request_id: RequestId, ctx: Context) -> dict:
         """Check a write request's delivery state. Use

@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.161.0
-sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js, supervision.mjs
+sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js, voice-agents.mjs
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
 
@@ -99,7 +99,7 @@ A conversation says so when its newest reply was started by something other than
 | **Woken by a hold** | A conversation woken when [Coordination](coordination.md) freed what it was waiting for |
 | **Started by a check-back** | A reply that started because a [check-back](#check-backs) came due |
 | **Started by job disk-check** | A reply that a [job key](#job-keys) started. The name is the key's name |
-| **Started by Dot** | A reply a supervising assistant started, in a conversation you let it [supervise](conversation.md#a-conversation-an-assistant-is-supervising). The name is your name for it |
+| **Started by Dot** | A reply a voice assistant started, in a conversation [it started for you](conversation.md#a-conversation-a-voice-assistant-started). The name is your name for it |
 
 The label shows under the agent on the conversation's row, and under the conversation's header. A reply you start, including one you start with **Run next instruction**, has no label, and your next message clears it. When a labelled reply finishes, its push leads with the label: *Queued message · …*. A check-back's result has its own push, *Checked back · …* (see [Check-backs](#check-backs)), and a job's result has its own, titled with the job's name (see [Job pushes](#job-pushes)).
 
@@ -117,7 +117,7 @@ Pocket judges a reply by who asked for the work in the first place. Work that ca
 Antigravity needs no limit here: nothing starts one of its replies but a message you send
 ([Antigravity](sessions.md#antigravity-google-models-on-your-google-plan)).
 
-A reply a supervising assistant starts ([above](#who-started-a-reply)) is unattended work too: it counts toward **Unattended replies per day**, the plan ceilings hold it and the longest-reply limit applies to it. **Pause all** ends every supervision, and **Resume** does not bring one back.
+A reply a voice assistant starts in its own conversation ([above](#who-started-a-reply)) is unattended work too: it counts toward **Unattended replies per day**, the plan ceilings hold it and the longest-reply limit applies to it. **Pause all** stops it and holds new ones until you resume. The conversation stays the assistant's; only **Take back** changes that.
 
 Both are off by default. So with nothing switched on, the limits hold only check-backs. The first also decides whether that work counts toward **OpenRouter spend per day**.
 

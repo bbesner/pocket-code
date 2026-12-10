@@ -2,9 +2,10 @@
  "version": "1.161.0",
  "assetV": 291,
  "notes": [
-  "Let an enrolled voice assistant watch one conversation for you. It asks with a card in that conversation, nothing starts until you tap Allow supervision, and it can answer only the questions and options you named. Off until the server turns it on.",
-  "A supervised conversation shows Supervised by and a Take back button on every device. Sending a message, answering or pressing Stop takes it back too, and whatever the assistant had on its way never reaches the agent.",
+  "A conversation your voice assistant starts is its own agent conversation: marked Agent with the assistant's name, and the assistant can keep working there without an approval first. Off until the server turns it on.",
+  "Take back, on every device, makes that conversation yours for good: the agent mark goes and the assistant can only read it. In every other conversation a voice assistant can read and check, never send or answer.",
   "An enabled voice connector can read a conversation's complete replies, and open the full MemStem record behind a search result. Both are off until turned on.",
+  "A share link to one of your files in a conversation now opens in a new browser tab, showing what the person you send it to will see. It had opened in Pocket's link view as a refused-to-connect page.",
   "Inbox Watch now sees notices another system sends to you from your own mailbox, such as a booking page or a phone agent's call report. Gmail files these in Sent, so the watcher had skipped them or treated them as mail you wrote.",
   "Inbox Watch puts a meeting a customer or other outside contact books, moves or cancels with you on your list.",
   "In All, a conversation waiting on your approval while it works is listed once, under Needs attention, instead of twice.",

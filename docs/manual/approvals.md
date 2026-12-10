@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.161.0
-sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs, voice-approval-push.mjs, supervision.mjs, public/supervision.js
+sources: approvals.mjs, approval-push.mjs, session-approvals.mjs, checkbacks.mjs, job-keys.mjs, trusted.mjs, questions.mjs, subagents.mjs, public/approvals.js, public/session-approvals.js, public/automation.js, public/sw.js, public/workspace.js, push-text.mjs, voice-approval-push.mjs
 -->
 # Questions and approvals
 
@@ -138,32 +138,6 @@ This covers replies in Review actions: Claude Code for every kind of rule, and C
 Antigravity (1.120) for command rules. Full access already runs everything without asking. A listed command runs with any
 arguments the agent gives it, so list only commands that cannot change anything. The rule syntax, what counts as a match
 and the audit record are in [Action approvals](../action-approvals.md#actions-that-run-without-asking).
-
-### A request to supervise a conversation
-
-When an enrolled voice assistant asks to supervise a conversation
-([A conversation an assistant is supervising](conversation.md#a-conversation-an-assistant-is-supervising)), the request is a
-card in that conversation, and a notification with **Allow** and **Deny** when the whole request fits in it. The card shows
-every term in full:
-
-| Row | What it says |
-|---|---|
-| **Goal** | What the assistant is watching for |
-| **Finished when** | The finish line it will stop at |
-| **Evidence it will bring** | What it will show you to prove the finish line |
-| **It may** | The exact answers it may give, whether it may pick an option marked Recommended, and the exact text it may send when the conversation stops with nothing to answer. When the server allows reading only, this says so |
-| **Replies it starts run on** | The model and effort for any reply it starts |
-| **Not allowed** | What you excluded |
-| **Ends** | The time it ends, or *4 hours after you allow it* |
-
-**Allow supervision** starts it; **Deny** refuses it. Enter never allows. A request you do not answer lapses after 15
-minutes. Only you, signed in to Pocket, can allow: the assistant cannot allow its own request, cannot extend one, and a
-request made from one of its scheduled runs looks the same as one made in a chat, so every request waits for you.
-
-What a supervisor can never do, whatever the card says: answer a command, Vault or sharing approval (those stay yours);
-answer a question with anything but an option on the card that you named; answer a question that changed after it read it;
-send a message when its answer was late. A reply it starts counts as unattended work
-([Automation](automation.md#who-started-a-reply)).
 
 ### Get notified on your phone
 
