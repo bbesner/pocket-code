@@ -23,6 +23,7 @@ import {migrateSmeta, readEngineConfig, overlayIds, VERSION_KEY} from './session
 import {fetchOpenRouterModels, tierModels} from './openrouter.mjs';
 import { DeliveryReceipts, withDeliveryReceipt } from './delivery.mjs';
 import * as sup from './supervision.mjs';
+import * as sessionOutput from './session-output.mjs';
 import { sessionState, prioritizeSessions, wrapUpRequest, replyAsksNothing, finalReplyCard, isDecision } from './session-state.mjs';
 import { collectResults } from './results.mjs';
 import { pipeDirs, ensurePipeDir } from './pipes.mjs';
@@ -5222,6 +5223,52 @@ app.get('/api/voice/supervision', requireVoiceWrite, voiceWriteLimit, voiceActor
   const live = supervision.active(id); // the awaits above may have outlasted it
   if (live?.id !== g.id) return res.json(grantReport(supervision.latestFor(id, req.voiceActor) || g));
   res.json({ ...grantReport(g), ...supervisionStatus(id, g) });
+});
+
+// ---------- complete output of one conversation, for an enrolled connector (session-output.mjs) ----------
+// Read-only, and off unless POCKET_VOICE_SESSION_OUTPUT=1. The bridge's key proves the bridge and nothing about who is
+// asking, so the reader is the connector the bridge names: it must be enrolled (POCKET_VOICE_SUPERVISORS), the
+// conversation must be in a workspace voice may use, and a read that names a delegation is held to that grant (a
+// supervisor's poll reads only what it supervises). All of it is checked again on every page. Every refusal is the
+// same answer, with nothing about the conversation in it. The read goes to the provider's own record (the Claude
+// transcript file, Codex's thread items, the ACP replay) and writes nothing: no seen marker, no reply card, no cache.
+const SESSION_OUTPUT_ON = process.env.POCKET_VOICE_SESSION_OUTPUT === '1';
+const outputReader = sessionOutput.createOutputReader({
+  secret: createHmac('sha256', SECRET).update('pocket/voice/session-output/v1').digest(), // the same after a restart, so a cursor still opens
+  scan: text => globalThis.PocketSecrets.scan(text, { mode: 'message' }),
+});
+const voiceReadLimit = rateLimit({ windowMs: 60_000, limit: 120, keyGenerator: () => 'voice-bridge-read', message: { error: 'Too many Pocket read requests. Try again in a minute.' } });
+async function outputSession(id) {
+  if (!anyId(id)) return false;
+  if (isAcpId(id) && !acpOn(id)) return false;
+  if (!await engineOf(id).exists(id).catch(() => false)) return false;
+  return voiceWorkspaceAllowed(voiceWorkspacePath(await engineOf(id).cwd(id).catch(() => null)), voiceWorkspaces());
+}
+async function outputRecords(id) {
+  if (isAcpId(id)) return sessionOutput.acpOutputRecords(await acp.readAcpTranscript({ sessionId: id, cwd: await ACP_OPS.cwd(id), ...acpLaunch(acpRuntime(id).id) }), acp);
+  if (isCx(id)) return sessionOutput.codexOutputRecords(codex.bareId(id), codex);
+  const file = await findSessionFile(id);
+  if (!file) throw new Error('no transcript');
+  return sessionOutput.claudeOutputRecords(file);
+}
+app.get('/api/voice/session-output', requireVoiceWrite, voiceReadLimit, voiceActor, async (req, res) => {
+  const deny = () => res.status(404).json(UNAVAILABLE);
+  const id = String(req.query.id || ''), actor = req.voiceActor, delegation = typeof req.query.delegation === 'string' && req.query.delegation ? req.query.delegation : null;
+  const scoped = () => !delegation || (supervisionAt('read') && supervision.active(id)?.id === delegation && supervision.active(id).supervisor === actor);
+  try {
+    if (!SESSION_OUTPUT_ON || !actor || !SUPERVISORS.has(actor) || !scoped() || !await outputSession(id)) return deny();
+    const turn = ownedTurn(id), outcome = smeta[id]?.outcome;
+    const out = await outputReader.read({
+      principal: actor, session: id, engine: engineForSessionId(id),
+      mode: typeof req.query.mode === 'string' && req.query.mode ? req.query.mode : 'latest_final',
+      limit: typeof req.query.limit === 'string' ? req.query.limit : undefined, cursor: typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : null,
+      load: () => outputRecords(id),
+      activeTurn: turn && !turn.done ? { startedAt: turn.startedAt || null, ...(isCx(id) && turn.turnId ? { id: turn.turnId } : {}) } : null,
+      lastOutcome: outcome ? { kind: outcome.kind, at: outcome.at } : null,
+    });
+    if (!scoped()) return deny(); // the grant ended while the page was being read
+    res.status(out.status).json(out.body);
+  } catch (e) { log(`session output read failed: ${e.message}`); res.status(503).json({ error: 'unavailable' }); }
 });
 
 // ---------- delegated supervision: the fenced writes ----------
