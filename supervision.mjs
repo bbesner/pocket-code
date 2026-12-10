@@ -59,6 +59,14 @@ export const END_REASONS = {
 const SUPERVISOR_REASONS = new Set(['completed', 'withdrawn', 'needs_owner']);
 
 export const fail = (status, code, message, extra) => Object.assign(new Error(message), { status, code, ...extra });
+// The keyed stores (grants by conversation, receipts, labels) have no prototype, so a key that came off the wire can
+// only ever name an entry, never something inherited. Whatever the routes validated first, this holds here too.
+const RESERVED_KEYS = ['__proto__', 'constructor', 'prototype'];
+const bare = v => {
+  const out = Object.create(null);
+  if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) if (!RESERVED_KEYS.includes(k)) out[k] = x;
+  return out;
+};
 const text = (v, max, name, required) => {
   if (v == null || v === '') { if (required) throw fail(400, 'invalid_terms', `Say ${name}.`); return ''; }
   if (typeof v !== 'string') throw fail(400, 'invalid_terms', `${name} must be text.`);
@@ -161,11 +169,11 @@ export class Supervision {
     Object.assign(this, { file, write, now, log, enrolled, onChange });
     const d = file ? readStore(file, { log }) : {};
     this.seq = Number.isSafeInteger(d.seq) ? d.seq : 0;
-    this.grants = d.grants && typeof d.grants === 'object' ? d.grants : {};
+    this.grants = bare(d.grants);
     this.past = Array.isArray(d.past) ? d.past : [];
-    this.receipts = d.receipts && typeof d.receipts === 'object' ? d.receipts : {};
-    this.consumed = d.consumed && typeof d.consumed === 'object' ? d.consumed : {};
-    this.labels = d.labels && typeof d.labels === 'object' ? d.labels : {};
+    this.receipts = bare(d.receipts);
+    this.consumed = bare(d.consumed);
+    this.labels = bare(d.labels);
     this.inflight = new Map();
     // A receipt reserved and never settled: Pocket stopped between the reservation and the provider's answer. Whether
     // the write arrived is not known, so it is never sent again and its grant ends for the owner to reconcile.
@@ -173,7 +181,7 @@ export class Supervision {
     for (const r of Object.values(this.receipts)) {
       if (r.state !== 'reserved') continue;
       r.state = 'uncertain'; changed = true;
-      const g = this.grants[r.session];
+      const g = this.grantAt(r.session);
       if (g && g.id === r.grant && g.status !== 'ended') this.finish(g, 'pocket', 'uncertain_delivery', null, this.now());
     }
     if (changed) this.saveSoft();
@@ -222,9 +230,14 @@ export class Supervision {
   }
 
   // ---- reading
+  // The grant stored for a conversation id, ended ones included. Only a string that is not a reserved name is looked up.
+  grantAt(session) {
+    if (typeof session !== 'string' || session === '__proto__' || session === 'constructor' || session === 'prototype') return undefined;
+    return Object.hasOwn(this.grants, session) ? this.grants[session] : undefined;
+  }
   // The conversation's live grant (pending or active), after its time limits are applied; null when there is none.
   current(session) {
-    const g = this.grants[session];
+    const g = this.grantAt(session);
     if (!g || g.status === 'ended') return null;
     const now = this.now();
     if (g.status === 'pending' && now >= g.pendingUntil) { this.finish(g, 'pocket', 'request_expired', null, now); this.saveSoft(); return null; }
@@ -236,7 +249,7 @@ export class Supervision {
   // The newest grant this supervisor had on the conversation, ended ones included (so it learns why it ended).
   latestFor(session, supervisor) {
     this.current(session);
-    const g = this.grants[session];
+    const g = this.grantAt(session);
     if (g && g.supervisor === supervisor) return g;
     for (let i = this.past.length - 1; i >= 0; i--) if (this.past[i].session === session && this.past[i].supervisor === supervisor) return this.past[i];
     return null;
@@ -264,7 +277,8 @@ export class Supervision {
       }
       throw fail(409, 'already_supervised', live.status === 'pending' ? 'A supervision request is already waiting for the owner in this conversation.' : 'This conversation is already supervised.');
     }
-    const prior = this.grants[session];
+    if (typeof session !== 'string' || session === '__proto__' || session === 'constructor' || session === 'prototype') throw fail(404, 'unavailable', 'Pocket conversation unavailable.');
+    const prior = this.grantAt(session);
     if (prior && prior.supervisor === supervisor && prior.requestKey === key) {
       if (prior.requestHash !== hash) throw fail(409, 'request_conflict', 'This request identifier was already used for different terms.');
       return prior; // the same request again after it ended: its end is the answer, never a second grant
@@ -360,7 +374,7 @@ export class Supervision {
     const forget = () => { delete this.receipts[rkey]; delete this.consumed[tkey]; try { this.save(); } catch { } };
     const unknown = () => {
       if (this.receipts[rkey]) this.receipts[rkey].state = 'uncertain';
-      const g = this.grants[grant.session];
+      const g = this.grantAt(grant.session);
       if (g && g.id === grant.id && g.status !== 'ended') this.finish(g, 'pocket', 'uncertain_delivery', null, this.now());
       try { this.save(); } catch { }
       return { status: 503, body: { error: 'This action may or may not have been delivered. It was not sent again, and supervision ended. The owner needs to check the conversation.', code: 'delivery_uncertain' } };

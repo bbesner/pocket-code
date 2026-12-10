@@ -315,3 +315,27 @@ test('the revision changes with any part of what could be acted on', () => {
   assert.notEqual(a, sup.revisionOf(['g', 3, 'input', null, 6, ['choices', ['A', 'B'], 0], [], 0, 0, false, false, false]));
   assert.match(a, /^[0-9a-f]{24}$/);
 });
+
+test('a conversation id that names something inherited reaches nothing: no grant, no change to any object', t => {
+  const f = store(t);
+  for (const name of ['__proto__', 'constructor', 'prototype']) {
+    throwsCode(() => begin(f, name), 'unavailable');
+    assert.equal(f.s.current(name), null);
+    assert.equal(f.s.active(name), null);
+    assert.equal(f.s.latestFor(name, DOT), null);
+    assert.equal(f.s.view(name), null);
+    throwsCode(() => f.s.decide(name, randomUUID(), true), 'request_gone');
+  }
+  assert.equal({}.status, undefined);
+  assert.equal({}.version, undefined);
+  assert.deepEqual(f.s.live(), []);
+  // a store file carrying such a key is read without it, and the real grant beside it survives
+  const g = granted(f);
+  const saved = JSON.parse(fs.readFileSync(f.file, 'utf8'));
+  const text = JSON.stringify(saved).replace('"grants":{', '"grants":{"__proto__":{"status":"active","supervisor":"' + DOT + '"},"constructor":{"status":"active"},');
+  fs.writeFileSync(f.file, text);
+  const again = f.open();
+  assert.equal(again.active(S1)?.id, g.id);
+  assert.deepEqual(again.live().map(x => x.id), [g.id]);
+  assert.equal({}.supervisor, undefined);
+});
