@@ -16,14 +16,16 @@ const claudeAt = (weekly, fiveHour, { observedAt = NOW - 60_000, resetsAt = NOW 
   ({ windows: { seven_day: { utilization: weekly, resetsAt }, five_hour: { utilization: fiveHour, resetsAt } }, observedAt });
 
 test('origins and their labels', () => {
-  assert.deepEqual(auto.ORIGINS, ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job']);
+  assert.deepEqual(auto.ORIGINS, ['owner', 'queue', 'retry', 'coordination', 'checkback', 'job', 'supervisor']);
   assert.equal(auto.originLabel('owner'), null);
   assert.equal(auto.originLabel('queue'), 'Queued message');
   assert.equal(auto.originLabel('retry'), 'Continued after a usage limit');
   assert.equal(auto.originLabel('coordination'), 'Woken by a hold');
   assert.equal(auto.originLabel('checkback'), 'Started by a check-back');
   assert.equal(auto.originLabel('job', 'dispatch-pager'), 'Started by job dispatch-pager');
-  assert.equal(auto.normOrigin('nonsense'), 'owner'); assert.equal(auto.normRoot('queue'), 'owner', 'a root is owner, checkback or job');
+  assert.equal(auto.originLabel('supervisor', 'Dot'), 'Started by Dot'); assert.equal(auto.originLabel('supervisor'), 'Started by the supervisor');
+  assert.equal(auto.normOrigin('nonsense'), 'owner'); assert.equal(auto.normRoot('queue'), 'owner', 'a root is owner, checkback, job or supervisor');
+  assert.equal(auto.normRoot('supervisor'), 'supervisor'); assert.equal(auto.unattendedRoot('supervisor'), true); assert.equal(auto.unattendedRoot('owner'), false);
 });
 
 test('the defaults are the spec tables, and the groups are data', () => {
