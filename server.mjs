@@ -147,14 +147,16 @@ let CLAUDE_BIN = process.env.CLAUDE_BIN
   || [path.join(HOME, '.npm-global', 'bin', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/usr/bin/claude']
     .find(p => fs.existsSync(p)) || 'claude';
 // Managed paths are restored before any provider/helper is created; explicit overrides remain externally managed.
-const cliUpdates = new CliUpdates({dir:DATA_DIR,bins:{claude:CLAUDE_BIN,codex:process.env.POCKET_CODEX==='0'?null:codex.CODEX_BIN},
-  zone:()=>ownerZone(),enabled:process.env.POCKET_CLI_UPDATES!=='0',overrides:{claude:!!process.env.CLAUDE_BIN,codex:!!process.env.CODEX_BIN},
+const AGY_CFG = acp.antigravityConfig();
+const cliUpdates = new CliUpdates({dir:DATA_DIR,bins:{antigravity:AGY_CFG?.cmd,claude:CLAUDE_BIN,codex:process.env.POCKET_CODEX==='0'?null:codex.CODEX_BIN},
+  zone:()=>ownerZone(),enabled:process.env.POCKET_CLI_UPDATES!=='0',overrides:{antigravity:!!process.env.POCKET_AGY_CMD?.trim(),claude:!!process.env.CLAUDE_BIN,codex:!!process.env.CODEX_BIN},
   // The running daemon's version: a newer release is announced until this process is restarted on it.
   pocketVersion:JSON.parse(fs.readFileSync(path.join(import.meta.dirname,'package.json'),'utf8')).version,
   pocketEnabled:process.env.POCKET_UPDATE_CHECK!=='0',pocketRepo:process.env.POCKET_RELEASES_REPO||undefined,
   onActivate:(key,bin)=>{
     if(key==='claude'){CLAUDE_BIN=bin;sideChats.bin=bin;claudeLogin.bin=bin;claudeLogin.env.DISABLE_AUTOUPDATER='1';claudeLogin.env.DISABLE_UPDATES='1';inboxRunner.claudeBin=bin;}
-    else {codex.setCodexBinary(bin);inboxRunner.codexBin=bin;}
+    else if(key==='antigravity'){agyMenuCache.at=0;}
+    else if(key==='codex'){codex.setCodexBinary(bin);inboxRunner.codexBin=bin;}
   }});
 CLAUDE_BIN=cliUpdates.binary('claude');
 if(cliUpdates.binary('codex'))codex.setCodexBinary(cliUpdates.binary('codex'));
@@ -191,7 +193,6 @@ const CODEX_ON = process.env.POCKET_CODEX !== '0' && codex.codexAvailable();
 // acpLaunch() is the child's launch spec.
 const ACP_CFG = acp.acpConfig();
 const ACP_ON = Boolean(ACP_CFG);
-const AGY_CFG = acp.antigravityConfig();
 const AGY_ON = Boolean(AGY_CFG);
 const ACP_RUNTIME_CFG = { opencode: ACP_CFG, antigravity: AGY_CFG };
 const ACP_RUNTIMES_ON = Object.keys(ACP_RUNTIME_CFG).filter(k => ACP_RUNTIME_CFG[k]);
@@ -200,7 +201,13 @@ const isAcpId = acp.isAcpId;
 const acpRuntime = which => acp.runtimeForId(which) || acp.RUNTIMES[which] || Object.values(acp.RUNTIMES).find(r => r.engine === which) || acp.RUNTIMES.opencode;
 const acpOn = which => Boolean(ACP_RUNTIME_CFG[acpRuntime(which).id]);
 const acpOffError = which => `the ${acpRuntime(which).label} engine is not enabled on this box`;
-const acpLaunch = (which = 'opencode') => { const rt = acpRuntime(which), cfg = ACP_RUNTIME_CFG[rt.id]; return { cmd: cfg.cmd, args: cfg.args, env: acp.runtimeEnv(rt, spawnEnv()), runtime: rt.id }; };
+const acpLaunch = (which = 'opencode') => {
+  const rt = acpRuntime(which), cfg = ACP_RUNTIME_CFG[rt.id], env = acp.runtimeEnv(rt, spawnEnv());
+  const agy = rt.id === 'antigravity';
+  if (agy && !cliUpdates.overrides.antigravity && (cliUpdates.enabled || cliUpdates.state.providers.antigravity?.active))
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
+  return { cmd: agy ? cliUpdates.binary('antigravity') : cfg.cmd, args: cfg.args, env, runtime: rt.id };
+};
 // 1.86: an OpenCode process that runs replies gets Pocket's config merged over the user's (OpenCode appends its
 // instruction files and keeps the user's MCP servers and providers, verified live): this process's instruction file
 // (rewritten before each request), Pocket's ask tool (questions as question cards, acp-ask-mcp.mjs) under a key only
@@ -4502,6 +4509,14 @@ async function startAcpFromApi({ id, sessionId, cwd, text, body, resume, from, e
   // images too (OpenCode takes ACP image blocks), up to 10 MB each.
   const images = acpImages(opts.attachments);
   const bare = sessionId ? acp.bareAcpId(sessionId) : id ? acp.bareAcpId(id) : null;
+  // Reopen on the selected agy only between turns, with fresh runner and MCP credentials.
+  if (bare && resume && rt.id === 'antigravity') {
+    const previous = acp.acpSessions.get(bare);
+    if (previous && previous.cliBin !== cliUpdates.binary('antigravity') && !acp.acpTurns.has(bare)) {
+      cwd ||= previous.cwd;
+      acp.closeAcpSession(bare);
+    }
+  }
   const launch = bare && acp.acpSessions.has(bare) ? acpLaunch(rt.id) : acpTurnLaunch(rt.id); // a live process keeps its own config
   const turn = await acp.startAcpTurn({ sessionId: sessionId || id, cwd, text, prompt: promptText(text, opts.attachments), images, model, effort, approvalMode: opts.approvalMode, executionMode: opts.executionMode,
     costBaseline, ...launch, resume, hooks: acpHooks(id, eng, specialistId), ...from, prepareNotes: id ? () => prepareNotes(id) : null, mayStart: () => mayStartReply(id, from, body) });

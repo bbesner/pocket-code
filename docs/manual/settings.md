@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.161.0
-sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
+sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
 
@@ -533,7 +533,7 @@ No scope heading: the version rows describe this browser and the server, and the
 
 After an update, the first load shows a toast pointing to **What's new**.
 
-**Updates** inside **About & updates** shows Pocket Code itself and manages Claude Code and Codex.
+**Updates** inside **About & updates** shows Pocket Code itself and manages Claude Code, Codex and, when enabled, Antigravity CLI.
 Pocket checks once a day at 4 a.m. in the owner's time zone, including daylight saving changes.
 A notice appears at the top when any of them has a newer release, for example *Pocket Code update
 available. Review*.
@@ -567,12 +567,15 @@ itself was stopped (the server restarted under it) after it began installing, th
 Pocket's files may have moved and its packages may be missing: run `npm ci` in its folder on the server before Pocket
 restarts (1.124.5). The button is not offered when Pocket cannot restart itself (it is not running under PM2, the folder
 is not a git checkout, or `flock` or GNU tar is missing from the server); the row then says why. While a reply or a side
-chat is answering, or a Claude Code or Codex update check or upgrade runs, the button is still shown, but after you
+chat is answering, or a CLI update check or upgrade runs, the button is still shown, but after you
 confirm nothing changes and the sheet says why, for example *Replies are running. Update when they finish, so the
 restart does not cut them short.* It needs at least 5 GB free on the server for the backup, and `flock` and GNU tar on the server (on a Mac, from Homebrew); the row says which is missing.
 
-For Claude Code and Codex, the review shows installed and available versions and links to the
-publisher's release notes. Choose either CLI or both, then **Upgrade selected**.
+The review shows installed and available CLI versions and links to each publisher's release notes.
+Select any combination of Claude Code, Codex and Antigravity CLI, then choose **Upgrade selected**.
+Antigravity appears only when enabled and installed. Pocket checks Google's release for this server,
+verifies the download and tests the new copy before switching. The terminal copy stays unchanged.
+If the server sets `POCKET_AGY_CMD`, Pocket shows the versions and leaves installation to the operator.
 **Later** closes the review; the notice remains. **Check now** checks immediately.
 
 Upgrades continue on the server when you close the browser. Pocket downloads the exact selected
@@ -587,8 +590,8 @@ so its current reply can be incomplete; Pocket asks before stopping it. The next
 selected CLI. A Pocket service restart keeps existing CLI processes and is not needed for this.
 Side chats keep their process until closed; new side chats use the selected CLI.
 
-The result shows success, failure, or interruption. If one CLI succeeds and the other fails, it lists
-the completed upgrade. Failed candidates are not selected. **Restore [version]** tests and selects
+The result shows success, failure, or interruption. If a later CLI fails, the result lists
+each completed upgrade. Failed candidates are not selected. **Restore [version]** tests and selects
 the previous installation; it does not undo conversation history. A server restart during installation
 stops the job and offers a retry instead of automatically continuing. If activation had already been
 saved, the selected version stays selected and the interrupted result says to check it before retrying.

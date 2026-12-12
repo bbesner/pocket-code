@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.161.0
-sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs, voice-agents.mjs, session-output.mjs
+sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, antigravity-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Operations, upgrades and recovery
 
@@ -129,10 +129,20 @@ not proof that an external process is still working.
 
 The daemon's CLI updater checks once per local date at or after 04:00. It uses the owner's
 saved browser time zone, then `POCKET_TZ`, then the server's time zone. It checks every minute
-whether the daily check is due; only the daily check contacts npm. A restart after 04:00
+whether the daily check is due. Only a due check or **Check now** contacts publishers. A restart after 04:00
 catches up if that date has not been attempted. A failed check is visible in the review and
-can be retried with **Check now**. Discovery follows each official npm package's `latest`
-regular release, excluding prereleases; it does not install automatically.
+can be retried with **Check now**. Claude Code and Codex follow the official npm packages'
+`latest` regular releases. Discovery never installs a release.
+
+When Antigravity is enabled and installed, Pocket reads the platform manifest used by
+[Google's installer](https://antigravity.google/cli/install.sh). **Upgrade selected** rechecks the
+version and SHA-512 digest, downloads from Google's Antigravity bucket and verifies the archive
+before extracting the executable with `tar`. An isolated `agy acp` initialization checks support
+for loading sessions. The first upgrade saves a private copy of the original for **Restore**. Pocket
+sets `AGY_CLI_DISABLE_AUTO_UPDATE=true` for its managed processes and for the default CLI while
+checks are enabled. The shell's own CLI can still update independently. Allow space for the
+download, the extracted binary and the previous version. A running reply finishes on its original
+process. The next turn reopens the conversation with the selected binary.
 
 The same daily check asks `https://github.com/bbesner/pocket-code/releases/latest` (one `HEAD`
 request; GitHub redirects it to the latest published release, never a draft or prerelease, and it
@@ -143,10 +153,10 @@ nothing is downloaded or installed (unless the owner allows it, see [Updating fr
 `POCKET_RELEASES_REPO=owner/repo` points it at a fork's releases. It runs even when
 `POCKET_CLI_UPDATES=0`.
 
-`POCKET_CLI_UPDATES=0` disables scheduled CLI discovery and upgrades. `CLAUDE_BIN` and `CODEX_BIN`
+`POCKET_CLI_UPDATES=0` disables scheduled CLI discovery and upgrades. `CLAUDE_BIN`, `CODEX_BIN` and `POCKET_AGY_CMD`
 overrides stay externally managed and cannot be upgraded from Pocket. Installs without a
 provider do not gain it through this feature. Managed upgrades support Linux and macOS on
-x64/arm64 and need npm on the daemon's PATH.
+x64/arm64. Claude Code and Codex need npm on the daemon's PATH.
 
 `$POCKET_DATA_DIR/cli-runtimes/state.json` is the atomic activation record. Each candidate has a
 unique installation directory beside it; never remove a directory an existing process still
@@ -158,8 +168,8 @@ credentials, and make no model calls. Managed Claude processes have self-updates
 release cannot bypass Pocket's explicit selection and checks.
 
 Only browser-authenticated, same-origin JSON requests can start an upgrade. An accepted job
-runs independently of the browser, one job at a time. The original global install is left in
-place as the first restore target; subsequent managed installs retain their predecessor. A restore
+runs independently of the browser, one job at a time. For Claude Code and Codex the original global install remains
+in place as the first restore target. Subsequent managed installs retain their predecessor. A restore
 rechecks the target version and protocol, so an externally modified original is not silently
 accepted. The record is saved before runtime consumers switch. A failed job reports which
 providers completed; it never silently undoes a successful first provider.

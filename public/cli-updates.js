@@ -75,7 +75,7 @@ async function openCliUpdates(){
       if(first||!selection.size)selection=new Set(s.providers.filter(p=>p.available&&p.canUpgrade).map(p=>p.key));
       sh.querySelector('#cli-update-rows').innerHTML=s.providers.map(p=>`<section class="cli-update-row" aria-labelledby="cli-name-${p.key}">
         <h3 id="cli-name-${p.key}">${esc(p.name)}</h3>
-        <p class="title-note">${p.key==='claude'?'Runs Claude conversations in Pocket.':'Runs Codex conversations in Pocket.'}</p>
+        <p class="title-note">${p.key==='antigravity'?(p.canUpgrade?'Upgrades only Pocket’s copy of Antigravity.':'Runs Antigravity conversations in Pocket.'):p.key==='claude'?'Runs Claude conversations in Pocket.':'Runs Codex conversations in Pocket.'}</p>
         <p>Installed: <b>${esc(p.installed||'Unavailable')}</b> · Available: <b>${esc(p.latest||'Not checked')}</b></p>
         ${p.error?`<p class="title-note">${esc(p.error)}</p>`:''}
         ${p.olderSessions?`<p class="title-note">${p.olderSessions} conversation${p.olderSessions===1?'':'s'} on the earlier CLI. Idle ones switch on their next turn. Restarting Pocket keeps those processes.</p><div class="cli-older-list">${(p.older||[]).map(o=>`<div class="cli-older-session"><div><b>${esc(o.title)}</b><span class="title-note">${o.busy?(o.background?'Background work running':'Working now'):'Idle'}${o.version?' · '+esc(o.version):''}</span></div><button class="chip" data-cli-switch="${esc(o.id)}" data-cli-key="${p.key}" data-cli-interrupt="${o.busy?'true':'false'}">${o.busy?'Stop work & switch':'Switch now'}</button></div>`).join('')}</div>`:''}
@@ -97,7 +97,7 @@ async function openCliUpdates(){
       });
     }
     const j=s.job,labels={queued:'Preparing upgrade…',installing:'Downloading and installing…',testing:'Testing CLI compatibility…',activated:'Version selected. Finishing…',complete:'Upgrade complete. New processes use the selected versions.',failed:'Upgrade failed.',interrupted:'Upgrade interrupted.'};
-    sh.querySelector('#cli-job').textContent=(j?labels[j.phase]||j.phase:'')+(j?.results?.length?' Completed: '+j.results.map(r=>`${r.key==='claude'?'Claude Code':'Codex'} ${r.version}`).join(', ')+'.':'')+(j?.error?' '+j.error:'');
+    sh.querySelector('#cli-job').textContent=(j?labels[j.phase]||j.phase:'')+(j?.results?.length?' Completed: '+j.results.map(r=>`${s.providers.find(p=>p.key===r.key)?.name||r.key} ${r.version}`).join(', ')+'.':'')+(j?.error?' '+j.error:'');
     sh.querySelector('#cli-update-error').textContent=s.checkError||'';
     sh.querySelectorAll('[data-cli-rollback],[data-cli-select],[data-cli-switch]').forEach(el=>el.disabled=busy||!!j?.running||!!s.checking);
     buttons();
@@ -108,7 +108,7 @@ async function openCliUpdates(){
   const withView=s=>({...s,chrome:'chrome' in s?s.chrome:state?.chrome,pocket:s.pocket&&state?.pocket&&!('self' in s.pocket)?{...s.pocket,self:state.pocket.self}:s.pocket,
     providers:s.providers.map(p=>{const o=state?.providers.find(x=>x.key===p.key);return o&&'older' in o&&!('older' in p)?{...p,older:o.older,olderSessions:o.olderSessions}:p;})});
   async function act(url,body){busy=true;sh.querySelectorAll('[data-cli-rollback],[data-cli-select],[data-cli-switch]').forEach(el=>el.disabled=true);buttons();sh.querySelector('#cli-update-error').textContent='';
-    try{const s=await api(url,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});if(sh.isConnected){if(Array.isArray(s.providers))render(withView(s));else sh.querySelector('#cli-job').textContent=s.message||'';}}catch(e){if(sh.isConnected)sh.querySelector('#cli-update-error').textContent=e.message;}finally{busy=false;if(state){sh.querySelectorAll('[data-cli-rollback],[data-cli-select],[data-cli-switch]').forEach(el=>el.disabled=!!state.job?.running||!!state.checking);}buttons();}}
+    try{const s=await api(url,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(url==='/cli-updates/check'?105000:60000)});if(sh.isConnected){if(Array.isArray(s.providers))render(withView(s));else sh.querySelector('#cli-job').textContent=s.message||'';}}catch(e){if(sh.isConnected)sh.querySelector('#cli-update-error').textContent=e.message;}finally{busy=false;if(state){sh.querySelectorAll('[data-cli-rollback],[data-cli-select],[data-cli-switch]').forEach(el=>el.disabled=!!state.job?.running||!!state.checking);}buttons();}}
   sh.querySelector('#cli-check').onclick=()=>act('/cli-updates/check',{});
   sh.querySelector('#cli-upgrade').onclick=()=>act('/cli-updates/upgrade',{selections:selected().map(p=>({key:p.key,version:p.latest}))});
   sh.querySelector('#cli-later').onclick=()=>closeCurrentSheet?.();

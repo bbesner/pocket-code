@@ -642,7 +642,7 @@ async function openAcpSession({ sessionId, cwd, model, cmd, args, env, resume, r
     else { opened = await client.newSession({ cwd, mcpServers, ...meta }); sid = opened?.sessionId; }
     if (!sid) throw new Error('acp: no session id');
     const config = opened?.configOptions || [];
-    const session = { sessionId: sid, fullId: rt.prefix + sid, runtime: rt, client, cwd, config, turn: null, instructionsFile, askKey, runnerToken: env?.POCKET_RUNNER_TOKEN || null, lastActivityAt: Date.now(), commands: [], context: null,
+    const session = { cliBin: cmd, sessionId: sid, fullId: rt.prefix + sid, runtime: rt, client, cwd, config, turn: null, instructionsFile, askKey, runnerToken: env?.POCKET_RUNNER_TOKEN || null, lastActivityAt: Date.now(), commands: [], context: null,
       // the level each model itself starts on, which Default goes back to: the session's first model here, the others as it switches to them
       effortDefaults: { [config.find(o => o.id === rt.options.model)?.currentValue ?? '']: config.find(o => o.id === rt.options.effort)?.currentValue ?? null } };
     acpSessions.set(sid, session);

@@ -1,5 +1,6 @@
 // Daily discovery, explicit upgrades. The atomic state file is the sole activation record.
 // Packages live in immutable, unique directories; a failed/interrupted job cannot replace a live CLI.
+import { agyRelease, installAgy } from './antigravity-updates.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -10,6 +11,7 @@ import { BOOT_ID, startTime, signalGroup } from './proctree.mjs';
 export const PROVIDERS = {
   claude: { name: 'Claude Code', pkg: '@anthropic-ai/claude-code', notes: 'https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md' },
   codex: { name: 'Codex', pkg: '@openai/codex', notes: 'https://github.com/openai/codex/releases' },
+  antigravity: { name: 'Antigravity CLI', notes: 'https://antigravity.google/docs/changelog/' },
 };
 // Pocket Code itself is announced, never installed from here: the person who runs the server upgrades it.
 export const POCKET_REPO = 'bbesner/pocket-code';
@@ -30,7 +32,7 @@ const fail = (message, status=409) => Object.assign(new Error(message), {status}
 // No API keys, npm tokens, Pocket credentials or agent configuration reach installers/probes.
 export function cleanEnv(home=os.homedir()) {
   return { PATH:process.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME:home, TMPDIR:os.tmpdir(), LANG:'C.UTF-8',
-    DISABLE_AUTOUPDATER:'1', DISABLE_UPDATES:'1', DISABLE_TELEMETRY:'1', npm_config_userconfig:'/dev/null', npm_config_globalconfig:'/dev/null/pocket-global-npmrc' };
+    AGY_CLI_DISABLE_AUTO_UPDATE:'true', DISABLE_AUTOUPDATER:'1', DISABLE_UPDATES:'1', DISABLE_TELEMETRY:'1', npm_config_userconfig:'/dev/null', npm_config_globalconfig:'/dev/null/pocket-global-npmrc' };
 }
 export function runChild(bin,args,{cwd,env=cleanEnv(),timeout=120000,onChild=()=>{},input,onLine}={}) {
   return new Promise((resolve,reject)=>{
@@ -58,7 +60,19 @@ export async function probe(provider,bin,{cwd,env,onChild}={}) {
   const found=output.match(/(?:^|\s)(\d+\.\d+\.\d+)(?:\s|$)/)?.[1];
   if(!version(found))throw new Error('The CLI did not report a supported version.');
   let handshake=false;
-  if(provider==='codex') {
+  if(provider==='antigravity') {
+    const init={jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{}}};
+    await runChild(bin,['acp'],{cwd,env,timeout:30000,
+      onChild(child){onChild?.(child);child.stdin.write(JSON.stringify(init)+'\n');},
+      onLine(line,_child,finish){
+        let m;try{m=JSON.parse(line);}catch{return;}
+        if(m.id!==1)return;
+        if(m.error||m.result?.protocolVersion!==1||!m.result.agentCapabilities?.loadSession)
+          throw Error('Antigravity did not pass the ACP compatibility check.');
+        handshake=true;finish();
+      }
+    });
+  } else if(provider==='codex') {
     let stage=0;
     await runChild(bin,['app-server','--listen','stdio://'],{cwd,env,onChild,timeout:30000,
       onLine(line,child,finish){let m;try{m=JSON.parse(line);}catch{return;}
@@ -90,13 +104,21 @@ export class CliUpdates {
     catch(e){if(e.code!=='ENOENT'&&fs.existsSync(this.file))throw new Error('CLI update state is unreadable; restore it before starting Pocket.');this.state={providers:{},job:null};}
     // Activation is durable before any in-memory consumer changes. Recover an interrupted installer only, never re-run it.
     if(this.state.job?.running){const c=this.state.job.child;if(c?.boot===BOOT_ID&&c.start&&startTime(c.pid)===c.start)signalGroup(c.pid,'SIGKILL');this.state.job={...this.state.job,running:false,phase:'interrupted',error:'Pocket restarted during the upgrade. Check the selected versions, then retry.',child:null};this.save();}
-    for(const key of Object.keys(PROVIDERS)){const row=this.state.providers[key];if(row?.active&&!this.validTarget(row.active))throw new Error('A selected CLI installation is missing; restore it before starting Pocket.');}
+    for(const key of this.keys()){const row=this.state.providers[key];if(!this.overrides[key]&&row?.active&&!this.validTarget(row.active))throw new Error('A selected CLI installation is missing; restore it before starting Pocket.');}
   }
+  keys(){return Object.keys(PROVIDERS).filter(key=>key!=='antigravity'||this.bins.antigravity);}
   validTarget(target){return plain(target)&&version(target.version)&&typeof target.bin==='string'&&(target.bin.startsWith(this.root+path.sep)||(target.external===true&&Object.values(this.bins).includes(target.bin)))&&fs.existsSync(target.bin);}
   save(next=this.state){this.persist(this.file,next);this.state=next;}
   binary(key){return (this.overrides[key]?null:this.state.providers[key]?.active?.bin)||this.bins[key];}
   timezone(){try{const zone=this.zone()||Intl.DateTimeFormat().resolvedOptions().timeZone;localSlot(this.now(),zone);return zone;}catch{return 'UTC';}}
-  async installed(key){try{const out=await this.run(this.binary(key),['--version'],{timeout:10000});return version(out.match(/(?:^|\s)(\d+\.\d+\.\d+)(?:\s|$)/)?.[1]);}catch{return null;}}
+  async installed(key,bin=this.binary(key)){
+    const scratch=key==='antigravity'?fs.mkdtempSync(path.join(this.root,'version-')):null;
+    try{
+      const out=await this.run(bin,['--version'],{timeout:10000,...(scratch?{cwd:scratch,env:cleanEnv(scratch)}:{})});
+      return version(out.match(/(?:^|\s)(\d+\.\d+\.\d+)(?:\s|$)/)?.[1]);
+    }catch{return null;}
+    finally{if(scratch)fs.rmSync(scratch,{recursive:true,force:true});}
+  }
   // Like model discovery, the first Pocket check waits after startup, so short-lived (test) servers stay offline.
   pocketDue(){return this.pocketEnabled&&(this.started==null||this.now()-this.started>=this.pocketDelay);}
   cliActive(){return this.enabled&&Object.keys(PROVIDERS).some(k=>this.bins[k]&&!this.overrides[k]);}
@@ -114,7 +136,15 @@ export class CliUpdates {
     return {latest,notes:base+'tag/'+encodeURIComponent(tag)};
   }
   snapshot(){return {enabled:this.enabled,pocket:this.pocketSnapshot(),timeZone:this.timezone(),hour:4,checking:this.checking,checkedAt:this.state.checkedAt||null,checkError:this.state.checkError||null,job:this.state.job?{...this.state.job,child:undefined}:null,
-    providers:Object.entries(PROVIDERS).map(([key,p])=>{const r=this.state.providers[key]||{},installed=r.active?.version||r.installed||null;return {key,name:p.name,installed,latest:r.latest||null,available:newer(r.latest,installed),managed:!!r.active,canUpgrade:this.enabled&&!!this.bins[key]&&!this.overrides[key]&&['linux','darwin'].includes(process.platform)&&['x64','arm64'].includes(process.arch),error:r.error||null,checkedAt:r.checkedAt||null,notes:key==='codex'&&version(r.latest)?`https://github.com/openai/codex/releases/tag/rust-v${r.latest}`:p.notes,previous:r.previous?.version||null};})};}
+    providers:this.keys().map(key=>{
+      const p=PROVIDERS[key],r=this.state.providers[key]||{},active=!this.overrides[key]&&r.active;
+      const installed=active?.version||r.installed||null;
+      return {key,name:p.name,installed,latest:r.latest||null,available:this.enabled&&newer(r.latest,installed),managed:!!active,
+        canUpgrade:this.enabled&&!!this.bins[key]&&!this.overrides[key]&&['linux','darwin'].includes(process.platform)&&['x64','arm64'].includes(process.arch),
+        error:r.error||null,checkedAt:r.checkedAt||null,
+        notes:key==='codex'&&version(r.latest)?`https://github.com/openai/codex/releases/tag/rust-v${r.latest}`:p.notes,
+        previous:r.previous?.version||null};
+    })};}
   async tick(){if(this.busy||this.checking||!(this.cliActive()||this.pocketDue()))return;const {day,due}=localSlot(this.now(),this.timezone());if(!due||this.state.day===day)return;
     this.save({...this.state,pendingDay:day});await this.check();this.save({...this.state,day,pendingDay:null});}
   start(){if(!this.enabled&&!this.pocketEnabled)return;this.started=this.now();this.timer=setInterval(()=>this.tick().catch(()=>{}),60000);this.timer.unref();this.tick().catch(()=>{});}
@@ -122,10 +152,19 @@ export class CliUpdates {
   async check(){if(!this.enabled&&!this.pocketEnabled)throw fail('CLI updates are disabled on this server.');if(this.checking||this.busy)throw fail('An update check or upgrade is already running.');this.checking=true;
     try{const providers=structuredClone(this.state.providers);let failed=false,pocket=plain(this.state.pocket)?{...this.state.pocket}:{};
       if(this.pocketEnabled){try{Object.assign(pocket,await this.pocketRelease(),{checkedAt:this.now(),error:null});}catch{failed=true;pocket.error='Could not check for a new Pocket Code release. Try Check now.';}}
-      for(const key of Object.keys(PROVIDERS)){
+      for(const key of this.keys()){
         const row=providers[key]||{};providers[key]=row;if(!this.enabled||!this.bins[key])continue;
         row.installed=await this.installed(key);
-        try{const r=await this.fetcher('https://registry.npmjs.org/'+encodeURIComponent(PROVIDERS[key].pkg)+'/latest',{signal:AbortSignal.timeout(15000),redirect:'error'});if(!r.ok)throw Error();const text=await r.text();if(text.length>1024*1024)throw Error();const data=JSON.parse(text);if(data.name!==PROVIDERS[key].pkg||!version(data.version))throw Error();row.latest=data.version;row.checkedAt=this.now();row.error=null;}
+        try{
+          if(key==='antigravity'){
+            const release=await agyRelease(this.fetcher);
+            if(!version(release.version))throw Error();
+            row.latest=release.version;row.sha512=release.sha512;
+          }else{
+            const r=await this.fetcher('https://registry.npmjs.org/'+encodeURIComponent(PROVIDERS[key].pkg)+'/latest',{signal:AbortSignal.timeout(15000),redirect:'error'});if(!r.ok)throw Error();const text=await r.text();if(text.length>1024*1024)throw Error();const data=JSON.parse(text);if(data.name!==PROVIDERS[key].pkg||!version(data.version))throw Error();row.latest=data.version;
+          }
+          row.checkedAt=this.now();row.error=null;
+        }
         catch{failed=true;row.error='Could not check the publisher. Try Check now.';}
       }
       this.save({...this.state,providers,pocket,checkedAt:this.now(),checkError:failed?'Some release checks failed. Previously found updates are still shown.':null});return this.snapshot();
@@ -134,7 +173,7 @@ export class CliUpdates {
   begin(selections,{rollback=false}={}){
     if(this.busy||this.checking)throw fail('An update check or upgrade is already running.');
     if(!this.enabled)throw fail('CLI updates are disabled on this server.');
-    if(!Array.isArray(selections)||!selections.length||selections.length>2||new Set(selections.map(x=>x?.key)).size!==selections.length)throw fail('Choose one or both CLIs.',400);
+    if(!Array.isArray(selections)||!selections.length||selections.length>Object.keys(PROVIDERS).length||new Set(selections.map(x=>x?.key)).size!==selections.length)throw fail('Choose each CLI only once.',400);
     // Requests select entries from the server's catalog. Only the catalog's provider and verified
     // version are used later to build installation and executable paths.
     const catalog=this.snapshot().providers;
@@ -152,12 +191,27 @@ export class CliUpdates {
   phase(phase,extra={}){this.save({...this.state,job:{...this.state.job,phase,...extra}});}
   track(child){this.children.add(child);child.once('close',()=>this.children.delete(child));this.phase(this.state.job.phase,{child:{pid:child.pid,boot:BOOT_ID,start:startTime(child.pid)}});}
   async upgrade(selections,rollback){
+    let staging=null;
     try{for(const {key,version:target} of selections){
       this.phase('installing',{provider:key,child:null});
       const row=this.state.providers[key],old=row.active||{version:row.installed,bin:this.bins[key],external:true};
       let candidate;
       if(rollback)candidate=row.previous;
-      else {
+      else if(key==='antigravity'){
+        staging=fs.mkdtempSync(path.join(this.root,key+'-'+target+'-'));
+        const bin=await installAgy({fetcher:this.fetcher,run:this.run,onChild:c=>this.track(c),dest:staging,target,checksum:row.sha512});
+        candidate={version:target,bin};
+        // The shell's agy can self-update independently. Freeze a private rollback copy.
+        if(old.external){
+          const backup=path.join(staging,'previous');
+          fs.mkdirSync(backup,{mode:0o700});
+          old.bin=path.join(backup,'agy');
+          await fs.promises.copyFile(this.bins[key],old.bin,fs.constants.COPYFILE_FICLONE);
+          fs.chmodSync(old.bin,0o700);
+          delete old.external;
+          if(await this.installed(key,old.bin)!==old.version)throw Error('Antigravity changed during the upgrade. Check again.');
+        }
+      }else {
         const dest=path.join(this.root,key+'-'+target+'-'+randomUUID());fs.mkdirSync(dest,{mode:0o700});
         await this.run('npm',['install','--prefix',dest,'--registry=https://registry.npmjs.org','--ignore-scripts','--no-audit','--no-fund','--package-lock=false','--save-exact',PROVIDERS[key].pkg+'@'+target],{cwd:dest,timeout:5*60000,onChild:c=>this.track(c)});
         if(key==='claude'){
@@ -172,11 +226,11 @@ export class CliUpdates {
       if(got!==target)throw new Error('The downloaded CLI did not match the version you approved.');
       // One atomic record publishes the tested path and retains the prior managed installation.
       const next={...this.state,providers:{...this.state.providers,[key]:{...row,active:candidate,previous:old,installed:target}},job:{...this.state.job,phase:'activated',child:null,results:[...this.state.job.results,{key,version:target}]}};
-      this.save(next);this.onActivate(key,candidate.bin);
+      this.save(next);staging=null;this.onActivate(key,candidate.bin);
     }
     this.phase('complete',{running:false,finishedAt:this.now(),child:null});
     // If even failure persistence fails, show an ephemeral error; selected binaries
     // still match the last committed record. Restart recovers its interrupted job.
-    }catch(e){const job={...this.state.job,running:false,phase:'failed',finishedAt:this.now(),child:null,error:e.message};try{this.save({...this.state,job});}catch{this.state={...this.state,job:{...job,error:'Could not save update progress. Check the selected versions before retrying.'}};}}
+    }catch(e){if(staging)await fs.promises.rm(staging,{recursive:true,force:true}).catch(()=>{});const job={...this.state.job,running:false,phase:'failed',finishedAt:this.now(),child:null,error:e.message};try{this.save({...this.state,job});}catch{this.state={...this.state,job:{...job,error:'Could not save update progress. Check the selected versions before retrying.'}};}}
   }
 }
