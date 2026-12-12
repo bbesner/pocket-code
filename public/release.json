@@ -1,7 +1,8 @@
 {
- "version": "1.161.1",
- "assetV": 292,
+ "version": "1.162.0",
+ "assetV": 293,
  "notes": [
+  "When Antigravity is enabled, Pocket now tells you when a new CLI version is available. Choose Upgrade selected to update Pocket’s copy or Restore to go back. Running replies finish on their current version.",
   "The model and effort chip in a conversation now shows what its replies actually run on, on every device and after a reload, including in a conversation your voice assistant started. A model or effort someone picked stays until someone picks another: a reply sent with the chip on Default no longer switches it, so a conversation Dot started on Opus at Medium stays on Medium instead of quietly moving to the High default. Picking Default in the panel on purpose still goes back to the default. Reported by the owner.",
   "Picking a conversation up on another device no longer changes its model. A conversation started on your computer with a model you picked stays on it when you continue from your phone, by typing or by tapping a suggested reply; before, the phone's first reply ran on the default without saying so. Conversations you already have are covered: Pocket reads the model each last ran on from its own transcript. Reported by the owner.",
   "A conversation your voice assistant starts is its own agent conversation: marked Agent with the assistant's name, and the assistant can keep working there without an approval first. Off until the server turns it on.",

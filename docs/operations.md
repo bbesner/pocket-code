@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.161.0
+checked: 1.162.0
 sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, antigravity-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Operations, upgrades and recovery
