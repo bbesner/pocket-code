@@ -3,6 +3,16 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.161.1] — 2026-12-12 · build 292
+
+- **The model and effort chip shows what the conversation really runs on.** Pocket now keeps the model and effort each reply ran with on the server, so the chip says the same thing on every device and after a reload. That includes a conversation your voice assistant started: one Dot starts on Opus at Medium now reads Medium, where it showed the High default. (Claude Code and Codex.)
+- **A pick stays until someone changes it.** A model or effort chosen for a conversation, by you, a voice assistant or an API caller, carries on to later replies. A reply sent with the chip on **Default**, or a voice follow-up that names no model or effort, no longer switches the conversation to the default. Picking **Default** in the panel on purpose still goes back to it, and a pick you make in the panel shows on the chip straight away.
+- **Picking a conversation up on another device no longer changes its model.** A conversation started on your computer with a model you picked (GPT Astra, say) stays on that model when you continue it from your phone. Before, the phone had no record of the pick, so its first reply ran on the default model without saying so. The same holds for a suggested reply you tap. Reported by the owner (twice, on Codex).
+- **Conversations you already have are covered too.** For a conversation started before this release, Pocket reads the model its last reply ran on from the conversation's own transcript (and, on Codex, the effort). If that is not the default, it is kept as your pick. A Claude transcript does not record the effort, so there your device's own effort choice stands until the next reply.
+- In a Conductor project, a model or effort you picked for a reply now stays for later replies too; pick **Default** to go back to the project's lead.
+- For voice and API callers: `/api/voice/message` may leave out the model, the effort or both, `GET /api/session/:id` reports `effective`, and message routes take `resetPick`. Details in [Operations](docs/operations.md#voice-assistant-conversations-and-complete-output).
+- **Questions arrive as Pocket's cards on every model.** Agents are now told to ask with Pocket's question cards in place of their own question tool, including when a skill names that tool, so a skill's questions look the same in Claude and Codex and in every mode. An agent still uses its own tool when it needs your answer to carry on in the same turn, or when a question takes several answers.
+
 ## [1.161.0] — 2026-12-10 · build 291
 
 Everything here is off until the server turns it on. With nothing set, Pocket and the voice bridge work as they did in 1.160.3.

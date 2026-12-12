@@ -58,6 +58,31 @@ export function scanRollout(lines) {
   };
 }
 
+// 1.161.1: the model and effort the thread's last turn ran on, as its rollout says (`turn_context`), or null. The tail is
+// enough: every turn writes one at its start. For a conversation Pocket holds no model and effort record for.
+export function lastTurnPick(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line || !line.includes('turn_context')) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    const p = o?.type === 'turn_context' ? o.payload : null;
+    if (typeof p?.model === 'string' && p.model) return { model: p.model, effort: typeof p.effort === 'string' && p.effort ? p.effort : null };
+  }
+  return null;
+}
+export async function rolloutLastPick(threadId, { maxBytes = 1024 * 1024, dir, fsp = fs } = {}) {
+  const file = await findRolloutFile(threadId, { dir, fsp });
+  if (!file) return null;
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat(), start = Math.max(0, size - maxBytes), buf = Buffer.alloc(size - start);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, start);
+    const lines = buf.toString('utf8', 0, bytesRead).split('\n'); if (start > 0) lines.shift(); // first line is partial
+    return lastTurnPick(lines);
+  } catch { return null; } finally { await fh?.close().catch(() => {}); }
+}
+
 // ---------- locating a thread's rollout ----------
 const defaultDir = () => path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
 const FILE_RE = /rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
