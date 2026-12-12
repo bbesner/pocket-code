@@ -674,6 +674,13 @@ buttons. Anything else after the block keeps it as text. Pocket reads at most 5
 options and cuts each at 120 characters. Conversations run from a terminal or code-server do not get the instruction. A Codex
 `config.toml` that sets its own `developer_instructions` replaces Pocket's lines, so those conversations show no buttons.
 
+The same instruction tells the agent to ask with these cards in place of its own question tool (Claude's
+AskUserQuestion, Codex's native question), including when a skill names that tool. The cards are read from the reply
+text, so they work the same on every agent, model and mode; a native question tool does not (Codex has one only in
+Plan first). The agent keeps its own tool for the two things a card cannot do: an answer it needs before it can carry
+on in the same turn, and a question that takes several answers at once. Those still show as described in
+[Questions and approvals](approvals.md#answer-a-question).
+
 ### Side chat processes
 
 A Claude side chat is a separate Claude Code process started as a fork of the conversation that is never saved

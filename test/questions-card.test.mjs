@@ -3,7 +3,7 @@
 // several questions lists them in a fenced `questions` block; Pocket turns it into a card that opens one form.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseQuestions, splitQuestions, textBlocks, exclusiveBlocks, CHOICE_INSTRUCTIONS } from '../choices.mjs';
+import { parseQuestions, splitQuestions, textBlocks, exclusiveBlocks, CHOICE_INSTRUCTIONS, PREFER_CARDS } from '../choices.mjs';
 import { finalReplyCard, isDecision, replyAsksNothing } from '../session-state.mjs';
 
 const REPLY = [
@@ -89,4 +89,17 @@ test('the instructions: every question as a card, the questions format, and the 
   assert.match(CHOICE_INSTRUCTIONS, /never leave a question only in your prose/);
   assert.match(CHOICE_INSTRUCTIONS, /fenced `questions` block/);
   assert.match(CHOICE_INSTRUCTIONS, /Only when the one thing you need is a value you cannot offer answers for/);
+});
+
+test('the instructions: Pocket\'s cards come before the engine\'s own question tool, with the two exceptions', () => {
+  assert.ok(CHOICE_INSTRUCTIONS.includes(PREFER_CARDS), 'the sentence travels with the card instructions, to every engine');
+  assert.match(PREFER_CARDS, /in place of your own question tool/);
+  assert.match(PREFER_CARDS, /AskUserQuestion/);
+  assert.match(PREFER_CARDS, /request_user_input/);
+  assert.match(PREFER_CARDS, /including when a skill or playbook names that tool/);
+  assert.match(PREFER_CARDS, /in the same turn/);
+  assert.match(PREFER_CARDS, /several answers at once/);
+  // It sits with the question formats, before the closing rules and the Complete card's instructions.
+  assert.ok(CHOICE_INSTRUCTIONS.indexOf(PREFER_CARDS) > CHOICE_INSTRUCTIONS.indexOf('fenced `question` block'));
+  assert.ok(CHOICE_INSTRUCTIONS.indexOf(PREFER_CARDS) < CHOICE_INSTRUCTIONS.indexOf('Put exactly one applicable card last'));
 });

@@ -17,6 +17,13 @@ export const DONE_INSTRUCTIONS = [
   'Never add it to a reply that has a `choices` block, asks for input, or offers another step.',
 ].join(' ');
 
+// Pocket's cards before the engine's own question tool (after 1.161.0). The cards are read from the reply text, so they
+// look and work the same on every engine and in every mode; a native question tool does not (Codex has one only in
+// Plan first, Claude's holds four questions). A skill that named a tool per engine left a normal Codex chat with a
+// text table and reply buttons where a form was meant (the Ultra Motion intake, 2026-12-11). The native tool keeps
+// the two things the cards cannot do: an answer in the middle of a turn, and several answers to one question.
+export const PREFER_CARDS = 'These cards work the same on every model and in every mode, so use them in place of your own question tool (AskUserQuestion, request_user_input or the like), including when a skill or playbook names that tool. Keep your own question tool for the two things a card cannot do: getting an answer you need before you can carry on in the same turn, and a question that takes several answers at once.';
+
 export const CHOICE_INSTRUCTIONS = [
   'Before finishing each user-facing turn in Pocket Code, decide what the user can do next. Continue work you can already do within the request.',
   'If you recommend a concrete next action or the user can choose how to proceed, present that decision as buttons, even when the request was for advice and your prose already names the next step.',
@@ -24,6 +31,7 @@ export const CHOICE_INSTRUCTIONS = [
   'For one decision, ask a short question and end with a fenced `choices` block listing 2 to 4 distinct, actionable replies, one per line in the user’s voice, under 60 characters each. Put your recommendation first and suffix it with (Recommended). Mark at most one. A meaningful option to defer is fine. Do not invent further work to fill a menu.',
   'For two or more questions, end with a fenced `questions` block instead: each question on its own line, followed by its 2 to 4 answers as lines starting with "- ", under 60 characters each, your recommended answer suffixed with (Recommended). A question only the user’s own words can answer (a name, an amount, an address) has no answer lines. At most 6 questions. Do not repeat the questions in your prose; Pocket shows them as a form with a box for the user’s own answer to each.',
   'Only when the one thing you need is a value you cannot offer answers for, end with a fenced `question` block containing just that question.',
+  PREFER_CARDS,
   'Put any sources list above the question. Put exactly one applicable card last. Respect an explicit request for exact output.',
   DONE_INSTRUCTIONS,
 ].join(' ');
