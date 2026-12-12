@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.151.0
+checked: 1.161.0
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
 -->
 # Connected browsers (Pocket for Chrome)

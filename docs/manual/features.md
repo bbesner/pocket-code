@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.161.0
-sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
+sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
 
@@ -515,9 +515,9 @@ The list can be searched, sorted (including by who can use it, least protected f
 
 ### Updates and self-update
 
-**What it is.** How Pocket Code and the two CLIs stay current.
+**What it is.** How Pocket Code and its CLIs stay current.
 
-**How it works.** Pocket checks once a day at 4 a.m. in the owner's time zone: it asks GitHub for the latest published release of Pocket Code, and npm for the latest Claude Code and Codex. A notice appears at the top when any has a newer release. Normally the person who runs the server upgrades Pocket Code by hand. If the owner sets `POCKET_SELF_UPDATE=1` and restarts, an **Update to …** button installs the release itself: it checks the checkout, backs up private files to `~/backups` (keeping the two newest update backups), installs, waits for running replies to finish, restarts under PM2 and goes back if the new version does not start. For Claude Code and Codex, **Upgrade selected** downloads the exact release into a separate install, tests it and selects it; existing conversations switch on their next turn, and a failed candidate is never selected. **Restore** reselects the previous install.
+**How it works.** Pocket checks once a day at 4 a.m. in the owner's time zone: it asks GitHub for the latest published release of Pocket Code, npm for Claude Code and Codex, and Google for Antigravity CLI when enabled. A notice appears at the top when any has a newer release. Normally the person who runs the server upgrades Pocket Code by hand. If the owner sets `POCKET_SELF_UPDATE=1` and restarts, an **Update to …** button installs the release itself: it checks the checkout, backs up private files to `~/backups` (keeping the two newest update backups), installs, waits for running replies to finish, restarts under PM2 and goes back if the new version does not start. For Claude Code, Codex and Antigravity CLI, **Upgrade selected** downloads the exact release into a separate install, tests it and selects it; existing conversations switch on their next turn, and a failed candidate is never selected. **Restore** reselects the previous install.
 
 **Where to control it.** **Settings → Help & updates → About & updates → Updates**. `POCKET_UPDATE_CHECK=0` turns off the Pocket Code release check, `POCKET_CLI_UPDATES=0` the CLI discovery and upgrades, and `POCKET_RELEASES_REPO` points the check at a fork.
 

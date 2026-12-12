@@ -3,6 +3,7 @@
 // history and the conversation list, how agy was started (no API key, as Pocket Code, the CLI's own MCP servers), a
 // reply that waits for a background command, and Pause all. What it shares with every engine is in engine-parity.
 import test from 'node:test';
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,9 +15,10 @@ const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(POCKET|VAPID|CODEX|CLAUDE|OPENCODE|GEMINI|GOOGLE)_/.test(k)));
 
-async function server(t, port, extraEnv = {}) {
+async function server(t, port, extraEnv = {}, prepare = () => {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-http-')), home = path.join(dir, 'home'), cwd = path.join(home, 'work');
   fs.mkdirSync(cwd, { recursive: true });
+  prepare(dir, home);
   const secret = 'sek-' + port, exp = Date.now() + 3600_000;
   const headers = { 'content-type': 'application/json', cookie: 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex') };
   const child = spawn(process.execPath, ['server.mjs'], {
@@ -24,7 +26,7 @@ async function server(t, port, extraEnv = {}) {
     env: {
       ...cleanEnv(), HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0',
       POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_CODEX: '0',
-      POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'),
+      POCKET_DOCUMENTS_DIR: path.join(dir, 'documents'), POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'),
       CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'),
       POCKET_AGY_ENABLE: '1', POCKET_AGY_CMD: path.join(repo, 'test/fake-agy.mjs'), FAKE_AGY_STORE: path.join(dir, 'agy-store'),
       FAKE_AGY_SIGNED_OUT: path.join(dir, 'signed-out'), ...extraEnv,
@@ -45,6 +47,7 @@ async function server(t, port, extraEnv = {}) {
 test('off unless the server turns it on: no agent, no model menu, no start', async t => {
   const s = await server(t, 18861, { POCKET_AGY_ENABLE: '' });
   assert.match((await s.call('/antigravity/usage')).body.unavailable, /disabled/);
+  assert.ok(!(await s.call('/cli-updates')).body.providers.some(p => p.key === 'antigravity'));
   assert.deepEqual((await s.call('/antigravity/models')).body, { enabled: false, signedIn: false, models: [] });
   const r = await s.call('/new', { provider: 'antigravity', cwd: s.cwd, text: 'hello' });
   assert.equal(r.status, 400); assert.equal(r.body.error, 'the Antigravity engine is not enabled on this box');
@@ -192,4 +195,41 @@ test('a list read that began before a conversation did is not kept as the curren
   await s.idle(id);
   const list = (await s.call('/sessions')).body.sessions;
   assert.ok(list.some(x => x.id === id), 'the next read of the list has the conversation: ' + JSON.stringify(list.map(x => x.id)));
+});
+
+test('an Antigravity switch leaves the current reply alone and reopens the next turn on the selected CLI', async t => {
+  const s = await server(t, await freePort(), { POCKET_AGY_CMD: '', POCKET_TZ: 'UTC', POCKET_UPDATE_CHECK: '0' }, (dir, home) => {
+    const root = path.join(dir, 'data', 'cli-runtimes');
+    fs.mkdirSync(root, { recursive: true });
+    fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    fs.symlinkSync(path.join(repo, 'test/fake-agy.mjs'), path.join(home, '.local', 'bin', 'agy'));
+    const runtime = version => {
+      const bin = path.join(root, 'agy-' + version);
+      fs.writeFileSync(bin, `#!/bin/sh
+[ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 1
+export FAKE_AGY_STORE="${dir}/agy-store" FAKE_AGY_VERSION="${version}"
+if [ -n "$POCKET_RUNNER_TOKEN" ]; then echo "${version}" >> "${dir}/turns"; fi
+exec "${process.execPath}" "${repo}/test/fake-agy.mjs" "$@"
+`, { mode: 0o700 });
+      return { bin, version };
+    };
+    const antigravity = { active: runtime('1.5.25'), previous: runtime('1.5.20') };
+    fs.writeFileSync(path.join(root, 'state.json'), JSON.stringify({ day: new Date().toISOString().slice(0,10), providers: { antigravity } }));
+  });
+  const turns = () => fs.readFileSync(path.join(s.dir, 'turns'), 'utf8').trim().split('\n');
+  const start = await s.call('/new', { provider: 'antigravity', cwd: s.cwd, text: 'first' });
+  assert.equal(start.status, 202);
+  const id = start.body.id, session = '/session/' + encodeURIComponent(id);
+  const card = await s.until(async () => (await s.call(session + '/approvals')).body.requests?.[0]);
+  const change = await s.call('/cli-updates/upgrade', { selections: [{ key: 'antigravity', version: '1.5.20' }], rollback: true });
+  assert.equal(change.status, 202);
+  const job = await s.until(async () => { const j = (await s.call('/cli-updates')).body.job; return !j.running && j; });
+  assert.equal(job.phase, 'complete', job.error);
+  assert.deepEqual(turns(), ['1.5.25']);
+  assert.equal((await s.call(session + '/approvals/' + card.id + '/decision', { decision: 'allow' })).status, 200);
+  await s.idle(id);
+  assert.equal((await s.call(session + '/message', { text: 'second __NOASK__' })).status, 202);
+  await s.idle(id);
+  assert.deepEqual(turns(), ['1.5.25', '1.5.20']);
+  assert.equal(s.stored(id).prompts.length, 2);
 });

@@ -441,6 +441,8 @@ To set it up, on the server and as the user Pocket runs as:
 3. Put `POCKET_AGY_ENABLE=1` in Pocket's environment and restart Pocket.
 
 With it on, **Antigravity** joins the **Agent** section of the model panel.
+[Updates](settings.md#help--updates) checks for new Antigravity CLI releases. After an upgrade,
+the next message reopens an idle conversation with the selected version.
 
 - **Model.** The list is what your plan lists when Pocket asks the CLI (at start-up, then every six
   hours): Gemini models and whatever else the plan includes. **Default** is `POCKET_AGY_MODEL` when the
