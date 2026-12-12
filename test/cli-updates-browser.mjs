@@ -40,6 +40,31 @@ export async function runCliUpdateRegressions({browser,base,out}){
    await page.keyboard.press('Escape');assert.equal(await page.$('.cli-updates-sheet'),null);
    assert.equal(posts.length,1,'reopening does not repeat installation');
   }
+  // Antigravity alone should announce itself, install the displayed version and name it in the result.
+  for(const width of [390,1440]){
+   reset();state.pocket.available=false;state.providers.forEach(p=>p.available=false);
+   const agy={key:'antigravity',name:'Antigravity CLI',installed:'1.5.20',latest:'1.5.30',available:true,canUpgrade:true,notes:'https://antigravity.google/docs/changelog/'};
+   state.providers.push(agy);
+   await page.setViewport({width,height:900,isMobile:width<700,hasTouch:width<700});await page.goto(base);await page.waitForSelector('[data-id]');
+   await page.evaluate(()=>pollCliUpdates());await page.waitForSelector('.cli-update-notice:not([hidden])');
+   assert.equal(await page.$eval('.cli-update-notice',e=>e.textContent),'Antigravity CLI update available. Review');
+   await page.click('.cli-update-notice');await page.waitForSelector('[data-cli-select="antigravity"]:checked');
+   const row='#cli-name-antigravity';
+   await new Promise(r=>setTimeout(r,350));
+   await page.$eval(row,e=>e.scrollIntoView({block:'center'}));
+   assert.match(await page.$eval(row,e=>e.parentElement.textContent),/Installed: 1.5.20 · Available: 1.5.30/);
+   await page.addScriptTag({path:path.resolve('node_modules/axe-core/axe.min.js')});
+   const axe=await page.evaluate(async()=>axe.run('.cli-updates-sheet',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));
+   assert.deepEqual(axe.violations.map(x=>x.nodes.map(n=>n.failureSummary+" "+n.target)),[]);
+   await page.screenshot({path:path.join(out,`cli-agy-${width}.png`)});
+   await page.click('#cli-upgrade');await page.waitForFunction(()=>document.querySelector('#cli-job').textContent.includes('Testing'));
+   assert.deepEqual(posts,[{selections:[{key:agy.key,version:agy.latest}]}]);
+   state.job={id:'done-'+width,phase:'complete',results:[{key:agy.key,version:agy.latest}]};
+   agy.previous=agy.installed;agy.installed=agy.latest;agy.available=false;
+   await page.waitForSelector('[data-cli-rollback="antigravity"]');
+   assert.match(await page.$eval('#cli-job',e=>e.textContent),/Completed: Antigravity CLI 1.5.30/);
+   await page.keyboard.press('Escape');
+  }
   // A failed first load still has a working retry. An explicit check populates selection.
   offline=true;await page.evaluate(()=>openCliUpdates());await page.waitForFunction(()=>document.querySelector('#cli-update-error').textContent.includes('Could not load'));
   assert.equal(await page.$eval('#cli-check',e=>e.disabled),false);offline=false;reset();await page.click('#cli-check');await page.waitForSelector('#cli-upgrade:not([disabled])');

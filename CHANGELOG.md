@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.162.0] — 2026-12-12 · build 293
+
+- **Antigravity CLI update notices.** When Antigravity is enabled, Pocket checks for new releases every day. Open **Updates** to see the installed and available versions alongside Claude Code and Codex.
+- **Upgrade selected** downloads and verifies a separate copy for Pocket. The terminal copy stays unchanged. If the server sets `POCKET_AGY_CMD`, the operator manages that copy.
+- **Restore** switches back to the previous version after testing it. For both upgrades and restores, running replies finish first and the next message uses the selected version.
+
 ## [1.161.1] — 2026-12-12 · build 292
 
 - **The model and effort chip shows what the conversation really runs on.** Pocket now keeps the model and effort each reply ran with on the server, so the chip says the same thing on every device and after a reload. That includes a conversation your voice assistant started: one Dot starts on Opus at Medium now reads Medium, where it showed the High default. (Claude Code and Codex.)

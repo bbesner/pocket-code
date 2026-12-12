@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.161.0
+checked: 1.162.0
 sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js, voice-agents.mjs
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
@@ -114,7 +114,7 @@ Pocket judges a reply by who asked for the work in the first place. Work that ca
 - **Count my queued messages and retries toward the daily limits**
 - **Plan limits also hold my queued messages and retries**
 
-Antigravity needs no limit here: nothing starts one of its replies but a message you send
+Antigravity needs no limit here. The daily CLI update check starts no reply. Only a message you send starts one
 ([Antigravity](sessions.md#antigravity-google-models-on-your-google-plan)).
 
 A reply a voice assistant starts in its own conversation ([above](#who-started-a-reply)) is unattended work too: it counts toward **Unattended replies per day**, the plan ceilings hold it and the longest-reply limit applies to it. **Pause all** stops it and holds new ones until you resume. The conversation stays the assistant's; only **Take back** changes that.

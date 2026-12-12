@@ -390,7 +390,8 @@ test('check: registry URL, redirect error, success records latest and clears err
   assert.equal(disk.checkError, null);
   assert.equal(typeof disk.checkedAt, 'number');
   assert.equal(inst.checking, false);
-  assert.deepEqual(snap.providers.map((p) => p.key), Object.keys(PROVIDERS));
+  assert.deepEqual(Object.keys(PROVIDERS), ['claude', 'codex', 'antigravity']);
+  assert.deepEqual(snap.providers.map((p) => p.key), ['claude', 'codex'], 'Antigravity is opt-in');
   const codex = snap.providers.find((p) => p.key === 'codex');
   assert.equal(codex.available, true);
   assert.equal(codex.canUpgrade, true);
