@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.161.1] — 2026-12-10 · build 292
+
+- **The model and effort chip shows what the conversation really runs on.** Pocket now keeps the model and effort each reply ran with on the server, so the chip says the same thing on every device and after a reload. That includes a conversation your voice assistant started: one Dot starts on Opus at Medium now reads Medium, where it showed the High default. (Claude Code and Codex.)
+- **A pick stays until someone changes it.** A model or effort chosen for a conversation, by you, a voice assistant or an API caller, carries on to later replies. A reply sent with the chip on **Default**, or a voice follow-up that names no model or effort, no longer switches the conversation to the default. Picking **Default** in the panel on purpose still goes back to it, and a pick you make in the panel shows on the chip straight away.
+- In a Conductor project, a model or effort you picked for a reply now stays for later replies too; pick **Default** to go back to the project's lead.
+- For voice and API callers: `/api/voice/message` may leave out the model, the effort or both, `GET /api/session/:id` reports `effective`, and message routes take `resetPick`. Details in [Operations](docs/operations.md#voice-assistant-conversations-and-complete-output).
+
 ## [1.161.0] — 2026-12-10 · build 291
 
 Everything here is off until the server turns it on. With nothing set, Pocket and the voice bridge work as they did in 1.160.3.

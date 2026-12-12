@@ -116,7 +116,16 @@ The other chips:
 | Permissions | **Review actions** (actions wait for your approval) or **Full access**. See [Questions and approvals](approvals.md#choose-review-actions-or-full-access). |
 | Mode (Codex only, **Codex mode for the next reply**) | **Work normally** carries out the request; **Plan first** explores an approach and asks questions before implementing. Plan first is guidance for the agent, not a sandbox. |
 
-Choices are saved per conversation on this browser. Opening a conversation whose saved model belongs
+**A conversation keeps the model and effort it runs on** (1.161.1). On Claude Code and Codex, Pocket
+records the model and effort each reply ran with, so the chip shows the same thing on every device and
+after a reload, including in a conversation a voice assistant or another app started. A model or
+effort someone picked (you, a voice assistant, an API call) stays for later replies until someone
+picks another; a reply sent with the chip on **Default** does not switch it. Picking **Default** in the
+panel on purpose goes back to the default from the next reply. A pick you make in the panel shows on
+the chip at once and applies when you send. A conversation started before 1.161.1 that has no running
+process shows this browser's choices, as before, until its next reply is recorded.
+
+Permissions and mode are saved per conversation on this browser. Opening a conversation whose saved model belongs
 to the other agent resets the model to Default. A Claude model the picker stopped offering also goes
 back to Default. A Codex model the list does not offer is shown by its id and still sent.
 

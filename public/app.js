@@ -243,6 +243,31 @@ function getPrefs(key) {
 // model or effort left from another start does not override the project's lead. Saving keeps those picks underneath;
 // a pick made on that screen drops its field from leadHeld, so it is saved and sent.
 function setPrefs(key, p) { localStorage.setItem('pc-prefs-' + key, JSON.stringify(tb?.leadHeld && key === tb.key ? { ...p, ...tb.leadHeld } : p)); }
+// 1.161.1: what a conversation runs on comes from the server (the session's `effective`), so every device and a reload show
+// the model and effort its replies actually use, whoever started it (Dot, an API caller, another browser). A pick made
+// here that is not sent yet stays on the chip (prefs.pending) until a reply carries it. With no record (a conversation
+// from before 1.161.1 that is not running), this device's picks stay as they were.
+const PICK_KEYS = ['model', 'effort'];
+function syncServerPicks(id, s) {
+  const e = s?.effective;
+  if (!tb || tb.key !== id || !e) return;
+  tb.serverPicks = Object.fromEntries(PICK_KEYS.map(k => [k, (e.chosen?.[k] || e.legacy) && e[k] ? e[k] : 'default']));
+  const pending = { ...(tb.prefs.pending || {}) };
+  for (const k of PICK_KEYS) {
+    if (pending[k] && tb.prefs[k] === tb.serverPicks[k]) delete pending[k]; // the server already runs on it
+    if (!pending[k]) tb.prefs[k] = tb.serverPicks[k];
+  }
+  tb.prefs.pending = Object.keys(pending).length ? pending : undefined;
+  setPrefs(id, tb.prefs);
+}
+// A pick in the panel on a conversation the server has a record for is pending until sent.
+function markPendingPicks() {
+  if (!tb?.serverPicks) return;
+  const pending = Object.fromEntries(PICK_KEYS.filter(k => tb.prefs[k] !== tb.serverPicks[k]).map(k => [k, true]));
+  tb.prefs.pending = Object.keys(pending).length ? pending : undefined;
+}
+// After a reply carried the picks, the server's record is what the chip shows.
+function sentPicks(id) { if (tb?.key === id && tb.prefs.pending) { tb.prefs.pending = undefined; setPrefs(id, tb.prefs); } }
 
 let closeCurrentSheet = null, sheetReturnFocus = null;
 function mountSheet(scrim, sh, trigger = document.activeElement) {
@@ -423,7 +448,7 @@ function modelPanel() {
     <div class="model-done-bar"><button class="primary model-done" type="button">Done</button></div>`;
   const close = () => closeCurrentSheet?.();
   scrim.onclick = close; sh.querySelector('.model-done').onclick = close;
-  const save = () => { setPrefs(tb.key, tb.prefs); saveEnginePick(tb.provider, tb.prefs); renderToolbar(); };
+  const save = () => { markPendingPicks(); setPrefs(tb.key, tb.prefs); saveEnginePick(tb.provider, tb.prefs); renderToolbar(); };
   const radio = (on, attrs, label) => `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" ${attrs}>${esc(label)}</button>`;
   const paintRecent = () => {
     const box = sh.querySelector('.model-recent'), current = { provider: tb.provider, ...tb.prefs };
@@ -764,6 +789,8 @@ function turnOpts() {
     executionMode:engineHas(tb.provider,'planMode')&&tb.prefs.executionMode==='plan'?'plan':'work',
     model: tb.prefs.model !== 'default' ? tb.prefs.model : undefined,
     effort: tb.prefs.effort !== 'default' ? tb.prefs.effort : undefined,
+    // 1.161.1: Default picked here on purpose goes back to the default; Default otherwise keeps what the conversation runs on
+    resetPick: (r => r.length ? r : undefined)(PICK_KEYS.filter(k => tb.prefs.pending?.[k] && tb.prefs[k] === 'default')),
     attachments: tb.attachments.length ? tb.attachments.map(a => a.path) : undefined,
   };
 }
@@ -3843,6 +3870,7 @@ async function renderChat(id, { away = false } = {}) {
   });
   const prov = providerOf(id);
   tb = { key: id, prefs: getPrefs(id), attachments: loadAttachments(id), allowAttach: true, allowMute: true, provider: prov };
+  syncServerPicks(id, s); // 1.161.1
   loadModelsFor(prov).then(renderToolbar);
   chatMuted = Boolean(s.muted);
   if(s.executionMode){tb.prefs.executionMode=s.executionMode;setPrefs(id,tb.prefs);}
@@ -3911,6 +3939,7 @@ async function resyncChat(id) {
   markRead(id, s.state);
   chatTitle = s.title; paintConversationTitle(s.title);
   chatMuted = Boolean(s.muted);
+  syncServerPicks(id, s); // 1.161.1: another app (or Dot) may have changed what it runs on
   const scroller = msgs.closest('main.scroll'), top = scroller.scrollTop;
   const atEnd = scroller.scrollHeight - top - scroller.clientHeight < 100;
   paintTranscript(id, s, msgs);
@@ -4611,7 +4640,7 @@ async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt} 
   // queued it runs as they were set (it used to run on the defaults, which also restarted a Claude process).
   // Steer now goes as auto: the server steers, and when the reply cannot take it (finishing, or reattached without its
   // input) queues it after the reply, where mode steer answered a 409 and left the message to be sent again.
-  const opts = composerWorking ? (({model, effort, executionMode}) => ({mode:(sendModes.get(id)||defaultSendMode())==='queue'?'queue':'auto',approvalMode:nextApprovalMode(),model,effort,executionMode}))(turnOpts()) : turnOpts();
+  const opts = composerWorking ? (({model, effort, resetPick, executionMode}) => ({mode:(sendModes.get(id)||defaultSendMode())==='queue'?'queue':'auto',approvalMode:nextApprovalMode(),model,effort,resetPick,executionMode}))(turnOpts()) : turnOpts();
   const pendingDecision = $('#msgs')?.replyState;
   if (!decisionAt && !composerWorking && pendingDecision?.kind === 'input' && pendingDecision.card) decisionAt = pendingDecision.at;
   if (decisionAt) opts.decisionAt = decisionAt;
@@ -4661,6 +4690,7 @@ async function submitPending(id) {
     if (result.assignmentStatus === 'pending') deliveryNotices.set(id, 'Review the assignment card to create this work.');
     if (result.assignmentStatus === 'assigned') deliveryNotices.set(id, 'This assignment was already created.');
     if (result.modelFallback) modelFellBack(id, result.modelFallback);
+    if (!result.queued && !result.steered && !result.afterJobs) sentPicks(id); // 1.161.1: the reply runs on them now
     if (chatId === id) {
       if (tb?.key === id && pending.files.length) tb.attachments = [];
       // Show the canonical transcript after acknowledgment; no unsent ghost

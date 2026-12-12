@@ -146,6 +146,16 @@ test('Claude: a conductor project starts its first process in the mode; Solo, ex
   await s.call(`/session/${a}/message`,{text:'lead pick',model:OPUS,effort:'low',clientMessageId:randomUUID()});
   const pick=await s.ran('lead pick');
   assert.deepEqual([pick.model,pick.effort,pick.settingsEnv?.CLAUDE_CODE_SUBAGENT_MODEL,pick.conductor],[OPUS,'low','sonnet',true]);
+  // 1.161.1: the pick stays until someone changes it (a Default reply keeps it, on the same process); Default picked on
+  // purpose (resetPick) goes back to the mode's lead
+  await s.idle(a);
+  await s.call(`/session/${a}/message`,{text:'lead keeps',clientMessageId:randomUUID()});
+  const keeps=await s.ran('lead keeps');
+  assert.deepEqual([keeps.model,keeps.effort,keeps.pid],[OPUS,'low',pick.pid]);
+  await s.idle(a);
+  await s.call(`/session/${a}/message`,{text:'lead reset',resetPick:['model','effort'],clientMessageId:randomUUID()});
+  const reset=await s.ran('lead reset');
+  assert.deepEqual([reset.model,reset.effort,reset.conductor],[FABLE,'high',true]);
 
   // 5: Solo: Opus at high effort, no playbook, no forced workers
   const b=(await s.call('/new',{cwd:s.work,text:'solo one',project:p.id,projectStart:'solo',clientMessageId:randomUUID()})).body.id;
@@ -212,7 +222,7 @@ test('Claude: a conductor project starts its first process in the mode; Solo, ex
   // (view null, the process restarts without the lead or the playbook); a waiting project keeps it.
   const mode=async()=>(await s.call(`/session/${a}`)).body.projectMode?.start??null;
   assert.equal(await mode(),'conductor');
-  let prev=pick,prevOn=true;
+  let prev=reset,prevOn=true;
   const sw=async(label,change,on)=>{
     await change();
     assert.equal(await mode(),on?'conductor':null,label);
