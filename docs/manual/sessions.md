@@ -122,8 +122,17 @@ after a reload, including in a conversation a voice assistant or another app sta
 effort someone picked (you, a voice assistant, an API call) stays for later replies until someone
 picks another; a reply sent with the chip on **Default** does not switch it. Picking **Default** in the
 panel on purpose goes back to the default from the next reply. A pick you make in the panel shows on
-the chip at once and applies when you send. A conversation started before 1.161.1 that has no running
-process shows this browser's choices, as before, until its next reply is recorded.
+the chip at once and applies when you send.
+
+So a conversation you start on your computer keeps its model when you pick it up on your phone: the
+phone shows the model and effort the conversation runs on, and a reply or a tapped suggested reply
+from there runs on them.
+
+A conversation started before 1.161.1 has no record yet. Pocket reads the model its last reply ran on
+from the conversation's own transcript (on Codex, the effort too). If that is not the default, it is
+kept like a pick, on every device. A Claude transcript does not record the effort, so for those
+conversations this browser's effort choice stands until the next reply is recorded. A conversation
+that was running on the default goes on following the default.
 
 Permissions and mode are saved per conversation on this browser. Opening a conversation whose saved model belongs
 to the other agent resets the model to Default. A Claude model the picker stopped offering also goes

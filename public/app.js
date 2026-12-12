@@ -251,7 +251,9 @@ const PICK_KEYS = ['model', 'effort'];
 function syncServerPicks(id, s) {
   const e = s?.effective;
   if (!tb || tb.key !== id || !e) return;
-  tb.serverPicks = Object.fromEntries(PICK_KEYS.map(k => [k, (e.chosen?.[k] || e.legacy) && e[k] ? e[k] : 'default']));
+  // `unknown`: an older conversation whose transcript does not say (a Claude effort); this device's own pick stands for it
+  const unknown = Array.isArray(e.unknown) ? e.unknown : [];
+  tb.serverPicks = Object.fromEntries(PICK_KEYS.map(k => [k, unknown.includes(k) ? tb.prefs[k] || 'default' : (e.chosen?.[k] || e.legacy) && e[k] ? e[k] : 'default']));
   const pending = { ...(tb.prefs.pending || {}) };
   for (const k of PICK_KEYS) {
     if (pending[k] && tb.prefs[k] === tb.serverPicks[k]) delete pending[k]; // the server already runs on it

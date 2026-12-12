@@ -883,6 +883,12 @@ which conversations are in reach.
   (`{ model, effort, chosen: { model, effort } }`, or `null` when Pocket has
   no record), and the owner's message routes take `resetPick`
   (`["model"|"effort"]`) to go back to the default on purpose.
+  A conversation from before 1.161.1 gets its record the first time it is
+  opened or replied to, from its own transcript: the last `turn_context` of
+  the Codex rollout (model and effort) or the last main-thread assistant
+  line of the Claude transcript (model only; `effective.unknown` is then
+  `["effort"]`). Only a value that differs from the current default is
+  kept as chosen; nothing is written when the transcript cannot be read.
 - `GET /api/voice/agent-session?id=` tells the asking connector whether it may
   continue one conversation. Only its own record says anything.
 - The owner takes a conversation back with
