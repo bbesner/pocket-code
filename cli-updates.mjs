@@ -32,7 +32,7 @@ const fail = (message, status=409) => Object.assign(new Error(message), {status}
 // No API keys, npm tokens, Pocket credentials or agent configuration reach installers/probes.
 export function cleanEnv(home=os.homedir()) {
   return { PATH:process.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME:home, TMPDIR:os.tmpdir(), LANG:'C.UTF-8',
-    AGY_CLI_DISABLE_AUTO_UPDATE:'true', DISABLE_AUTOUPDATER:'1', DISABLE_UPDATES:'1', DISABLE_TELEMETRY:'1', npm_config_userconfig:'/dev/null', npm_config_globalconfig:'/dev/null/pocket-global-npmrc' };
+    DISABLE_AUTOUPDATER:'1', DISABLE_UPDATES:'1', DISABLE_TELEMETRY:'1', npm_config_userconfig:'/dev/null', npm_config_globalconfig:'/dev/null/pocket-global-npmrc' };
 }
 export function runChild(bin,args,{cwd,env=cleanEnv(),timeout=120000,onChild=()=>{},input,onLine}={}) {
   return new Promise((resolve,reject)=>{
@@ -56,6 +56,7 @@ export function runChild(bin,args,{cwd,env=cleanEnv(),timeout=120000,onChild=()=
   });
 }
 export async function probe(provider,bin,{cwd,env,onChild}={}) {
+  if(provider==='antigravity')env={...(env||cleanEnv()),AGY_CLI_DISABLE_AUTO_UPDATE:'true'};
   const output=await runChild(bin,['--version'],{cwd,env,onChild,timeout:15000});
   const found=output.match(/(?:^|\s)(\d+\.\d+\.\d+)(?:\s|$)/)?.[1];
   if(!version(found))throw new Error('The CLI did not report a supported version.');
@@ -114,7 +115,7 @@ export class CliUpdates {
   async installed(key,bin=this.binary(key)){
     const scratch=key==='antigravity'?fs.mkdtempSync(path.join(this.root,'version-')):null;
     try{
-      const out=await this.run(bin,['--version'],{timeout:10000,...(scratch?{cwd:scratch,env:cleanEnv(scratch)}:{})});
+      const out=await this.run(bin,['--version'],{timeout:10000,...(scratch?{cwd:scratch,env:{...cleanEnv(scratch),AGY_CLI_DISABLE_AUTO_UPDATE:'true'}}:{})});
       return version(out.match(/(?:^|\s)(\d+\.\d+\.\d+)(?:\s|$)/)?.[1]);
     }catch{return null;}
     finally{if(scratch)fs.rmSync(scratch,{recursive:true,force:true});}
@@ -173,7 +174,9 @@ export class CliUpdates {
   begin(selections,{rollback=false}={}){
     if(this.busy||this.checking)throw fail('An update check or upgrade is already running.');
     if(!this.enabled)throw fail('CLI updates are disabled on this server.');
-    if(!Array.isArray(selections)||!selections.length||selections.length>Object.keys(PROVIDERS).length||new Set(selections.map(x=>x?.key)).size!==selections.length)throw fail('Choose each CLI only once.',400);
+    const count=this.keys().length;
+    if(!Array.isArray(selections)||!selections.length||selections.length>count||new Set(selections.map(x=>x?.key)).size!==selections.length)
+      throw fail(count===2?'Choose one or both CLIs.':'Choose one or more CLIs without duplicates.',400);
     // Requests select entries from the server's catalog. Only the catalog's provider and verified
     // version are used later to build installation and executable paths.
     const catalog=this.snapshot().providers;
