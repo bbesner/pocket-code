@@ -5,8 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.162.0] — 2026-12-12 · build 293
 
-- **Antigravity CLI updates.** When Antigravity is enabled, Pocket checks for new versions every day. Open **Updates** to see the installed and available versions alongside Claude Code and Codex. Choose **Upgrade selected** to install a verified copy for Pocket or **Restore** to switch back.
-- Running replies finish on their current version. The next message uses the selected version. Your terminal copy stays unchanged. If the server sets `POCKET_AGY_CMD`, the operator manages that copy.
+- **Antigravity CLI update notices.** When Antigravity is enabled, Pocket checks for new releases every day. Open **Updates** to see the installed and available versions alongside Claude Code and Codex.
+- **Upgrade selected** downloads and verifies a separate copy for Pocket. The terminal copy stays unchanged. If the server sets `POCKET_AGY_CMD`, the operator manages that copy.
+- **Restore** switches back to the previous version after testing it. For both upgrades and restores, running replies finish first and the next message uses the selected version.
 
 ## [1.161.1] — 2026-12-12 · build 292
 
