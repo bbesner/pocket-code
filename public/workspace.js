@@ -15,8 +15,8 @@ const newStartKeyOf=key=>/^new-(s|pane)-/.test(key)?'pc-new-start-'+key:'pc-new-
 // ?solo=1 (1.31): this window shows one view on its own, in its own browser tab or app window: no rail, no tab
 // strip, no pane controls. "Open in a new window" for a project or a document.
 const SOLO=!PANE&&new URLSearchParams(location.search).has('solo');
-function openInWindow(id){
- const w=window.open('/?solo=1'+tabHref(id),'_blank');
+function openInWindow(id,query=''){
+ const w=window.open('/?solo=1'+tabHref(id)+query,'_blank');
  if(!w&&typeof toast==='function')toast('The browser blocked the new window. Allow pop-ups for Pocket Code and try again.');
 }
 // A plain click on a project or document link opens it the way this browser prefers (Settings → Projects & documents): a tab here,

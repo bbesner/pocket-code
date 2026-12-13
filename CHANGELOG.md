@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.162.1] — 2026-12-13 · build 294
+
+- **Links in replies.** Short links to files, conversations, projects, Tasks, Inbox and Vault are clickable in new replies and when you reopen an older chat.
+- **Open a file again.** After returning to the conversation, you can follow the same link a second time.
+- **Tabs and split view.** Links with extra details now reach the right view, including a specific Inbox entry or a conversation waiting for approval.
+
 ## [1.162.0] — 2026-12-12 · build 293
 
 - **Antigravity CLI update notices.** When Antigravity is enabled, Pocket checks for new releases every day. Open **Updates** to see the installed and available versions alongside Claude Code and Codex.

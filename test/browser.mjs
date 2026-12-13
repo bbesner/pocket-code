@@ -463,6 +463,13 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname.endsWith('/folders'))return json({active:'/home/work/inventory',activePath:'/home/work/inventory/src',repo:true,start:'/home/work',also:[{id:'f00d0000-0000-4000-8000-0000000000aa',title:'Stock count export'}],folders:[{path:'/home/work/inventory/src',root:'/home/work/inventory',branch:'feature/inventory',isWorktree:false,lastUsedAt:2,source:'edit'},{path:'/home/work/reports',root:'/home/work/reports',branch:'main',isWorktree:true,lastUsedAt:1,source:'cwd'}]});
  if(url.pathname.endsWith('/workspace'))return json({branch:'feature/inventory',total:2,checkedAt:Date.now(),files:[{path:'report.csv',status:' M',inspectable:true},{path:'.env',status:'??',inspectable:false}]});
  if(url.pathname.endsWith('/workspace/diff'))return json({text:url.searchParams.get('scope')==='staged'?'No staged diff for this file.':'-old quantity\n+new quantity\n+<script>unsafe-looking content is literal</script>'});
+ if(uiModes.linkReply && url.pathname==='/api/session/'+uiModes.linkReply.id+'/events'){
+  const {msg}=uiModes.linkReply;
+  delete uiModes.linkReply;
+  res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});
+  for(const event of [{type:'delta',text:msg.blocks[0].text},{type:'assistant',msg}])res.write('data: '+JSON.stringify(event)+'\n\n');
+  return;
+ }
  if(url.pathname.endsWith('/events')){res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'});res.write(url.pathname.includes(rows[0].id)?': running\n\n':'data: {"type":"watch"}\n\n');if(uiModes.streamDone){uiModes.streamDone=false;res.write('data: {"type":"done"}\n\n');} /* streamDone: the next stream ends a turn once */const t=setInterval(()=>res.write(': keepalive\n\n'),1000);req.on('close',()=>clearInterval(t));return;}
  if(url.pathname==='/api/new'){
   let raw='';for await(const chunk of req)raw+=chunk;const body=JSON.parse(raw);received.push(body);
@@ -548,6 +555,10 @@ const startingFixture=async fn=>{const left=fixtureState();putFixture(fixtureAtS
  try{await fn();}finally{putFixture(left);}};
 const browser=await puppeteer.launch({executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||'/opt/google/chrome/chrome',headless:true,args:['--no-sandbox','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--autoplay-policy=no-user-gesture-required']});
 const errors=[];const p=await browser.newPage();await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);p.on('pageerror',e=>errors.push(e.message));
+const runLinks=async()=>startingFixture(async()=>{
+ const {runLinkRegressions}=await import('./internal-links-browser.mjs');
+ await runLinkRegressions({browser,base,rows,conversations,settings:fixtureSettings,modes:uiModes,docStore,inboxStore,vaultStore,out});
+});
 const scans=[];
 const scan=async label=>{
  if(!process.env.POCKET_DESIGN_SCANNER)return;
@@ -556,6 +567,7 @@ const scan=async label=>{
  scans.push({label,result:await p.evaluate(()=>window.impeccableDetectAsync({scrollOffscreen:false}))});
 };
 try{
+ if(process.env.POCKET_LINKS_ONLY){await runLinks();throw Object.assign(Error('links only'),{docsOnly:true});}
  if(process.env.POCKET_HISTORY_ONLY){ /* the card-history checks only */const {runBoardHistoryRegressions}=await import('./board-history-browser.mjs');await runBoardHistoryRegressions({browser,base,settings:fixtureSettings,board,reads:boardHistoryReads,fails:boardHistoryFails});throw Object.assign(Error('history only'),{docsOnly:true});}
  if(process.env.POCKET_LISTS_ONLY){ /* the conditional-list checks only */const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs');await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});throw Object.assign(Error('lists only'),{docsOnly:true});}
  if(process.env.POCKET_SLASH_ONLY){ /* POCKET_SLASH_ONLY=n: the / picker checks only, n times over, to shake out a flake */const {runSlashRegressions}=await import('./slash-browser.mjs');for(let k=0;k<Number(process.env.POCKET_SLASH_ONLY);k++){console.log('iteration',k);await runSlashRegressions({browser,base,rows,received,out});}throw Object.assign(Error('slash only'),{docsOnly:true});}
@@ -591,6 +603,7 @@ try{
   await captureDocs({browser,base,rows,dir:process.env.POCKET_DOCS_SCREENSHOTS,conversations,settings:fixtureSettings,inboxStore});
   if(process.env.POCKET_DOCS_ONLY){console.log(JSON.stringify({ok:true,docsOnly:true,dir:process.env.POCKET_DOCS_SCREENSHOTS}));process.exitCode=0;throw Object.assign(Error('docs only'),{docsOnly:true});}
  }
+ await runLinks();
  for(const width of [360,390,768,1440]){
   await p.setViewport({width,height:900,isMobile:width<700,hasTouch:width<700});
   await p.goto(base,{waitUntil:'domcontentloaded'});await p.waitForSelector('[data-id]');
