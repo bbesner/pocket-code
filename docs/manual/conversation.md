@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.161.0
-sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js, public/links.js, voice-agents.mjs, public/voice-agent.js
+checked: 1.162.1
+sources: cold-handoff.mjs, scripts/pocket-history.mjs, checkbacks.mjs, choices.mjs, project-mode.mjs, public/projects.js, starts.mjs, results.mjs, queue.mjs, sidechat.mjs, public/sidechat.js, subagents.mjs, workspace.mjs, worktrees.mjs, public/secret-detect.js, public/format.js, public/links.js, voice-agents.mjs, public/voice-agent.js
 -->
 # Working in a conversation
 
@@ -211,9 +211,12 @@ with a question, but it cannot check the work itself.
 Replies render as GitHub-flavoured Markdown: headings, lists, tables, quotes, code and task checklists.
 
 - Raw HTML in a reply is shown as text, never run.
-- Links to websites (`http`/`https`) open in a new browser tab. A link to one of this Pocket's own things (a
-  conversation, a project, a file in Files, or a file Pocket serves) opens the way **Settings → Features → Files →
-  Open files and links** says: as a tab, beside the conversation, or in a new window. A served file shows in a
+- A link in a reply can point inside this Pocket with a full address or a short one such as `#/tasks` or
+  `/#/tasks`. Both forms work in old and new replies. Opening a private file this way keeps it private.
+  Files, conversations, Tasks, Inbox and Vault follow **Settings → Features → Files → Open files and links**.
+  Projects follow the separate setting under **Projects**. On a phone, a link set to open beside the conversation
+  opens in the current view.
+- Links to outside websites (`http` or `https`) open in a new browser tab. A served file shows in a
   link view with **Open in browser** and **Copy link**. A Vault intake link (`/intake/…`) and a share link (`/share/…`) open in a new browser tab,
   because their pages refuse to be shown inside another page; for a share link that is also what the person you send
   it to sees. A public link to one of your files (`/files/…`) opens the file in Files. Other links, and a website link with a user name or password in

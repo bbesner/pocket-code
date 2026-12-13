@@ -170,7 +170,7 @@ async function renderInbox(view){
  if(inboxView!==view)return;
  paintInboxView();
  if(PANE)paneSay('route',{id:view,title:'Inbox'});else if(SOLO)document.title='Inbox · '+appName();else rememberOpenView(view,'Inbox'); // 1.85.1: a tab like Tasks and Vault, with its close button
- const open=/^#\/inbox\/([0-9a-f]{12})$/.exec(location.hash);if(open)inboxSheet(open[1]);
+ const open=/^#\/inbox\/([0-9a-f]{12})$/.exec(location.hash.split('?')[0]);if(open)inboxSheet(open[1]);
 }
 let inboxPainted='';
 function paintInboxView(){

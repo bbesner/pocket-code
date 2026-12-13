@@ -14,7 +14,8 @@ const sessionTitle=id=>!id?'New conversation':isViewId(id)?(typeof viewTitle==='
 const railSpace=()=>{const rail=document.querySelector('aside.rail');if(!rail)return 0;const grip=document.getElementById('grip');return Math.round(rail.getBoundingClientRect().width+(grip?.getBoundingClientRect().width||0));};
 const dockSpace=()=>Math.round(document.querySelector('.workspace-dock')?.getBoundingClientRect().width||0);
 function splitHasRoom(){return innerWidth>=900 && innerWidth-railSpace()-dockSpace()>=(splitPanes.length+2)*SPLIT_MIN+(splitPanes.length+1)*SPLIT_GRIP;}
-function paintSplit(){
+// A deep link's query is for the first navigation only, never persisted as part of a pane id.
+function paintSplit(openingKey,query=''){
  const host=document.getElementById('panes');if(!host)return;host.setAttribute('role','region');host.setAttribute('aria-label','Side conversations');
  for(const section of [...host.querySelectorAll('.split-pane')])if(!splitPanes.some(p=>p.key===section.dataset.key)){section.previousElementSibling?.remove();section.remove();}
  for(const p of splitPanes){
@@ -25,7 +26,7 @@ function paintSplit(){
    grip.setAttribute('aria-label','Resize pane');grip.dataset.tip='Drag to resize. Double-click to share space equally.';
    section=document.createElement('section');section.className='split-pane';section.dataset.key=p.key;section.id='pane-'+p.key;
    grip.setAttribute('aria-controls',section.id);grip.setAttribute('aria-valuemin',String(SPLIT_MIN));grip.setAttribute('aria-valuenow',String(SPLIT_MIN));grip.setAttribute('aria-valuemax',String(SPLIT_MIN));
-   const frame=document.createElement('iframe');frame.src=paneSrc(p.key,p.id);
+   const frame=document.createElement('iframe');frame.src=paneSrc(p.key,p.id)+(p.key===openingKey?query:'');
    section.append(frame);
    // 1.53.3: a pane opened from another pane sits to its left. Insert before the next pane that already has a
    // frame so the DOM follows splitPanes without moving (and so reloading) any existing frame.
@@ -98,7 +99,7 @@ function bindPaneGrip(grip,section){
  };
 }
 // before: the key of an existing pane; the new pane goes to its left (1.53.3, for a view chosen inside that pane).
-function openBeside(id,before){
+function openBeside(id,before,query=''){
  if(PANE)return;
  if(id&&id===chatId)return toast('That conversation is already the main conversation.');
  if(splitPanes.some(p=>p.id===id))return toast(id?'That conversation is already open beside.':'A new conversation is already waiting beside. Start it or close it first.');
@@ -108,7 +109,7 @@ function openBeside(id,before){
  for(const p of splitPanes)p.w=null;
  const pane={key:crypto.randomUUID(),id,w:null},at=before?splitPanes.findIndex(p=>p.key===before):-1;
  if(at>=0)splitPanes.splice(at,0,pane);else splitPanes.push(pane);
- saveSplit();paintSplit();
+ saveSplit();paintSplit(pane.key,query);
 }
 function closePane(key){
  splitPanes=splitPanes.filter(p=>p.key!==key);saveSplit();paintSplit();
@@ -246,7 +247,7 @@ if(PANE){
    toast('Conversation closed',{action:'Undo',onAction:()=>openBeside(id)});
   }
   // 1.53.3: a file or project chosen inside a pane (Settings: open beside) gets a pane of its own, to that pane's left.
-  if(type==='beside'&&typeof id==='string'&&validPane({key:p.key,id}))openBeside(id,p.key);
+  if(type==='beside'&&typeof id==='string'&&validPane({key:p.key,id}))openBeside(id,p.key,typeof e.data.query==='string'&&e.data.query.startsWith('?')?e.data.query:'');
   if(type==='main'&&p.id){
    const mainId=chatId||currentView();location.hash=tabHref(p.id);
    if(mainId&&mainId!==p.id){p.id=mainId;saveSplit();frame.title='Conversation beside: '+sessionTitle(mainId);frame.contentWindow.location.hash=tabHref(mainId);}else closePane(p.key);

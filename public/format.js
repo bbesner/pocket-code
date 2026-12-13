@@ -5,9 +5,20 @@ const PocketFormat = (() => {
   const imageFile = p => /\.(png|jpe?g|gif|webp)$/i.test(p);
   function href(value, sessionId) {
     const v = String(value || '').trim();
-    if (v.startsWith('/#/agents?') && v.length <= 4000 && new URLSearchParams(v.slice(v.indexOf('?') + 1)).get('assign') === '1') return v;
-    if (/^https?:\/\//i.test(v)) {
-      try { const u = new URL(v); return ['http:','https:'].includes(u.protocol) && !u.username && !u.password ? u.href : null; } catch { return null; }
+    // Resolve only Pocket's hash routes, never arbitrary relative URLs. Rooting a
+    // fragment also keeps a modified click from inheriting this pane's ?pane= key.
+    if (/^\/?#\//.test(v) || /^https?:\/\//i.test(v)) {
+      const relative = v.startsWith('#') || v.startsWith('/');
+      if (/[\x00-\x1f\x7f\\]|%(?![\da-f]{2})/i.test(v)) return null;
+      if (!relative && !/^https?:\/\/[^/?#@\s]+(?:[/?#]|$)/i.test(v)) return null;
+      try {
+        const u = new URL(v, location.origin);
+        if (u.username || u.password) return null;
+        if (relative || (u.origin === location.origin && ['/', '/index.html'].includes(u.pathname) && u.hash.startsWith('#/'))) {
+          if (!pocketRoute(u.hash)) return null;
+        }
+        return relative ? '/' + u.hash : u.href;
+      } catch { return null; }
     }
     if (/^\/(home|Users|root)\//.test(v) && !v.split('/').some(x => x.startsWith('.'))) {
       if (imageFile(v)) return '/api/file?path=' + encodeURIComponent(v);

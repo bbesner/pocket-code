@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.144.0
+checked: 1.162.1
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -218,7 +218,7 @@ Digests and look-aheads are also saved to **Files** when Files is on. Each is ke
 ### Read the Inbox
 
 Open **Inbox** from the sidebar switch (the envelope, with a count of unread entries), the **Inbox** chip on the home
-screen, or `#/inbox`. It opens like a conversation: as a tab, beside a conversation or in its own window. In Assistant
+screen, or `#/inbox`. A link to a specific entry opens its details. Inbox opens like a conversation: as a tab, beside a conversation or in its own window. In Assistant
 mode up to three open alerts also wait on the home screen as **Waiting for you** cards.
 
 - The chips filter the list. **Open** (the default) is everything still on your list, read or not. **Unread** is

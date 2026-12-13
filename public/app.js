@@ -5418,7 +5418,7 @@ async function route() {
   const incomingHash = location.hash;
   // 1.126: an approval notification opens /#/chat/<session>?approval=<request>[&missed=<why>&tap=allow|deny]; the request is
   // kept to bring its card into view (approvals.js) and the address loses the query, so a reload doesn't repeat it.
-  if (chatLink && !hasVoiceRequest) {
+  if (chatLink && linkParams.has('approval') && !hasVoiceRequest) {
     const id = decodeChatId(chatLink[1]);
     noteApprovalFocus(id, linkParams);
     history.replaceState(history.state, '', '#/chat/' + id);
@@ -5433,9 +5433,12 @@ async function route() {
   }
   await loadApprovalPolicy();
   dockSurface?.remove();dockSurface=null;
-  const h = location.hash;
+  // Keep query text in the address, outside the view id used by the library and tabs.
+  const path = location.hash.split('?')[0];
+  const h = path.startsWith('#/chat/') || (isViewId(path.slice(2)) && !path.startsWith('#/agents')) ? path : location.hash;
   NEW_KEY = NEW_BASE; newView = null; // 1.112: back to New's own draft unless the route names a start link's
   if (typeof boardView !== 'undefined') boardView = null;
+  if (typeof docView !== 'undefined') docView = null;
   if (typeof taskView !== 'undefined') taskView = null; // 1.36: a conversation opened from the task list must not count Tasks as the current view
   if (typeof vaultView !== 'undefined') vaultView = null; // 1.39: the same for the Vault
   if (typeof coordView !== 'undefined') coordView = null; // 1.99: and for Coordination
@@ -5466,7 +5469,6 @@ async function route() {
   // 1.143: Pocket for Chrome names a New conversation box by its key until the box is sent; its link opens the box, or the conversation it became.
   if (/^#\/chat\/draft-[0-9a-f]{24}$/.test(h)) { location.replace(typeof ChromeTabs !== 'undefined' ? await ChromeTabs.whereIs(h.slice(7)) : '#/new'); return; }
   if (h.startsWith('#/chat/')) return renderChat(decodeChatId(h.slice(7)), { away: true });
-  if (typeof docView !== 'undefined') docView = null;
   if (h === '#/projects/scheduled' && tasksOn()) { location.replace('#/tasks'); return; } // 1.50: with Tasks on, reminders are listed there
   if (h === '#/coordination' && !coordOn()) { location.replace('#/'); return; } // 1.99: off, or an Assistant install
   if (/^#\/new\/[0-9a-f]{12}$/.test(h)) return renderNew({ slot: h.slice(6) }); // 1.112: a start link's unsent conversation

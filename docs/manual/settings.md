@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.162.0
+checked: 1.162.1
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -320,7 +320,7 @@ Developer mode only.
 |---|---|---|---|
 | **Keep files from replies** (all your devices) | When a reply hands you a file, such as a PDF, deck, sheet or page, it is saved to Files once and linked to its conversation. Needs Files; always on in Assistant mode | Off | Server |
 | **Files button** (this device only) | What the Files button in the side bar does on this device: **Lists files in the sidebar**, **Opens the library in a tab** or **Opens the library in split view** | Lists files in the sidebar | This browser |
-| **Open files and links** (this device only) | Where a link to one of your files, projects or conversations opens on this device: the same three choices as **Open projects**. Links to outside websites always open in your browser | As a tab | This browser |
+| **Open files and links** (this device only) | Where links to files, conversations, Tasks, Inbox and Vault open on this device. Project links follow **Open projects**. Links to outside websites always open in your browser | As a tab | This browser |
 
 ### Tasks page
 

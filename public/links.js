@@ -21,23 +21,44 @@ function linkViewTitle(id){
  const p=u.searchParams.get('path')||'';let name='';try{name=decodeURIComponent((p||u.pathname).split('/').filter(Boolean).pop()||'');}catch{}
  return name||u.hostname;
 }
-// The Pocket view a same-origin address names (#/documents/x, #/projects/x, #/tasks, #/vault, #/chat/<id>), else null.
-function pocketViewOf(u){
- if(u.origin!==location.origin||!['/','/index.html'].includes(u.pathname))return null;
- const h=u.hash||'';
- if(h.startsWith('#/chat/')){let id='';try{id=decodeURIComponent(h.slice(7));}catch{}return /^(?:(?:cx:|agy:)?[0-9a-f-]{36}|acp:ses_[0-9A-Za-z-]{1,64})$/.test(id)?id:null;}
- const id=h.slice(2);return isViewId(id)&&!id.startsWith('link/')?id:null;
+// Shared by Markdown and the click handler. Only name views the router knows.
+// Never manufacture a #/link/ iframe, an API path or an action from a fragment.
+function pocketRoute(hash){
+ if(!hash.startsWith('#/')||hash.includes('#',1))return null;
+ const path=hash.slice(2).split('?')[0], query=hash.slice(2+path.length);
+ try{
+  if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(decodeURIComponent(hash)))return null;
+  if(path.startsWith('chat/')){
+   const id=decodeURIComponent(path.slice(5));
+   if(/^(?:(?:cx:|agy:)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|acp:ses_[0-9A-Za-z-]{1,64})$/.test(id))return {id,query};
+   return /^chat\/draft-[0-9a-f]{24}$/.test(path)&&!query?{direct:true}:null;
+  }
+ }catch{return null;}
+ const focus=vaultFocusOf(hash);
+ if(focus)return {focus};
+ if(/^agents(?:\/[a-z0-9-]{1,80})?$/.test(path)&&query){
+  if(hash.length>4000)return null;
+  const args=new URLSearchParams(query);
+  if(args.get('assign')==='1')return {draft:{...Object.fromEntries(args),agent:args.get('agent')||path.split('/')[1]}};
+  return {direct:true};
+ }
+ if(isViewId(path)&&!path.startsWith('link/'))return {id:path,query};
+ if(!query&&/^(?:|new|all|start\/[0-9a-f]{12})$/.test(path))return {direct:true};
+ if(/^settings\/(?:display|conversations|notifications|voice|accounts|agents|features|unattended|usage|help|f-(?:projects|files|tasks|vault|checkbacks|jobs|answers|router|bridge)|jobs\/request\/[\w-]{1,100})$/.test(path))return {direct:true};
+ if(/^voice-approval\/[a-f0-9]{32}$/.test(path))return {direct:true};
+ if(!query&&/^email-review\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path))return {browser:true};
+ return null;
 }
 // Open a session or view id the way the setting says. Unlike openViewPreferred, "tab" is done here too: the
 // clicked link's own address (an absolute URL with target=_blank) is not the view's route.
-function openIdPreferred(id,prefKey){
+function openIdPreferred(id,prefKey,query=''){
  const pref=readLocal(prefKey,'tab'),here=id===chatId||id===currentView();
- if(pref==='window')return openInWindow(id);
+ if(pref==='window')return openInWindow(id,query);
  if(pref==='beside'&&!here){
-  if(PANE&&typeof paneSay==='function')return paneSay('beside',{id});
-  if(!SOLO&&isWide()&&typeof openBeside==='function')return openBeside(id);
+  if(PANE&&typeof paneSay==='function')return paneSay('beside',{id,query});
+  if(!SOLO&&isWide()&&typeof openBeside==='function')return openBeside(id,undefined,query);
  }
- if(!here)location.hash=tabHref(id);
+ if(!here||query)location.hash=tabHref(id)+query;
 }
 // A public link of one of your own files is that file. 1.118 (PC-05): a share link is no longer matched, since the library
 // keeps only a hash of its address; it opens as the link it is.
@@ -51,24 +72,17 @@ function openLinkPreferred(a,e){
  let u;try{u=new URL(a.href,location.href);}catch{return false;}
  if(!['http:','https:'].includes(u.protocol)||u.origin!==location.origin)return false; // an outside website is the browser's
  if(u.pathname.startsWith('/intake/'))return false; // a Vault intake page refuses to be framed (X-Frame-Options: DENY), so the link view would show it blank: it is the browser's too
- if(['/','/index.html'].includes(u.pathname) && /^#\/agents(?:\/[a-z0-9-]{1,80})?\?/.test(u.hash) && specialistsOn()){
-  const args=new URLSearchParams(u.hash.slice(u.hash.indexOf('?')+1));
-  if(args.get('assign')==='1'){
-   e.preventDefault();
-   const draft = Object.fromEntries(args);
-   draft.agent ||= u.hash.slice(2).split('?')[0].split('/')[1];
-   openAgentAssignment(draft, chatId || draft.source, a).catch(error => toast(error.message));
-   return true;
-  }
-  e.preventDefault(); location.hash = u.hash; return true;
+ if(['/','/index.html'].includes(u.pathname)&&u.hash.startsWith('#/')){
+  const route=pocketRoute(u.hash);
+  if(!route||route.browser)return false;
+  e.preventDefault();
+  if(route.draft&&specialistsOn()){
+   openAgentAssignment(route.draft,chatId||route.draft.source,a).catch(error=>toast(error.message));
+  }else if(route.focus)openVaultLink(route.focus);
+  else if(route.id)openIdPreferred(route.id,route.id.startsWith('projects')?'pc-projects-open':'pc-documents-open',route.query);
+  else location.hash=u.hash; // Direct routes, including Start, still require the owner's next step.
+  return true;
  }
- const vf=typeof vaultFocusOf==='function'&&['/','/index.html'].includes(u.pathname)?vaultFocusOf(u.hash):null; // 1.93: one secret or request in the Vault
- if(vf){e.preventDefault();openVaultLink(vf);return true;}
- // 1.107: a start link (a handoff card's Review first, or one written in a reply) is New conversation with its briefing,
- // not a page for the link view, which is where it went before.
- if(['/','/index.html'].includes(u.pathname)&&/^#\/start\/[0-9a-f]{12}$/.test(u.hash)){e.preventDefault();location.hash=u.hash;return true;}
- const viewId=pocketViewOf(u);
- if(viewId){e.preventDefault();openIdPreferred(viewId,viewId.startsWith('projects')?'pc-projects-open':'pc-documents-open');return true;}
  if(/^\/api\/session\/[^/]+\/artifact$/.test(u.pathname)&&u.searchParams.get('inline')!=='1'||u.searchParams.get('download')==='1')return false; // a download stays a download (1.61: an inline view of a file opens like any link)
  const pref=readLocal('pc-documents-open','tab');
  if(pref==='window')return false;                                   // the link's own target already opens the browser's window
@@ -93,7 +107,7 @@ function openLinkPreferred(a,e){
  return true;
 }
 document.addEventListener('click',e=>{
- const a=e.target.closest?.('#msgs a[href], .result-row > a[href]');
+ const a=e.target.closest?.('#msgs a[href], .side-msgs .m-asst a[href], .agent-activity .m-asst a[href], .doc-md a[href], .result-row > a[href]');
  if(!a||e.defaultPrevented||a.closest('.choices, .away-card'))return;
  openLinkPreferred(a,e);
 });
