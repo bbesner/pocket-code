@@ -109,7 +109,8 @@ function openBeside(id,before,query=''){
  for(const p of splitPanes)p.w=null;
  const pane={key:crypto.randomUUID(),id,w:null},at=before?splitPanes.findIndex(p=>p.key===before):-1;
  if(at>=0)splitPanes.splice(at,0,pane);else splitPanes.push(pane);
- saveSplit();paintSplit(pane.key,query);
+ // openBeside is also an Array.forEach callback. Only a query string may extend the route.
+ saveSplit();paintSplit(pane.key,typeof query==='string'&&query.startsWith('?')?query:'');
 }
 function closePane(key){
  splitPanes=splitPanes.filter(p=>p.key!==key);saveSplit();paintSplit();
@@ -247,7 +248,7 @@ if(PANE){
    toast('Conversation closed',{action:'Undo',onAction:()=>openBeside(id)});
   }
   // 1.53.3: a file or project chosen inside a pane (Settings: open beside) gets a pane of its own, to that pane's left.
-  if(type==='beside'&&typeof id==='string'&&validPane({key:p.key,id}))openBeside(id,p.key,typeof e.data.query==='string'&&e.data.query.startsWith('?')?e.data.query:'');
+  if(type==='beside'&&typeof id==='string'&&validPane({key:p.key,id}))openBeside(id,p.key,e.data.query);
   if(type==='main'&&p.id){
    const mainId=chatId||currentView();location.hash=tabHref(p.id);
    if(mainId&&mainId!==p.id){p.id=mainId;saveSplit();frame.title='Conversation beside: '+sessionTitle(mainId);frame.contentWindow.location.hash=tabHref(mainId);}else closePane(p.key);
