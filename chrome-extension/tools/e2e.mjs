@@ -179,7 +179,19 @@ try {
   assert.equal(await p.$eval('#send-form', n => n.hidden), true, 'and closed');
   step('New task with the page and a note: a Pocket task exists on the server (first line the task, the rest and the page its details)');
 
-  // ---- this page as a task, no note ----
+  // ---- the same page as a task again, while that one is open: it goes to that task, and no second one is made (1.155) ----
+  const againAnswer = p.waitForResponse(r => r.url().endsWith('/api/bridge/send') && r.request().method() === 'POST', { timeout: 40000 });
+  await p.click('#start-task');
+  await p.click('#send-go');
+  const again = await againAnswer, againJson = await again.json();
+  assert.deepEqual([again.status(), againJson.existing, againJson.id], [200, true, dana.id], JSON.stringify(againJson));
+  await until('the send to say where it went', async () => text(p, '#send-state').then(s => /Pocket tasks/.test(s) && s));
+  tasks = (await owner('/tasks')).body.tasks;
+  assert.deepEqual(tasks.map(t => t.text).sort(), ['Call Dana', 'Renew the Oaks maintenance contract'], 'still one task for the page');
+  step('the same page again while its task is open: the same task, no second one');
+
+  // ---- this page as a task, no note, once that one is finished (a finished task is never joined) ----
+  assert.equal((await owner('/tasks/act', { action: 'update', task: dana.id, done: true })).status, 200);
   await p.click('#start-task');
   await p.click('#send-go');
   await until('the send to say it was added', async () => /Added to your Pocket tasks/.test(await text(p, '#send-state')) && (await owner('/tasks')).body.tasks.some(t => t.text === 'Read: Sizing a PoE switch'), 40000);
