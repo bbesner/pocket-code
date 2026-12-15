@@ -5,8 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.163.1] — 2026-12-15 · build 296
 
-- **Pocket for Chrome says when a page is already on your list.** Adding a page that already has an open task puts it with that task, as before. The popup now says **Already in your Pocket tasks**, and that your note is on that task if you wrote one. It used to say the page was added. This needs Pocket for Chrome 0.6.2.
-- The extension's end-to-end test expected a second task there and had been failing since 1.155.0. It now checks for the one task.
+- **Pocket for Chrome says when a page is already on your list.** Adding a page that already has an open task puts it with that task, as before. The popup now says **Already in your Pocket tasks**. It used to say the page was added.
+- **Your note is not lost.** If you wrote a note, it goes on that task and the popup says so.
+- This needs Pocket for Chrome 0.6.2. Older versions keep working and still say the page was added.
 
 ## [1.163.0] — 2026-12-15 · build 295
 
