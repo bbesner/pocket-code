@@ -102,9 +102,9 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     assert.deepEqual(got.map(r => r.label), [null, null, null], 'and nothing renames it, so a voice user says what they see');
     assert.deepEqual(got.map(r => r.off), [false, false, false]);
     assert.deepEqual(got.map(r => r.what), [
-      'www.example.com only. It stops if the tab goes to another site. Click to give control. It lasts until you take back control or complete the conversation.',
-      'Every tab in your ordinary windows, signed in as you. Never your blocked sites. Click to give control. It lasts until you take back control or complete the conversation.',
-      'A private window with none of your logins. Click to start it. It closes when you take back control or complete the conversation.']);
+      'www.example.com only. It stops if the tab goes to another site. Click to give control. It lasts until you take back control, complete the conversation, or leave it unused past the time set in Pocket.',
+      'Every tab in your ordinary windows, signed in as you. Never your blocked sites. Click to give control. It lasts until you take back control, complete the conversation, or leave it unused past the time set in Pocket.',
+      'A private window with none of your logins. Click to start it. It closes when you take back control, complete the conversation, or leave it unused past the time set in Pocket.']);
     assert.deepEqual(await p.$eval('#lend .ctl-row', x => [x.getAttribute('role'), x.getAttribute('aria-label')]), ['group', 'Give control to Lox Club camera outage']);
     assert.deepEqual(await p.$$eval('#lend .tip', l => l.map(x => [x.getAttribute('role'), x.querySelector('b').textContent])), [['tooltip', 'This tab'], ['tooltip', 'All of Chrome'], ['tooltip', 'Agent browser']]);
     assert.equal(await p.$$eval('#lend .ctl svg', l => l.every(x => x.getAttribute('aria-hidden') === 'true')), true, 'the drawings are not read out');
@@ -435,13 +435,13 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     assert.equal(await text(bare, '#lend-unblocked'), 'No blocked sites yet: add your bank and the like.');
     assert.equal(await text(bare, '#lend-unblocked a'), 'add your bank and the like');
     assert.equal(await shown(bare, '#lend-unblocked a'), true, 'a link you can see and click, not words in a description');
-    assert.equal((await ctls(bare))[1].what, 'Every tab in your ordinary windows, signed in as you. Click to give control. It lasts until you take back control or complete the conversation.', 'and the description promises nothing about blocked sites');
+    assert.equal((await ctls(bare))[1].what, 'Every tab in your ordinary windows, signed in as you. Click to give control. It lasts until you take back control, complete the conversation, or leave it unused past the time set in Pocket.', 'and the description promises nothing about blocked sites');
     await bare.click('#lend-unblocked a');
     await until(() => bare.evaluate(() => (window.__calls || []).some(c => c[0] === 'openOptionsPage')), 'Options opens');
     const listed = await open('popup.html', '?pocket=quiet&chat=open&lists=1');
     await until(async () => (await ctls(listed)).length === 3, 'the buttons');
     assert.equal(await listed.$('#lend-unblocked'), null);
-    assert.equal((await ctls(listed))[1].what, 'Every tab in your ordinary windows, signed in as you. Never your blocked sites. Click to give control. It lasts until you take back control or complete the conversation.');
+    assert.equal((await ctls(listed))[1].what, 'Every tab in your ordinary windows, signed in as you. Never your blocked sites. Click to give control. It lasts until you take back control, complete the conversation, or leave it unused past the time set in Pocket.');
     // What the last click said takes the line's place.
     const said = await open('popup.html', '?pocket=quiet&chat=open&note=incognito');
     await until(() => shown(said, '#lend .line-state.err'), 'what the last click said');

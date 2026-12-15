@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.6.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.6.1.
 
 It does eight things:
 
@@ -30,9 +30,10 @@ It does eight things:
   another site.
 - **Control of all of Chrome (0.4.0).** Give one conversation control of every tab in your ordinary windows, with your
   logins: **All of Chrome** under **Give control** in the popup, or **Give control of all of Chrome** when Pocket
-  asks. It can list tabs, switch, open new ones and go to other sites. There is no timer: it ends when you choose
+  asks. It can list tabs, switch, open new ones and go to other sites. It ends when you choose
   **Take back control** (in the popup on any tab, in Options, in Pocket, or with Alt+Shift+K), when you complete the
-  conversation or pause Pocket, and when Chrome restarts. The button reads **ON** on every tab meanwhile, and the popup
+  conversation or pause Pocket, when Chrome restarts, and when the conversation has not used it for the time set in
+  Pocket (Pocket Code 1.163.0 or later; an hour unless you change it). The button reads **ON** on every tab meanwhile, and the popup
   shows the last things the conversation did.
 - **Agent browser (0.4.0).** **Agent browser** under **Give control** in the popup (or **Start an agent browser** when
   Pocket asks) opens a private (Incognito) window for one conversation: none of your logins, on your computer and

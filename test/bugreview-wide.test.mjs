@@ -389,7 +389,7 @@ function throwsWith(fn, status, code, message) {
 // ================================================================ 2. hub contracts
 describe('hub contracts (#1-36)', () => {
   test('constants: TABS, kinds, modes, actions, release reasons, id patterns', () => {
-    assert.deepEqual({ ...H.TABS }, { pollWaitMs: 20000, reachableMs: 45000, commandMs: 30000, askMs: 300000, doneKeepMs: 60000, queueMax: 50, cmdMax: 240, cmdWindowMs: 600000, askMax: 60, askWindowMs: 600000, heldMs: 3600000, draftsMax: 50, draftKeepMs: 86400000 });
+    assert.deepEqual({ ...H.TABS }, { pollWaitMs: 20000, reachableMs: 45000, commandMs: 30000, askMs: 300000, doneKeepMs: 60000, queueMax: 50, cmdMax: 240, cmdWindowMs: 600000, askMax: 60, askWindowMs: 600000, heldMs: 3600000, idleMs: 3600000, draftsMax: 50, draftKeepMs: 86400000 });
     assert.deepEqual([...H.KINDS], ['use', 'copy', 'list', 'chrome', 'agent']);
     assert.deepEqual([...H.MODES], ['tab', 'chrome', 'agent']);
     assert.deepEqual([...H.WIDE_ACTIONS], ['tabs', 'open', 'go', 'switch', 'back', 'close']);

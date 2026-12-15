@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.162.1
+checked: 1.163.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -322,7 +322,7 @@ The list can be searched and sorted (due first, newest or oldest added, A–Z, w
 
 **How it works.** Each connected browser holds a one-time `pbt_` device token (stored hashed in `bridge.json`, up to 10 browsers). The token can read status and your six newest conversation titles, make start cards and tasks, attach page text and screenshots unsent into a conversation's message box (including on a **New conversation**, where control waits until you send your first message), and run commands only inside what you gave control of — never starting a reply or changing settings. Three control scopes: **This tab** (one site; stops if the tab leaves that site), **All of Chrome** (every ordinary window with your logins; `tabs`, `switch`, `open`, `go`, `back`, `close`) and **An agent browser** (a clean Incognito window with none of your logins, closed when control ends). **Blocked sites** are never read, attached, listed or controlled (Pocket's own site is always blocked); **View-only sites** are read-only; inputs are never read and passwords are never typed into; **Alt+Shift+K** takes back control of everything; every action is logged in **Activity**. When a newer Pocket Code release includes a newer extension, **Settings → Help & updates → Updates** offers in-place folder updates or a ZIP download.
 
-**Where to control it.** **Settings → Features → Connected browsers** (Developer mode only: Under Pocket's control now, Control that waits for a first message timeout, Connect a browser, Connected browsers). Per-browser lists and permissions in the extension's **Options**.
+**Where to control it.** **Settings → Features → Connected browsers** (Developer mode only: Under Pocket's control now, Control that goes unused, Control that waits for a first message, Connect a browser, Connected browsers). Per-browser lists and permissions in the extension's **Options**.
 
 **Agents' interface.** `pocket-chrome` (`status`, `read`, `click`, `type`, `screenshot`, plus `tabs`, `switch`, `open`, `go`, `back`, `close` for all of Chrome or an agent browser); skill `pocket-chrome`. Only owner-started Claude Code and Codex replies can control Chrome.
 
@@ -581,7 +581,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Features → Check-backs** | Permissions for a check-back, per-agent switches, Push the result even when muted, Advanced limits |
 | **Features → Job keys** | Waiting for you, the key list, New job key, defaults and Advanced limits |
 | **Features → Answers from notifications** | What approval notifications show, Allow works for, Allow on a check-back's actions, Allow on a job's actions; Advanced: Allow per engine, Longest action with an Allow button, Notifications with buttons per conversation, Update other devices after an answer |
-| **Features → Connected browsers** | Under Pocket's control now, Control that waits for a first message (15 min / 1 h / 4 h / No limit), Connect a browser, Connected browsers (Developer mode) |
+| **Features → Connected browsers** | Under Pocket's control now, Control that goes unused and Control that waits for a first message (each 15 min / 1 h / 4 h / No limit), Connect a browser, Connected browsers (Developer mode) |
 | **Features → Automatic model choice** | Decision model, Key, the four levels, Use the server's settings (Developer mode) |
 | **Unattended work** | Pause all, Your own messages while paused, Also pause Inbox Watch, Also stop background commands, On Resume options, Ask before pausing, the Limits and their Advanced settings |
 | **Usage** | Plan usage, Unattended replies, Limits reached today, Answered away from the app, Inbox Watch cost (Developer mode) |

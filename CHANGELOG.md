@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.163.0] — 2026-12-15 · build 295
+
+- **Pocket takes back control of Chrome that nobody is using.** When a conversation has not used its control of Chrome for an hour, Pocket ends it. This covers a tab, all of Chrome and the agent browser, and each conversation has its own time. A reply to a message you sent counts as use for as long as it runs, so control never ends in the middle of one.
+- **You can see why, and carry on.** The message box says **Control of Chrome ended: not used for 1 hour**, with **Give control again**. You still confirm in Chrome.
+- **You choose the time** in **Settings → Features → Connected browsers → Control that goes unused**: 15 minutes, 1 hour (the default), 4 hours or no limit. A new choice applies to control you have already given.
+- Pocket for Chrome 0.6.1 only updates the extension's wording about this. 0.6.0 works with the new limit as it is.
+
 ## [1.162.1] — 2026-12-13 · build 294
 
 - **Links in replies.** Short links to files, conversations, projects, Tasks, Inbox and Vault are clickable in new replies and when you reopen an older chat.

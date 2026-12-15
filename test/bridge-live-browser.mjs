@@ -302,7 +302,7 @@ try {
   await openPage();
   await p.waitForFunction(() => /right now/.test(document.querySelector('#s-bridge-lent-empty')?.textContent || ''));
   assert.equal(await text('#s-bridge-lent-empty'), 'Pocket controls nothing in your browsers right now.');
-  assert.match(await text('#s-bridge-lending'), /^Giving control takes your click in Chrome each time, and lasts until you take back control or complete the conversation\./);
+  assert.match(await text('#s-bridge-lending'), /^Giving control takes your click in Chrome each time, and lasts until you take back control, complete the conversation, or leave it unused past the time below\./);
   await closeSheet();
   assert.equal((await call('/bridge/poll?wait=0&v=0.4.0&inc=0', undefined, { authorization: 'Bearer ' + token2, origin: EXT })).status, 200);
   assert.equal((await extPost(token2, '/bridge/tab/attach', { session: chat, mode: 'chrome' })).status, 200);
@@ -340,6 +340,32 @@ try {
   assert.equal(await p.$('#s-bridge-lent [data-bridge-lent]'), null, 'the row is gone when the page says it was taken back');
   assert.equal(await text('#s-bridge-lent-empty'), 'Pocket controls nothing in your browsers right now.');
   await p.evaluate(() => { window.api = window.__realApi; delete window.__realApi; });
+  await closeSheet();
+
+  console.log('Connected browsers: Control that goes unused shows the owner\'s choice and saves a new one, apart from the one below it');
+  await openPage();
+  await p.waitForFunction(() => { const x = document.querySelector('#s-bridge-idle'); return x && !x.disabled; });
+  assert.equal(await text('#s-bridge-idle-h'), 'Control that goes unused');
+  assert.deepEqual(await p.$$eval('#s-bridge-idle option', o => o.map(x => [x.value, x.textContent])), [['15', '15 minutes'], ['60', '1 hour'], ['240', '4 hours'], ['0', 'No limit']]);
+  assert.equal(await p.$eval('#s-bridge-idle', x => x.value), '60', 'an hour unless changed');
+  assert.equal(await p.$eval('#s-bridge-idle', x => x.closest('label').textContent.replace(/\s+/g, ' ').trim().startsWith('Take back control after no activity for')), true);
+  await fourWays('idle-setting', () => p.$eval('#s-bridge-idle-group', x => x.scrollIntoView({ block: 'center' })));
+  await scan('idle-setting', '#s-bridge-idle-group');
+  await p.select('#s-bridge-idle', '0');
+  await p.waitForFunction(() => /Unused control has no time limit/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.deepEqual([(await call('/settings')).body.bridgeIdleMinutes, (await call('/settings')).body.bridgeHeldMinutes], [0, 60]);
+  await p.select('#s-bridge-idle', '240');
+  await p.waitForFunction(() => /Unused control is taken back after 4 hours/.test(document.querySelector('#toast')?.textContent || ''));
+  await p.evaluate(() => { window.__realApi = window.api; window.api = (u, o) => /\/settings$/.test(u) && o?.method === 'POST' ? Promise.reject(new Error('Pocket could not save the change')) : window.__realApi(u, o); });
+  await p.select('#s-bridge-idle', '15');
+  await p.waitForFunction(() => /Could not save/.test(document.querySelector('#toast')?.textContent || ''));
+  assert.equal(await p.$eval('#s-bridge-idle', x => x.value), '240', 'a save that fails puts the choice back');
+  await p.evaluate(() => { window.api = window.__realApi; delete window.__realApi; });
+  await closeSheet();
+  await openPage();
+  await p.waitForFunction(() => { const x = document.querySelector('#s-bridge-idle'); return x && !x.disabled && x.value === '240'; });
+  await p.select('#s-bridge-idle', '60');
+  await p.waitForFunction(() => /after an hour/.test(document.querySelector('#toast')?.textContent || ''));
   await closeSheet();
 
   console.log('Connected browsers: Control that waits for a first message shows the owner\'s choice and saves a new one');

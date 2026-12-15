@@ -36,7 +36,7 @@ that will later drive tabs carries nothing else:
 | B | Device token, Pocket's status in the browser, and Send to Pocket (a page or a note as a start card or a task). | Server built (`feat/chrome-bridge`); browser side in Pocket for Chrome 0.1.0 (toolbar badge and popup, not a New Tab strip) |
 | B+ | What the owner asked for after a day of use: a send carries the page's visible text and a screenshot (saved as attachments); **Add to open conversation** leaves the page in the open conversation's message box, unsent; a send opens in the Pocket window already open. One read of one page at the owner's click (`activeTab` + `scripting`); no control of the page. | Built (1.137.0, Pocket for Chrome 0.2.0) |
 | C | Per-tab attach: the owner attaches one tab, and a `pocket-chrome` command lets a conversation work in that tab over long-poll. | Built, not released (`feat/tab-attach`: 1.138.0, Pocket for Chrome 0.3.0) |
-| D | All of Chrome lent to a conversation, and an agent browser (a private window with none of the owner's logins). No timer: it ends on Take it back, when the conversation is completed, on Pause all, or on a restart. | Built (`feat/whole-chrome`: 1.140.0, Pocket for Chrome 0.4.0) |
+| D | All of Chrome lent to a conversation, and an agent browser (a private window with none of the owner's logins). No fixed length: it ends on Take it back, when the conversation is completed, on Pause all, on a restart, or (since 1.163.0) after an hour unused. | Built (`feat/whole-chrome`: 1.140.0, Pocket for Chrome 0.4.0) |
 
 ## Slice B: security design as built
 
@@ -209,7 +209,8 @@ real Chromium through `chrome.scripting`, password fields refused, and the scree
 ## Slice D: all of Chrome and the agent browser, design as built
 
 Built on `feat/whole-chrome`: Pocket Code 1.140.0, Pocket for Chrome 0.4.0. The owner approved the design on
-2026-12-02 and changed one earlier rule at the same time: **there is no timer.**
+2026-12-02 and changed one earlier rule at the same time: **there is no timer.** On 2026-12-15 the owner added an
+inactivity limit (see "Amendment: control that goes unused" below); there is still no fixed length.
 
 ### What the owner can lend now
 
@@ -334,6 +335,19 @@ Pocket keeps, in memory, the last 100 things a session did: when, what ("read th
 example.com") and on which site. Never page text, typed values or full addresses. The owner reads it in Pocket (the
 **Activity** button on the strip and in the Chrome sheet: **Chrome activity**, one line per action, newest first; the
 last ended session of a conversation stays for a day) and in the popup (the last three lines). The audit lines of Slice C carry the mode.
+
+### Amendment: control that goes unused (1.163.0, the owner's decision, 2026-12-15)
+
+"No timer" rested on Pocket knowing when a conversation is finished. In practice a conversation is often left open
+without being completed, and control of all of Chrome then stayed open for hours with nothing using it. So control ends
+after a time **unused**, not after a time since it was given:
+
+- One hour by default; 15 minutes, 4 hours or no limit in Settings → Connected browsers (`bridgeIdleMinutes`).
+- Use is a command run in Chrome, or a reply to a message the owner sent, for as long as that reply runs. Replies started by
+  a job, a check-back, a voice assistant or the agent itself don't count.
+- All three kinds of control, each conversation by its own time. Control waiting for a first message keeps its own limit.
+- The message box says why control ended, with **Give control again**. It only asks; the click in Chrome is still needed.
+- Pocket keeps the time. The extension needed no change beyond its wording (0.6.1).
 
 ### Compatibility
 

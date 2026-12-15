@@ -478,14 +478,26 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     `tab_copy_allowed`, `tab_attached`, `tab_released` (with its reason), `tab_command`, `tab_command_failed` and
     `tab_refused` name the browser, the conversation id, the site's host and the command's verb. Never a page's text, a
     title, a typed value or an address.
+- **Control that goes unused (1.163.0).** Control of a tab, all of Chrome or an agent browser is released when its
+  conversation has not used it for one hour (reason `idle`), checked every minute, each conversation by its own time. Use
+  is a command the conversation ran in Chrome, or a reply to a message the owner sent (typed, queued, or tried again after a
+  usage limit), from its start to its end. A reply waiting on the owner's answer is still running, so it keeps control. A
+  reply that a job, a check-back, a voice assistant or the agent itself started is not use, so a conversation that wakes
+  itself can't hold Chrome open. The owner can make it 15 minutes, 4 hours or no limit (`bridgeIdleMinutes`, the owner's
+  settings route only; any other value is refused); a new choice applies to control already given. With no limit, control
+  ends only by the other ways listed here. The release goes to the extension like any other, which gives the site's
+  permission back or closes the private window; if that browser is offline, Pocket refuses commands at once and the browser
+  drops its record when it next connects. Pocket's page then offers **Give control again**, which only asks: Chrome still
+  needs the owner's click. The limit is kept by Pocket, not by the extension.
 - **All of Chrome and the agent browser (1.140.0, Pocket for Chrome 0.4.0).** The owner can give a conversation control
   of every tab in their ordinary Chrome windows, or have the extension open a private (Incognito) window for it with
   none of their logins. Plan: "Slice D" in [docs/plans/browser-bridge.md](docs/plans/browser-bridge.md). What holds for
   control of a single tab holds here: only a reply the owner started, Pocket's own site and the Access sign-in page
   never, password fields never, page text fenced, the audit without page text, the device token only on
   `/api/bridge/*`. What differs:
-  - *No timer.* The owner decided on 2026-12-02 that a session needs no time limit (this replaces the earlier rule that
-    whole-browser control must expire on both sides). It ends when the owner takes back control (the popup on any tab,
+  - *No fixed length, but an inactivity limit.* The owner decided on 2026-12-02 that a session needs no set length (this
+    replaces the earlier rule that whole-browser control must expire on both sides), and on 2026-12-15 that control
+    nobody uses must not stay open: see "Control that goes unused" below. It also ends when the owner takes back control (the popup on any tab,
     the strip in Pocket, a keyboard shortcut), when the conversation is closed or completed, on Pause all, when Chrome
     or Pocket restarts, when the browser is disconnected or Connected browsers switched off, and when the agent
     browser's window is closed. Between replies nothing can run in it.
@@ -535,8 +547,8 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     started: for one that can't control Chrome, the control is released (reason `engine`), an open request is
     cancelled, and the answer says so.
   - *It ends by itself.* Control that waits is released after one hour without a first message (reason `unstarted`),
-    checked every minute and again before a bind. Active control still has no timer; this limit covers only control
-    no conversation owns. The owner can make it 15 minutes, 4 hours or no limit (`bridgeHeldMinutes`, owner's
+    checked every minute and again before a bind. Control a conversation already has is covered by its own limit
+    ("Control that goes unused" below); this one covers only control no conversation owns. The owner can make it 15 minutes, 4 hours or no limit (`bridgeHeldMinutes`, owner's
     settings route only; any other value is refused). With no limit, control that waits ends only by the other ways
     listed here; it is still usable by nothing until the first message. Starting the box over releases it, cancels an open request, forgets the key and discards
     pages attached for it that the box never took (`/api/chrome/release` with `forget`).
@@ -582,8 +594,8 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   touched, like your bank, on your blocked sites. Text on the page can try to steer the agent; it arrives labelled as
   untrusted, which is a label, not a wall.
 - **All of Chrome is every site you are signed in to.** While a conversation controls it, it can read and act on any
-  page that is not one of your blocked sites, as you, with no time limit, until you take back control or complete the
-  conversation. A page it reads can try to steer it toward another site you are signed in to; the blocked sites and the
+  page that is not one of your blocked sites, as you, until you take back control, complete the
+  conversation, or nothing has used it for an hour (or the time you set; with **No limit** it stays open). A page it reads can try to steer it toward another site you are signed in to; the blocked sites and the
   view-only sites are the walls, the untrusted label is not. Use the agent browser when the work does not need your
   logins, and keep mail, banking and admin consoles on one of the two lists. Once you have allowed all sites, the
   extension keeps that permission between sessions (see the Connected browsers section above) until you turn it off.

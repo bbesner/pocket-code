@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.162.1
+checked: 1.163.0
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -17,7 +17,7 @@ Connected browsers is off until you turn it on, and it is in Developer mode only
 1. Open **Settings → Features**.
 2. Turn on **Connected browsers**, then open its page with **›**.
 
-The page says what connecting does, then has four groups: **Under Pocket’s control now** (see "Under Pocket’s control now" below), **Control that waits for a first message** (see "Chrome on a new conversation" below), **Connect a browser** and **Connected browsers**.
+The page says what connecting does, then has five groups: **Under Pocket’s control now** (see "Under Pocket’s control now" below), **Control that goes unused** (see "Control that goes unused" below), **Control that waits for a first message** (see "Chrome on a new conversation" below), **Connect a browser** and **Connected browsers**.
 
 Turning it off keeps the connected browsers. While it is off, a connected browser is told Connected browsers is off, and a caller without a connected browser's token gets the same plain 404 as before the feature existed. Assistant mode has no Connected browsers row and no page.
 
@@ -140,7 +140,7 @@ The first time, the list needs Chrome's permission to see your tabs ("Read your 
 
 **While it is under control.** The Pocket button on that tab reads **ON**, the message box in Pocket says **Controlling Chrome tab: <title> · <site>**, and each thing the conversation does shows in the reply as a step, such as "Chrome: read the page". The popup on that tab shows **Controlling this tab** with the conversation's name, the site, since when, how many actions it took and the last two.
 
-**Taking back control.** Choose **Take back control** on the strip in Pocket's message box, in the popup on that tab, or in either **Under Pocket’s control now** list (see below). Completing or closing the conversation, closing the tab, the tab going to another site (the popup then shows **Stopped: this tab left <site>**), a Chrome restart and a Pocket restart also end it. The extension gives the site's permission back each time; Chrome remembers your answer, so next time your click in the popup is enough.
+**Taking back control.** Choose **Take back control** on the strip in Pocket's message box, in the popup on that tab, or in either **Under Pocket’s control now** list (see below). Completing or closing the conversation, closing the tab, the tab going to another site (the popup then shows **Stopped: this tab left <site>**), a Chrome restart and a Pocket restart also end it, and so does leaving it unused for an hour (see "Control that goes unused" below). The extension gives the site's permission back each time; Chrome remembers your answer, so next time your click in the popup is enough.
 
 What the conversation can't do:
 
@@ -165,7 +165,7 @@ While it is under control, the Pocket button reads **ON** on every tab. The popu
 
 A conversation controls one thing at a time: from Pocket's **Chrome** sheet, giving it control of something else takes back what it controls now, and the sheet says so. In the popup, **Give control** is not offered while it controls something (see "Give a conversation control of a tab").
 
-There is no timer: control lasts until you take back control or complete the conversation. It ends when you choose **Take back control** (in the popup on any tab, on the strip in Pocket, or in either **Under Pocket’s control now** list), when you complete or close the conversation (the X on its row in Attention counts; **Undo** there does not give control again), when you turn on **Pause all**, or when Chrome or Pocket restarts. **Alt+Shift+K** takes back control of everything, from any window. The **Shortcut to take back control** row of the extension's **Options** shows the keys in force; if it says **Not set** (another extension already had those keys), choose **Change** there and pick your own.
+Control has no fixed length. It lasts until you take it back, complete the conversation, or leave it unused for an hour (see "Control that goes unused" below). It ends when you choose **Take back control** (in the popup on any tab, on the strip in Pocket, or in either **Under Pocket’s control now** list), when you complete or close the conversation (the X on its row in Attention counts; **Undo** there does not give control again), when you turn on **Pause all**, or when Chrome or Pocket restarts. **Alt+Shift+K** takes back control of everything, from any window. The **Shortcut to take back control** row of the extension's **Options** shows the keys in force; if it says **Not set** (another extension already had those keys), choose **Change** there and pick your own.
 
 What it still can't do: use your own private windows, close a tab it did not open, use Pocket's own site or one of your blocked sites, read what is typed in a field, or type into a password field.
 
@@ -180,6 +180,23 @@ Then choose **Agent browser** under **Give control** in the popup, or **Start** 
 The conversation can use only that window and the tabs opened from it, never your other tabs.
 
 Chrome keeps one private session for all private windows. So Pocket for Chrome won't start an agent browser while you have a private window of your own open: close it first. And while an agent browser is open, a private window you open shares its cookies, so don't sign in to anything there.
+
+## Control that goes unused
+
+When a conversation has control of Chrome and nothing uses it for an hour, Pocket takes control back. This covers a tab, all of Chrome and the agent browser, and each conversation has its own time.
+
+What counts as use:
+
+- anything the conversation does in Chrome;
+- a reply to a message you sent, from its start to its end, however long it runs. The time starts over when the reply finishes. A reply that is waiting for your answer or approval is still running, so control stays.
+
+A reply you did not start, such as one from a job, a check-back or the agent carrying on by itself, does not count.
+
+To change the time, open **Settings → Features → Connected browsers → Control that goes unused → Take back control after no activity for** and choose **15 minutes**, **1 hour** (the default), **4 hours** or **No limit**. A new choice applies to control you have already given. Pocket checks once a minute. With **No limit**, control stays until it ends in one of the other ways.
+
+When it ends this way, that conversation's message box says **Control of Chrome ended: not used for 1 hour** (or **Control of the Chrome tab ended**, or **The agent browser closed**, with the time you chose). Choose **Give control again** to ask for the same thing; you confirm in Chrome as usual. For a single tab, Pocket opens the list so you can pick the tab. The button is there while that browser is online and Pocket is not paused. **✕** closes the notice on all your devices. It also goes when the conversation's next reply finishes without needing Chrome, and after a day. A Pocket restart clears it.
+
+Control that waits for a first message has its own time, set just below (see "Chrome on a new conversation").
 
 ## Chrome on a new conversation
 
@@ -259,6 +276,7 @@ The popup names the problem; the toolbar button shows **!** and its hover text s
 | *This Pocket Code is 1.137.0, and choosing a conversation here needs 1.142 or later* | The extension is newer than that Pocket Code, which has no list to give. Open a conversation in a Pocket tab in this Chrome: Attach and Give control go to it. Updating Pocket Code brings the list. |
 | *The page changed while it was read, so nothing went* | The tab went to another page between opening the popup and pressing the button, so what was read is not the page the popup named. Open the popup again on the page you want. |
 | *Control of Chrome waited over an hour for this message, so it was taken back* (in Pocket; or 15 minutes, or 4 hours) | Control given in the New conversation box waits for the first message for the time set in **Settings → Features → Connected browsers → Control that waits for a first message** (an hour unless changed). The message was sent without it. Give control again from the conversation, or choose a longer time or **No limit** there. |
+| *Control of Chrome ended: not used for 1 hour* (in the message box; or 15 minutes, or 4 hours) | Nothing used control of Chrome in that conversation for the time set in **Settings → Features → Connected browsers → Control that goes unused**. Choose **Give control again** and confirm in Chrome, or pick a longer time there. |
 | *OpenRouter conversations can't control Chrome* (or *Antigravity*) | Only Claude and Codex conversations can use `pocket-chrome`. Attach a page to that conversation, or give control to a Claude or Codex one. |
 | *That conversation is not on this Pocket, or it is too old to attach to* | The conversation is no longer among this Pocket's 200 most recent. Send a message in it, or choose another. |
 | *Pages already attached are still waiting* | Ten files are waiting for that conversation. Open it in Pocket so they move into its message box, then attach this one. |

@@ -5,7 +5,8 @@
 //   - a message queue per browser, which the extension's service worker long-polls (GET /api/bridge/poll);
 //   - messages that wait for the browser's answer (a command, the tab list), each with a deadline;
 //   - attaches: one tab of one browser lent to one conversation, until it is taken back, the tab closes or leaves its site,
-//     the browser is removed, the bridge is turned off, or Pocket restarts (nothing here is written to disk). A whole-Chrome
+//     the browser is removed, the bridge is turned off, it goes unused for the idle limit (sweepIdle), or Pocket restarts
+//     (nothing here is written to disk). A whole-Chrome
 //     or agent-browser attach is the same record with a mode: its tab and site are the ones in use now, and change;
 //   - what each attach did (verbs and site names, never page text), kept for a day after it ends so the owner can read it;
 //   - asks: the owner asked from Pocket for a tab, a copy of a tab or the tab list, and Chrome's prompt on that computer
@@ -29,6 +30,7 @@ export const TABS = Object.freeze({
   cmdMax: 240, cmdWindowMs: 10 * 60_000, // commands per conversation
   askMax: 60, askWindowMs: 10 * 60_000,  // owner asks, all browsers together
   heldMs: 60 * 60_000,    // control held for a conversation that was never started ends after this
+  idleMs: 60 * 60_000,    // control a conversation has not used, and sent nothing for, ends after this (1.163)
   draftsMax: 50,          // New conversation boxes Pocket remembers a key for
   draftKeepMs: 24 * 3600_000, // a key with nothing held or waiting is forgotten after this
 });
@@ -37,8 +39,9 @@ export const MODES = Object.freeze(['tab', 'chrome', 'agent']);
 export const WIDE_ACTIONS = Object.freeze(['tabs', 'open', 'go', 'switch', 'back', 'close']); // not for a single lent tab
 export const ACTIONS = Object.freeze(['status', 'read', 'click', 'type', 'screenshot', ...WIDE_ACTIONS]);
 export const RELEASE_REASONS = Object.freeze(['owner', 'agent', 'closed', 'moved', 'restart', 'blocked', 'replaced', 'removed', 'bridge_off', 'paused', 'completed']);
-// Two more that only Pocket gives (a browser can't claim them): 'unstarted', held control whose conversation was never
-// started; 'engine', held control whose conversation started on an engine that can't control Chrome.
+// Three more that only Pocket gives (a browser can't claim them): 'unstarted', held control whose conversation was never
+// started; 'engine', held control whose conversation started on an engine that can't control Chrome; 'idle', control
+// nothing used for the owner's idle limit.
 export const LOG_MAX = 100;            // actions kept per attach
 export const PAST_MAX = 30;            // ended attaches kept, newest first out
 export const PAST_MS = 24 * 3600_000;
@@ -244,7 +247,7 @@ export class TabHub {
       if (a.session === session || (a.device === device && (wide ? a.mode === mode : a.mode === 'tab' && a.tabId === tabId))) ended.push(this.release(a.id, 'replaced'));
     }
     const a = { id: newId('ta_'), session, device, deviceName: cleanTitle(deviceName).slice(0, 80), mode, tabId: isTabId(tabId) ? tabId : null, site: s,
-      title: s || !wide ? cleanTitle(title) : '', since: this.now(), actions: 0, last: '', log: [] };
+      title: s || !wide ? cleanTitle(title) : '', since: this.now(), activeAt: this.now(), actions: 0, last: '', log: [] };
     this.attaches.set(a.id, a);
     return { attach: a, ended };
   }
@@ -277,6 +280,7 @@ export class TabHub {
     const a = this.attaches.get(id);
     if (!a) return;
     a.actions += 1;
+    a.activeAt = this.now();
     a.last = String(words || '').slice(0, 120);
     a.log.push({ at: this.now(), did: a.last, site: cleanSite(site) });
     if (a.log.length > LOG_MAX) a.log.splice(0, a.log.length - LOG_MAX);
@@ -335,7 +339,7 @@ export class TabHub {
     for (const old of [...this.attaches.values()]) if (old.session === session) ended.push(this.release(old.id, 'replaced'));
     d.session = session; d.title = cleanTitle(title).slice(0, 120); d.at = this.now();
     this.past.delete(key);
-    if (a) { a.session = session; this.push(a.device, { type: 'bound', attachId: a.id, session, conversation: d.title }); }
+    if (a) { a.session = session; a.activeAt = this.now(); this.push(a.device, { type: 'bound', attachId: a.id, session, conversation: d.title }); }
     for (const r of this.requests.values()) {
       if (r.session !== key) continue;
       r.session = session;
@@ -351,6 +355,45 @@ export class TabHub {
     this.#sweepRequests();
     for (const d of [...this.drafts.values()]) if (now - d.at > this.limits.draftKeepMs && (d.session || !this.#busyDraft(d.key))) this.drafts.delete(d.key);
     return ended;
+  }
+
+  // ---- control nobody is using (1.163) ----
+
+  // A reply to the owner ended in `session`: its idle time starts now. Where the idle limit already ended control, that
+  // reply ran without it, so the notice in the message box has done its work, unless the reply went looking for Chrome
+  // (missed), when giving control again is what the owner does next.
+  touch(session) {
+    const a = this.attachFor(session);
+    if (a) a.activeAt = this.now();
+    else if (!this.past.get(session)?.wanted) this.dismissEnded(session);
+  }
+  missed(session) { const p = this.past.get(session); if (p?.reason === 'idle') p.wanted = true; }
+
+  // Ends control unused for longer than the limit, each conversation by its own time. `busy(session)`: is a reply to the
+  // owner running there? That counts as use for as long as it runs. Control that still waits for a first message has its
+  // own limit (sweepHeld). `minutes` is the owner's choice, kept so the notice can say it after the choice changes.
+  sweepIdle(busy = () => false, minutes = 0) {
+    const now = this.now(), ended = [];
+    for (const a of [...this.attaches.values()]) {
+      if (isDraft(a.session)) continue;
+      if (busy(a.session)) { a.activeAt = now; continue; }
+      if (now - a.activeAt <= this.limits.idleMs) continue;
+      ended.push(this.release(a.id, 'idle'));
+      this.past.get(a.session).minutes = minutes;
+    }
+    return ended;
+  }
+
+  // What the idle limit ended in `session`, for the notice in the message box: until the owner dismisses it, gives
+  // control again or gets a reply that did not need Chrome, and for a day at most. Null otherwise.
+  idleEnded(session) {
+    const p = this.attachFor(session) ? null : this.past.get(session);
+    if (!p || p.reason !== 'idle' || p.seen || this.now() - p.endedAt > PAST_MS) return null;
+    return { id: p.id, mode: p.mode, device: p.device, deviceName: p.deviceName, endedAt: p.endedAt, minutes: p.minutes || 0 };
+  }
+  dismissEnded(session) {
+    const p = this.past.get(session);
+    if (p?.reason === 'idle') p.seen = true;
   }
 
   // ---- asks ----

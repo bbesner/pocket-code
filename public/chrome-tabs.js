@@ -5,8 +5,8 @@
    asks and then shows Finish on <browser> while it waits. While a tab is in use the message box shows a strip with Take it
    back.
    1.140.0 (Slice D): the same sheet offers Use all of Chrome and Start an agent browser (a private window on that
-   computer with none of the owner's logins) when that browser's extension is 0.4.0 or later. Neither has a timer: it ends
-   on Take it back, when the conversation is completed, on Pause all, or when Chrome restarts. Activity lists what the
+   computer with none of the owner's logins) when that browser's extension is 0.4.0 or later. It ends on Take it back, when
+   the conversation is completed, on Pause all, or when Chrome restarts. Activity lists what the
    conversation did in Chrome and on which site (never the pages' text).
    1.143.0: the same button is on the New conversation box, and the paperclip's list has A page from Chrome, which opens
    this sheet. A conversation that has not started has no id, so Pocket's server knows the box by a key made here the
@@ -15,6 +15,9 @@
    and the first message makes it the conversation's (POST /api/new carries the key as `chromeDraft`). Held control ends
    on Take back control, when the box is started over, or after the time set in Settings → Connected browsers (an hour
    unless changed) without a message.
+   1.163.0: control a conversation has stopped using ends too (an hour unless changed in the same Settings page). The state
+   then carries `idle`, and the strip says so, with Give control again and a close button, until it is closed, control is
+   given again or the conversation gets a reply that did not need Chrome.
    Server contract (all owner routes, Pocket's own sign-in cookie):
      GET  /api/chrome/state?session=<id>  -> { on, paused, devices:[{id,name,reachable,wide,incognito}],
           attach: {id, mode:'tab'|'chrome'|'agent', device, deviceName, tabId, title, site, since, actions, last} | null,
@@ -26,6 +29,7 @@
      POST /api/chrome/ask     { session, device, kind, tabId?, site?, title? } -> { ok, request }
      POST /api/chrome/cancel  { session }                                  -> { ok }
      POST /api/chrome/release { session }                                  -> { ok }
+     POST /api/chrome/idle-seen { session }                                -> { ok }   (the notice was closed)
      GET  /api/chrome/activity?session=<id> -> { ok, attach, log:[{at, did, site}], last: {…attach, log, endedAt, reason} | null }
    The state is asked for every 5 seconds while a conversation (or the New conversation box) is open and the bridge is on, every 60 seconds while it is
    off or the answer failed, every 1.5 seconds while Finish on <browser> is showing, and not at all while no conversation is
@@ -42,14 +46,15 @@ const ChromeTabs = (() => {
   };
   const ENDED = { owner: 'you took back control', completed: 'the conversation was completed', paused: 'Pocket was paused', closed: 'it was closed', moved: 'the tab went to another site',
     blocked: 'Chrome stopped allowing it', restart: 'Chrome or Pocket restarted', replaced: 'control of something else was given instead', removed: 'the browser was disconnected', bridge_off: 'Connected browsers was switched off', agent: 'the conversation gave back control',
-    unstarted: 'no message was sent in the time set in Settings', engine: 'that kind of conversation can’t control Chrome' };
+    idle: 'nothing used it for the time set in Settings', unstarted: 'no message was sent in the time set in Settings', engine: 'that kind of conversation can’t control Chrome' };
   // Control given in the New conversation box: what the strip and the toast say until the first message is sent.
   const HELD = {
     tab: { strip: 'Chrome tab', done: 'Control of the Chrome tab starts when you send' },
     chrome: { strip: 'all of Chrome', done: 'Control of all of Chrome starts when you send' },
     agent: { strip: 'agent browser', done: 'The agent browser is open. This conversation gets it when you send' },
   };
-  const OFF = { on: false, paused: false, devices: [], attach: null, request: null };
+  const IDLE_FOR = { 15: '15 minutes', 60: '1 hour', 240: '4 hours' };
+  const OFF = { on: false, paused: false, devices: [], attach: null, request: null, idle: null };
   let st = null, stSession = null, failed = false;   // the last answer, the conversation it belongs to, whether the last ask failed
   let timer = null, busy = null, lastDevice = null;
   let sheetEl = null, view = null, loadSeq = 0;       // the open sheet, what it shows, the picker load being waited for
@@ -113,7 +118,7 @@ const ChromeTabs = (() => {
   const pending = r => Boolean(r) && (r.state === 'asking' || r.state === 'fallback');
   const waiting = () => Boolean(sheetEl && sheetEl.isConnected && view && view.kind === 'wait');
   const sign = s => s ? JSON.stringify([s.on, s.paused, (s.devices || []).map(d => [d.id, d.name, d.reachable, d.wide, d.incognito]),
-    s.attach && [s.attach.id, s.attach.mode, s.attach.title, s.attach.site, s.attach.held], s.request && [s.request.id, s.request.state, s.request.message, s.request.site]]) : '';
+    s.attach && [s.attach.id, s.attach.mode, s.attach.title, s.attach.site, s.attach.held], s.request && [s.request.id, s.request.state, s.request.message, s.request.site], s.idle && s.idle.id]) : '';
 
   /* ---------- the state, and when to ask for it ---------- */
   function norm(a) {
@@ -123,6 +128,7 @@ const ChromeTabs = (() => {
       devices: (Array.isArray(o.devices) ? o.devices : []).filter(d => d && typeof d.id === 'string').map(d => ({ id: d.id, name: String(d.name || 'Browser'), reachable: Boolean(d.reachable), wide: Boolean(d.wide), incognito: Boolean(d.incognito) })),
       attach: o.attach && typeof o.attach === 'object' ? o.attach : null,
       request: o.request && typeof o.request === 'object' ? o.request : null,
+      idle: o.idle && typeof o.idle === 'object' ? o.idle : null,
     };
   }
   function take(id, answer) {
@@ -194,12 +200,13 @@ const ChromeTabs = (() => {
       b.disabled = typeof loadOutbox === 'function' && loadOutbox(tb.key); // a message waiting to be resent holds attachments too
       b.onclick = openFromButton;
     }
-    paintStrip(known && known.attach);
+    paintStrip(known && known.attach, known && known.on && !known.attach ? known.idle : null);
     syncSheet();
   }
-  function paintStrip(att) {
+  function paintStrip(att, idle) {
     const row = document.getElementById('attrow') || document.getElementById('tabrow'); if (!row) return; // tabrow: the same strip under the Working row
     let strip = row.querySelector('.tab-live');
+    if (!att && idle) { paintIdle(row, strip, idle); return; }
     if (!att) { strip?.remove(); return; }
     const key = [att.id, att.mode, att.title, att.site, att.held ? 'held' : ''].join('\n');
     if (strip && strip.dataset.key === key) return;
@@ -222,6 +229,40 @@ const ChromeTabs = (() => {
     }
     strip.querySelector('[data-act=back]').onclick = ev => release(ev.currentTarget);
     row.append(strip);
+  }
+  // Control ended because nothing used it: what ended and why, and the way back. The browser may be off by now; then the
+  // strip says only what happened.
+  function paintIdle(row, strip, idle) {
+    const dev = reachable().find(d => d.id === idle.device), can = Boolean(dev) && !st.paused;
+    const key = ['idle', idle.id, can].join('\n');
+    if (strip && strip.dataset.key === key) return;
+    strip?.remove();
+    strip = document.createElement('span'); strip.className = 'afile tab-live tab-idle'; strip.dataset.key = key;
+    const what = idle.mode === 'agent' ? 'The agent browser closed' : idle.mode === 'chrome' ? 'Control of Chrome ended' : 'Control of the Chrome tab ended';
+    const span = IDLE_FOR[idle.minutes];
+    strip.innerHTML = `${IC.globe}<span class="n">${what}: not used${span ? ' for ' + span : ''}</span>${can ? '<button class="chip" type="button" data-act="again">Give control again</button>' : ''}<button class="tab-idle-x" type="button" data-act="seen" aria-label="Dismiss">${IC.x}</button>`;
+    const again = strip.querySelector('[data-act=again]'); if (again) again.onclick = () => giveAgain(idle);
+    strip.querySelector('[data-act=seen]').onclick = ev => dismissIdle(ev.currentTarget, idle);
+    row.append(strip);
+  }
+  // The same ask as before: all of Chrome or an agent browser goes straight to Finish on <browser>; for a tab, the list,
+  // since the tab it had may be gone or on another page.
+  function giveAgain(idle) {
+    const dev = reachable().find(d => d.id === idle.device);
+    if (!dev) { toast('That browser is not online right now'); return; }
+    if (!WIDE[idle.mode] || !dev.wide || pending(st.request)) { if (pending(st.request)) openFromButton(); else showPicker(dev.id); return; }
+    view = { kind: 'asking', device: dev };
+    fill(`<h2>Chrome</h2><p class="sheet-help" role="status">Asking Chrome on ${esc(dev.name)}…</p>`);
+    ask(idle.mode, dev, null).then(() => { if (view && view.kind === 'asking') closeSheet(); });
+  }
+  async function dismissIdle(btn, idle) {
+    const id = sid(), to = ses(false); if (!id || !to) return;
+    btn.disabled = true;
+    try {
+      await api('/chrome/idle-seen', { method: 'POST', body: JSON.stringify({ session: to }) });
+      if (st && stSession === id && st.idle && st.idle.id === idle.id) st.idle = null;
+      signature = ''; paint(); (document.getElementById('c-tab') || document.querySelector('#comp textarea'))?.focus({ preventScroll: true }); kick();
+    } catch (e) { if (e.message !== 'login') toast(e.message || 'Could not close this notice'); if (btn.isConnected) btn.disabled = false; }
   }
   async function release(btn) {
     const id = sid(), to = ses(false); if (!id || !to) return;
@@ -276,7 +317,7 @@ const ChromeTabs = (() => {
         ${row('chrome', 'All of Chrome', 'Every tab in your ordinary windows, signed in as you. Never your blocked sites.', 'Give control')}
         ${row('agent', 'An agent browser', `A private window with none of your logins.${dev.incognito ? '' : ' Needs Allow in Incognito switched on first.'}`, 'Start')}
       </ul>
-      <p class="sheet-help" id="tab-wide-help">${draftBox() ? 'Either starts when you send your first message, and lasts' : 'Either lasts'} until you take back control or complete this conversation. You confirm in Chrome on ${esc(dev.name)}.</p>`;
+      <p class="sheet-help" id="tab-wide-help">${draftBox() ? 'Either starts when you send your first message, and lasts' : 'Either lasts'} until you take back control, complete this conversation, or leave it unused past the time set in Settings. You confirm in Chrome on ${esc(dev.name)}.</p>`;
   }
   const logHTML = () => (draftBox() ? '' : '<button class="chip" type="button" data-act="log">Activity</button>');
   function bindWide(dev) {
@@ -366,7 +407,7 @@ const ChromeTabs = (() => {
       <div class="sheet-find"><div class="session-search">${IC.search}<input type="search" aria-label="Search tabs" placeholder="Search tabs" autocomplete="off" spellcheck="false" enterkeyhint="go" data-no-autofocus></div><p class="sheet-search-status" role="status"></p></div>
       <div class="tab-list">${list}</div>
       <div class="tab-acts">${logHTML()}<button class="chip" type="button" data-act="copy">Attach this page</button><button class="primary" type="button" data-act="use">Give control of this tab</button></div>
-      <p class="sheet-help" id="tab-help">Attach this page adds the page’s text and a screenshot to your message, once. Give control of this tab lets this conversation read and click in that tab, on that site, ${draftBox() ? 'from your first message ' : ''}until you take back control.${a ? (a.held ? ' Giving control of something else takes back what is waiting for this conversation now.' : ' Giving control of something else takes back what this conversation controls now.') : ''}</p>`);
+      <p class="sheet-help" id="tab-help">Attach this page adds the page’s text and a screenshot to your message, once. Give control of this tab lets this conversation read and click in that tab, on that site, ${draftBox() ? 'from your first message ' : ''}until you take back control or leave it unused past the time set in Settings.${a ? (a.held ? ' Giving control of something else takes back what is waiting for this conversation now.' : ' Giving control of something else takes back what this conversation controls now.') : ''}</p>`);
     bindChips(); bindWide(device);
     const sh = sheetEl, rows = [...sh.querySelectorAll('.tab-list .opt')], input = sh.querySelector('.sheet-find input'), status = sh.querySelector('.sheet-search-status');
     const choose = t => {
