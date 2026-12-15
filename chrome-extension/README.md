@@ -193,7 +193,7 @@ The `tools/` folder is for development only; leave it out of any packaged copy (
 
 ## Updating an unpacked install
 
-Open **Updates** in Pocket on the connected computer. Choose the extension folder or download and extract the ZIP into the same folder. In `chrome://extensions`, click **Reload** on Pocket for Chrome. [Step-by-step directions](../docs/manual/browser-bridge.md#update-the-chrome-extension).
+Open **Settings → Help & updates → Updates** in Pocket on the connected computer and follow **Show the steps**: find the folder under **Details → Source → Loaded from**, choose it in Pocket (or copy the ZIP's files into it), then click the round reload arrow in `chrome://extensions`. [Step-by-step directions](../docs/manual/browser-bridge.md#update-the-chrome-extension).
 
 ## Connecting
 

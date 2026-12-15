@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.164.0] — 2026-12-15 · build 297
+
+- **Updating Pocket for Chrome now has clear steps.** Updates shows three steps with pictures of the buttons to click in Chrome: find the folder Chrome uses, put the new files in it, reload. Chrome shows that folder under **Details → Source → Loaded from**, and Pocket never said so before.
+- **Pocket tells you where you are.** It says when the new files are in the folder, what is still left to do, and **Done** with the new version once Chrome has reloaded it. If you choose the wrong folder, nothing in it changes and Pocket says which one to choose.
+- **On a phone**, Updates tells you which computer to go to and where the steps are.
+- **Updates no longer shows an older version as available.** This could happen when you installed a release after the last daily check.
+- **Upgrade selected** shows only when Claude Code, Codex or Antigravity has an upgrade. It never updated Pocket for Chrome.
+
 ## [1.163.1] — 2026-12-15 · build 296
 
 - **Pocket for Chrome says when a page is already on your list.** Adding a page that already has an open task puts it with that task, as before. The popup now says **Already in your Pocket tasks**. It used to say the page was added.
