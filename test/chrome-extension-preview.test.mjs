@@ -16,7 +16,7 @@ const serve = path.resolve(import.meta.dirname, '../chrome-extension/tools/previ
 const freePort = () => new Promise((ok, no) => { const s = net.createServer(); s.once('error', no); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const until = async (fn, what, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await fn()) return; await new Promise(r => setTimeout(r, 40)); } assert.fail('never: ' + what); };
 
-const LOX = '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', WOODFIELD = '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71';
+const FABRIKAM = '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', NORTHWIND = '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71';
 
 test('the popup and Options in a real Chromium, on the preview stand-in', { timeout: 420_000, skip: fs.existsSync(chromium) ? false : 'no Chromium at ' + chromium }, async t => {
   const { default: puppeteer } = await import('puppeteer-core');
@@ -55,7 +55,7 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
   await t.test('Options: Take back everything works a second time', async () => {
     const p = await open('options.html', '?pocket=quiet&lent=chrome&inc=on', 900);
     const two = () => p.evaluate(async () => {
-      const now = Date.now(), who = { session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: 'Lox Club camera outage', boot: 'preview' };
+      const now = Date.now(), who = { session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: 'Fabrikam camera outage', boot: 'preview' };
       await chrome.storage.local.set({ pocketAttaches: {
         ta_one: { id: 'ta_one', mode: 'chrome', tabId: 2, windowId: 1, site: '', pattern: '<all_urls>', since: now, opened: [], ...who },
         ta_two: { id: 'ta_two', mode: 'agent', tabId: 41, windowId: 9, site: '', pattern: '<all_urls>', since: now, opened: [41], ...who } } });
@@ -105,11 +105,11 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
       'www.example.com only. It stops if the tab goes to another site. Click to give control. It lasts until you take back control, complete the conversation, or leave it unused past the time set in Pocket.',
       'Every tab in your ordinary windows, signed in as you. Never your blocked sites. Click to give control. It lasts until you take back control, complete the conversation, or leave it unused past the time set in Pocket.',
       'A private window with none of your logins. Click to start it. It closes when you take back control, complete the conversation, or leave it unused past the time set in Pocket.']);
-    assert.deepEqual(await p.$eval('#lend .ctl-row', x => [x.getAttribute('role'), x.getAttribute('aria-label')]), ['group', 'Give control to Lox Club camera outage']);
+    assert.deepEqual(await p.$eval('#lend .ctl-row', x => [x.getAttribute('role'), x.getAttribute('aria-label')]), ['group', 'Give control to Fabrikam camera outage']);
     assert.deepEqual(await p.$$eval('#lend .tip', l => l.map(x => [x.getAttribute('role'), x.querySelector('b').textContent])), [['tooltip', 'This tab'], ['tooltip', 'All of Chrome'], ['tooltip', 'Agent browser']]);
     assert.equal(await p.$$eval('#lend .ctl svg', l => l.every(x => x.getAttribute('aria-hidden') === 'true')), true, 'the drawings are not read out');
     // The conversation first, then what it can be given, then Attach, then Pocket's counts.
-    assert.equal(await text(p, '#conv'), 'For Lox Club camera outage');
+    assert.equal(await text(p, '#conv'), 'For Fabrikam camera outage');
     assert.deepEqual(await sections(p), ['for', 'lend', 'send', 'counts']);
     for (const sel of ['#lend', '#live', '#for', '#counts']) assert.equal(await p.$eval(sel, x => x.getAttribute('aria-live')), null, sel + ' is repainted whole, so it is not a live region');
 
@@ -144,7 +144,7 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     const calls = await p.evaluate(() => window.__calls.filter(c => c[0] === 'permissions.request' || (c[0] === 'sendMessage' && c[1]?.type === 'allowing')));
     assert.deepEqual(calls.find(c => c[0] === 'permissions.request')[1], { origins: ['<all_urls>'] });
     const allowing = calls.find(c => c[0] === 'sendMessage')[1].allowing;
-    assert.deepEqual([allowing.kind, allowing.session, allowing.conversation], ['chrome', LOX, 'Lox Club camera outage']);
+    assert.deepEqual([allowing.kind, allowing.session, allowing.conversation], ['chrome', FABRIKAM, 'Fabrikam camera outage']);
 
     // Allow in Incognito off: the agent browser's description says so, and its click opens Chrome's settings.
     const off = await open('popup.html', '?pocket=quiet&chat=open');
@@ -189,7 +189,7 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
 
     const other = await open('popup.html', '?pocket=quiet&chat=open&lent=chrome&holder=other&lists=1');
     await until(() => shown(other, '#lend-fold'), 'the folded heading');
-    assert.match(await other.$eval('#live', x => x.textContent), /Woodfield NVR swap/);
+    assert.match(await other.$eval('#live', x => x.textContent), /Northwind NVR swap/);
     assert.deepEqual(await other.$eval('#lend-fold', x => [x.textContent, x.getAttribute('aria-expanded')]), ['Give control', 'false']);
     assert.equal((await ctls(other)).length, 0);
     assert.equal(await shown(other, '#attach-add'), true, 'Attach this page is the one open');
@@ -198,7 +198,7 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     await until(async () => (await ctls(other)).length === 3, 'the buttons');
     const got = await ctls(other);
     assert.deepEqual(got.map(r => [r.id, r.off]), [['lend-tab', false], ['lend-chrome', true], ['lend-agent', false]], 'another conversation can be given this tab; all of Chrome is taken');
-    assert.equal(got[1].what, 'Woodfield NVR swap controls all of Chrome. Take back control above first.');
+    assert.equal(got[1].what, 'Northwind NVR swap controls all of Chrome. Take back control above first.');
     assert.equal(await other.$eval('#lend-fold', x => x.getAttribute('aria-expanded')), 'true');
     assert.equal(await shown(other, '#attach-add'), false, 'opening one folds the other');
     assert.equal(await focused(other), 'lend-fold', 'the keyboard stays on the heading it pressed');
@@ -246,20 +246,20 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     assert.equal(await p.$eval('#conv', x => x.getAttribute('aria-expanded')), 'true');
     const list = await p.$$eval('#conv-menu .row', l => l.map(x => [x.querySelector('.label').textContent, x.querySelector('.tag')?.textContent || '']));
     assert.equal(list.length, 6);
-    assert.deepEqual(list.slice(0, 4), [['Lox Club camera outage', 'Running'], ['Woodfield NVR swap', ''], ['Yamato quote QT-011204: confirm the camera count', 'Waiting for you'], ['Oaks NVR firmware check', 'Waiting for you']],
+    assert.deepEqual(list.slice(0, 4), [['Fabrikam camera outage', 'Running'], ['Northwind NVR swap', ''], ['Adatum quote QT-000204: confirm the camera count', 'Waiting for you'], ['Acme NVR firmware check', 'Waiting for you']],
       'one that is working says so, and so does one that waits for you');
     assert.equal(await text(p, '#conv-menu .foot'), 'Attach and Give control go to the one you choose. Choosing sends nothing.');
     assert.deepEqual((await sent(p, '/api/bridge/conversations')).map(c => c[0]).slice(-1), ['GET']);
     assert.ok(await tall(p) <= 600, 'the open list fits the popup');
     // The keyboard is on the first row; the arrows, Home and End walk the rows.
     const on = () => p.evaluate(() => document.activeElement?.closest('#conv-menu') ? document.activeElement.querySelector('.label')?.textContent : null);
-    assert.equal(await on(), 'Lox Club camera outage');
+    assert.equal(await on(), 'Fabrikam camera outage');
     await p.keyboard.press('ArrowDown');
-    assert.equal(await on(), 'Woodfield NVR swap');
+    assert.equal(await on(), 'Northwind NVR swap');
     await p.keyboard.press('End'); await p.keyboard.press('ArrowDown');
     assert.equal(await on(), 'SCK product photos for the 4K turret');
     await p.keyboard.press('Home'); await p.keyboard.press('ArrowUp');
-    assert.equal(await on(), 'Lox Club camera outage');
+    assert.equal(await on(), 'Fabrikam camera outage');
     // Escape closes the list, not the popup, and the keyboard is back on the button; Down opens it again.
     await p.keyboard.press('Escape');
     await until(async () => !(await p.$('#conv-menu')), 'Escape closes the list');
@@ -277,16 +277,16 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     await until(() => shown(p, '#conv-menu .row'), 'the list again');
     await p.click('#conv-menu li:nth-child(2) .row');
     await until(async () => (await ctls(p)).length === 3, 'the Give control buttons');
-    assert.equal(await text(p, '#conv'), 'For Woodfield NVR swap');
+    assert.equal(await text(p, '#conv'), 'For Northwind NVR swap');
     assert.equal(await p.$('#conv-menu'), null, 'choosing closes the list');
-    assert.equal(await p.$eval('#lend .ctl-row', x => x.getAttribute('aria-label')), 'Give control to Woodfield NVR swap');
+    assert.equal(await p.$eval('#lend .ctl-row', x => x.getAttribute('aria-label')), 'Give control to Northwind NVR swap');
     assert.equal(await shown(p, '#attach'), true);
     assert.equal(await shown(p, '#attach-none'), false);
     assert.deepEqual(await p.$$eval('#attach button', l => l.map(x => x.textContent)), ['Attach', 'Screenshot only']);
     assert.equal(await focused(p), 'conv', 'the keyboard stays where the list was');
     const kept = await p.evaluate(async () => (await chrome.storage.session.get('pocketTarget')).pocketTarget);
-    assert.equal(kept.session, WOODFIELD);
-    assert.equal(kept.title, 'Woodfield NVR swap');
+    assert.equal(kept.session, NORTHWIND);
+    assert.equal(kept.title, 'Northwind NVR swap');
     assert.deepEqual(await sent(p, '/api/bridge/attach'), [], 'choosing sends nothing');
     assert.deepEqual(await sent(p, '/api/bridge/send'), []);
     assert.equal(await closed(p), false);
@@ -294,12 +294,12 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     // Open again: the chosen one is ticked and the keyboard is on it; the button closes the list and keeps the choice.
     await p.click('#conv');
     await until(() => shown(p, '#conv-menu .row'), 'the list a third time');
-    assert.deepEqual(await p.$$eval('#conv-menu .row[aria-current="true"] .label', l => l.map(x => x.textContent)), ['Woodfield NVR swap']);
+    assert.deepEqual(await p.$$eval('#conv-menu .row[aria-current="true"] .label', l => l.map(x => x.textContent)), ['Northwind NVR swap']);
     assert.equal(await p.$$eval('#conv-menu .row[aria-current="true"] svg', l => l.length), 1, 'ticked');
-    assert.equal(await on(), 'Woodfield NVR swap');
+    assert.equal(await on(), 'Northwind NVR swap');
     await p.click('#conv');
     await until(async () => !(await p.$('#conv-menu')), 'the button closes it');
-    assert.equal(await text(p, '#conv'), 'For Woodfield NVR swap');
+    assert.equal(await text(p, '#conv'), 'For Northwind NVR swap');
     assert.deepEqual(p.errors, []);
     await p.close();
   });
@@ -337,15 +337,15 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
   await t.test('popup: Attach to a conversation chosen earlier stays open and says where it went; Screenshot only sends no text', async () => {
     const p = await open('popup.html', '?pocket=quiet&chosen=1&lists=1');
     await until(() => shown(p, '#attach-add'), 'Attach');
-    assert.equal(await text(p, '#conv'), 'For Lox Club camera outage');
+    assert.equal(await text(p, '#conv'), 'For Fabrikam camera outage');
     await p.click('#attach-add');
     await until(async () => /Attached to/.test(await text(p, '#send-state')), 'it says it is attached');
-    assert.equal(await text(p, '#send-state'), 'Attached to Lox Club camera outage. It is in the message box, unsent. Open it');
-    assert.equal(await p.$eval('#send-state a', x => new URL(x.href).hash), '#/chat/' + LOX);
+    assert.equal(await text(p, '#send-state'), 'Attached to Fabrikam camera outage. It is in the message box, unsent. Open it');
+    assert.equal(await p.$eval('#send-state a', x => new URL(x.href).hash), '#/chat/' + FABRIKAM);
     assert.equal(await closed(p), false, 'no Pocket tab shows it, so the popup stays to say so');
     const [[method, body]] = await sent(p, '/api/bridge/attach');
     assert.equal(method, 'POST');
-    assert.equal(body.session, LOX);
+    assert.equal(body.session, FABRIKAM);
     assert.ok(body.page.text, 'the page’s text went');
     assert.ok(body.page.shot, 'and a screenshot');
     assert.equal(await p.$eval('#attach-add', x => x.disabled), false, 'and it can be pressed again');
@@ -355,7 +355,7 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     await shot.click('#attach-shot');
     await until(async () => /Attached to/.test(await text(shot, '#send-state')), 'it says it is attached');
     const [[, only]] = await sent(shot, '/api/bridge/attach');
-    assert.equal(only.session, LOX);
+    assert.equal(only.session, FABRIKAM);
     assert.ok(only.page.shot, 'the picture went');
     assert.ok(!only.page.text, 'the page’s text did not');
     assert.equal(await shot.evaluate(() => (window.__calls || []).filter(c => c[0] === 'executeScript').length), 0, 'the page was not read at all');
@@ -410,7 +410,7 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
   await t.test('popup: a conversation whose engine can’t control Chrome says so in place of the Give control buttons, and Attach stays', async () => {
     const p = await open('popup.html', '?pocket=quiet&chosen=1&engine=other&lists=1');
     await until(() => shown(p, '#lend'), 'the Give control block');
-    assert.equal(await text(p, '#conv'), 'For Lox Club camera outage');
+    assert.equal(await text(p, '#conv'), 'For Fabrikam camera outage');
     assert.equal(await text(p, '#lend h2'), 'Give control');
     assert.equal(await text(p, '#lend .help'), 'OpenRouter conversations can\'t control Chrome. You can still attach a page to it.');
     assert.equal(await p.$$eval('#lend button', l => l.length), 0, 'nothing to click that Chrome would be asked for');
@@ -497,7 +497,7 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
       ['count-tasks', '3', 'Tasks due', '#/tasks', true, false],
       ['count-inbox', '4', 'Inbox', '#/inbox', false, false]]);
     assert.equal(await text(p, '#count-waiting'), '2 Waiting', 'read as a number and its word');
-    assert.equal(await p.$eval('#count-waiting', x => x.title), 'Yamato quote QT-011204: confirm the camera count · Oaks NVR firmware check');
+    assert.equal(await p.$eval('#count-waiting', x => x.title), 'Adatum quote QT-000204: confirm the camera count · Acme NVR firmware check');
     assert.equal(await p.$$eval('#counts .mark', l => l.length), 2, 'a dot on what needs you: waiting, and tasks due');
     assert.equal(await shown(p, '#status'), false, 'connected and running, the top says nothing');
     const [top, width] = await p.$$eval('#counts .stat', l => [new Set(l.map(x => Math.round(x.getBoundingClientRect().top))).size, l.reduce((w, x) => w + x.getBoundingClientRect().width, 0)]);
@@ -573,6 +573,20 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     assert.equal(await shown(task, '#send-note'), false, 'the box closes');
     assert.equal(await closed(task), false);
 
+    // The page already made a task that is still open: the popup says so, and where the note went.
+    const again = await open('popup.html', '?pocket=quiet&chat=open&task=existing');
+    await until(() => shown(again, '#start-task'), 'New task');
+    await again.click('#start-task'); await again.click('#send-go');
+    await until(async () => await text(again, '#send-state') === 'Already in your Pocket tasks. Open Tasks', 'it says the task was there');
+    await again.click('#start-task');
+    await again.type('#send-note', 'Ask about lead times');
+    await again.click('#send-go');
+    await until(async () => await text(again, '#send-state') === 'Already in your Pocket tasks. Your note is on that task. Open Tasks', 'and that the note is on it');
+    await settle();
+    assert.ok(await tall(again) <= 600);
+    assert.deepEqual(again.errors, []);
+    await again.close();
+
     // Tasks off on that Pocket: a task is not offered.
     const off = await open('popup.html', '?pocket=quiet&chat=open&tasks=off');
     await until(() => shown(off, '#start-chat'), 'New conversation alone');
@@ -605,12 +619,12 @@ test('the popup and Options in a real Chromium, on the preview stand-in', { time
     await blank.click('#send-go');
     await until(async () => await text(blank, '#send-state') === 'Write the task first.', 'an empty task is not sent');
     assert.deepEqual(await sent(blank, '/api/bridge/send'), []);
-    await blank.type('#send-note', 'Call Dana about the Oaks quote');
+    await blank.type('#send-note', 'Call Dana about the Acme quote');
     await blank.click('#send-go');
     await until(async () => /Added to your Pocket tasks/.test(await text(blank, '#send-state')), 'the plain task is added');
     const [[, plain]] = await sent(blank, '/api/bridge/send');
     assert.equal(plain.kind, 'task');
-    assert.match(plain.note, /^Call Dana about the Oaks quote/);
+    assert.match(plain.note, /^Call Dana about the Acme quote/);
     assert.ok(!plain.page, 'no page goes with it');
     assert.equal(await blank.evaluate(() => (window.__calls || []).some(c => c[0] === 'executeScript' || c[0] === 'captureVisibleTab')), false, 'and nothing was read');
     assert.deepEqual([...p.errors, ...task.errors, ...off.errors, ...blank.errors], []);

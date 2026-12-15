@@ -61,11 +61,16 @@ export function pageWith(page, { include, read, shot }) {
 // What did not arrive in the end: what could not be read, the screenshot left out after Pocket said the body was
 // too big (res.dropped), and anything Pocket says it did not keep (data.carried) of what was sent.
 export function missedAfter(missed, sent, res) {
+  if (res?.data?.existing) return []; // the open task has the page already: nothing of it was meant to go again
   const out = new Set([...(missed || []), ...(res?.dropped || [])]);
   const carried = res?.data?.carried;
   if (carried) for (const k of ['text', 'shot']) if (sent?.[k] && carried[k] === false) out.add(k);
   return ['text', 'shot'].filter(k => out.has(k));
 }
+
+// A task send whose page (or, with no page, whose sentence) already made an open task goes to that task: Pocket answers
+// `existing` (Pocket Code 1.155) and makes no second one. What to say then, or that it was added.
+export const taskSaid = res => (res?.data?.existing ? 'Already in your Pocket tasks' : 'Added to your Pocket tasks');
 
 // The words for it, for the result line and the badge's title. '' when everything went.
 export function missedNote(missed) {

@@ -142,7 +142,7 @@ try {
   step(`connected through Options: "${said}"; a refresh alarm every minute; badge empty, title "Pocket: all quiet"`);
 
   // ---- something due: the badge counts it ----
-  const due = await owner('/tasks/act', { action: 'add', text: 'Renew the Oaks maintenance contract', dueAt: new Date(Date.now() - 60_000).toISOString() });
+  const due = await owner('/tasks/act', { action: 'add', text: 'Renew the Acme maintenance contract', dueAt: new Date(Date.now() - 60_000).toISOString() });
   assert.equal(due.status, 200, JSON.stringify(due.body));
   await wait(5200); // Pocket works the status out at most every five seconds
   p = await popup();
@@ -185,9 +185,9 @@ try {
   await p.click('#send-go');
   const again = await againAnswer, againJson = await again.json();
   assert.deepEqual([again.status(), againJson.existing, againJson.id], [200, true, dana.id], JSON.stringify(againJson));
-  await until('the send to say where it went', async () => text(p, '#send-state').then(s => /Pocket tasks/.test(s) && s));
+  await until('the send to say it is already there', async () => (await text(p, '#send-state')) === 'Already in your Pocket tasks. Open Tasks');
   tasks = (await owner('/tasks')).body.tasks;
-  assert.deepEqual(tasks.map(t => t.text).sort(), ['Call Dana', 'Renew the Oaks maintenance contract'], 'still one task for the page');
+  assert.deepEqual(tasks.map(t => t.text).sort(), ['Call Dana', 'Renew the Acme maintenance contract'], 'still one task for the page');
   step('the same page again while its task is open: the same task, no second one');
 
   // ---- this page as a task, no note, once that one is finished (a finished task is never joined) ----
@@ -245,7 +245,7 @@ try {
   await until('the popup to be ready', async () => p.$eval('#counts', n => !n.hidden).catch(() => false));
   await noConversations(p); // still none: the start card is not a conversation
   await p.click('#start-chat');
-  await p.type('#send-note', 'And compare it with the Oaks switch');
+  await p.type('#send-note', 'And compare it with the Acme switch');
   await p.click('#send-go');
   const moved = await until('the Pocket tab to show the new card', async () => {
     const [t] = await pocketTabs();
@@ -263,7 +263,7 @@ try {
   // is kept running (__HANG__, as e2e-wide.mjs does): Pocket's list leaves out conversations whose folder is under /tmp
   // (scratch and test sessions) unless it is running them, so a finished one would drop out of the list, and out of
   // GET /api/bridge/conversation/<id>, part way through (d). That flake predates 0.6.0.
-  const started = await owner('/new', { text: '__HANG__ Lox Club camera outage', cwd: path.join(home, 'work') });
+  const started = await owner('/new', { text: '__HANG__ Fabrikam camera outage', cwd: path.join(home, 'work') });
   assert.ok([200, 202].includes(started.status) && started.body?.id, 'a conversation starts: ' + JSON.stringify(started));
   const chatId = started.body.id;
   const bridgeGet = async p2 => { const r = await fetch(base + p2, { headers: { authorization: `Bearer ${token}` } }); return { status: r.status, body: await r.json().catch(() => null) }; };

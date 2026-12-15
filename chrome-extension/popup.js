@@ -8,7 +8,7 @@
 // this read leaves in session storage).
 import { getPocket, getInclude, setInclude, fetchStatus, peekStatus, sendToPocket, attachToConversation, targetConversation, noControlOf, setTarget, recentConversations, olderThan, LIST_SINCE, openInPocket, countsOf, noteAsTask, pageOf, pocketUrl, problemText, call } from './lib/pocket.js';
 import { ATTACH_KEY, ASKS_KEY, MOVED_KEY, TAB_NOTE_KEY, BLOCK_WORDS, LOOK_WORDS, HELD_NOTE, ALL, hostOf, sitePattern, blockedFor, onSiteList, attachOfTab, wideAttaches, getNever, getLook, sessionGet } from './lib/tabs.js';
-import { capturePage, pageWith, shootTab, missedAfter, missedNote } from './lib/capture.js';
+import { capturePage, pageWith, shootTab, missedAfter, missedNote, taskSaid } from './lib/capture.js';
 import { el, icon } from './lib/dom.js';
 
 const $ = sel => document.querySelector(sel);
@@ -203,7 +203,7 @@ function openSend(mode) {
 }
 
 const say = (node, cls, ...kids) => { node.className = 'line-state' + (cls ? ' ' + cls : ''); node.replaceChildren(...kids); };
-const added = (note = '') => [`Added to your Pocket tasks. ${note ? note + ' ' : ''}`, link('/#/tasks', '', 'Open Tasks')];
+const added = (res, note = '') => [`${taskSaid(res)}. ${note ? note + ' ' : ''}`, link('/#/tasks', '', 'Open Tasks')];
 
 // Everything in Attach this page waits while one is going, the checkbox included.
 const busy = on => $('#send').querySelectorAll('button, input').forEach(c => (c.disabled = on));
@@ -255,9 +255,11 @@ async function sendPage(e) {
     await openInPocket(S.pocket.base, res.url, { beside: S.tab });
     return window.close();
   }
+  // To a task already open: what was written went under it (on a page the whole note, else all but the first line).
+  const wrote = plain ? plain.includes('\n') : Boolean($('#send-note').value.trim());
   $('#send-note').value = '';
   openSend(null);
-  say(state, 'ok', ...added(missedNote(missed)));
+  say(state, 'ok', ...added(res, res.data.existing ? (wrote ? 'Your note is on that task.' : '') : missedNote(missed)));
 }
 
 // ---- Attach ----

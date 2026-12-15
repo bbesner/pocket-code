@@ -7,7 +7,8 @@
 //   ?tasks=off | ?tasks=refused                                  Tasks is off on that Pocket (its status says so, and New task
 //                                                                is not offered); or it was switched off after the popup read
 //                                                                the status, so a task is refused
-//   ?chat=open|long|url                                          a conversation is open in a Pocket tab ("Lox Club camera
+//   ?task=existing                                               a task sent joins one already open (Pocket Code 1.155)
+//   ?chat=open|long|url                                          a conversation is open in a Pocket tab ("Fabrikam camera
 //                                                                outage", a title too long for the popup, or one with
 //                                                                no spaces in it); without it none is, and the popup's
 //                                                                dropdown says Choose a conversation
@@ -22,9 +23,9 @@
 //   ?slow=1 | ?slow=read                                         sends and attaches never answer, or the page is never
 //                                                                read (the "…" lines)
 //   ?lent=tab|chrome|agent                                       this tab, all of Chrome or an agent browser is lent to
-//                                                                "Lox Club camera outage" (with a short activity list)
+//                                                                "Fabrikam camera outage" (with a short activity list)
 //   ?holder=other                                                what is lent belongs to another conversation
-//                                                                ("Woodfield NVR swap"), not the one open in Pocket
+//                                                                ("Northwind NVR swap"), not the one open in Pocket
 //   ?ask=use|list|chrome|agent                                   Pocket is asking for this tab, the tab list, all of
 //                                                                Chrome or an agent browser
 //   ?held=1                                                      (0.5.1) what is lent, or asked for, is for a New
@@ -47,10 +48,10 @@
   const lists = params.get('lists') || params.get('site');
   const attachId = 'ta_previewpreview';
   // ?chat=url: the conversation's name is one unbroken run, wherever it is shown.
-  const plainName = params.get('chat') === 'url' ? 'https://pocket.example.com/share/3f9c2b7e41d7a9630c1f44e8b7d0c1f445f0c2a9e41d74c1b9a632e8b7d0c1f4477aa01bc' : 'Lox Club camera outage';
+  const plainName = params.get('chat') === 'url' ? 'https://pocket.example.com/share/3f9c2b7e41d7a9630c1f44e8b7d0c1f445f0c2a9e41d74c1b9a632e8b7d0c1f4477aa01bc' : 'Fabrikam camera outage';
   const waits = params.get('held') === '1'; // given in Pocket's New conversation box: nothing controls it until the first message
   const heldBy = waits ? { session: 'draft-5f0c2a9e41d74c1b9a632e8b', conversation: 'A new conversation', held: true }
-    : params.get('holder') === 'other' ? { session: '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71', conversation: 'Woodfield NVR swap' }
+    : params.get('holder') === 'other' ? { session: '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71', conversation: 'Northwind NVR swap' }
     : { session: '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44', conversation: plainName };
   const seed = {
     ...(state ? { pocket: { base, token: 'pbt_' + 'a'.repeat(43), name: 'Office desktop' } } : {}),
@@ -78,14 +79,14 @@
     { at: now - 60_000, did: 'read the page', site: 'books.zoho.com' },
   ];
   const chatId = '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44';
-  const chatTitle = params.get('chat') === 'long' ? 'Lox Club camera outage: P22 keeps dropping after the IDF-D switch swap on Tuesday night'
+  const chatTitle = params.get('chat') === 'long' ? 'Fabrikam camera outage: P07 keeps dropping after the IDF-X switch swap on Tuesday night'
     : plainName;
   // Pocket's newest conversations, as GET /api/bridge/conversations lists them.
   const recent = [
     { session: chatId, title: chatTitle, running: true },
-    { session: '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71', title: 'Woodfield NVR swap', running: false },
-    { session: '1c7e5b2a-93f4-4d08-b6a1-7e2f9c4d5a10', title: 'Yamato quote QT-011204: confirm the camera count', running: false },
-    { session: '6a0f3d9c-2b71-4e85-9c3d-41b8e7f2a6c3', title: 'Oaks NVR firmware check', running: false },
+    { session: '9b1d7e30-5a2c-4f6e-8d14-0c3a6b9e2f71', title: 'Northwind NVR swap', running: false },
+    { session: '1c7e5b2a-93f4-4d08-b6a1-7e2f9c4d5a10', title: 'Adatum quote QT-000204: confirm the camera count', running: false },
+    { session: '6a0f3d9c-2b71-4e85-9c3d-41b8e7f2a6c3', title: 'Acme NVR firmware check', running: false },
     { session: 'e42b8c17-7d5a-4f39-a1e6-0b9c3d8f5e27', title: 'March invoices: which folder do they go in', running: false },
     { session: '3f9a1d6e-8c24-4b70-95d2-c6e1a7b40f88', title: 'SCK product photos for the 4K turret', running: false },
   ];
@@ -93,7 +94,7 @@
   if (params.get('chosen')) sessionSeed.pocketTarget = { session: chatId, title: chatTitle, at: now };
   const pocketTab = { id: 7, windowId: 3, index: 0, lastAccessed: Date.now() - 60_000, title: 'Pocket', url: base + (params.get('chat') ? '/#/chat/' + chatId : '/#/') };
   const statuses = {
-    attention: { counts: { running: 2, waiting: 2, approvals: 1, questions: 0 }, waiting: [{ title: 'Yamato quote QT-011204: confirm the camera count', path: '/#/chat/1c7e5b2a-93f4-4d08-b6a1-7e2f9c4d5a10' }, { title: 'Oaks NVR firmware check', path: '/#/chat/6a0f3d9c-2b71-4e85-9c3d-41b8e7f2a6c3' }], tasks: { open: 12, due: 3 }, inbox: { new: 4 }, paused: false },
+    attention: { counts: { running: 2, waiting: 2, approvals: 1, questions: 0 }, waiting: [{ title: 'Adatum quote QT-000204: confirm the camera count', path: '/#/chat/1c7e5b2a-93f4-4d08-b6a1-7e2f9c4d5a10' }, { title: 'Acme NVR firmware check', path: '/#/chat/6a0f3d9c-2b71-4e85-9c3d-41b8e7f2a6c3' }], tasks: { open: 12, due: 3 }, inbox: { new: 4 }, paused: false },
     quiet: { counts: { running: 0, waiting: 0, approvals: 0, questions: 0 }, waiting: [], tasks: { open: 12, due: 0 }, inbox: { new: 0 }, paused: false },
     paused: { counts: { running: 0, waiting: 1, approvals: 0, questions: 1 }, waiting: [{ title: 'Which folder for the March invoices?', path: '/#/chat/ghi' }], tasks: { open: 12, due: 0 }, inbox: { new: 0 }, paused: true },
   };
@@ -137,6 +138,7 @@
       return json(201, { ok: true, session: sent.session, title: recent.find(c => c.session === sent.session)?.title || chatTitle, path: '/#/chat/' + sent.session, files: [{ name: 'page-www.example.com.md' }, ...(sent.page?.shot ? [{ name: 'page-www.example.com.jpg' }] : [])] });
     }
     if (sent.kind === 'task' && params.get('tasks')) return json(409, { error: 'Tasks is off on this Pocket. Turn it on in Settings → Features, or make this a new conversation.', code: 'tasks_off' });
+    if (sent.kind === 'task' && params.get('task') === 'existing') return json(200, { ok: true, kind: 'task', id: 't1', path: '/#/tasks', existing: true });
     return json(201, sent.kind === 'task' ? { ok: true, kind: 'task', id: 't1', path: '/#/tasks', carried } : { ok: true, kind: 'start', id: 'abcdef012345', path: '/#/start/abcdef012345', carried });
   };
   // A small picture of "the tab", as captureVisibleTab would give it.

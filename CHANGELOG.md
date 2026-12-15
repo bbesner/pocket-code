@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.163.1] — 2026-12-15 · build 296
+
+- **Pocket for Chrome says when a page is already on your list.** Adding a page that already has an open task puts it with that task, as before. The popup now says **Already in your Pocket tasks**, and that your note is on that task if you wrote one. It used to say the page was added. This needs Pocket for Chrome 0.6.2.
+- The extension's end-to-end test expected a second task there and had been failing since 1.155.0. It now checks for the one task.
+
 ## [1.163.0] — 2026-12-15 · build 295
 
 - **Pocket takes back control of Chrome that nobody is using.** When a conversation has not used its control of Chrome for an hour, Pocket ends it. This covers a tab, all of Chrome and the agent browser, and each conversation has its own time. A reply to a message you sent counts as use for as long as it runs, so control never ends in the middle of one.

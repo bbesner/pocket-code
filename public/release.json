@@ -1,9 +1,7 @@
 {
-  "version": "1.163.0",
-  "assetV": 295,
+  "version": "1.163.1",
+  "assetV": 296,
   "notes": [
-    "Pocket now takes back control of Chrome when a conversation has not used it for an hour. It covers a tab, all of Chrome and the agent browser, and never happens while a reply to you is running.",
-    "The message box says when that happened, with Give control again.",
-    "Change the time to 15 minutes, 4 hours or no limit in Settings → Features → Connected browsers → Control that goes unused."
+    "Pocket for Chrome 0.6.2: when you add a page that already has an open task, the popup says it is already in your Pocket tasks, and that your note is on that task if you wrote one."
   ]
 }

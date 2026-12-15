@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.6.1.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.6.2.
 
 It does eight things:
 
@@ -237,7 +237,7 @@ Worked out in `lib/badge.js` (`badgeFor`), first match wins:
 
 | State | Badge | Hover title |
 |---|---|---|
-| Just attached or sent from the right-click menu or the screenshot shortcut, or from the popup when part of the page did not go (30 seconds, while connected) | `✓` green, or `!` red if it was refused | "Added to your Pocket tasks", "Start card opened in Pocket", "Attached to <conversation> in Pocket" (with what was left out, if anything), or "Not attached: …" / "Not added to Pocket: …" |
+| Just attached or sent from the right-click menu or the screenshot shortcut, or from the popup when part of the page did not go (30 seconds, while connected) | `✓` green, or `!` red if it was refused | "Added to your Pocket tasks" ("Already in your Pocket tasks" when it went to an open task), "Start card opened in Pocket", "Attached to <conversation> in Pocket" (with what was left out, if anything), or "Not attached: …" / "Not added to Pocket: …" |
 | Not connected | nothing | "Pocket for Chrome: not connected. Click to connect." |
 | Connected, not read yet | nothing | "Pocket: checking…" |
 | Pocket could not be read (signed out, disconnected in Pocket, Connected browsers off, not answering, permission gone) | `!` red | "Pocket: " and the reason |
