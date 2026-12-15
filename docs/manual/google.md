@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.163.0
+checked: 1.163.1
 sources: connectors.mjs, skills/pocket-google/, skills.mjs, public/workspace.js
 -->
 # Gmail, Calendar and Drive for agents

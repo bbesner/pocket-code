@@ -30,6 +30,7 @@ const SHOTS = [
   ['popup-send-open', 'popup.html', '?pocket=attention&chat=open', ['dark', 'light'], async p => { await p.click('#start-chat'); await p.type('#send-note', 'Check the PoE budget against the quote'); }],
   ['popup-send-task-open', 'popup.html', '?pocket=attention&chat=open', ['dark'], async p => { await p.click('#start-task'); }],
   ['popup-send-task-added', 'popup.html', '?pocket=attention&chat=open', ['dark', 'light'], async p => { await p.click('#start-task'); await p.click('#send-go'); await p.waitForFunction(() => /Added/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-send-task-existing', 'popup.html', '?pocket=attention&chat=open&task=existing', ['dark', 'light'], async p => { await p.click('#start-task'); await p.type('#send-note', 'Ask about lead times'); await p.click('#send-go'); await p.waitForFunction(() => /Already in/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-send-refused', 'popup.html', '?pocket=quiet&chat=open&tasks=refused', ['dark'], async p => { await p.click('#start-task'); await p.click('#send-go'); await p.waitForFunction(() => /Tasks is off/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-tasks-off', 'popup.html', '?pocket=quiet&chat=open&tasks=off', ['dark']],
   // 0.5.0: the conversation Attach and Give control go to
@@ -59,8 +60,8 @@ const SHOTS = [
     const calls = JSON.stringify(await p.evaluate(() => window.__calls.filter(c => /^(tabs|windows)\.update$/.test(c[0]))));
     if (calls !== JSON.stringify([['tabs.update', 7, { active: true }], ['windows.update', 3, { focused: true }]])) throw new Error('attach: ' + calls);
   }],
-  ['popup-plain-task', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark', 'light'], async p => { await p.click('#start-task'); await p.type('#send-note', 'Call Dana about the Oaks quote\nBefore Friday, she needs the revised camera count.'); }],
-  ['popup-plain-task-added', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark'], async p => { await p.click('#start-task'); await p.type('#send-note', 'Call Dana about the Oaks quote'); await p.click('#send-go'); await p.waitForFunction(() => /Added/.test(document.querySelector('#send-state').textContent)); }],
+  ['popup-plain-task', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark', 'light'], async p => { await p.click('#start-task'); await p.type('#send-note', 'Call Dana about the Acme quote\nBefore Friday, she needs the revised camera count.'); }],
+  ['popup-plain-task-added', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark'], async p => { await p.click('#start-task'); await p.type('#send-note', 'Call Dana about the Acme quote'); await p.click('#send-go'); await p.waitForFunction(() => /Added/.test(document.querySelector('#send-state').textContent)); }],
   ['popup-plain-task-empty', 'popup.html', '?pocket=quiet&page=none&chat=open', ['dark'], async p => { await p.click('#start-task'); await p.click('#send-go'); }],
   // 0.3.0 and 0.4.0: control of a tab, all of Chrome, the agent browser
   ['popup-offer', 'popup.html', '?pocket=attention&chat=open', ['dark', 'light']],

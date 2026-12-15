@@ -7762,7 +7762,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
-const RELEASE_NOTES = ["Pocket now takes back control of Chrome when a conversation has not used it for an hour. It covers a tab, all of Chrome and the agent browser, and never happens while a reply to you is running.", "The message box says when that happened, with Give control again.", "Change the time to 15 minutes, 4 hours or no limit in Settings → Features → Connected browsers → Control that goes unused."];
+const RELEASE_NOTES = ["Pocket for Chrome 0.6.2: when you add a page that already has an open task, the popup says it is already in your Pocket tasks, and that your note is on that task if you wrote one."];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
 // settings sheet can tell a stale cached client "the server has something newer".

@@ -62,9 +62,9 @@ test('countsOf: nothing unless connected and answered, else the four counts, eac
     { key: 'running', n: 0, label: 'Running', path: '/', strong: false },
   ]);
   assert.deepEqual(countsOf(status({ tasks: null, inbox: null })).map(c => c.key), ['waiting', 'running']);
-  const busy = countsOf(status({ counts: { running: 2, waiting: 1 }, waiting: [{ title: 'Yamato quote', path: '/#/chat/abc' }], tasks: { open: 9, due: 1 }, inbox: { new: 4 } }));
+  const busy = countsOf(status({ counts: { running: 2, waiting: 1 }, waiting: [{ title: 'Adatum quote', path: '/#/chat/abc' }], tasks: { open: 9, due: 1 }, inbox: { new: 4 } }));
   assert.deepEqual(busy, [
-    { key: 'waiting', n: 1, label: 'Waiting', path: '/#/chat/abc', strong: true, hint: 'Yamato quote', list: [{ title: 'Yamato quote', path: '/#/chat/abc' }] }, // one waiting: straight to it
+    { key: 'waiting', n: 1, label: 'Waiting', path: '/#/chat/abc', strong: true, hint: 'Adatum quote', list: [{ title: 'Adatum quote', path: '/#/chat/abc' }] }, // one waiting: straight to it
     { key: 'running', n: 2, label: 'Running', path: '/', strong: false },
     { key: 'tasks', n: 1, label: 'Task due', path: '/#/tasks', strong: true },
     { key: 'inbox', n: 4, label: 'Inbox', path: '/#/inbox', strong: false },
@@ -234,6 +234,7 @@ test('badge: a right-click send flashes its result, then the status comes back',
   const okTask = sendFlash({ ok: true }, 'task', now), okStart = sendFlash({ ok: true }, 'start', now), refused = sendFlash({ ok: false, message: 'Tasks is off on this Pocket.' }, 'task', now);
   assert.deepEqual(okTask, { text: '✓', title: 'Added to your Pocket tasks', tone: 'ok', until: now + FLASH_MS });
   assert.equal(okStart.title, 'Start card opened in Pocket');
+  assert.equal(sendFlash({ ok: true, data: { existing: true } }, 'task', now).title, 'Already in your Pocket tasks', 'it went to a task already open');
   assert.deepEqual([refused.text, refused.title, refused.tone], ['!', 'Not added to Pocket: Tasks is off on this Pocket.', 'problem']);
   assert.equal(sendFlash({ ok: false, message: 'Only web pages can be attached.' }, 'attach', now).title, 'Not attached: Only web pages can be attached.');
   const busy = status({ counts: { waiting: 2 } });
@@ -254,7 +255,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.6.1');
+  assert.equal(m.version, '0.6.2');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
@@ -375,13 +376,14 @@ test('what did not go, in words', () => {
   assert.deepEqual(missedAfter([], sent, { ok: true, data: {} }), [], 'an answer without carried (an attach)');
   assert.equal(missedNote([]), '');
   assert.equal(missedNote(['text', 'shot']), 'This page can\'t be read, so only its address went.');
+  assert.deepEqual(missedAfter(['text'], { shot: 'x' }, { dropped: ['shot'], data: { existing: true } }), [], 'a task already open has the page: nothing is missed');
   assert.equal(missedNote(['shot']), 'It went without a screenshot.');
   assert.equal(missedNote(['text']), 'It went without the page\'s text.');
   // The badge after a right-click send (or a popup send that closed as Pocket came forward).
   assert.equal(sendFlash({ ok: true, missed: ['shot'] }, 'start', 0).title, 'Start card opened in Pocket. It went without a screenshot.');
   assert.equal(sendFlash({ ok: true, missed: ['text', 'shot'] }, 'task', 0).title, 'Added to your Pocket tasks. This page can\'t be read, so only its address went.');
   assert.equal(sendFlash({ ok: true }, 'attach', 0).title, 'Attached to your conversation in Pocket');
-  assert.equal(sendFlash({ ok: true, data: { title: 'Lox Club camera outage' }, missed: ['shot'] }, 'attach', 0).title, 'Attached to Lox Club camera outage in Pocket. It went without a screenshot.');
+  assert.equal(sendFlash({ ok: true, data: { title: 'Fabrikam camera outage' }, missed: ['shot'] }, 'attach', 0).title, 'Attached to Fabrikam camera outage in Pocket. It went without a screenshot.');
 });
 
 test('capturePage: include off reads nothing; a page Chrome will not open to scripts sends its address only', async t => {
@@ -466,11 +468,11 @@ test('the conversation open in Pocket: its title, attaching to it, and a convers
   const id = '5f0c2a9e-41d7-4c1b-9a63-2e8b7d0c1f44';
   globalThis.fetch = async (url, init) => {
     seen.push([url, init.method, init.body && JSON.parse(init.body)]);
-    if (url.endsWith('/api/bridge/conversation/' + id)) return answer(200, { ok: true, session: id, title: 'Lox Club camera outage' });
+    if (url.endsWith('/api/bridge/conversation/' + id)) return answer(200, { ok: true, session: id, title: 'Fabrikam camera outage' });
     if (url.includes('/api/bridge/conversation/')) return answer(404, { error: 'There is no such conversation in Pocket.', code: 'no_conversation' });
-    return answer(201, { ok: true, session: id, title: 'Lox Club camera outage', path: '/#/chat/' + id, files: [{ name: 'page-e.example.md' }] });
+    return answer(201, { ok: true, session: id, title: 'Fabrikam camera outage', path: '/#/chat/' + id, files: [{ name: 'page-e.example.md' }] });
   };
-  assert.equal((await conversationTitle(id)).data.title, 'Lox Club camera outage');
+  assert.equal((await conversationTitle(id)).data.title, 'Fabrikam camera outage');
   assert.equal((await conversationTitle('gone-123456')).reason, 'no_conversation');
   assert.equal((await conversationTitle('../x')).ok, false);
   assert.equal(seen.length, 2, 'an id that is not one is not asked about');
@@ -901,7 +903,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.6.1');
+  assert.equal(m.version, '0.6.2');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));
