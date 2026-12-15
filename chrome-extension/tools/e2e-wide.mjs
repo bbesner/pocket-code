@@ -44,6 +44,7 @@ const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^
 const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
   ...clean, HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret,
   POCKET_SESSION_ROOT: path.join(tmp, 'sessions'), POCKET_DATA_DIR: data, POCKET_INBOX_RUNNER: '0', POCKET_TEST_CALLS: calls,
+  POCKET_TEST_IDLE_MS: '4000', // the limit on unused control; the running reply keeps it all through, until it is stopped below
   CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'),
 } });
 let logs = ''; server.stdout.on('data', d => logs += d); server.stderr.on('data', d => logs += d);
@@ -321,6 +322,20 @@ try {
   const shot2 = await agent({ action: 'screenshot' });
   if (shot2.status === 200) step('a screenshot in the agent browser: ' + path.basename(shot2.file)); else console.log(`--  agent-browser screenshot not taken here (${shot2.code}: ${shot2.error})`);
   step(`the agent browser: a private window (${ag.deviceName}), none of the owner's cookies, only its own tabs, its last tab not closable, blocked sites in force`);
+
+  // ---- nothing uses it once the reply is over: Pocket takes it back, and the extension closes the window (1.163) ----
+  const halted = await owner(`/session/${encodeURIComponent(chatId)}/stop`, {});
+  assert.ok(halted.status < 300, JSON.stringify(halted));
+  await until('Pocket to take back the unused agent browser', async () => !(await state()).attach, 15000);
+  assert.deepEqual([(await state()).idle?.mode, (await state()).idle?.id], ['agent', ag.id]);
+  await until('the private window to close', async () => !(await inExt(async () => (await chrome.windows.getAll({})).some(w => w.incognito))), 15000);
+  step('the agent browser went unused after its reply ended: control ended by itself and its window closed');
+  const again = await owner(`/session/${encodeURIComponent(chatId)}/message`, { text: 'Carry on __HANG__', approvalMode: 'full' });
+  assert.equal(again.status, 202, JSON.stringify(again));
+  p = await popup(homePage, siteA + '/home');
+  await (await button(p, '#lend-agent', 'Agent browser')).click();
+  await until('Pocket to list the agent browser again', async () => (await state()).attach?.mode === 'agent', 15000);
+  await p.close().catch(() => {});
 
   // ---- completing the conversation ends it and closes the window ----
   const done = await owner(`/session/${encodeURIComponent(chatId)}/release`, { stop: true });

@@ -402,10 +402,10 @@ const THING = {
   use: { name: 'This tab', go: 'Give control of this tab' },
   chrome: { name: 'All of Chrome', ask: 'asks to control all of Chrome', go: 'Give control of all of Chrome', using: 'Controlling all of Chrome',
     what: 'Every tab in your ordinary windows, signed in as you. Never your blocked sites.',
-    asked: 'It can read, click and type in every tab of your ordinary windows, and open new ones, until you take back control or complete the conversation. Never your blocked sites.' },
+    asked: 'It can read, click and type in every tab of your ordinary windows, and open new ones, until you take back control, complete the conversation, or leave it unused. Never your blocked sites.' },
   agent: { name: 'Agent browser', ask: 'asks for an agent browser', go: 'Start an agent browser', using: 'Agent browser open',
     what: 'A private window with none of your logins.',
-    asked: 'A private window on this computer with none of your logins, for the conversation to work in. It closes when you take back control or complete the conversation.' },
+    asked: 'A private window on this computer with none of your logins, for the conversation to work in. It closes when you take back control, complete the conversation, or leave it unused.' },
 };
 const NEED_INCOGNITO = 'Switch on Allow in Incognito first, in Chrome’s settings.';
 // 0.5.1: given in Pocket's New conversation box, so nothing controls it until that conversation's first message.
@@ -561,7 +561,7 @@ document.addEventListener('keydown', e => {
   rows[next].focus();
 });
 
-const LASTS = 'It lasts until you take back control or complete the conversation.';
+const LASTS = 'It lasts until you take back control, complete the conversation, or leave it unused past the time set in Pocket.';
 // Escape put a description away: it stays away until the pointer or the keyboard goes to another button, or leaves.
 let quietFor = null;
 function unquiet(e) {
@@ -630,7 +630,7 @@ function renderLend() {
     items.push(chrome ? item('lend-chrome', 'windows', THING.chrome.name, `${whoOf(chrome)} controls all of Chrome. Take back control above first.`)
       : item('lend-chrome', 'windows', THING.chrome.name, T.never.length ? THING.chrome.what : 'Every tab in your ordinary windows, signed in as you.', () => allow('chrome', to)));
     items.push(agent ? item('lend-agent', 'agent', THING.agent.name, `An agent browser is open for ${whoOf(agent)}. Take back control above first.`)
-      : W.incognito ? item('lend-agent', 'agent', THING.agent.name, THING.agent.what, () => allow('agent', to), 'Click to start it. It closes when you take back control or complete the conversation.')
+      : W.incognito ? item('lend-agent', 'agent', THING.agent.name, THING.agent.what, () => allow('agent', to), 'Click to start it. It closes when you take back control, complete the conversation, or leave it unused past the time set in Pocket.')
       : item('lend-agent', 'agent', THING.agent.name, THING.agent.what, openChromeSettings, 'Switch on Allow in Incognito first: click to open Chrome’s settings.'));
     const row = el('div', { class: 'ctl-row', id: 'lend-body', role: 'group', 'aria-label': `Give control to ${chat.title}`, onmouseleave: unquiet, onmouseover: unquiet, onfocusin: unquiet },
       ...items.flatMap((it, i) => [

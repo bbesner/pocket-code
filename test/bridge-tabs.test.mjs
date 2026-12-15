@@ -567,7 +567,7 @@ test('routes: /api/chrome/lent lists what is lent by browser, for the owner only
   assert.equal((await s.raw('GET', '/chrome/lent', undefined, { authorization: 'Bearer ' + token })).status, 401, 'not a browser\'s token');
   let r = await s.owner('/chrome/lent');
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.body, { ok: true, paused: false, heldMinutes: 60, devices: [{ id: device.id, name: 'Office desktop', reachable: false, version: '', wide: false, incognito: false, lent: [] }] });
+  assert.deepEqual(r.body, { ok: true, paused: false, heldMinutes: 60, idleMinutes: 60, devices: [{ id: device.id, name: 'Office desktop', reachable: false, version: '', wide: false, incognito: false, lent: [] }] });
 
   assert.equal((await s.ext(token, '/bridge/poll?wait=0&v=0.4.0&inc=1')).status, 200);
   const d = (await s.owner('/chrome/lent')).body.devices[0];
@@ -1012,4 +1012,147 @@ test('routes 1.143: every way held control ends before a message: Take back cont
 
   const ends = s.audit().filter(x => x.event === 'tab_released').map(x => x.reason);
   for (const why of ['owner', 'unstarted', 'paused']) assert.ok(ends.includes(why), why + ' in ' + JSON.stringify(ends));
+});
+
+// ---------- 1.163: control nothing uses ends (the idle limit) ----------
+
+test('hub 1.163: control unused for longer than the limit ends, each conversation by its own time; a command, a reply to the owner and a running reply start the time over', async t => {
+  const hold = setInterval(() => {}, 1000); t.after(() => clearInterval(hold));
+  let now = 4_000_000;
+  const hub = new TabHub({ now: () => now });
+  const lend = (session, extra) => hub.addAttach({ session, device: 'bd-1', deviceName: 'Office desktop', ...extra }).attach;
+  const tab = lend('s-tab', { tabId: 1, site: 'a.com' }), wide = lend('s-wide', { mode: 'chrome' }), agent = lend('s-agent', { mode: 'agent', tabId: 3 });
+  const used = lend('s-used', { tabId: 4, site: 'b.com' }), replied = lend('s-replied', { tabId: 5, site: 'c.com' }), busy = lend('s-busy', { tabId: 6, site: 'd.com' });
+  const K = draftOf('6'); hub.noteDraft(K);
+  const held = hub.addAttach({ session: K, device: 'bd-2', mode: 'chrome' }).attach;
+  await hub.poll('bd-1', 0).promise;
+  const running = s => s === 's-busy';
+
+  now += 1000;
+  hub.noteCommand(used.id, 'read the page', 'b.com');
+  hub.touch('s-replied');
+  now += TABS.idleMs - 1000;
+  assert.deepEqual(hub.sweepIdle(running, 60), [], 'exactly an hour is not over an hour');
+  now += 1;
+  assert.deepEqual(hub.sweepIdle(running, 60).map(x => [x.id, x.reason]), [[tab.id, 'idle'], [wide.id, 'idle'], [agent.id, 'idle']]);
+  assert.deepEqual((await hub.poll('bd-1', 0).promise).map(m => [m.type, m.attachId, m.reason]), [tab, wide, agent].map(a => ['release', a.id, 'idle']), 'the browser is told');
+  assert.ok(hub.attach(used.id) && hub.attach(replied.id) && hub.attach(busy.id));
+  assert.ok(hub.attach(held.id), 'control waiting for a first message has its own limit');
+  now += 1000;
+  assert.deepEqual(hub.sweepIdle(running, 60).map(x => x.id), [used.id, replied.id], 'their time ran from their last use');
+
+  // The running reply kept its control however long it ran; its time starts when it is over.
+  now += 5 * TABS.idleMs;
+  assert.deepEqual(hub.sweepIdle(running, 60), []);
+  now += TABS.idleMs;
+  assert.deepEqual(hub.sweepIdle(() => false, 60), []);
+  now += 1;
+  assert.deepEqual(hub.sweepIdle(() => false, 60).map(x => x.id), [busy.id]);
+
+  // Held control that a first message made a conversation's: its time starts at that message, not when it was given.
+  const b = hub.bindDraft(K, 's-new').attach;
+  assert.equal(b.id, held.id);
+  assert.deepEqual(hub.sweepIdle(() => false, 60), []);
+});
+
+test('hub 1.163: the limit is read at each sweep: no limit ends nothing, a shorter one applies to control already given', () => {
+  let now = 1;
+  const hub = new TabHub({ now: () => now, limits: { ...TABS, idleMs: Infinity } });
+  const a = hub.addAttach({ session: 's-1', device: 'bd-1', mode: 'chrome' }).attach;
+  now += 30 * 24 * 3600_000;
+  assert.deepEqual(hub.sweepIdle(() => false, 0), []);
+  hub.limits = { ...hub.limits, idleMs: 15 * 60_000 };
+  assert.deepEqual(hub.sweepIdle(() => false, 15).map(x => x.id), [a.id]);
+  assert.equal(hub.idleEnded('s-1').minutes, 15);
+});
+
+test('hub 1.163: the notice that control ended unused: until dismissed, given again, a reply that did not need Chrome, or a day', () => {
+  let now = 1;
+  const hub = new TabHub({ now: () => now });
+  const end = s => { hub.addAttach({ session: s, device: 'bd-1', deviceName: 'Office desktop', mode: 'chrome' }); now += TABS.idleMs + 1; hub.sweepIdle(() => false, 60); };
+  assert.equal(hub.idleEnded('s-1'), null);
+  end('s-1');
+  const n = hub.idleEnded('s-1');
+  assert.deepEqual([n.mode, n.device, n.deviceName, n.endedAt, n.minutes], ['chrome', 'bd-1', 'Office desktop', now, 60]);
+  hub.dismissEnded('s-1'); assert.equal(hub.idleEnded('s-1'), null, 'dismissed');
+  assert.equal(hub.activity('s-1').last.reason, 'idle', 'the activity list keeps it');
+  end('s-1'); assert.ok(hub.idleEnded('s-1'));
+  hub.addAttach({ session: 's-1', device: 'bd-1', mode: 'chrome' }); assert.equal(hub.idleEnded('s-1'), null, 'given again');
+  hub.release(hub.attachFor('s-1').id, 'owner'); assert.equal(hub.idleEnded('s-1'), null, 'taken back by the owner is no news');
+  end('s-1'); hub.touch('s-1'); assert.equal(hub.idleEnded('s-1'), null, 'a reply ran without needing Chrome');
+  end('s-1'); hub.missed('s-1'); hub.touch('s-1'); assert.ok(hub.idleEnded('s-1'), 'a reply that looked for Chrome leaves it up');
+  now += PAST_MS + 1; assert.equal(hub.idleEnded('s-1'), null, 'a day');
+  hub.missed('s-none'); hub.dismissEnded('s-none'); hub.touch('s-none'); // nothing there: nothing happens
+});
+
+test('routes 1.163: unused control ends and says so to the browser, the owner and the agent; a running reply to the owner keeps it, a job\'s does not', { timeout: 120_000 }, async t => {
+  const IDLE = 1500;
+  const { s, token, device, b } = await ready(t, { v: '0.6.0', env: { POCKET_TEST_IDLE_MS: String(IDLE) } });
+  await b.poll(0);
+  const lend = async (session, body = { mode: 'chrome' }) => { const r = await s.ext(token, '/bridge/tab/attach', { session, ...body }); assert.equal(r.status, 200, r.text); return r.body.attach.id; };
+
+  // A reply to the owner that runs past the limit: control stays, with no command in it.
+  const id = await s.start('look at the page __HANG__');
+  await s.running(id);
+  const a = await lend(id);
+  await sleep(IDLE * 2);
+  assert.equal((await stateOf(s, id)).attach?.id, a, 'a running reply keeps control');
+  // It is stopped; nothing uses control after that.
+  assert.ok((await s.owner(`/session/${encodeURIComponent(id)}/stop`, {})).status < 300);
+  const at = Date.now();
+  const rel = await b.next('release');
+  assert.deepEqual([rel.attachId, rel.reason], [a, 'idle']);
+  assert.ok(Date.now() - at >= IDLE - 300, 'the time started when the reply ended');
+  let st = await stateOf(s, id);
+  assert.equal(st.attach, null);
+  assert.deepEqual([st.idle.id, st.idle.mode, st.idle.device, st.idle.minutes], [a, 'chrome', device.id, 60]);
+  assert.ok(s.audit().some(x => x.event === 'tab_released' && x.reason === 'idle' && x.session === id), 'audited');
+  assert.equal((await s.owner('/chrome/activity?session=' + encodeURIComponent(id))).body.last.reason, 'idle');
+
+  // Only the owner's page closes the notice.
+  assert.equal((await s.raw('POST', '/chrome/idle-seen', { session: id }, { authorization: 'Bearer ' + s.cliToken() })).status, 401);
+  assert.equal((await s.raw('POST', '/chrome/idle-seen', { session: id }, { authorization: 'Bearer ' + token })).status, 401);
+  assert.equal((await s.owner('/chrome/idle-seen', { session: id }, { 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await s.owner('/chrome/idle-seen', { session: '../x' })).status, 400);
+  assert.ok((await stateOf(s, id)).idle);
+
+  // The next reply looks for Chrome: the agent is told why it is gone, and the notice stays for the owner.
+  assert.equal((await s.owner(`/session/${encodeURIComponent(id)}/message`, { text: 'read it again __HANG__', approvalMode: 'full' })).status, 202);
+  await s.running(id);
+  const r = await chrome(s, ['read'], await s.tokenFor(id, x => x.startsWith('read it again')));
+  assert.equal(r.code, 3, r.err);
+  assert.match(r.err, /Pocket took back control of Chrome from this conversation because nothing used it for 1 hour\./);
+  assert.ok((await s.owner(`/session/${encodeURIComponent(id)}/stop`, {})).status < 300);
+  await s.until(async () => (await s.owner('/session/' + encodeURIComponent(id))).body?.state?.kind !== 'running');
+  assert.ok((await stateOf(s, id)).idle, 'still offered: the reply needed it');
+  assert.equal((await s.owner('/chrome/idle-seen', { session: id })).status, 200);
+  assert.equal((await stateOf(s, id)).idle, undefined);
+
+  // A job's reply is not use: control given to its conversation ends while that reply still runs.
+  assert.equal((await s.owner('/automation/settings', { group: 'jobs', values: { jobs: true } })).status, 200);
+  const key = await s.owner('/jobs/keys', { name: 'disk-check', workspace: repo, engine: 'claude', instruction: 'Hold on. __HANG__' });
+  const run = await s.raw('POST', '/jobs/run', { data: 'disk at 91%' }, { authorization: 'Bearer ' + key.body.secret });
+  assert.equal(run.status, 202, run.text);
+  await s.running(run.body.conversation);
+  const j = await lend(run.body.conversation, { tabId: 21, site: 'shop.example.com' });
+  const jr = await b.next('release');
+  assert.deepEqual([jr.attachId, jr.reason], [j, 'idle']);
+  assert.equal((await s.owner('/session/' + encodeURIComponent(run.body.conversation))).body.state.kind, 'running');
+});
+
+test('routes 1.163: the setting: an hour unless changed, four choices and nothing else; No limit keeps control', { timeout: 90_000 }, async t => {
+  const { s, token } = await ready(t);
+  assert.equal((await s.owner('/settings')).body.bridgeIdleMinutes, 60);
+  for (const bad of [5, '60', null, -1, 1e9]) {
+    const r = await s.owner('/settings', { bridgeIdleMinutes: bad });
+    assert.deepEqual([r.status, r.body.code], [400, 'bad_idle_minutes'], String(bad));
+  }
+  for (const m of [15, 240, 0, 60]) {
+    assert.equal((await s.owner('/settings', { bridgeIdleMinutes: m })).status, 200);
+    assert.equal((await s.owner('/chrome/lent')).body.idleMinutes, m);
+    assert.equal((await s.owner('/chrome/lent')).body.heldMinutes, 60, 'the other choice is its own');
+  }
+  assert.ok((await s.raw('POST', '/settings', { bridgeIdleMinutes: 0 }, { authorization: 'Bearer ' + s.cliToken() })).status >= 400, 'not the CLI token');
+  assert.ok((await s.raw('POST', '/settings', { bridgeIdleMinutes: 0 }, { authorization: 'Bearer ' + token })).status >= 400, 'not a browser\'s token');
+  assert.equal((await s.owner('/settings')).body.bridgeIdleMinutes, 60);
 });

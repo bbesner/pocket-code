@@ -14,8 +14,10 @@ the Pocket button's popup in Chrome:
 - **An agent browser.** A private window opened for this conversation: none of their logins, on their computer and
   network. Only the tabs in that window.
 
-`pocket-chrome status` says which. All of Chrome and the agent browser have no timer: they last until the user takes
-back control, completes the conversation or pauses Pocket.
+`pocket-chrome status` says which. Control lasts until the user takes it back or completes the conversation
+(all of Chrome and the agent browser also end when they pause Pocket), or until nothing has used it for the time they set
+(an hour unless changed; a running reply to them counts as use, however long it is). If a command answers that Pocket took
+control back because nothing used it, say so and ask them to choose **Give control again** in the message box.
 
 <!-- pocket:commands -->
 Run `pocket-chrome` from the Pocket Code directory (`node scripts/pocket-chrome.mjs`, or `npx pocket-chrome`).
