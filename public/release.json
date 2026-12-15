@@ -1,7 +1,7 @@
 {
-  "version": "1.163.1",
-  "assetV": 296,
+  "version": "1.164.0",
+  "assetV": 297,
   "notes": [
-    "Pocket for Chrome 0.6.2: when you add a page that already has an open task, the popup says it is already in your Pocket tasks, and that your note is on that task if you wrote one."
+    "Updating Pocket for Chrome now has three clear steps with pictures in Updates, and Pocket says when each is done."
   ]
 }

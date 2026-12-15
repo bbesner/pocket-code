@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.163.1
+checked: 1.164.0
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -36,13 +36,19 @@ Leaving the page, closing Settings or turning Connected browsers off also clears
 
 ## Update the Chrome extension
 
-When a paired extension connects, Pocket compares its running version with the extension in the latest published Pocket Code release. If a newer version is available, choose **Review** in the update notice, or open **Settings → Help & updates → Updates**. Each online browser is listed by name.
+When a connected browser checks in, Pocket compares its Pocket for Chrome with the one in the latest published Pocket Code release. If there is a newer one, choose **Review** in the update notice, or open **Settings → Help & updates → Updates**. Each browser that is online is listed by name, with the version it runs.
 
-1. Open Pocket in desktop Chrome on the named computer. Choose **Update on this computer** and select the folder originally chosen in **Load unpacked**. It contains the extension’s `manifest.json`. Allow Chrome to edit the files.
-2. Or choose **Download ZIP**, extract it, and copy its contents into that same folder, replacing the previous files. The ZIP contains the extension at its root. This option also works when Chrome cannot grant folder access.
-3. Open `chrome://extensions` and click **Reload** on **Pocket for Chrome**. The Updates row confirms the running version when the extension checks in again.
+Chrome runs the extension from a folder on that computer, so an update has three steps: find that folder, put the new files in it, reload. **Show the steps** opens them with pictures of Chrome's own buttons. They are already open when nothing else has an update. Do all of it on the computer named in the row.
 
-Pocket only checks while Connected browsers and Pocket release checks are enabled. On a phone you can see which computer needs the update.
+1. **Find the folder Chrome uses.** Open an ordinary Chrome window, go to `chrome://extensions` (**Copy** puts the address on the clipboard) and click **Details** on the **Pocket for Chrome** card. Scroll to **Source** and click the path after **Loaded from**. The folder opens. On Windows, press `Alt+D` and then `Ctrl+C` in that window to copy its path.
+2. **Put the new files in that folder.** In Pocket, click **Choose the folder**. On Windows, click the **Folder** box in the window that opens, press `Ctrl+V` and click **Select Folder**. Elsewhere, pick the folder from step 1. It can look empty there, because that window lists only folders. Allow Chrome to edit the files. Pocket says when the new version is in the folder. If you choose a folder that is not the extension, or one with a different version, nothing in it changes and Pocket says so.
+3. **Reload it in Chrome.** Go back to `chrome://extensions` and click the round arrow on the **Pocket for Chrome** card. The row in Updates changes to **Done** with the new version when the extension checks in.
+
+If it still shows the old version after a minute, the files went into a different folder: do steps 1 and 2 again with the path after **Loaded from**. You can close Updates between steps 2 and 3; it remembers that the files are in place until you reload Pocket.
+
+**Can't choose the folder? Use a ZIP** under step 2 downloads the same files. Extract the ZIP and copy everything inside it into the folder from step 1, replacing the files there. A browser that cannot edit folders shows the ZIP as step 2.
+
+Pocket only checks while Connected browsers and Pocket release checks are enabled. On a phone, Updates names the computer that needs the update; the steps show when you open Pocket there.
 
 ## Connected browsers
 

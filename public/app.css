@@ -2514,11 +2514,31 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .cli-older-session .chip { flex: 0 0 auto; min-height: 44px; }
 @media (max-width: 430px) { .cli-older-session { align-items: stretch; flex-direction: column; } .cli-older-session .chip { align-self: flex-start; } }
 #cli-job { margin: 18px 0 12px; }
+/* 1.164: the Pocket for Chrome update, as steps. Pictures are Chrome's own page, so they stay white in both themes. */
+.cli-updates-sheet [hidden] { display: none; }
+#chrome-update-row h3 { margin: 0; padding-top: 18px; font-size: 17px; }
+.chrome-steps [data-folder] { border-color: var(--clay); }
+.chrome-steps { margin: 18px 0 0; padding-left: 24px; }
+.chrome-steps > li { padding-left: 4px; }
+.chrome-steps > li + li { margin-top: 28px; }
+.chrome-steps > li::marker { font-weight: 650; }
+.chrome-steps h4 { margin: 0 0 4px; font-size: 16px; font-weight: 650; }
+.chrome-steps p, #chrome-update-row .title-note { text-wrap: pretty; }
+.chrome-steps p { max-width: 60ch; font-size: 15px; line-height: 1.55; }
+.chrome-address { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.chrome-address code { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 14px; user-select: all; }
+.chrome-step-shot { display: block; max-width: 100%; height: auto; margin: 12px 0 16px; border: 1px solid var(--line); border-radius: 10px; }
+.chrome-step-result:empty { display: none; }
+.chrome-step-result { font-weight: 600; }
+.chrome-zip > summary { min-height: 44px; padding: 10px 0; color: var(--dim); font-size: 15px; cursor: pointer; }
+.cli-update-row > [data-done] { color: var(--ok); font-weight: 600; }
+[data-guide] > .chip, .chrome-address .chip { min-height: 44px; }
+@media (pointer: fine) { [data-guide] > .chip, .chrome-address .chip, .chrome-steps .cli-update-actions .chip, .chrome-zip > summary { min-height: 36px; } .chrome-zip > summary { padding: 6px 0; } }
 
 .cli-updates-sheet { padding-inline: 20px; }
 .cli-updates-sheet > h2 { padding-inline: 0; }
 .cli-updates-sheet > .sheet-help { margin-inline: 0; }
-.cli-updates-sheet > .cli-update-actions { position: sticky; bottom: -10px; display: grid; grid-template-columns: 1fr 1fr; background: var(--surface); padding: 12px 0; }
+.cli-updates-sheet > .cli-update-actions { position: sticky; bottom: -10px; display: grid; grid-template-columns: 1fr 1fr; background: var(--surface); padding: 12px 0; box-shadow: 0 calc(16px + var(--sab)) 0 var(--surface); } /* the shadow covers the sheet's own bottom padding, where the content showed through */
 .cli-updates-sheet > .cli-update-actions .primary { grid-column: 1 / -1; }
 .cli-updates-sheet > .cli-update-actions .chip { justify-content: center; }
 

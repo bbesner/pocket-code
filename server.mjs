@@ -7762,7 +7762,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
-const RELEASE_NOTES = ["Pocket for Chrome 0.6.2: when you add a page that already has an open task, the popup says it is already in your Pocket tasks, and that your note is on that task if you wrote one."];
+const RELEASE_NOTES = ["Updating Pocket for Chrome now has three clear steps with pictures in Updates, and Pocket says when each is done."];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
 // settings sheet can tell a stale cached client "the server has something newer".

@@ -140,6 +140,17 @@ marked idle or working, and gets one explicit switch control. Stopping work requ
 because a reply can be incomplete. Phone actions wrap; the sheet stays within 640px on desktop.
 Closing it preserves the server job.
 
+### Updating Pocket for Chrome (1.164)
+
+Variance 2, motion 1, density 4. Read: one person doing this every few weeks, going back and forth between Pocket, Chrome
+and a folder window. A native `<ol>` of three steps, each with a 16px heading, short paragraphs at 60ch and one picture
+where Chrome's button is hard to find. Pictures are captures of Chrome's own page (`public/guide/`) with one clay ring,
+an example path and real `alt` text; never a redrawn mock-up. They stay white in both themes with a `--line` edge. One
+clay-outlined chip is the action; the ZIP is a closed `<details>`. The steps open by themselves only when nothing else has
+an update. The two-second refresh changes text in place, so focus, scroll and open sections survive it. **Upgrade
+selected** belongs to the CLIs and is hidden when none has an upgrade. An available version older than the installed one is
+not shown.
+
 ## The / picker (1.83)
 
 Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 7; existing tokens, no new colour.
