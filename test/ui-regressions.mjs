@@ -29,7 +29,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
  const check=async(name,fn)=>{if(process.env.POCKET_CHECK&&!name.includes(process.env.POCKET_CHECK))return;if(!process.env.POCKET_KEEP_GOING){await fn();checks.push(name);return;}try{await fn();checks.push(name);}catch(e){process.exitCode=1;console.log('KEEP-GOING FAIL: '+name+'\n  '+String(e.message).split('\n').slice(0,8).join('\n  ')+'\n  at '+String(e.stack).split('\n').filter(l=>l.includes('ui-regressions.mjs')).slice(0,2).join(' | '));}}; // POCKET_CHECK=<substring> runs one check while iterating on it; POCKET_KEEP_GOING=1 logs a failure and runs the rest (a later check can fail from an earlier one's state)
  const chat=async()=>{await page.goto(base+'/#/chat/'+idle);await page.waitForSelector('#box');};
  // Hash-only navigation keeps the old view for a moment; wait for the requested conversation to be loaded.
- const openChat=async id=>{await page.goto(base+'/#/chat/'+id);await page.waitForFunction(id=>chatId===id&&document.querySelector('#ctitle')?.textContent!=='Conversation'&&document.querySelector('#box'),{},id);};
+ const openChat=async id=>{await page.goto(base+'/#/chat/'+id);await page.waitForFunction(id=>chatId===id&&document.querySelector('#ctitle')?.textContent!=='Conversation'&&document.querySelector('#box'),{},id);await page.evaluate(()=>besideCheck);}; // 1.164.1: a fixture's changed setting is drawn once the check beside the open is back
  const scan=async name=>{
   // Measure final colors, not the translucent opening frame of a sheet animation.
   await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));

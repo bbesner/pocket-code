@@ -49,6 +49,7 @@ import {UsageStore,getSessionContext,atomicWrite,sinceCost} from './usage.mjs';
 import { readStore } from './store-file.mjs'; // 1.124.3: the settings and the conversation records, as the other stores
 import {cacheFromTranscript,turnCacheSummary} from './cache.mjs';
 import { normalizeLine } from './claude-transcript.mjs';
+import { TranscriptTail } from './transcript-tail.mjs';
 import { coldBriefing } from './cold-handoff.mjs';
 import { loadChangelog, filterChangelog } from './changelog.mjs';
 import { proposeAgentChange, findAgentChange, markAgentChange, collectSessionApprovals, lineDiff, CHANGE_TTL_MS } from './session-approvals.mjs';
@@ -1751,7 +1752,9 @@ function sessionFileSync(id) {
   return null;
 }
 
+const transcriptTail = new TranscriptTail({ normalize: normalizeLine }); // 1.164.1: what an earlier open already read
 async function readTranscript(file, maxMsgs = 400, opts) {
+  if (!opts && maxMsgs <= transcriptTail.keep) return transcriptTail.read(file, maxMsgs);
   const msgs = [];
   let total = 0;
   const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
@@ -4467,8 +4470,25 @@ const engineOf = id => ENGINE_OPS[engineForSessionId(id)];
 function ownedTurn(id){return engineOf(id).turn(id);}
 // An OpenRouter conversation's history from OpenCode (session/load), cached until its next reply ends. While a reply
 // runs, the replay also holds that reply so far: it is cut at the reply's own message, which the stream replays.
+// 1.164.1: one read at a time per conversation; an open joins the read that began when the reply ended (warmAcpHistory).
+const acpReading = new Map(); // session id -> { ended, read }
 async function acpMessages(id, turn = null) {
   if (acpHistory.has(id)) return acpHistory.get(id);
+  if (turn) return readAcpMessages(id, turn);
+  const ended = acpRepliesEnded.get(id) || 0, going = acpReading.get(id);
+  if (going?.ended === ended) return going.read;
+  const entry = { ended, read: readAcpMessages(id) };
+  acpReading.set(id, entry);
+  entry.read.catch(() => { }).finally(() => { if (acpReading.get(id) === entry) acpReading.delete(id); });
+  return entry.read;
+}
+// The program takes most of a second to start and replay a conversation. Reading it when the reply ends, not when you
+// open it, means you don't wait for that.
+function warmAcpHistory(id) {
+  if (acpHistory.has(id) || acp.ownedAcpTurn(id)) return;
+  acpMessages(id).catch(e => log(`acp history read ahead failed session=${id}: ${e.message}`));
+}
+async function readAcpMessages(id, turn = null) {
   const ended = acpRepliesEnded.get(id) || 0;
   let msgs = acp.messagesFromEvents(await acp.readAcpTranscript({ sessionId: id, cwd: await ACP_OPS.cwd(id), ...acpLaunch(acpRuntime(id).id) }));
   if (turn) {
@@ -4755,6 +4775,7 @@ const acpReplyCost = turn => [...(turn.events || [])].reverse().find(e => e.type
 async function acpTurnFinished(id, turn, ev) {
   const watching = turn.subs.size > 0, engine = acpRuntime(id).engine, convo = `${ENGINES[engine].label} conversation`;
   acpHistory.delete(id); acpRepliesEnded.set(id, (acpRepliesEnded.get(id) || 0) + 1); staleAcpList(id);
+  setTimeout(warmAcpHistory, 250, id).unref(); // 1.164.1: after a queued message has had its chance to start
   if (engine === 'antigravity' && !ev.ok && ev.error === acp.RUNTIMES.antigravity.signIn) agyMenuCache.at = 0; // signed out meanwhile: the menu says so on its next read
   setSmeta(id, { acpRunning: null, acpAt: Date.now(), ...(Number.isFinite(turn.session?.costTotal) ? { acpCost: turn.session.costTotal } : {}), ...(turn.context ? { acpContext: { ...turn.context, at: Date.now() } } : {}) });
   // 1.87: OpenRouter's own rate limits (429, "retry after") wait and pick up again, as Claude's and Codex's usage limits do
@@ -7762,7 +7783,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
-const RELEASE_NOTES = ["Updating Pocket for Chrome now has three clear steps with pictures in Updates, and Pocket says when each is done."];
+const RELEASE_NOTES = ["Conversations open faster: Pocket shows what you last saw right away and no longer re-reads the whole conversation each time."];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
 // settings sheet can tell a stale cached client "the server has something newer".

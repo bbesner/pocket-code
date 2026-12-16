@@ -323,3 +323,18 @@ test('control of Chrome held for a new conversation is taken back when the conve
   assert.equal(r.body.chrome, undefined, JSON.stringify(r.body));
   assert.equal((await ext(`/bridge/request/${copyAsk}/allow`, { tabId: 5, site: 'example.com' })).status, 200);
 });
+
+test('1.164.1: the history is read when a reply ends, and opening the conversation joins or reuses that read', async t => {
+  const slow = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'acp-warm-')), 'slow'); t.after(() => fs.rmSync(path.dirname(slow), { recursive: true, force: true }));
+  const s = await server(t, 18897, { FAKE_ACP_NO_ASK: '1', FAKE_ACP_SLOW_LOAD: slow });
+  const id = (await s.call('/new', { provider: 'acp', cwd: path.join(s.dir, 'cwd'), text: 'do the thing' })).body.id, e = encodeURIComponent(id);
+  fs.writeFileSync(slow, ''); // from here a history read takes 1.5 s, and each is noted
+  const loads = () => { try { return fs.readFileSync(slow + '.loads', 'utf8').trim().split('\n').length; } catch { return 0; } };
+  for (let i = 0; i < 200 && !loads(); i++) await sleep(50);
+  assert.equal(loads(), 1, 'read without anyone opening it');
+  const [a, b] = await Promise.all([s.call(`/session/${e}`), s.call(`/session/${e}`)]);
+  assert.equal(a.body.active, false); assert.equal(a.body.messages.at(-1).role, 'assistant'); assert.deepEqual(a.body.messages, b.body.messages);
+  assert.equal(loads(), 1, 'both opens joined the read under way');
+  const at = Date.now(), again = await s.call(`/session/${e}`);
+  assert.ok(Date.now() - at < 1000, 'no wait'); assert.deepEqual(again.body.messages, a.body.messages); assert.equal(loads(), 1);
+});

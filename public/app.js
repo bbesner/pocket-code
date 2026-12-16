@@ -926,11 +926,48 @@ function reportTimezone() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; if (zoneReported || !tz) return; zoneReported = true;
   api('/timezone', { method: 'POST', body: JSON.stringify({ tz }) }).catch(() => { zoneReported = false; });
 }
+/* ---------- 1.164.1: opening a conversation without the wait ----------
+   Two things made every switch start from an empty page. The conversation was asked for only after the sign-in check
+   and the approval policy had each made a round trip; now route() asks for it at once and renderChat takes that answer.
+   And nothing was kept of a conversation you had just left; now its last view shows while the answer is on its way. The
+   kept view is a picture: it is inert (its buttons may be out of date) and the answer replaces it. Memory only. */
+let chatAhead = null; // { id, at, read }
+function askAhead(id) {
+  const read = api('/session/' + id); read.catch(() => { });
+  chatAhead = { id, at: Date.now(), read };
+}
+function readChat(id) {
+  const a = chatAhead; chatAhead = null;
+  return a?.id === id && Date.now() - a.at < 10_000 ? a.read : api('/session/' + id);
+}
+const keptViews = new Map(), KEPT_VIEWS = 12, KEPT_VIEW_MAX = 3_000_000; // conversation id -> its list as last shown
+function keepView() {
+  const msgs = $('#msgs'); if (!chatId || !msgs || msgs.inert || !msgs.childElementCount) return;
+  const id = chatId, copy = msgs.cloneNode(true);
+  copy.querySelectorAll('.away-card, .away-divider').forEach(n => n.remove());
+  copy.querySelectorAll('.enter').forEach(n => n.classList.remove('enter'));
+  copy.querySelectorAll('mark').forEach(n => n.replaceWith(...n.childNodes));
+  keptViews.delete(id);
+  if (copy.innerHTML.length > KEPT_VIEW_MAX) return;
+  keptViews.set(id, { html: copy.innerHTML, cls: msgs.className });
+  if (keptViews.size > KEPT_VIEWS) keptViews.delete(keptViews.keys().next().value);
+}
+function showKeptView(id) {
+  const kept = keptViews.get(id), msgs = $('#msgs'); if (!kept || !msgs) return;
+  msgs.className = kept.cls; msgs.innerHTML = kept.html; msgs.inert = true; msgs.setAttribute('aria-busy', 'true');
+  const reading = readingPositions[id], scroller = msgs.closest('main.scroll');
+  scroller.scrollTop = reading && !reading.bottom ? reading.top : scroller.scrollHeight;
+}
+function dropKeptView(msgs) { // the answer is here: it paints over the picture without fading in again
+  if (!msgs.inert) return false;
+  msgs.inert = false; msgs.removeAttribute('aria-busy'); msgs.replaceChildren(); return true;
+}
 /* ---------- login ---------- */
 // 1.124.5: with a sheet open, the sign-in screen was drawn into #app, which is inert under the sheet: the password box
 // could not be reached, the sheet's Save did nothing, and closing the sheet to sign in lost what was typed in it. The
 // sign-in now covers the sheet instead; the sheet and its fields are still there after Unlock.
 function renderLogin() {
+  keptViews.clear(); chatAhead = null;
   const over = Boolean(closeCurrentSheet);
   if (over && $('.login-over')) return;            // a poll's 401 must not redraw the box being typed into
   if (!over) $('.login-over')?.remove();
@@ -3774,7 +3811,7 @@ function extPulse() { // ember while another surface (code-server) drives this s
 async function renderChat(id, { away = false } = {}) {
   const renderVersion = ++chatRenderVersion;
   const awaySince = away && !pendingFind ? Math.max(seenAt(id), Number(viewedAt[id]) || 0) : 0; // a search result opens at its match instead
-  stashAttachments();rememberReading();
+  stashAttachments();rememberReading();keepView();
   if (chatId !== id) Voice.onLeave(id);
   chatId = id; closeES();
   fmarks = []; fidx = -1; // marks from the previous render are gone with the DOM
@@ -3832,9 +3869,13 @@ async function renderChat(id, { away = false } = {}) {
   $('#fclose').onclick = () => findOpen(false);
   const tog = $('#railtog');
   if (tog) tog.onclick = () => { localStorage.setItem('pc-rail', railOpen() ? 'closed' : 'open'); renderChat(chatId); };
+  showKeptView(id);
   let s;
-  try { s = await api('/session/' + id); }
-  catch (e) { if (renderVersion !== chatRenderVersion) return; toast(e.status === 404 ? 'Conversation not found' : 'Could not open conversation: ' + (e.message || 'error')); location.hash = '#/'; return; }
+  try { s = await readChat(id); }
+  catch (e) {
+    if (renderVersion !== chatRenderVersion || e.message === 'login') return;
+    if (!e.status || (e.status >= 502 && !e.body?.error)) return renderUnreachable(e); // 1.164.1: offline or restarting: the retry view, for this conversation
+    keptViews.delete(id); toast(e.status === 404 ? 'Conversation not found' : 'Could not open conversation: ' + (e.message || 'error')); location.hash = '#/'; return; }
   if (renderVersion !== chatRenderVersion || chatId !== id) return;
   chatProjectMode = s.projectMode && typeof s.projectMode === 'object' ? { ...s.projectMode, session: id } : null; // 1.106
   markRead(id, s.state);
@@ -3880,8 +3921,9 @@ async function renderChat(id, { away = false } = {}) {
   // 1.83: the / picker's skills and the CLI's own commands for this folder (1.79.1: /btw on Codex too, in SLASH_POCKET)
   slashLists.delete(prov + '|' + slashCwd); slashLoad(prov, slashCwd);
   $('#fpick').onchange = e => { uploadFiles([...e.target.files]); e.target.value = ''; };
-  const msgs = $('#msgs');
+  const msgs = $('#msgs'), seenAlready = dropKeptView(msgs);
   paintTranscript(id, s, msgs);
+  if (seenAlready) msgs.querySelectorAll('.enter').forEach(n => n.classList.remove('enter'));
   setComposer(s.active);
   const reading=readingPositions[id],scroller=msgs.closest('main.scroll');
   // 1.157.11: a reply waiting on your answer opens at its end, where the question is, not at an old reading spot
@@ -5400,6 +5442,18 @@ async function renderEmailReview(id) {
   }
 }
 
+let checkedOnce = false; // the sign-in check has passed on this page
+let besideCheck = Promise.resolve(); // the check running beside a conversation's open, its redraw included
+async function signInCheck() {
+  const [me] = await Promise.all([api('/me'), scriptsIn]);
+  const known = window.pocketFeatures?.specialists;
+  window.pocketFeatures = me.features || {}; applyAssistantMode();
+  if (me.ok === false) { checkedOnce = false; clearSpecialistRoster(); renderLogin(); reportWorkspaceChrome(); return me; }
+  if (checkedOnce && known !== undefined) window.pocketFeatures.specialists ??= known; // no gap while it is asked for again
+  window.pocketFeatures.specialists = me.features?.specialists ?? await discoverSpecialists();
+  loadSecretGuard(); reportTimezone(); Automation.fromMe(me);
+  return me;
+}
 async function route() {
   { const f = vaultFocusOf(location.hash); if (f) { history.replaceState(history.state, '', '#/vault'); vaultSetFocus(f); } } // 1.39: a request push opens the list at its Requests; 1.93: at one secret or one request
   // Job keys: a request's push (/#/settings/jobs/request/<id>) opens Settings → Features → Job keys at that request, over the home view.
@@ -5424,14 +5478,30 @@ async function route() {
     history.replaceState(history.state, '', '#/chat/' + id);
   }
   rememberViewNavigation(location.hash || '#/');
-  rememberReading();stashAttachments(); closeCurrentSheet?.(); ++chatRenderVersion;
+  rememberReading();keepView();stashAttachments(); closeCurrentSheet?.(); ++chatRenderVersion;
+  chatAhead = null; // 1.164.1: asked for below, beside the sign-in check, so the two do not wait for each other
+  const toChat = location.hash.startsWith('#/chat/') && !hasVoiceRequest && !/^#\/chat\/draft-/.test(location.hash);
+  if (toChat) askAhead(decodeChatId(location.hash.split('?')[0].slice(7)));
   closeES(); chatId = null;
-  try { const [me] = await Promise.all([api('/me'), scriptsIn]); window.pocketFeatures = me.features || {}; applyAssistantMode(); if (me.ok === false) { clearSpecialistRoster(); renderLogin(); reportWorkspaceChrome(); return; } window.pocketFeatures.specialists ??= await discoverSpecialists(); loadSecretGuard(); reportTimezone(); Automation.fromMe(me); } // 1.20.1: 200 {ok:false} when signed out
-  catch (e) { // 401 rendered the login; anything else (offline, deploy restart) gets a retry view
-    if (e.message !== 'login') renderUnreachable(e);
-    reportWorkspaceChrome(); return;
+  // 1.164.1: signed in and set up already (an earlier navigation on this page): a conversation does not wait for the check
+  // again. It runs beside it, and shows the sign-in when the server says signed out, as the conversation's own 401 does.
+  const setup = () => JSON.stringify([window.pocketFeatures, approvalPolicy]), was = setup(), opening = chatRenderVersion;
+  const check = signInCheck();
+  if (toChat && checkedOnce) besideCheck = check.then(async me => {
+    if (me.ok === false) return;
+    await loadApprovalPolicy();
+    // something was switched on or off elsewhere since: draw the conversation again with it, unless you have moved on
+    if (chatId && chatRenderVersion === opening + 1 && setup() !== was) return renderChat(chatId);
+  }).catch(() => { });
+  else {
+    try { if ((await check).ok === false) return; } // 1.20.1: 200 {ok:false} when signed out
+    catch (e) { // 401 rendered the login; anything else (offline, deploy restart) gets a retry view
+      if (e.message !== 'login') renderUnreachable(e);
+      reportWorkspaceChrome(); return;
+    }
+    await loadApprovalPolicy();
+    checkedOnce = true;
   }
-  await loadApprovalPolicy();
   dockSurface?.remove();dockSurface=null;
   // Keep query text in the address, outside the view id used by the library and tabs.
   const path = location.hash.split('?')[0];
