@@ -255,6 +255,15 @@ export async function runProjectModeRegressions({browser,base,rows,out,repo,sett
   assert.match(await page.$eval('#c-model',e=>e.textContent),/Fable 5\.1/,'Default names the lead');
   await page.waitForSelector('.handoff-offer');
   await shot('chip-1440');
+  // 1.164.1: a chip that fills in late. The row's arrows are there before anything is drawn, so a click on its way
+  // does not land beside the chip it was meant for.
+  const arrows=await page.evaluate(async()=>{
+    const bar=document.querySelector('#tbar'),next=bar.closest('.toolbar-scroll').querySelector('.toolbar-next');
+    bar.querySelectorAll('button:not(#c-model)').forEach(b=>{b.hidden=true;b.style.display='none';});await Promise.resolve();
+    const before=next.hidden;bar.querySelector('#c-model').append('x'.repeat(400));await Promise.resolve();
+    const after=next.hidden;renderToolbar();return{before,after};
+  });
+  assert.deepEqual(arrows,{before:true,after:false});
   await clickControl(page,'#mode-open');await page.waitForSelector('.sheet .sheet-help');
   assert.deepEqual(await page.$eval('.sheet',s=>[s.querySelector('h2').textContent,s.querySelector('.sheet-name').textContent,s.querySelector('.sheet-help').textContent]),
    ['Conductor','Warehouse stock report','Fable 5.1 leads this conversation at high effort. It plans the work, hands each piece to a cheaper model and checks what comes back.']);

@@ -570,6 +570,7 @@ try{
  if(process.env.POCKET_LINKS_ONLY){await runLinks();throw Object.assign(Error('links only'),{docsOnly:true});}
  if(process.env.POCKET_HISTORY_ONLY){ /* the card-history checks only */const {runBoardHistoryRegressions}=await import('./board-history-browser.mjs');await runBoardHistoryRegressions({browser,base,settings:fixtureSettings,board,reads:boardHistoryReads,fails:boardHistoryFails});throw Object.assign(Error('history only'),{docsOnly:true});}
  if(process.env.POCKET_LISTS_ONLY){ /* the conditional-list checks only */const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs');await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});throw Object.assign(Error('lists only'),{docsOnly:true});}
+ if(process.env.POCKET_OPEN_ONLY){const {runOpenFastRegressions}=await import('./open-fast-browser.mjs');await runOpenFastRegressions({browser,base,rows});throw Object.assign(Error('open only'),{docsOnly:true});}
  if(process.env.POCKET_SLASH_ONLY){ /* POCKET_SLASH_ONLY=n: the / picker checks only, n times over, to shake out a flake */const {runSlashRegressions}=await import('./slash-browser.mjs');for(let k=0;k<Number(process.env.POCKET_SLASH_ONLY);k++){console.log('iteration',k);await runSlashRegressions({browser,base,rows,received,out});}throw Object.assign(Error('slash only'),{docsOnly:true});}
  if(process.env.POCKET_CLI_UPDATES_ONLY){const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');await runCliUpdateRegressions({browser,base,out});throw Object.assign(Error('CLI updates only'),{docsOnly:true});}
  if(process.env.POCKET_AUTOMATION_ONLY){await runAutomationRegressions({p,base,out,repo,rows,settings:fixtureSettings,scan});assert.deepEqual(errors,[]);if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,automationOnly:true,screenshots:out}));throw Object.assign(Error('automation only'),{docsOnly:true});}
@@ -1160,6 +1161,8 @@ try{
  await runSlashRegressions({browser,base,rows,received,out});
  const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs'); // 1.127.1
  await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});
+ const {runOpenFastRegressions}=await import('./open-fast-browser.mjs'); // 1.164.1
+ await runOpenFastRegressions({browser,base,rows});
  const {runBoardHistoryRegressions}=await import('./board-history-browser.mjs'); // 1.127.2
  await runBoardHistoryRegressions({browser,base,settings:fixtureSettings,board,reads:boardHistoryReads,fails:boardHistoryFails});
  const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');

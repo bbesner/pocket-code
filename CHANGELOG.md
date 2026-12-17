@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.164.1] — 2026-12-16 · build 298
+
+- **Conversations open faster.** When you go back to a conversation, what you last saw there shows right away, and anything new replaces it as soon as it arrives. The page used to stay blank until everything had loaded.
+- **Long Claude conversations.** Pocket read the whole conversation from the start every time you opened it. Now it reads only what was added since.
+- **Antigravity and OpenRouter conversations** took most of a second to open after each reply. Pocket now gets them ready when the reply ends.
+- **If Pocket can't be reached** when you open a conversation, **Try again** opens that conversation. It could take you back to the list before.
+- **Buttons under the message box** no longer shift a second time just after a conversation opens on a computer, which could make a click land on the wrong one.
+
 ## [1.164.0] — 2026-12-15 · build 297
 
 - **Updating Pocket for Chrome now has clear steps.** Updates shows three steps with pictures of the buttons to click in Chrome: find the folder Chrome uses, put the new files in it, reload. Chrome shows that folder under **Details → Source → Loaded from**, and Pocket never said so before.

@@ -1,7 +1,7 @@
 {
-  "version": "1.164.0",
-  "assetV": 297,
+  "version": "1.164.1",
+  "assetV": 298,
   "notes": [
-    "Updating Pocket for Chrome now has three clear steps with pictures in Updates, and Pocket says when each is done."
+    "Conversations open faster: Pocket shows what you last saw right away and no longer re-reads the whole conversation each time."
   ]
 }
