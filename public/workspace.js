@@ -81,6 +81,9 @@ function bindToolbarScroll(bar){
   next.onclick=()=>{bar.scrollLeft+=Math.max(120,bar.clientWidth*.8);paint();};
   bar.addEventListener('scroll',paint,{passive:true});
   toolbarScrollObserver?.disconnect();toolbarScrollObserver=new ResizeObserver(paint);toolbarScrollObserver.observe(wrap);toolbarScrollObserver.observe(bar);
+  // A chip that fills in later (the project's name, say) widens the row without resizing it. Check at once:
+  // arrows that turn up a moment later push every chip aside, and a click on its way lands on the wrong one.
+  new MutationObserver(paint).observe(bar,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   wrap.paintOverflow=paint;
  }
  wrap.paintOverflow();

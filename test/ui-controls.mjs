@@ -12,7 +12,21 @@ export async function clickControl(page, selector, options) {
   if(hidden)await openSettingsPage(page,section.category);
  }
  if(section?.setup)await page.click('#choose-workspace');
+ await standsStill(page,selector);
  return clickAttached(page,selector,options);
+}
+
+// The chips under the message box fill in as their answers arrive (the project's name, the voice button), and each one
+// moves those after it. Since 1.164.1 a conversation is on the page before they are all in, so a click measured just
+// then lands beside its chip. Wait until the chip has kept its place for 150 ms; after 3 s click anyway.
+async function standsStill(page, selector) {
+ await page.evaluate(async selector=>{
+  const place=()=>{const e=document.querySelector(selector);if(!e?.closest('#tbar'))return null;const r=e.getBoundingClientRect();return [r.left,r.top,r.width].join();};
+  let was=place(),since=performance.now();const end=since+3000;
+  while(was!==null&&performance.now()<end&&performance.now()-since<150){
+   await new Promise(r=>setTimeout(r,25));const now=place();if(now!==was){was=now;since=performance.now();}
+  }
+ },selector).catch(()=>{});
 }
 
 // A click finds the element, then scrolls to it, then measures it, then clicks. The session list repaints its filter

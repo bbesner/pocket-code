@@ -9,6 +9,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - **Long Claude conversations.** Pocket read the whole conversation from the start every time you opened it. Now it reads only what was added since.
 - **Antigravity and OpenRouter conversations** took most of a second to open after each reply. Pocket now gets them ready when the reply ends.
 - **If Pocket can't be reached** when you open a conversation, **Try again** opens that conversation. It could take you back to the list before.
+- **Buttons under the message box** no longer shift a second time just after a conversation opens on a computer, which could make a click land on the wrong one.
 
 ## [1.164.0] — 2026-12-15 · build 297
 
