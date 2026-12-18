@@ -7784,7 +7784,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Pocket in Gmail: Gmail shows where each conversation stands in your Pocket Inbox, and Stop showing me these makes a filter for a sender you choose (Pocket for Chrome 0.8.0)."
+  "Pocket in Gmail: the status of a conversation now shows in Gmail's list. Pocket for Chrome 0.8.0 drew it where it could not be seen (fixed in 0.8.1)."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
