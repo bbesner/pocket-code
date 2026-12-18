@@ -16,7 +16,13 @@
      the worker answers to Add (default: asked for); ?mute=waiting|quiet|refused the same for Stop showing me these.
      ?toolbar=tight|clip|none makes a row whose own buttons have no room for more (they shrink, or the cell cuts them off), or has none.
      ?summary=clip|away|none chooses how the screen-reader summary is kept out of sight (default clip: cut to nothing;
-     away: moved off the page), or leaves it out; ?link=none takes the link role off the subject's cell. -->
+     away: moved off the page), or leaves it out; ?link=none takes the link role off the subject's cell.
+     0.9.0, Block email trackers: ?mail=newsletter puts a made-up newsletter in the open conversation, its pictures at
+     addresses shaped like Google's image proxy (https://ci3.googleusercontent.com/meips/<name>#<the sender's address>):
+     ordinary pictures, backgrounds, a known open tracker, a hidden one-pixel picture, a spacer, a picture for phones
+     that is not drawn, and a folded part. ?block=on makes the stand-in worker say the blocker is on (&block=paused: on
+     and paused). Opened as it is, those pictures are asked of the real host: tests run a browser that cannot reach it
+     (--host-resolver-rules), or one where a local server stands in for it (test/chrome-gmail-block.test.mjs). -->
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Inbox (3) - owner@example.com - Example Mail</title>
@@ -63,6 +69,10 @@
   .conv .lbl { display: inline-block; margin: 0 0 0 8px; padding: 0 6px; border-radius: 4px; background: var(--chip); font-size: 12px; line-height: 20px; vertical-align: middle; }
   .conv .lbl.hot { background: #ff7537; color: #fff; }
   .conv .msg { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 12px; }
+  .nl { width: 560px; max-width: 100%; margin: 20px 0 0; padding: 0 0 16px; overflow: hidden; }
+  .nl p, .nl td { margin: 0; padding: 12px 16px; } .nl img { display: block; } .nl .row { display: flex; gap: 12px; align-items: center; padding: 12px 16px; }
+  .nl .fold { margin: 4px 16px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--chip); color: inherit; font: inherit; line-height: 12px; cursor: pointer; }
+  .nl .only-phone { display: none; }
   .conv h3 { display: inline; margin: 0 8px 0 0; font-size: 14px; font-weight: 700; } .conv .msg span { color: var(--soft); font-size: 12px; }
   .conv p { max-width: 68ch; margin: 0 0 12px; }
   [hidden] { display: none !important; }
@@ -91,6 +101,7 @@
         <p id="open-text"></p>
         <p>Can someone come out today or tomorrow? The guard on duty can let your technician into the equipment room.</p>
         <p>Thank you</p>
+        <div id="open-mail"></div>
       </div>
     </td></tr></tbody></table>
   </div>
@@ -172,6 +183,43 @@
     }
     document.addEventListener('keydown', () => { window.__pageKeys = (window.__pageKeys || 0) + 1; });
 
+    // 0.9.0: a made-up newsletter in the open conversation, its pictures where Gmail would load them from.
+    const proxy = (name, original) => `https://ci3.googleusercontent.com/meips/${name}=s0-d-e1-ft#${original}`;
+    const pic = (name, original, attrs = {}) => el('img', '', { src: proxy(name, original), alt: '', ...attrs });
+    const TRACKER = 'https://northgate.us5.list-manage.com/track/open.php?u=4f1c9a&id=77b2e0&e=5d3310';
+    function newsletter(box) {
+      const nl = el('div', '', { class: 'nl' });
+      const sheet = el('style'); sheet.textContent = `.nl-band { height: 24px; background-image: url("${proxy('band', 'https://images.northgate.example/news/band.png')}"); }`;
+      const tile = el('div', '', { style: `height: 24px; background-image: url("${proxy('tile', 'https://images.northgate.example/news/tile.png')}")` });
+      const paper = el('table', '', { role: 'presentation', style: 'width: 100%; border-collapse: collapse' }), cell = el('td', 'Two pallets left the warehouse this morning. Tracking is available from your account.', { background: proxy('paper', 'https://images.northgate.example/news/paper.png') });
+      paper.append(el('tbody')); paper.firstChild.append(el('tr')); paper.firstChild.firstChild.append(cell);
+      const row = el('div', '', { class: 'row' });
+      row.append(pic('photo', 'https://images.northgate.example/news/pallets.jpg', { width: '120', height: '80', srcset: `${proxy('photo2x', 'https://images.northgate.example/news/pallets@2x.jpg')} 2x` }), el('span', 'Order 48213: two pallets, signed for at the dock.'));
+      // What a sender hides in an email: a known open tracker, a one-pixel picture of its own, one as a background,
+      // and one with no size written on it. And what is not a tracker: a shared spacer, a picture drawn only on phones.
+      const sly = el('div', '', { style: `width: 1px; height: 1px; background: url("${proxy('bgtrk', 'https://u2291.ct.sendgrid.net/wf/open?upn=u001.9c1e')}")` });
+      const fold = el('button', '…', { type: 'button', class: 'fold', 'aria-label': 'Show trimmed content', 'aria-expanded': 'false' }), quote = el('div', '', { hidden: '' });
+      quote.append(el('p', 'On Mon, Dec 14, Northgate Supply wrote:'), pic('old', 'https://images.northgate.example/news/earlier.png', { width: '200', height: '60' }), pic('mc-again', TRACKER, { width: '1', height: '1' }));
+      fold.addEventListener('click', () => { quote.hidden = !quote.hidden; fold.setAttribute('aria-expanded', String(!quote.hidden)); });
+      nl.append(sheet, pic('hero', 'https://images.northgate.example/news/hero.png', { width: '560', height: '140' }),
+        el('div', '', { class: 'row' }), el('div', '', { class: 'nl-band' }), paper, row, tile,
+        pic('spacer', 'https://images.northgate.example/spacer.gif', { width: '1', height: '1' }),
+        pic('phone', 'https://images.northgate.example/news/hero-phone.png', { class: 'only-phone', width: '320', height: '120' }),
+        pic('mc', TRACKER, { width: '1', height: '1' }),
+        pic('px', 'https://t.northgate.example/o/8f3a2c.gif?r=owner', { width: '1', height: '1', style: 'display:block' }),
+        pic('nosize', 'https://cdn.northgate.example/i/9c1e.png?u=77'), sly, fold, quote);
+      nl.children[2].append(pic('logo', 'https://images.northgate.example/news/logo.png'), el('span', 'Northgate Supply'));
+      box.append(nl);
+    }
+    // Gmail draws an email once its own app has started, well after the page began to load; so does this (&mail-after=<ms>).
+    if (q.get('view') === 'open' && q.get('mail') === 'newsletter') window.addEventListener('load', () => setTimeout(() => newsletter(document.getElementById('open-mail')), Number(q.get('mail-after')) || 300));
+    // Another email arrives in the open conversation (a reply with the same tracker's next pixel, and a picture).
+    window.__mailMore = (n = 2) => {
+      const more = el('div', '', { class: 'nl' });
+      more.append(pic(n === 2 ? 'late' : 'late' + n, `https://images.northgate.example/news/late${n}.png`, { width: '200', height: '60' }), pic('mc' + n, TRACKER.replace('5d3310', '5d331' + n), { width: '1', height: '1' }));
+      document.getElementById('open-mail').append(more);
+    };
+
     // A stand-in for the extension's worker: what it was asked is kept in __asked, and it answers as the real one would.
     const answer = q.get('answer') || 'requested', mute = q.get('mute') || 'requested', scene = q.get('status') || 'mixed';
     const ANSWERS = {
@@ -200,11 +248,25 @@
     const listeners = new Set();
     window.__asked = [];
     // What the worker tells this tab: the shortcut was pressed (pocketGmailSend), or the owner turned the button off (pocketGmailOff).
-    window.__tell = type => { for (const fn of [...listeners]) fn({ type }, { id: 'previewpreviewpreviewpreviewprev' }, () => {}); };
+    window.__tell = (type, more = {}) => { for (const fn of [...listeners]) fn({ type, ...more }, { id: 'previewpreviewpreviewpreviewprev' }, () => {}); };
+    // 0.9.0, Block email trackers: the worker's answers. Here nothing stops a picture; what is tested on this page is what
+    // the script decides and shows. (The stopping itself is tested with the real extension.)
+    const block = q.get('block') || 'off';
+    let blockPause = block === 'paused' ? Date.now() + 10 * 60_000 : 0;
+    window.__blockAsked = [];
+    function blockAnswer(msg) {
+      window.__blockAsked.push(JSON.parse(JSON.stringify(msg)));
+      if (msg.type === 'gmailBlockBye') return null;
+      if (block === 'off') return { on: false, pausedUntil: 0, allowed: [] };
+      if (block === 'fails' && msg.type === 'gmailBlockAllow') return null; // the worker is gone, or something broke
+      if (msg.type === 'gmailBlockPause') { blockPause = msg.minutes ? Date.now() + msg.minutes * 60_000 : 0; setTimeout(() => window.__tell('pocketGmailBlock', { pausedUntil: blockPause })); }
+      return { on: true, pausedUntil: blockPause, allowed: msg.type === 'gmailBlockAllow' ? msg.urls : [] };
+    }
     window.chrome = { runtime: {
       id: 'previewpreviewpreviewpreviewprev',
       onMessage: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
       async sendMessage(msg) {
+        if (/^gmailBlock/.test(msg?.type || '')) return { ok: true, value: blockAnswer(msg) };
         window.__asked.push(JSON.parse(JSON.stringify(msg)));
         const { gmailSummary, muteSummary, cleanStatus } = await import('/lib/gmail.js');
         if (msg.type === 'gmailStatus') {
@@ -227,5 +289,7 @@
   })();
 </script>
 <script src="/gmail.js"></script>
+<script src="/gmail-trackers.js"></script>
+<script src="/gmail-block.js"></script>
 </body>
 </html>

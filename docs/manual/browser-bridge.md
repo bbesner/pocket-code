@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.166.1
-sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js
+checked: 1.167.0
+sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js, chrome-extension/gmail-block.js, chrome-extension/gmail-trackers.js
 -->
 # Connected browsers (Pocket for Chrome)
 
@@ -164,6 +164,37 @@ The button shows only when your watcher can make filters, which needs the Gmail 
 **What it reads in Gmail.** The id of the conversation (Gmail puts it on the row and on the subject) and the mailbox address in the tab's title. When you press **Stop showing me these**, and only then, it reads the addresses of the people who sent mail in that one conversation, to list them for you. It reads no subject and no text of any email, and it changes nothing of Gmail's except to place its own status and buttons on a conversation's line. Your mailbox address goes to your Pocket about once a minute, to ask which conversations are in your Pocket Inbox; Pocket answers with conversation ids and a status word, and no titles. Your inbox watcher reads the email, with the access you already gave it. If Gmail changes its page so the extension can no longer tell which conversation a row is, the status and the buttons do not appear; add the label by hand until the extension is updated.
 
 Gmail on your blocked sites turns the button off. Gmail's phone apps and other mail programs do not have it.
+
+## Block email trackers in Gmail
+
+Some senders put a hidden picture in an email. When your mail program loads it, the sender learns that you opened the email, and when. Pocket for Chrome 0.9.0 (with Pocket Code 1.167.0) can stop those pictures in Gmail. It does not change links: a link you click goes where it always went.
+
+Turn it on in the extension's **Options**, under **Gmail**: choose **Turn on** beside **Block email trackers**. Chrome asks for Gmail's site (*Read and change your data on mail.google.com*) unless Pocket in Gmail already has it. Gmail tabs that are open get it at once. **Turn off** takes it away.
+
+What it stops:
+
+- a picture from a known open tracker (Mailchimp, SendGrid, HubSpot, Mailtrack, cloudHQ and about fifty more), whatever its size;
+- a picture the email sizes at nothing or about a pixel, or makes invisible.
+
+Every other picture loads as usual. A stopped picture is never asked for, so the sender is told nothing.
+
+When something was stopped in the conversation you have open, a small note after the subject says so: **3 trackers blocked**. Press it to see what was stopped and how many pictures loaded. The box has two buttons:
+
+| Button | What it does |
+|---|---|
+| **Load them anyway** | Loads what was stopped in this conversation. Use it when an email looks as if something is missing. It holds until you next load Gmail. |
+| **Pause for 10 minutes** | Every picture loads, in all your Gmail tabs. Blocking comes back by itself. **Turn blocking back on** in the same box ends the pause sooner. |
+
+Nothing about your email leaves the browser. The extension reads the addresses of an email's pictures on Gmail's page and decides there; none of it goes to Pocket.
+
+What it cannot do:
+
+- It works in Gmail in Chrome on a computer where the extension is on. It does nothing in the Gmail app on a phone or in another mail program.
+- A tracking picture that looks like an ordinary one (full size, from an address that is not on the list) loads. When the email gives a picture no size, it loads once, and the box then says one of the loaded pictures turned out to be a single pixel.
+- An email Gmail draws in the first moment after a brand-new Gmail tab opens can load everything. After that moment the tab is covered, also after a reload.
+- If Gmail changes how it shows pictures, the blocker stops by itself and every picture loads. Nothing else breaks.
+
+The update to 0.9.0 adds one permission to the extension, which Chrome calls **Block content on any page**. The extension makes rules with it only for Gmail tabs, and only while this option is on.
 
 ## Start a new conversation or task with a page
 

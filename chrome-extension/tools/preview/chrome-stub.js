@@ -174,7 +174,7 @@
     : { id: 2, windowId: 1, index: 1, title: 'How to size a PoE switch for a 16-camera system', url: 'https://www.example.com/guides/poe-switch-sizing' };
   const holds = new Set(['https://pocket.example/*', ...(params.get('all') === 'on' || (lent && lent !== 'tab') ? ['<all_urls>'] : []), ...(lent === 'tab' ? ['https://www.example.com/*'] : [])]);
   const permAdded = listeners(), permRemoved = listeners();
-  let gmail = params.get('gmail') || '';
+  let gmail = params.get('gmail') || '', block = params.get('block') || '';
 
   window.chrome = {
     runtime: {
@@ -186,7 +186,11 @@
         log('sendMessage', msg); await new Promise(r => setTimeout(r, 0));
         // 0.7.0: the Gmail rows of Options (?gmail=on|blocked).
         if (msg?.type === 'gmailOn') gmail = 'on'; if (msg?.type === 'gmailOff') gmail = '';
-        if (/^gmail(State|On|Off)$/.test(msg?.type || '')) return { ok: true, value: { on: gmail === 'on', wanted: gmail === 'on', allowed: gmail === 'on', blocked: gmail === 'blocked', connected: Boolean(seed.pocket) } };
+        // 0.9.0: and Block email trackers (?block=on|paused).
+        if (msg?.type === 'gmailBlockOn') block = 'on'; if (msg?.type === 'gmailBlockOff') block = '';
+        const blocking = block !== '' && gmail !== 'blocked';
+        if (/^gmail(State|On|Off|BlockOn|BlockOff)$/.test(msg?.type || '')) return { ok: true, value: { on: gmail === 'on', wanted: gmail === 'on', allowed: gmail === 'on' || blocking, blocked: gmail === 'blocked', connected: Boolean(seed.pocket),
+          block: { on: blocking, wanted: block !== '', pausedUntil: blocking && block === 'paused' ? new Date().setHours(15, 40, 0, 0) + 864e5 : 0 } } };
         return { ok: true };
       },
       openOptionsPage: () => log('openOptionsPage'),

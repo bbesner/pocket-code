@@ -1,8 +1,8 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.8.1.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.9.0.
 
-It does eight things:
+It does ten things:
 
 - **Toolbar badge.** The Pocket button shows what needs you: the number of conversations waiting on you plus tasks
   that are due, a pause mark while Pocket is paused, or `!` when it cannot reach Pocket. When nothing needs you it
@@ -40,6 +40,11 @@ It does eight things:
   network. **Take back control** closes it. Switch on **Allow in Incognito** for the extension once (until you do,
   **Agent browser** in the popup opens that page). Chrome shares one private session among private windows, so it will not start while you have a
   private window of your own open.
+- **Pocket in Gmail (0.7.0).** In Gmail, **Add to Pocket Inbox** on a conversation, where each one stands in your
+  Pocket Inbox, and **Stop showing me these**. Off until you turn it on in Options.
+- **Block email trackers (0.9.0).** In Gmail, stops the hidden pictures that tell a sender you opened their email.
+  Ordinary pictures load, links are left alone, and the open email says what was stopped, with **Load them anyway**
+  and **Pause for 10 minutes**. Off until you turn it on in Options.
 
 ### The popup, top to bottom
 
@@ -132,12 +137,61 @@ the open conversation's subject as an `h2` with the row's attribute. When the ro
 there, the buttons are drawn over the row beside it instead. If Gmail changes these, the status or the buttons stop
 appearing and nothing else breaks.
 
+### Block email trackers (0.9.0, Pocket Code 1.167.0)
+
+Off until you turn it on in Options (**Gmail → Block email trackers → Turn on**), which asks Chrome for
+`https://mail.google.com/*` unless Pocket in Gmail already has it. It stops the hidden pictures some senders put in an
+email to learn that you opened it, and when. It does not touch links.
+
+How it works. Gmail does not load an email's pictures from the sender: it loads them from Google's image proxy, at an
+address that carries the sender's own address after a `#`
+(`https://ci3.googleusercontent.com/meips/…#https://sender.example/picture.png`). Google asks the sender for the
+picture when Chrome asks Google. So:
+
+1. `gmail-trackers.js` and `gmail-block.js` run in Gmail's top frame from the start of the page. The script tells the
+   worker it is running.
+2. From then on, Chrome is told not to ask Google's proxy for any of an email's pictures **in that tab** (two session
+   rules of `declarativeNetRequest`, for images asked for by `mail.google.com` only). A Gmail tab whose script is not
+   running is in no rule, so its pictures load as they always did.
+3. The script looks at each picture's address and size. An ordinary one is let through with a rule for that one
+   address, and Chrome asks for it. A tracker stays stopped: it is never asked for, so the sender is told nothing.
+
+What stays stopped:
+
+- a picture from a known open tracker, by its own address (the list in `gmail-trackers.js`: Mailchimp, SendGrid,
+  HubSpot, Mailgun, Amazon SES, Salesforce, Klaviyo, Mailtrack, cloudHQ, Yesware, Streak and about fifty more), at
+  any size, and also when it is a background;
+- a picture the email itself sizes at nothing or about a pixel, or makes invisible.
+
+A picture in a part of the email that is folded away or hidden is held until that part is shown, then judged the same
+way. A shared spacer picture (`spacer.gif`, the same address for everyone) is stopped too, and not counted.
+
+In an open conversation that had something stopped, a small note sits after the subject (after the Pocket status,
+when there is one): **3 trackers blocked**. Press it for what was stopped and how many pictures loaded, and for:
+
+- **Load them anyway**: asks for what was stopped in this conversation. It holds until Gmail's page is next loaded.
+- **Pause for 10 minutes**: every picture loads as it comes, in all your Gmail tabs. Blocking comes back by itself;
+  **Turn blocking back on** in the same box ends the pause sooner. Options shows **Paused until …** meanwhile.
+
+It never changes Gmail's page: no picture is removed, moved or rewritten, and no link is read or changed. A picture
+that was let through is asked for again at the address it already had. If anything is not as the script expects, it
+tells the worker first (the tab leaves the rules), then stops; the held pictures load. The rules live in Chrome's
+session only: closing Chrome clears them, and an update of the extension clears them until the new scripts are
+running.
+
+Limits. It works in Gmail in Chrome with the extension on, not in Gmail's phone app or another mail program. A tracker
+that looks like an ordinary picture (full size, not on the list) loads; one the email gives no size for loads once,
+and the box then says that one of the loaded pictures turned out to be a single pixel. An email Gmail draws in the
+first moment after a brand-new Gmail tab opens, before the script has said it is running, loads everything; a reload,
+a later email, and Gmail's own pop-out and print windows are covered. Google's proxy keeps a copy of a picture it has
+fetched, so a tracker loaded once may not reach the sender again; that is Google's doing, not this.
+
 ### Options
 
 **Pocket Code** (connecting), **Under Pocket’s control now** (each thing Pocket controls in this browser, with **Take
 back control**, and **Take back everything**), **What Chrome lets Pocket do** (one row each, with its current state and
 a button: **List my open tabs**, **Reach all sites**, **Use private windows**, **Shortcut to take back control**,
-**Shortcut to attach a screenshot**), **Gmail** (0.7.0: **Pocket in Gmail** and the shortcut to add to your Pocket Inbox), **Sites with limits** (**Blocked sites** and **View-only sites**) and **What it
+**Shortcut to attach a screenshot**), **Gmail** (0.7.0: **Pocket in Gmail** and the shortcut to add to your Pocket Inbox; 0.9.0: **Block email trackers**), **Sites with limits** (**Blocked sites** and **View-only sites**) and **What it
 keeps and sends**.
 
 ### Where a start card opens
@@ -264,6 +318,7 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | Optional host: all sites, `<all_urls>` (0.4.0) | Asked for the first time you give control of all of Chrome or start an agent browser (or choose **Allow** in the **Reach all sites** row of Options). Chrome words it "Read and change all your data on all websites". **It stays once given**, also between sessions: Chrome removes every site a removed pattern covers, so giving it back would also take away the permission for your Pocket's own site. While Pocket controls nothing the extension uses it for nothing; a command runs only inside something you gave control of with a click, and never on your blocked sites. Remove it in Options with **Turn off** in the **Reach all sites** row; your Pocket stays connected (**Reconnect** shows if Chrome did not give its site back), and Chrome gives all sites back without asking the next time you start either mode. |
 | Allow in Incognito (0.4.0) | A switch in Chrome's settings for the extension, not a manifest permission (Options shows it as **Use private windows**, with a button to Chrome's page). Needed only for the agent browser, which is a private window. Your own private windows are never listed or used. |
 | Optional host: Gmail, `https://mail.google.com/*` (0.7.0) | Asked for when you turn on **Pocket in Gmail** in Options. Chrome words it "Read and change your data on mail.google.com". The script reads a conversation's id and your mailbox address there and, when you press **Stop showing me these** (0.8.0), the addresses of that conversation's senders. It reads no subject and no text of an email. Given back when you turn it off. |
+| `declarativeNetRequest` (0.9.0) | Lets the extension tell Chrome not to ask for a picture. Chrome words it "Block content on any page", and does not allow it to be optional. The extension makes rules only while **Block email trackers** is on, only for Gmail tabs whose script is running, only for images asked for by `mail.google.com` from Google's image proxy, and only for Chrome's current session. It ships no rule. It cannot read a page or see a request with it (that would be `declarativeNetRequestFeedback` or `webRequest`, which it does not ask for). |
 | `commands` (0.4.0) | Keyboard shortcuts. Alt+Shift+M by default (0.7.0): in Gmail, add the conversation to your Pocket Inbox. Alt+Shift+K by default: take back control of everything. Alt+Shift+S by default (0.5.0): attach a screenshot of this tab to the conversation used last. The **Shortcut to take back control** and **Shortcut to attach a screenshot** rows of Options show the keys Chrome set, or **Not set** when Chrome kept them for something else; **Change** there opens `chrome://extensions/shortcuts` to pick others. No permission warning. (0.4.0 asked for Alt+Shift+P, which Chrome on Windows and Linux uses to start a tab group and never hands to an extension.) |
 | Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. It is also what lets the extension see which of your tabs are Pocket's (and which conversation one shows), so a start card can open there and the popup knows the conversation; no other tab's address is visible to it. |
 
@@ -303,6 +358,9 @@ Running conversations and new Inbox items appear in the title and the popup, not
 - With **Add to Pocket Inbox in Gmail** on, the id of a conversation and your mailbox address go to your Pocket when
   you press the button or its shortcut, and at no other time. The extension reads nothing else in Gmail. Your inbox
   watcher reads the email, with the access you already gave it.
+- With **Block email trackers** on (0.9.0), the extension reads the addresses and sizes of an email's pictures on
+  Gmail's page, in your browser. Nothing about them goes to your Pocket or to any server, and nothing is kept after
+  Chrome closes.
 - A screenshot shows whatever is on screen in that tab. Untick Include before attaching a page with something private
   on it; **Screenshot only**, **Attach screenshot** and the shortcut always take the picture.
 - A tab under a conversation's control (0.3.0): the extension reads its visible text and clicks or types in it only
@@ -335,10 +393,16 @@ From the repository root:
 POCKET_SKILLS=0 node --test test/chrome-extension.test.mjs   # unit tests: lib/, the badge rules, the manifest
 node --test test/chrome-extension-page.test.mjs              # read, click and type in a tab under control, in real Chromium
 node --test test/chrome-gmail-preview.test.mjs               # the Gmail button on a stand-in for Gmail, in real Chromium
+node --test test/chrome-gmail-block.test.mjs                 # Block email trackers: the real extension in real Chromium, on local
+                                                              # stand-ins for Gmail and Google's image proxy (nothing leaves this machine)
 node chrome-extension/tools/e2e.mjs                           # real Chromium against a throwaway Pocket
 node chrome-extension/tools/e2e-wide.mjs                      # all of Chrome and the agent browser, the same way
 node chrome-extension/tools/preview/serve.mjs 47952           # the pages with a stand-in chrome.*, for design work
                                                               # /__gmail there is the stand-in for Gmail (?view=open, ?answer=...)
+                                                              # ?view=open&mail=newsletter&block=on draws a made-up newsletter with
+                                                              # trackers. Its pictures point at Google's real proxy host with made-up
+                                                              # names: open it only in a browser started with
+                                                              # --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
 node chrome-extension/tools/preview/shots.mjs <out dir>       # every popup and Options state, light and dark, at 2x
 python3 chrome-extension/tools/icons.py                       # icons/ from public/icon-512.png
 ```
@@ -367,7 +431,9 @@ lists them all.
 | `lib/tabs.js` | Control of tabs: sites and permission patterns, blocked sites and view-only sites, the tab list, and the read, click and type functions that run in the page. |
 | `lib/pocket.js` | The connection, calls to Pocket (`call()`), the status read and its session copy, attaching and sending, the conversation Attach and Give control go to (`targetConversation`, `recentConversations`), finding Pocket's tabs (`openInPocket`, `openConversation`). |
 | `gmail.js` | Pocket in Gmail (0.7.0; statuses and Stop showing me these in 0.8.0): a content script Chrome runs in `mail.google.com` only after you turn it on. A classic script with no imports. |
-| `lib/gmail.js` | What the worker and Options share for it: the site pattern, cleaning the ids and the address, recognising Gmail's page as a sender, and the words of the notice. |
+| `lib/gmail.js` | What the worker and Options share for it: the site pattern, cleaning the ids and the address, recognising Gmail's page as a sender, and the words of the notice. Since 0.9.0 also the blocker's rules: the two stop rules, the rule that lets one picture through, and which addresses a page may ask to let through. |
+| `gmail-trackers.js` | Block email trackers (0.9.0): what counts as a tracker. Reads Google's proxy address for the sender's own, holds the list of known open trackers, and judges a picture by address and size. No page and no `chrome.*` in it. A classic script. |
+| `gmail-block.js` | Block email trackers (0.9.0): the content script Chrome runs in `mail.google.com` after you turn it on. Looks at each of an email's pictures, asks the worker to let the ordinary ones through, and draws the note and its box. A classic script with no imports. |
 | `lib/capture.js` | Reading a page: its visible text, the screenshot and its size ladder, and the words for what was left out. |
 | `lib/badge.js` | Badge and hover-title rules, and painting them. |
 | `lib/dom.js` | Small element and icon helpers. |

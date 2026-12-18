@@ -41,11 +41,15 @@
 
   <section class="panel" aria-labelledby="gmail-h">
     <h2 id="gmail-h">Gmail</h2>
-    <p>Put a conversation on your Pocket Inbox from Gmail itself. Inbox Watch gives it the Pocket Inbox label and judges it at its next check, as it does when you add that label by hand.</p>
+    <p>Put a conversation on your Pocket Inbox from Gmail itself, and keep senders from learning when you open their email. Each is off until you turn it on, and each asks Chrome for Gmail’s site (“Read and change your data on mail.google.com”).</p>
     <ul class="set" aria-labelledby="gmail-h">
       <li>
-        <span class="what"><span class="t" id="gmail-t">Pocket in Gmail</span><span class="d">Shows where a conversation stands in your Pocket Inbox (New, In Pocket, Working, Done), and adds two buttons to the row you point at and to an open conversation: Add to Pocket Inbox, and Stop showing me these, which makes a Gmail filter for a sender you choose. It reads the conversation’s id and your mailbox address from Gmail’s page, and a conversation’s senders only when you press Stop showing me these. Never a subject or the text of an email. Chrome calls this “Read and change your data on mail.google.com.”</span></span>
+        <span class="what"><span class="t" id="gmail-t">Pocket in Gmail</span><span class="d">Shows where a conversation stands in your Pocket Inbox (New, In Pocket, Working, Done), and adds two buttons to the row you point at and to an open conversation: Add to Pocket Inbox, and Stop showing me these, which makes a Gmail filter for a sender you choose. It reads the conversation’s id and your mailbox address from Gmail’s page, and a conversation’s senders only when you press Stop showing me these. Never a subject or the text of an email. Inbox Watch gives a conversation you add the Pocket Inbox label and judges it at its next check.</span></span>
         <span class="ctl"><span class="now" id="gmail-now"></span><button class="chip" type="button" id="gmail-on" aria-describedby="gmail-t" hidden>Turn on</button><button class="chip" type="button" id="gmail-off" aria-describedby="gmail-t" hidden>Turn off</button></span>
+      </li>
+      <li>
+        <span class="what"><span class="t" id="block-t">Block email trackers</span><span class="d">Stops the hidden pictures some senders put in an email to learn that you opened it, and when. A picture from a known open tracker, or one the email sizes at nothing, is never asked for; every other picture loads as usual. An open email says how many were stopped, and you can load them anyway or pause this from there. Links are not changed: a link you click goes where it always went. It reads the addresses of an email’s pictures on Gmail’s page, and nothing about them leaves this browser.</span></span>
+        <span class="ctl"><span class="now" id="block-now"></span><button class="chip" type="button" id="block-on" aria-describedby="block-t" hidden>Turn on</button><button class="chip" type="button" id="block-off" aria-describedby="block-t" hidden>Turn off</button></span>
       </li>
       <li>
         <span class="what"><span class="t" id="send-h">Shortcut to add to your Pocket Inbox</span><span class="d">In Gmail: adds the conversations you ticked, or else the one that is open, or else the one you are pointing at.</span></span>
@@ -105,6 +109,7 @@
       <li>The list of conversations to choose from is the titles of your newest few, read from Pocket when the Pocket button's list opens. They are not kept.</li>
       <li>A tab you give a conversation control of: Pocket reads its visible text and clicks or types in it when the conversation asks, until you take back control. It never reads what is typed in a field, and never types into a password field.</li>
       <li>With Pocket in Gmail turned on: your mailbox address goes to Pocket so it can say which of your conversations are in your Pocket Inbox; the id of a conversation goes when you press Add to Pocket Inbox or its shortcut; and the address of the one sender you choose goes when you press Stop showing me these. The extension reads no subject and no text of an email; your inbox watcher reads the email with the access you gave it.</li>
+      <li>With Block email trackers turned on: the addresses of an email’s pictures are read on Gmail’s page and stay in this browser, where Chrome is told which ones not to ask for. Nothing about them goes to Pocket.</li>
       <li>All of Chrome, or an agent browser, under a conversation’s control: the same, in any tab it is allowed to use. Pocket keeps a list of what it did and on which site, never the pages’ text.</li>
       <li>No other server, no analytics, no code loaded from the web.</li>
     </ul>
