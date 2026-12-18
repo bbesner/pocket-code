@@ -7783,7 +7783,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
-const RELEASE_NOTES = ["Conversations open faster: Pocket shows what you last saw right away and no longer re-reads the whole conversation each time."];
+const RELEASE_NOTES = [
+  "Add to Pocket Inbox in Gmail: Pocket for Chrome 0.7.0 puts a button in Gmail that adds a conversation to your Pocket Inbox."
+];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
 // settings sheet can tell a stale cached client "the server has something newer".
@@ -10676,6 +10678,44 @@ app.post('/api/bridge/send', bridgeCaller, (req, res) => {
     log(`bridge send ${out.kind}=${out.id}${out.existing ? ' (already open)' : ''} from ${d.id}`);
     res.status(out.existing ? 200 : 201).json({ ok: true, ...out, ...(carried ? { carried } : {}) }); // a joined task carries nothing new, and says nothing was missed
   } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }); }
+});
+// 1.165: Add to Pocket Inbox from Gmail. The extension's button in Gmail hands over one conversation's id and the address of
+// the mailbox the tab shows, and nothing of the conversation itself. It is recorded as a request for the watcher, which
+// puts its Gmail label on the conversation at a check asked for here and judges it as a label the owner added by hand.
+// A token still sends no message and starts no reply; the entry that follows comes from the watcher, as every entry does.
+const BRIDGE_GMAIL = { windowMs: 10 * 60_000, max: 60 }, WATCHER_QUIET_MS = 45 * 60_000, bridgeGmailSent = new Map();
+app.post('/api/bridge/gmail-thread', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice, b = req.body;
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Expected JSON.', code: 'not_json' });
+  if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => k !== 'thread' && k !== 'account') || typeof b.thread !== 'string' || !/^[0-9a-f]{12,20}$/.test(b.thread)
+    || (b.account !== undefined && (typeof b.account !== 'string' || b.account.length > 254))) return res.status(400).json({ error: 'Expected { thread: a Gmail conversation id, account: the mailbox address }.', code: 'bad_thread' });
+  const refuse = (status, code, error) => { bridgeAudit('gmail_refused', d, { reason: code }); return res.status(status).json({ error, code }); };
+  if (!settings.inbox) return refuse(409, 'inbox_off', 'Inbox Watch is off on this Pocket. Turn it on in Settings → Features.');
+  const label = inboxStore.gmailLabel();
+  if (!label) return refuse(409, 'label_off', 'The Pocket Inbox label is off, or the watcher cannot change labels in Gmail. Turn it on in Settings → Features → Inbox Watch.');
+  const view = inboxStore.watchView(''), mailbox = typeof view.profile?.mailbox === 'string' ? view.profile.mailbox.trim().toLowerCase() : '';
+  const account = (b.account || '').trim().toLowerCase();
+  if (mailbox && account && account !== mailbox) return refuse(409, 'other_mailbox', `Inbox Watch reads ${mailbox}. This Gmail tab is ${account}, so there is nothing it can add from here.`);
+  try {
+    const listed = inboxStore.entryForThread(b.thread);
+    if (listed) {
+      bridgeSeen(d);
+      bridgeAudit('gmail_thread', d, { state: 'listed' });
+      return res.json({ ok: true, state: 'listed', label: label.name, entry: { id: listed.id, title: listed.title, path: '/#/inbox/' + listed.id } });
+    }
+    const now = Date.now(), times = (bridgeGmailSent.get(d.id) || []).filter(t => now - t < BRIDGE_GMAIL.windowMs);
+    // One already on its way is answered as waiting whatever the allowance: it adds nothing.
+    const asked = inboxStore.labelRequests(view.source).some(r => r.thread === b.thread);
+    if (!asked && times.length >= BRIDGE_GMAIL.max) return refuse(429, 'rate_limited', `This browser has sent ${BRIDGE_GMAIL.max} conversations in ten minutes. Wait a little.`);
+    const made = inboxStore.requestLabel(view.source, b.thread);
+    if (!made.waiting) { times.push(now); bridgeGmailSent.set(d.id, times); inboxStore.requestCheck(view.source); inboxRunner.kick(); }
+    const last = view.lastReportAt ? Date.parse(view.lastReportAt) : 0;
+    bridgeSeen(d, { sent: !made.waiting });
+    bridgeAudit('gmail_thread', d, { state: made.waiting ? 'waiting' : 'requested' });
+    log(`bridge gmail thread=${b.thread} ${made.waiting ? 'already waiting' : 'requested'} source=${view.source} from ${d.id}`);
+    res.status(made.waiting ? 200 : 201).json({ ok: true, state: made.waiting ? 'waiting' : 'requested', label: label.name, path: '/#/inbox',
+      ...(now - last > WATCHER_QUIET_MS ? { quiet: true } : {}) }); // the watcher has not reported lately: the button says it may take a while
+  } catch (e) { if (!e.status) throw e; refuse(e.status, e.code || 'refused', e.message); }
 });
 // 1.137: "Add to open conversation". The extension reads which conversation a Pocket tab has open from that tab's address,
 // asks for its title to show the owner, and hands over the page. The files wait in bridgeIncoming; the Pocket window that

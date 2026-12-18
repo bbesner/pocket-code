@@ -7,7 +7,8 @@
 import { KEY, CACHE_KEY, TARGET_KEY, SESSION_RE, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation, findTarget, getTarget, setTarget, chatIdOf, pageOf } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { HELD_NOTE, ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
+import { GMAIL_KEY, GMAIL_PATTERN, GMAIL_SCRIPT, GMAIL_MAX, cleanThreads, cleanAccount, fromGmail, gmailSummary } from './lib/gmail.js';
+import { NEVER_KEY, HELD_NOTE, ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
 const FLASH_END = 'pocket-flash-end';
@@ -526,6 +527,8 @@ async function finishWide(pocket, pending, note) {
 // that failed, a worker stopped mid-allow or an allow that ended oddly is retried by the next sweep.
 async function giveBack(pattern) {
   if (!pattern || pattern === ALL) return;
+  // 0.7.0: Gmail's site stays while Add to Pocket Inbox in Gmail is on; the owner gave it for that in Options.
+  if (pattern === GMAIL_PATTERN && (await chrome.storage.local.get(GMAIL_KEY).catch(() => ({})))[GMAIL_KEY] === true) return forgetGrant(pattern);
   const pocket = await getPocket();
   if (pocket && pattern === cleanBase(pocket.base).pattern) return forgetGrant(pattern);
   if (patternInUse(await getAttaches(), pattern)) return;
@@ -955,8 +958,90 @@ async function unmarkTab(tabId) {
 }
 const bumpTab = a => markTab(a.tabId);
 
+// ---- Add to Pocket Inbox in Gmail (0.7.0) ----
+// Off until the owner turns it on in Options, which asks Chrome for Gmail's site. On means: the choice is kept
+// (GMAIL_KEY), Chrome still allows the site, and gmail.js is registered to run there. Chrome forgets registered scripts
+// when the extension is updated, so every start of this worker puts back what the choice says.
+const gmailWanted = async () => (await chrome.storage.local.get(GMAIL_KEY).catch(() => ({})))[GMAIL_KEY] === true;
+const gmailAllowed = () => chrome.permissions.contains({ origins: [GMAIL_PATTERN] }).catch(() => false);
+const gmailRegistered = async () => ((await chrome.scripting.getRegisteredContentScripts({ ids: [GMAIL_SCRIPT] }).catch(() => [])) || []).length > 0;
+const gmailBlocked = async () => onSiteList('https://mail.google.com/mail/', await getNever());
+async function gmailState() {
+  const [wanted, allowed, registered, blocked] = await Promise.all([gmailWanted(), gmailAllowed(), gmailRegistered(), gmailBlocked()]);
+  return { on: wanted && allowed && registered && !blocked, wanted, allowed, blocked, connected: Boolean(await getPocket()) };
+}
+// Into the Gmail tabs that are open already: Chrome runs a newly registered script only in pages loaded after it.
+async function gmailInject() {
+  const tabs = await chrome.tabs.query({ url: GMAIL_PATTERN }).catch(() => []);
+  for (const t of tabs) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gmail.js'] }).catch(() => {});
+}
+// Off: the copies in Gmail tabs that are open take their button away (while Chrome still lets this reach those tabs).
+async function gmailRetire() {
+  const tabs = await chrome.tabs.query({ url: GMAIL_PATTERN }).catch(() => []);
+  for (const t of tabs) await chrome.tabs.sendMessage(t.id, { type: 'pocketGmailOff' }, { frameId: 0 }).catch(() => {});
+}
+async function gmailSync({ inject = false } = {}) {
+  const want = await gmailWanted() && await gmailAllowed() && !(await gmailBlocked());
+  const have = await gmailRegistered();
+  if (want && !have) {
+    await chrome.scripting.registerContentScripts([{ id: GMAIL_SCRIPT, matches: [GMAIL_PATTERN], js: ['gmail.js'], runAt: 'document_idle', persistAcrossSessions: true }]);
+    inject = true;
+  }
+  if (!want && have) { await chrome.scripting.unregisterContentScripts({ ids: [GMAIL_SCRIPT] }).catch(() => {}); await gmailRetire(); }
+  if (want && inject) await gmailInject();
+  return gmailState();
+}
+// Options asked Chrome for Gmail's site in the click, and it was allowed.
+async function gmailOn() {
+  if (await gmailBlocked()) throw new Error('mail.google.com is on your blocked sites. Take it off that list first.');
+  if (!(await gmailAllowed())) throw new Error('Chrome did not allow Gmail\'s site.');
+  await chrome.storage.local.set({ [GMAIL_KEY]: true });
+  await forgetGrant(GMAIL_PATTERN).catch(() => {}); // it is this feature's now: a lent Gmail tab ending does not take it away
+  return gmailSync({ inject: true });
+}
+// The button stops appearing in pages loaded from now on, and leaves the Gmail tabs that are open. Gmail's
+// site goes back to Chrome unless a lent tab still uses it (or all sites is allowed, which Chrome will not split).
+async function gmailOff() {
+  await chrome.storage.local.set({ [GMAIL_KEY]: false });
+  await gmailSync();
+  if (!patternInUse(await getAttaches(), GMAIL_PATTERN) && !(await holdsAll())) await chrome.permissions.remove({ origins: [GMAIL_PATTERN] }).catch(() => {});
+  return gmailState();
+}
+// The button in Gmail was pressed (or the shortcut): each conversation's id goes to Pocket, with the mailbox the tab named.
+async function gmailSend(msg) {
+  const state = await gmailState();
+  if (!state.on) return { tone: 'err', text: state.blocked ? 'mail.google.com is on your blocked sites in Pocket for Chrome.' : 'Add to Pocket Inbox in Gmail is turned off in Pocket for Chrome\'s options.', path: '', sent: [] };
+  const threads = cleanThreads(msg.threads);
+  if (!threads.length) return { tone: 'err', text: 'Pocket could not tell which conversation that is. Gmail\'s page may have changed.', path: '', sent: [] };
+  if (threads.length > GMAIL_MAX) return { tone: 'err', text: `Add up to ${GMAIL_MAX} conversations at a time.`, path: '', sent: [] };
+  const pocket = await getPocket();
+  if (!pocket) return { tone: 'err', text: 'This browser is not connected to Pocket. Connect it in Pocket for Chrome\'s options.', path: '', sent: [] };
+  if (!(await hasAccess(pocket))) return { tone: 'err', text: 'Chrome no longer lets this extension reach your Pocket. Connect again in its options.', path: '', sent: [] };
+  const account = cleanAccount(msg.account), answers = [];
+  for (const thread of threads) {
+    const res = await call(pocket, '/api/bridge/gmail-thread', { method: 'POST', body: { thread, ...(account ? { account } : {}) } });
+    answers.push(res);
+    if (!res.ok) break; // what refused one refuses the rest (off, another mailbox, too many)
+  }
+  const out = gmailSummary(threads, answers);
+  if (out.sent.length) await chrome.storage.session.remove(CACHE_KEY).catch(() => {}); // the Inbox count on the badge is read again
+  return out;
+}
+async function gmailOpen(msg) {
+  const pocket = await getPocket();
+  if (!pocket) return;
+  const path = /^\/#\/inbox(\/[0-9a-f]{12})?$/.test(String(msg.path || '')) ? msg.path : '/#/inbox';
+  await openInPocket(pocket.base, pocket.base + path);
+}
+// What Gmail's page may ask of this worker, and nothing else: a web page's content script is not one of the extension's
+// own pages, and takes back no control, allows nothing and reads no status.
+const fromPage = { gmailSend, gmailOpen };
+
 // ---- messages from the extension's own pages ----
 const handlers = {
+  gmailState: () => gmailState(),
+  gmailOn: () => gmailOn(),
+  gmailOff: () => gmailOff(),
   refresh: () => refresh(),
   // 0.3.0, the popup's "this tab" block. allowing: sent before the popup asks Chrome (the popup may close under the prompt).
   allowing: msg => noteAllowing(msg),
@@ -974,18 +1059,23 @@ const handlers = {
   // A popup send whose page did not all go says so on the badge: the popup closes as Pocket comes forward.
   flash: msg => flash(sendFlash({ ok: true, missed: [].concat(msg.missed || []).filter(k => k === 'text' || k === 'shot'), data: { title: String(msg.title || '').slice(0, 120) } }, msg.kind)),
 };
+const ownPage = sender => String(sender?.url || '').startsWith(chrome.runtime.getURL('')) || (!sender?.tab && !sender?.url);
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !handlers[msg?.type]) return false;
-  handlers[msg.type](msg).then(v => sendResponse({ ok: true, value: v ?? null }), e => sendResponse({ ok: false, error: String(e?.message || e) }));
+  if (sender.id !== chrome.runtime.id) return false;
+  const act = ownPage(sender) ? handlers[msg?.type] : fromGmail(sender) ? fromPage[msg?.type] : null;
+  if (!act) return false;
+  Promise.resolve().then(() => act(msg)).then(v => sendResponse({ ok: true, value: v ?? null }), e => sendResponse({ ok: false, error: String(e?.message || e) }));
   return true;
 });
 
 // ---- events ----
 
-chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); });
+chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); gmailSync({ inject: true }).catch(() => {}); });
 chrome.commands?.onCommand?.addListener((cmd, tab) => {
   if (cmd === 'take-back') takeAllBack().catch(() => {});
   if (cmd === 'attach-screenshot') attachShot(tab).catch(() => {});
+  // 0.7.0: in a Gmail tab with the button on, gmail.js answers; anywhere else nobody does, and nothing happens.
+  if (cmd === 'add-to-inbox' && tab?.id != null) chrome.tabs.sendMessage(tab.id, { type: 'pocketGmailSend' }, { frameId: 0 }).catch(() => {});
 });
 // Tab ids don't survive a browser restart: everything lent before it ends, with its permission.
 chrome.runtime.onStartup.addListener(async () => {
@@ -1005,6 +1095,7 @@ chrome.permissions.onAdded.addListener(perms => {
 });
 // The owner took a site's access back in chrome://extensions: whatever used it ends.
 chrome.permissions.onRemoved.addListener(async perms => {
+  gmailSync().catch(() => {}); // Gmail's site was taken back: the button's script goes with it
   const all = await holdsAll();
   for (const a of Object.values(await getAttaches())) {
     if (isWide(a) ? !all : (perms.origins || []).includes(a.pattern) && !(await chrome.permissions.contains({ origins: [a.pattern] }).catch(() => false))) await dropAttach(a.id, { reason: 'blocked' });
@@ -1041,11 +1132,13 @@ chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name === FLASH_END) { await chrome.storage.session.remove(FLASH_KEY).catch(() => {}); await paint(); }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && NEVER_KEY in changes) gmailSync().catch(() => {}); // Gmail put on, or taken off, the blocked sites
   if (area === 'local' && KEY in changes) return void setup();
   if (area !== 'session' || !(CACHE_KEY in changes)) return;
   // A page read the status (the popup, Options): draw it. Dropped (a send, a new pairing): read it again.
   if (changes[CACHE_KEY].newValue) paint(); else refresh();
 });
 
-// Every time Chrome starts this worker: back on the long poll while paired.
+// Every time Chrome starts this worker: back on the long poll while paired, and Gmail's script registered if it should be.
 pollLoop();
+gmailSync().catch(() => {});

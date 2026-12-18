@@ -357,7 +357,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   stored hash in constant time, with no early exit. The token is never logged or audited. Each connected browser has its
   own token, up to 10, each disconnected on its own; disconnecting one stops its token on the next call.
 - **Who may call.** The token opens `GET /api/bridge/status`, `POST /api/bridge/send`, `GET /api/bridge/conversation/<id>`,
-  `GET /api/bridge/conversations` (1.142.0) and `POST /api/bridge/attach`, and nothing else. On those
+  `GET /api/bridge/conversations` (1.142.0), `POST /api/bridge/attach` and `POST /api/bridge/gmail-thread` (1.165.0), and nothing else. On those
   routes the app's sign-in cookie is ignored, never accepted: a call with the cookie and no token gets 401 `no_token`. A
   bearer value of exactly 64 hex characters, the shape of the CLI token, gets 403 `device_token_only`. A request whose
   `Origin` is a web page (`http:` or `https:`) gets 403 `not_extension`, even with a right token; an extension names itself
@@ -419,6 +419,43 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   whichever tab is showing, so the tab must be the one showing before and after, at the same address, and not shown
   again in between (`lastAccessed` unchanged); otherwise the picture is dropped. The toolbar badge says where it went
   or why not.
+- **Add to Pocket Inbox in Gmail (1.165.0, Pocket for Chrome 0.7.0).** The first script the extension runs in a page by
+  itself, and only in Gmail. It is off until the owner turns it on in Options, which asks Chrome for
+  `https://mail.google.com/*` in that click; nothing is listed under `content_scripts` in the manifest, and the script
+  (`gmail.js`) is registered with `chrome.scripting.registerContentScripts` for that one pattern. Turning it off
+  unregisters it, tells open Gmail tabs to remove it and gives the site back to Chrome (unless a tab under control or the
+  all-sites permission still holds it). Gmail on the blocked sites, or Chrome taking the site back, turns it off the same
+  way.
+  - *What it reads.* The id of a conversation, from an attribute Gmail puts on a row and on an open conversation's
+    subject (`data-legacy-thread-id`, or the number in `data-thread-id`), and the mailbox address in the tab's title.
+    It reads no subject, sender, body or attachment, no field and no selection, and it keeps nothing. A value that is
+    not 12 to 20 hex characters is not an id and is dropped in the page, again in the worker and again by Pocket.
+  - *What it changes.* It adds two elements of its own (one over the page for the row button and the notice, one after
+    an open conversation's subject), each in a closed shadow root, built with DOM calls and never from HTML text (Gmail
+    enforces Trusted Types). It never alters, clicks or hides a control of Gmail's.
+  - *What the page may ask the worker.* A content script's messages are not the extension's own pages'. The worker tells
+    them apart by the sender: one of its own pages (an address under `chrome-extension://<id>/`), or Gmail's top frame
+    (a tab, frame 0, `https:` and host exactly `mail.google.com`). Gmail's page may ask two things: `gmailSend` (ids and
+    the mailbox address) and `gmailOpen` (open Pocket's Inbox, or one entry of it; any other path becomes `/#/inbox`).
+    It cannot take back or give control, connect or disconnect, read the status or the token, or change a setting; a
+    frame inside Gmail, another site's page and another extension can ask nothing. The token never reaches the page.
+  - *What the token can do with it.* `POST /api/bridge/gmail-thread` takes `{ thread, account }` and nothing else (400
+    `bad_thread`). It makes no entry and reads no mail: it records that the owner asked for that conversation
+    (`labelRequests` in `inbox.json`: the id and a time) and asks the watcher for a check. The watcher, with the Gmail
+    access the owner gave it, puts its label on the thread and judges it as a label the owner added by hand. Refused
+    when Inbox Watch is off (409 `inbox_off`), when the label is off or the watcher can only read (409 `label_off`),
+    and when the tab's mailbox is not the one the watcher reports reading (409 `other_mailbox`), so a second Google
+    account's tab cannot name a thread in the watched one. A conversation already on the list is answered with that
+    entry's id and title (a token could already read the titles of waiting conversations; this names one Inbox entry
+    by a thread id it must already hold). 60 new requests per browser in ten minutes (429 `rate_limited`), 50 waiting at
+    once (429 `label_requests_full`); a request leaves when the watcher reports it taken up, or after a day.
+  - *What it is worth to someone who has the token.* They can make the watcher read threads of the owner's mailbox whose
+    ids they already know and list them for the owner, 60 in ten minutes. They learn nothing from it but whether such a
+    thread is on the list, and its entry's title when it is. The audit line (`gmail_thread`, `gmail_refused`) names the
+    browser and the outcome, never the thread or the mailbox; the server log names the thread id.
+  - *What it is worth to Gmail's page.* A script in Gmail's page (Google's, or another extension's) can read everything
+    this button reads already. It cannot reach into the closed shadow roots, but it can press the button by dispatching
+    events at it, which adds a conversation the owner did not choose to their own list; the owner sees it there.
 - **A list that cannot be read blocks everything.** When `chrome.storage.local` fails while the worker reads the blocked
   sites or the view-only sites, the list counts as every site (`EVERY_SITE`), so nothing is attached, read, pictured or
   controlled on the strength of a list that was not read. No line the owner types becomes that rule.

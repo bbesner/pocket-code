@@ -249,7 +249,7 @@ test('InboxStore: Inbox Watch settings, the watcher\'s profile, revisions and pa
   assert.throws(()=>checkWatch({models:{decisions:{model:'gpt-9'}}},PROFILE),/Choose one of the models/,'only what the watcher offers');
   const dir=tmp(),file=path.join(dir,'inbox.json');let clock=Date.parse('2026-10-20T12:00:00Z');
   const s=new InboxStore(file,{now:()=>clock});
-  assert.deepEqual(s.watchView(),{source:'inbox-monitor',settings:null,revision:0,updatedAt:null,by:null,profile:null,profileAt:null,lastReportAt:null,checkRequestedAt:null});
+  assert.deepEqual(s.watchView(),{source:'inbox-monitor',settings:null,revision:0,updatedAt:null,by:null,profile:null,profileAt:null,lastReportAt:null,checkRequestedAt:null,labelRequests:[]});
   s.seen('inbox-monitor',undefined,PROFILE);assert.deepEqual(s.watchView().profile,PROFILE);assert.equal(s.paused(),false);
   assert.deepEqual(s.snapshot().sources,{'inbox-monitor':{lastReportAt:'2026-10-20T12:00:00Z'}},'the list stays lean: no profile in it');
   assert.throws(()=>s.seen('inbox-monitor',undefined,{big:'x'.repeat(WATCH.profileBytes)}),e=>e.code==='bad_profile');

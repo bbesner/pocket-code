@@ -251,7 +251,19 @@ export function pageClick(target) {
   }
   if (el.matches('input[type=password]')) return { error: 'Pocket does not use password fields.', code: 'password' };
   el.scrollIntoView({ block: 'center', inline: 'center' });
+  // 0.7.0: the press and release a person's click is made of, before the click itself. Some pages open a menu on the
+  // press and ignore the click (Gmail's dropdowns), so a bare click() did nothing there.
+  const r = el.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+  const ptr = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  try {
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...ptr, buttons: 1 }));
+    el.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }));
+  } catch {}
   el.focus?.({ preventScroll: true });
+  try {
+    el.dispatchEvent(new PointerEvent('pointerup', { ...ptr, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent('mouseup', { ...at, buttons: 0 }));
+  } catch {}
   el.click();
   return { ok: true };
 }

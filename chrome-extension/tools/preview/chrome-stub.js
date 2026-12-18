@@ -174,6 +174,7 @@
     : { id: 2, windowId: 1, index: 1, title: 'How to size a PoE switch for a 16-camera system', url: 'https://www.example.com/guides/poe-switch-sizing' };
   const holds = new Set(['https://pocket.example/*', ...(params.get('all') === 'on' || (lent && lent !== 'tab') ? ['<all_urls>'] : []), ...(lent === 'tab' ? ['https://www.example.com/*'] : [])]);
   const permAdded = listeners(), permRemoved = listeners();
+  let gmail = params.get('gmail') || '';
 
   window.chrome = {
     runtime: {
@@ -181,13 +182,20 @@
       getURL: p => p,
       getManifest: () => ({ version: '0.2.0' }),
       // Answered in a later task, as Chrome does: by then the click that sent it is over (its currentTarget is null).
-      sendMessage: async msg => { log('sendMessage', msg); await new Promise(r => setTimeout(r, 0)); return { ok: true }; },
+      sendMessage: async msg => {
+        log('sendMessage', msg); await new Promise(r => setTimeout(r, 0));
+        // 0.7.0: the Gmail rows of Options (?gmail=on|blocked).
+        if (msg?.type === 'gmailOn') gmail = 'on'; if (msg?.type === 'gmailOff') gmail = '';
+        if (/^gmail(State|On|Off)$/.test(msg?.type || '')) return { ok: true, value: { on: gmail === 'on', wanted: gmail === 'on', allowed: gmail === 'on', blocked: gmail === 'blocked', connected: Boolean(seed.pocket) } };
+        return { ok: true };
+      },
       openOptionsPage: () => log('openOptionsPage'),
       onMessage: listeners(),
     },
     storage: { local: area('local', seed), session: area('session', sessionSeed), sync: area('sync', {}), onChanged },
     extension: { isAllowedIncognitoAccess: async () => params.get('inc') === 'on' || lent === 'agent' },
-    commands: { getAll: async () => [{ name: 'take-back', shortcut: 'Alt+Shift+K', description: 'Take back control of Chrome from Pocket' }, { name: 'attach-screenshot', shortcut: params.get('shot') === 'unset' ? '' : 'Alt+Shift+S', description: 'Attach a screenshot of this tab to Pocket' }] },
+    commands: { getAll: async () => [{ name: 'take-back', shortcut: 'Alt+Shift+K', description: 'Take back control of Chrome from Pocket' }, { name: 'attach-screenshot', shortcut: params.get('shot') === 'unset' ? '' : 'Alt+Shift+S', description: 'Attach a screenshot of this tab to Pocket' },
+      { name: 'add-to-inbox', shortcut: params.get('gmailkey') === 'unset' ? '' : 'Alt+Shift+M', description: 'In Gmail: add the conversation to your Pocket Inbox' }] },
     tabs: {
       query: async q => (q.active ? [{ ...page }] : q.url ? [{ ...pocketTab }] : []),
       get: async id => (id === page.id ? { ...page, active: true, ...(params.get('moved') ? { title: 'Another page', url: 'https://www.example.com/somewhere-else' } : {}) } : id === pocketTab.id ? { ...pocketTab } : Promise.reject(new Error('No tab with id: ' + id + '.'))),

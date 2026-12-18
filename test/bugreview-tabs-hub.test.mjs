@@ -117,7 +117,8 @@ const chrome = {
   tabs: {
     TAB_ID_NONE: -1,
     get: async id => { fault('tabs.get', [id]); const t = tabsMap.get(id); if (!t) throw new Error(`No tab with id: ${id}.`); return structuredClone(t); },
-    query: async (q = {}) => { fault('tabs.query', [q]); return [...tabsMap.values()].filter(t => (q.active == null || t.active === q.active) && (q.windowId == null || t.windowId === q.windowId)).map(t => structuredClone(t)); },
+    query: async (q = {}) => { fault('tabs.query', [q]); return [...tabsMap.values()].filter(t => (q.active == null || t.active === q.active) && (q.windowId == null || t.windowId === q.windowId)
+      && (q.url == null || (q.url.endsWith('/*') && String(t.url || '').startsWith(q.url.slice(0, -1))))).map(t => structuredClone(t)); },
     update: async (id, p) => { const t = tabsMap.get(id); if (!t) throw new Error('No tab'); Object.assign(t, p); return structuredClone(t); },
     // 0.4.0: a new tab lands in the window asked for (private if that window is), loaded at once.
     create: async p => {
@@ -140,6 +141,10 @@ const chrome = {
       const r = H.script ? await H.script(inj) : defaultScript(inj);
       return [{ frameId: 0, result: r }];
     },
+    // 0.7.0: the scripts Chrome was asked to run in pages by itself (gmail.js, when the owner turns it on).
+    getRegisteredContentScripts: async (q = {}) => H.registered.filter(x => !q.ids || q.ids.includes(x.id)).map(x => structuredClone(x)),
+    registerContentScripts: async list => { for (const x of list) { if (H.registered.some(y => y.id === x.id)) throw new Error(`Duplicate script ID '${x.id}'`); H.registered.push(structuredClone(x)); } },
+    unregisterContentScripts: async (q = {}) => { H.registered = H.registered.filter(x => q.ids && !q.ids.includes(x.id)); },
   },
   action: {
     setBadgeBackgroundColor: async o => { fault('action.setBadgeBackgroundColor', [o]); },
@@ -287,7 +292,7 @@ function resetChrome() {
   chrome.storage.local._reset(); chrome.storage.session._reset();
   perms.origins.clear(); perms.apis.clear(); perms.answer = true;
   tabsMap.clear(); alarms.clear();
-  Object.assign(H, { faults: [], counts: {}, fetches: [], badges: [], scripts: [], route: null, script: null, shot: null, errors: [], removed: [] });
+  Object.assign(H, { faults: [], counts: {}, fetches: [], badges: [], scripts: [], route: null, script: null, shot: null, errors: [], removed: [], registered: [] });
   resetWindows();
 }
 function resetWindows() {
@@ -963,7 +968,7 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
     // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
     assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
-    assert.equal(MANIFEST_VERSION, '0.6.2');
+    assert.equal(MANIFEST_VERSION, '0.7.0');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');
@@ -1983,4 +1988,116 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
       assert.deepEqual(localAttaches()[W1], before, 'the attach record changed');
     });
   }
+});
+
+// =========================================================================================== 0.7.0
+describe('worker 0.7.0: Add to Pocket Inbox in Gmail', () => {
+  const GM = 'https://mail.google.com/*', T1 = '19b2c3d4e5f60718', T2 = '19b2c3d4e5f60719';
+  const GTAB = () => ({ id: 7, windowId: 1, url: 'https://mail.google.com/mail/u/0/#inbox', title: 'Inbox - owner@example.com - Example Mail', active: false, status: 'complete' });
+  // What Chrome says of a message from the script in Gmail's page, and of ones that are not that.
+  const gmailPage = (o = {}) => ({ id: EXT_ID, tab: { id: 7, url: 'https://mail.google.com/mail/u/0/#inbox' }, frameId: 0, url: 'https://mail.google.com/mail/u/0/#inbox', origin: 'https://mail.google.com', ...o });
+  const on = async (extra = {}) => { await boot({ origins: [GM], tabs: [TAB5(), GTAB()], local: { pocketGmail: true }, ...extra }); await nextPoll(); await sleep(60); };
+  const sends = () => posts('/api/bridge/gmail-thread');
+
+  it('off until the owner turns it on: nothing is registered, and Gmail\'s page is told so', async () => {
+    await boot({ tabs: [TAB5(), GTAB()] }); await nextPoll(); await sleep(60);
+    assert.deepEqual(H.registered, []);
+    assert.deepEqual((await sendMsg({ type: 'gmailState' })).value, { on: false, wanted: false, allowed: false, blocked: false, connected: true });
+    const r = await sendMsg({ type: 'gmailSend', threads: [T1], account: 'owner@example.com' }, gmailPage());
+    assert.equal(r.ok, true); assert.equal(r.value.tone, 'err'); assert.match(r.value.text, /turned off in Pocket for Chrome's options/);
+    assert.equal(sends().length, 0);
+  });
+
+  it('turning it on registers gmail.js for Gmail only and puts it into the Gmail tabs that are open; off takes both back', async () => {
+    await boot({ tabs: [TAB5(), GTAB()] }); await nextPoll();
+    // Chrome has not allowed Gmail's site: Options asks in the click, and without it nothing turns on.
+    let r = await sendMsg({ type: 'gmailOn' });
+    assert.equal(r.ok, false); assert.match(r.error, /Chrome did not allow Gmail's site/); assert.deepEqual(H.registered, []);
+    grant([GM]);
+    r = await sendMsg({ type: 'gmailOn' });
+    assert.deepEqual(r.value, { on: true, wanted: true, allowed: true, blocked: false, connected: true });
+    assert.deepEqual(H.registered, [{ id: 'pocket-gmail', matches: [GM], js: ['gmail.js'], runAt: 'document_idle', persistAcrossSessions: true }]);
+    assert.deepEqual(H.scripts.filter(s => s.files), [{ target: { tabId: 7 }, files: ['gmail.js'] }], 'only the Gmail tab, and only the extension\'s own file');
+    assert.equal(chrome.storage.local._data().pocketGmail, true);
+    const told = []; chrome.tabs.sendMessage = async (...a) => { told.push(a); };
+    r = await sendMsg({ type: 'gmailOff' });
+    chrome.tabs.sendMessage = async () => undefined;
+    assert.deepEqual(r.value, { on: false, wanted: false, allowed: false, blocked: false, connected: true });
+    assert.deepEqual(told, [[7, { type: 'pocketGmailOff' }, { frameId: 0 }]], 'the open Gmail tab is told to take its button away');
+    assert.deepEqual(H.registered, []); assert.ok(!perms.origins.has(GM), 'Gmail\'s site went back to Chrome');
+  });
+
+  it('a new start of the worker puts the script back (Chrome forgets it at an update), and Gmail on the blocked sites turns it off', async () => {
+    await on();
+    assert.equal(H.registered.length, 1, 'registered again from the kept choice');
+    await chrome.storage.local.set({ pocketNever: ['mail.google.com'] }); await sleep(150);
+    assert.deepEqual(H.registered, [], 'blocked: the script is taken away');
+    const r = await sendMsg({ type: 'gmailSend', threads: [T1] }, gmailPage());
+    assert.match(r.value.text, /blocked sites/); assert.equal(sends().length, 0);
+  });
+
+  it('Chrome taking Gmail\'s site back takes the script with it', async () => {
+    await on();
+    await chrome.permissions.remove({ origins: [GM] }); await sleep(150);
+    assert.deepEqual(H.registered, []);
+    assert.equal((await sendMsg({ type: 'gmailState' })).value.on, false);
+  });
+
+  it('the button: each conversation id goes to Pocket with the browser\'s token and the mailbox the tab named, and nothing else', async () => {
+    await on();
+    H.route = c => c.path === '/api/bridge/gmail-thread' ? jsonRes({ ok: true, state: 'requested', label: 'Pocket Inbox', path: '/#/inbox' }, 201) : undefined;
+    const r = await sendMsg({ type: 'gmailSend', threads: [T1, T1, 'not-an-id', T2], account: ' Owner@Example.com ', subject: 'never read', html: '<b>x</b>' }, gmailPage());
+    assert.deepEqual(r.value, { tone: 'ok', text: 'Adding 2 conversations to your Pocket Inbox. They show there within a minute or two.', path: '/#/inbox', sent: [T1, T2] });
+    assert.deepEqual(sends().map(c => c.body), [{ thread: T1, account: 'owner@example.com' }, { thread: T2, account: 'owner@example.com' }]);
+    for (const c of sends()) { assert.equal(c.headers.authorization, 'Bearer ' + TOKEN); assert.equal(c.url, BASE + '/api/bridge/gmail-thread'); }
+  });
+
+  it('the button: Pocket\'s refusal is what the notice says, and the rest are not asked for', async () => {
+    await on();
+    H.route = c => c.path === '/api/bridge/gmail-thread' ? jsonRes({ error: 'Inbox Watch reads owner@example.com. This Gmail tab is other@example.com, so there is nothing it can add from here.', code: 'other_mailbox' }, 409) : undefined;
+    const r = await sendMsg({ type: 'gmailSend', threads: [T1, T2], account: 'other@example.com' }, gmailPage());
+    assert.equal(r.value.tone, 'err'); assert.match(r.value.text, /This Gmail tab is other@example\.com/); assert.deepEqual(r.value.sent, []);
+    assert.equal(sends().length, 1);
+    // More than twenty at once, and none that reads as an id.
+    const many = Array.from({ length: 21 }, (_, i) => '19b2c3d4e5f6' + String(i).padStart(4, '0'));
+    assert.match((await sendMsg({ type: 'gmailSend', threads: many }, gmailPage())).value.text, /Add up to 20 conversations at a time/);
+    assert.match((await sendMsg({ type: 'gmailSend', threads: ['x'] }, gmailPage())).value.text, /could not tell which conversation/);
+    assert.equal(sends().length, 1);
+  });
+
+  it('Gmail\'s page may ask for those two things only; no other page, frame or extension may ask for anything', async () => {
+    await on({ attaches: { [A1]: rec(A1, 5, 'example.com', P5) }, origins: [GM, P5] });
+    H.route = c => c.path === '/api/bridge/gmail-thread' ? jsonRes({ ok: true, state: 'requested', label: 'Pocket Inbox', path: '/#/inbox' }, 201) : undefined;
+    // Everything the extension's own pages can ask, asked from Gmail's page: none is answered, and nothing changes.
+    for (const type of ['takeBack', 'gmailOn', 'gmailOff', 'gmailState', 'status', 'pair', 'unpair', 'allow', 'send', 'attach', 'clearMoved']) {
+      const r = await sendMsg({ type, attachId: A1, threads: [T1] }, gmailPage());
+      assert.equal(r, undefined, type + ' from Gmail\'s page');
+    }
+    assert.ok(localAttaches()[A1], 'control was not taken back'); assert.equal(H.registered.length, 1); assert.equal(sends().length, 0);
+    // Not Gmail's top frame: a frame inside it, another site's page, a look-alike host, plain http, another extension.
+    const strangers = [gmailPage({ frameId: 3 }), gmailPage({ url: 'https://example.com/page', tab: { id: 5, url: 'https://example.com/page' } }),
+      gmailPage({ url: 'https://mail.google.com.evil.example/mail/' }), gmailPage({ url: 'http://mail.google.com/mail/' }), gmailPage({ url: 'https://accounts.google.com/' }),
+      gmailPage({ id: 'someotherextensionid' }), { id: EXT_ID, url: 'https://mail.google.com/mail/u/0/' }];
+    for (const s of strangers) assert.equal(await sendMsg({ type: 'gmailSend', threads: [T1] }, s), undefined, JSON.stringify(s));
+    assert.equal(sends().length, 0);
+    // Gmail's own page, top frame.
+    assert.equal((await sendMsg({ type: 'gmailSend', threads: [T1] }, gmailPage())).value.tone, 'ok');
+    assert.equal(sends().length, 1);
+    // Open Pocket goes to the Inbox, or to one entry there, and nowhere else the page names.
+    for (const [asked, went] of [['/#/inbox/0123456789ab', '/#/inbox/0123456789ab'], ['/#/settings', '/#/inbox'], ['https://evil.example/', '/#/inbox'], [undefined, '/#/inbox']]) {
+      // A Pocket tab that is open is used again, so each is asked with none open.
+      for (const [id, t] of [...tabsMap]) if (URL.canParse(String(t.url)) && new URL(t.url).origin === new URL(BASE).origin) tabsMap.delete(id);
+      H.created.length = 0;
+      await sendMsg({ type: 'gmailOpen', path: asked }, gmailPage());
+      assert.deepEqual(H.created.map(c => c.url), [BASE + went], String(asked));
+    }
+  });
+
+  it('the shortcut is passed to the tab it was pressed in, top frame, and carries nothing', async () => {
+    await on();
+    const told = []; chrome.tabs.sendMessage = async (...a) => { told.push(a); };
+    chrome.commands.onCommand.emit('add-to-inbox', GTAB()); await sleep(60);
+    assert.deepEqual(told, [[7, { type: 'pocketGmailSend' }, { frameId: 0 }]]);
+    chrome.tabs.sendMessage = async () => undefined;
+  });
 });
