@@ -89,7 +89,7 @@ export const BLOCK_STATE = 'pocketGmailBlockState';   // session: { tabs: [tab i
 export const BLOCK_RESUME = 'pocket-gmail-block-resume';
 export const BLOCK_PAUSES = [0, 10, 60];              // minutes the owner can pause it for (0 ends a pause)
 export const ALLOW_BASE = 1000;                       // rule ids from here up let one picture through
-export const ANYWAY_BASE = 1_000_000_000;             // and from here up, one the owner asked for (Load them anyway)
+export const ANYWAY_BASE = 1_000_000_000;             // and from here up, one the owner asked for (Unblock this email)
 export const ALLOW_MAX = 4000, ALLOW_KEEP = 3000;     // Chrome takes 5000 session rules; the oldest go first
 export const ANYWAY_MAX = 500, ANYWAY_KEEP = 400;
 export const ALLOW_BATCH = 200, ALLOW_LEN = 6000;

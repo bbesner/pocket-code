@@ -167,32 +167,39 @@ Gmail on your blocked sites turns the button off. Gmail's phone apps and other m
 
 ## Block email trackers in Gmail
 
-Some senders put a hidden picture in an email. When your mail program loads it, the sender learns that you opened the email, and when. Pocket for Chrome 0.9.0 (with Pocket Code 1.167.0) can stop those pictures in Gmail. It does not change links: a link you click goes where it always went.
+Some senders put a hidden picture in an email. When your mail program loads it, the sender learns that you opened the email, and when. Pocket for Chrome 0.9.0 (with Pocket Code 1.167.0) can stop those pictures in Gmail. It also blocks tracking links, which tell the sender what you clicked.
 
 Turn it on in the extension's **Options**, under **Gmail**: choose **Turn on** beside **Block email trackers**. Chrome asks for Gmail's site (*Read and change your data on mail.google.com*) unless Pocket in Gmail already has it. Gmail tabs that are open get it at once. **Turn off** takes it away.
 
 What it stops:
 
-- a picture from a known open tracker (Mailchimp, SendGrid, HubSpot, Mailtrack, cloudHQ and about fifty more), whatever its size;
+- a picture from a known open tracker (Mailchimp, SendGrid, HubSpot, Mailtrack, cloudHQ and about forty more), whatever its size;
 - a picture the email sizes at nothing or about a pixel, or makes invisible.
 
 Every other picture loads as usual. A stopped picture is never asked for, so the sender is told nothing.
 
-When something was stopped in the conversation you have open, a small note after the subject says so: **3 trackers blocked**. Press it to see what was stopped and how many pictures loaded. The box has two buttons:
+What it does with links:
+
+- A link that goes through a click tracker (Mailchimp, SendGrid, HubSpot and about thirty more), or that has tracking tags added to it (`utm_source`, `mc_eid` and the like), is a tracking link. Other links are left alone.
+- When a tracking link shows where it leads, a click opens that page in a new tab, without the tracker and without the tags.
+- When it hides where it leads, the click is stopped. A small box at the link says which tracker it is. **Unblock and open** opens the link as it was sent; Esc leaves it blocked.
+
+When something was blocked in the conversation you have open, a small note after the subject says so, for example **3 trackers, 12 links blocked**. Press it to see what was stopped, how many pictures loaded and what kinds of tracking links the email has. The box has two buttons:
 
 | Button | What it does |
 |---|---|
-| **Load them anyway** | Loads what was stopped in this conversation. Use it when an email looks as if something is missing. It holds until you next load Gmail. |
-| **Pause for 10 minutes** | Every picture loads, in all your Gmail tabs. Blocking comes back by itself. **Turn blocking back on** in the same box ends the pause sooner. |
+| **Unblock this email** | Loads what was stopped in this conversation, and lets its links work as they were sent. Use it when an email looks as if something is missing, or when a link has to carry your details through (a sign-in, a preference page). It holds until you next load Gmail. |
+| **Pause for 10 minutes** | Every picture loads and every link works as it was sent, in all your Gmail tabs. Blocking comes back by itself. **Turn blocking back on** in the same box ends the pause sooner. |
 
-Nothing about your email leaves the browser. The extension reads the addresses of an email's pictures on Gmail's page and decides there; none of it goes to Pocket.
+Nothing about your email leaves the browser. The extension reads the addresses of an email's pictures and links on Gmail's page and decides there; none of it goes to Pocket.
 
 What it cannot do:
 
 - It works in Gmail in Chrome on a computer where the extension is on. It does nothing in the Gmail app on a phone or in another mail program.
 - A tracking picture that looks like an ordinary one (full size, from an address that is not on the list) loads. When the email gives a picture no size, it loads once, and the box then says one of the loaded pictures turned out to be a single pixel.
+- A tracking link from a service that is not on the list works as it was sent. So does a link you open from the right-click menu (**Open link in new tab**).
 - An email Gmail draws in the first moment after a brand-new Gmail tab opens can load everything. After that moment the tab is covered, also after a reload.
-- If Gmail changes how it shows pictures, the blocker stops by itself and every picture loads. Nothing else breaks.
+- If Gmail changes how it shows pictures, the blocker stops by itself: every picture loads and every link works as it was sent. Nothing else breaks.
 
 The update to 0.9.0 adds one permission to the extension, which Chrome calls **Block content on any page**. The extension makes rules with it only for Gmail tabs, and only while this option is on.
 

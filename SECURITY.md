@@ -524,15 +524,32 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     addresses, each a whole `https://…googleusercontent.com/…` address in printable ASCII of at most 6000 characters
     (`cleanProxied`); anything else is dropped, so the page cannot make a rule about another site, and an allow rule
     can only ever let an image load that Chrome would have loaded without the extension. The ordinary allow rules are
-    capped at 4000 (oldest dropped first), the "Load them anyway" ones at 500 and removed at the next Gmail page load;
+    capped at 4000 (oldest dropped first), the "Unblock this email" ones at 500 and removed at the next Gmail page load;
     Chrome's limit is 5000 session rules. `gmailBlockPause` takes 0, 10 or 60 minutes and nothing else; a pause
     removes the stop rules for every tab and an alarm restores them.
   - *What it reads and changes.* On Gmail's page: the addresses, declared sizes and own inline visibility of an
-    email's pictures and backgrounds. It reads no link, no subject and no text, and keeps nothing beyond the page.
-    It never changes an email: no element is removed or rewritten and no link is touched; a picture that was let
-    through is asked for again by setting the address it already had. Its own note and box are in closed shadow roots.
+    email's pictures and backgrounds; the addresses of the links in the open conversation; and that conversation's
+    id, kept in the page only, to remember that the owner unblocked it. It reads no subject and no text, and keeps
+    nothing beyond the page. It never changes an email: no element is removed or rewritten and no link's address,
+    target or rel is set; a picture that was let through is asked for again by setting the address it already had.
+    Its own note and boxes are in closed shadow roots.
+  - *Tracking links.* Blocked at the click, in the page, with no rule and no worker message. A `click` or middle
+    `auxclick` listener on `window`, in the capture phase, looks at the link under the pointer. `linkOf()` calls it
+    a tracking link when its address matches a known click tracker (host and path), or carries known tracking tags;
+    Gmail's own wrapper (`google.com/url?q=…&source=gmail`) is undone first, and nothing else is guessed at (a
+    `?url=` on an unknown site is not a tracker). For such a link the event is cancelled before Gmail or Chrome acts.
+    When the destination can be read (the tags removed with the rest of the address kept letter for letter, or an
+    address written inside a known tracker's link: `http(s)` only, a dotted host, no credentials, at most three
+    layers deep), a new tab is opened there from an anchor element of the script's own that is never attached to
+    the page, with `noopener noreferrer`; so the opening is under Chrome's ordinary pop-up rules. When it cannot,
+    nothing opens and a box offers **Unblock and open**, which lets the page's own link be clicked as written.
+    What this gives up: a link opened this way skips Google's redirect for links in Gmail, and a destination
+    written inside a tracker's link is trusted without the tracker checking its own signature. Neither takes the
+    owner anywhere the email's link did not already name, and Safe Browsing still applies. A script in Gmail's
+    page could simulate clicks on an email's links; it could open them without this, too. Not covered: the
+    right-click menu's **Open link in new tab**, and trackers that are not on the list.
   - *Failing open.* Anything unexpected (the worker not answering, an exception) makes the script tell the worker
-    first, so the tab leaves the rules, and then stop; held pictures load. The cost of a failure is a tracker loading,
+    first, so the tab leaves the rules, and then stop; held pictures load and links work as written. The cost of a failure is a tracker loading,
     never a broken inbox. A script in Gmail's page could cause the same by asking for a pause or for trackers to be
     let through: that loses the owner privacy they would not have had without the extension, and nothing else.
   - *Limits the owner is told.* A page that draws an email before its script has said hello (the first moment of a

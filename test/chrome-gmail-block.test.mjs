@@ -36,7 +36,11 @@ function png(w, h, [r, g, b]) {
 // What the stand-in proxy serves for each picture of the made-up newsletter (gmail-mock.html, ?mail=newsletter).
 const SIZES = { hero: [560, 140], logo: [120, 32], band: [24, 24], tile: [24, 24], paper: [24, 24], photo: [120, 80], photo2x: [240, 160], old: [200, 60], phone: [320, 120] };
 const ORDINARY = ['band', 'hero', 'logo', 'nosize', 'paper', 'photo', 'tile'];
-// The pictures that have a "Load them anyway" rule, by the name in their made-up address.
+// Where the made-up newsletter's links lead: its shop, and the two click trackers some of them go through.
+const SITES = ['shop.northgate.example', 'x1.r.us-east-1.awstrack.me', 'northgate.us5.list-manage.com'];
+const TAGGED = 'shop.northgate.example/track?order=48213&utm_source=news&utm_medium=email&mc_eid=9c1e77';
+const HIDDEN = 'northgate.us5.list-manage.com/track/click?u=4f1c9a&id=77b2e0&e=5d3310';
+// The pictures that have an "Unblock this email" rule, by the name in their made-up address.
 const anyway = rules => rules.filter(r => r.id >= 1_000_000).map(r => /\/meips\/([a-z0-9-]+)=/.exec(r.condition.urlFilter)?.[1]).sort();
 
 test('Block email trackers: the real extension, on stand-ins for Gmail and Google\'s image proxy', { timeout: 300_000, skip: !fs.existsSync(chromium) ? 'no Chromium at ' + chromium : !hasOpenssl ? 'no openssl' : false }, async t => {
@@ -45,11 +49,11 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const key = path.join(tmp, 'key.pem'), crt = path.join(tmp, 'crt.pem');
   const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', crt, '-days', '2', '-subj', '/CN=mail.google.com',
-    '-addext', 'subjectAltName=DNS:mail.google.com,DNS:ci3.googleusercontent.com,DNS:other.example']);
+    '-addext', 'subjectAltName=DNS:mail.google.com,DNS:ci3.googleusercontent.com,DNS:other.example,' + SITES.map(h => 'DNS:' + h).join(',')]);
   assert.equal(made.status, 0, String(made.stderr));
 
   // ---- the stand-ins ----
-  let hits = [];
+  let hits = [], went = []; // pictures asked of the proxy; pages asked of the sites the newsletter's links lead to
   const mock = String(fs.readFileSync(path.join(extSrc, 'tools/preview/gmail-mock.html')))
     .replace(/<script src="\/gmail[\w-]*\.js"><\/script>\s*/g, ''); // the real extension puts its own scripts in
   assert.doesNotMatch(mock, /<script src=/);
@@ -61,6 +65,11 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
       return res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }).end(png(...(SIZES[name.replace(/\d+$/, '')] || SIZES[name] || [1, 1]), [181, 80, 47]));
     }
     if (host === 'mail.google.com' && url.pathname.startsWith('/mail/')) return res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(mock);
+    if (SITES.includes(host)) {
+      if (url.pathname === '/favicon.ico') return res.writeHead(404).end();
+      went.push(host + req.url);
+      return res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end('<!doctype html><title>There</title>');
+    }
     if (host === 'other.example') return res.writeHead(200, { 'content-type': 'text/html' })
       .end('<!doctype html><title>Another site</title><img id="p" src="https://ci3.googleusercontent.com/meips/elsewhere=s0-d-e1-ft#https://x.us5.list-manage.com/track/open.php?u=1">');
     res.writeHead(404).end('not found');
@@ -75,7 +84,7 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
   const manifest = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json'), 'utf8'));
   manifest.host_permissions = ['https://mail.google.com/*'];
   fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify(manifest));
-  const maps = ['mail.google.com', 'ci3.googleusercontent.com', 'other.example'].map(h => `MAP ${h} 127.0.0.1:${port}`).join(', ');
+  const maps = ['mail.google.com', 'ci3.googleusercontent.com', 'other.example', ...SITES].map(h => `MAP ${h} 127.0.0.1:${port}`).join(', ');
   const browser = await puppeteer.launch({ executablePath: chromium, headless: true, userDataDir: path.join(tmp, 'profile'), pipe: true, enableExtensions: [ext],
     args: ['--no-first-run', '--no-sandbox', '--ignore-certificate-errors', `--host-resolver-rules=${maps}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`] });
   t.after(() => browser.close());
@@ -122,6 +131,17 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     }
     assert.fail('no button named ' + name);
   };
+  // Click one of the email's links, and say what the sites were then asked for. The tabs it opened are closed.
+  const follow = async (p, sel, { button = 'left', expect = 1 } = {}) => {
+    went = [];
+    await p.bringToFront();
+    await p.click(sel, { button });
+    if (expect) await until(() => went.length >= expect, 'a page being asked for after ' + sel); else await sleep(500);
+    await sleep(150);
+    for (const other of await browser.pages()) if (other !== p && other !== options) await other.close();
+    await p.bringToFront();
+    return went;
+  };
   const loaded = (p, name) => p.evaluate(n => { const i = [...document.images].find(x => x.src.includes('/meips/' + n + '=')); return Boolean(i && i.complete && i.naturalWidth > 0); }, name);
 
   await t.test('off (as installed): every picture of an email is asked for, trackers too, and there are no rules', async () => {
@@ -146,7 +166,7 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     assert.deepEqual(asked(), ORDINARY, 'the open tracker, the one-pixel picture, the tracker background, the spacer, the phone picture and the folded part were not asked for');
     for (const n of ['hero', 'logo', 'photo']) assert.equal(await loaded(page, n), true, n + ' is drawn');
     for (const n of ['mc', 'px', 'spacer']) assert.equal(await loaded(page, n), false, n + ' did not load');
-    assert.deepEqual(await note(page), ['3 trackers blocked']);
+    assert.deepEqual(await note(page), ['3 trackers, 3 links blocked']);
     assert.deepEqual(page.errors, []);
   });
 
@@ -176,54 +196,97 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     await until(async () => !/Stopped in this conversation/.test(await said(page)), 'the box closing');
   });
 
+  await t.test('tracking links: one that shows where it leads opens there without its tracking; one that hides it asks first', async () => {
+    await press(page, 'note');
+    const text = await until(async () => { const s = await said(page); return /Tracking links blocked/.test(s) && s; }, 'the box');
+    assert.match(text, /Tracking links blocked \(3\)/);
+    for (const line of ['Amazon SES click tracker', 'Mailchimp click tracker', 'Link with tracking tags']) assert.ok(text.includes(line), line + ' in: ' + text);
+    await page.keyboard.press('Escape');
+    // A link that tracks nothing is left to Gmail and Chrome.
+    assert.deepEqual(await follow(page, '.l-plain'), ['shop.northgate.example/orders/48213']);
+    // Tracking tags: the same page, without them.
+    assert.deepEqual(await follow(page, '.l-tags'), ['shop.northgate.example/track?order=48213']);
+    assert.deepEqual(await follow(page, '.l-tags', { button: 'middle' }), ['shop.northgate.example/track?order=48213'], 'the middle button too');
+    // A click tracker whose link shows where it leads: straight there. The tracker is never asked.
+    assert.deepEqual(await follow(page, '.l-shown'), ['shop.northgate.example/account']);
+    // One that hides it: nothing is asked for, and a small box says why.
+    assert.deepEqual(await follow(page, '.l-hidden', { expect: 0 }), []);
+    const asks = await said(page);
+    assert.match(asks, /Tracking link blocked/);
+    assert.match(asks, /This link goes through Mailchimp's click tracker, which tells the sender you clicked\./);
+    assert.ok((await heard(page)).some(n => n.role === 'dialog' && n.name === 'Tracking link blocked'));
+    // Esc leaves it blocked.
+    await page.keyboard.press('Escape');
+    await until(async () => !/goes through Mailchimp/.test(await said(page)), 'the small box closing');
+    await sleep(300);
+    assert.deepEqual(went, []);
+    // Unblock and open: the link as the email wrote it, and from then on without asking.
+    await follow(page, '.l-hidden', { expect: 0 });
+    await until(async () => /goes through Mailchimp/.test(await said(page)), 'the small box again');
+    went = [];
+    await page.keyboard.press('Enter'); // the button has the keyboard
+    await until(() => went.length, 'the link opening');
+    assert.deepEqual(went, [HIDDEN]);
+    for (const other of await browser.pages()) if (other !== page && other !== options) await other.close();
+    assert.deepEqual(await follow(page, '.l-hidden'), [HIDDEN]);
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test('a folded part: its picture loads when it is shown, and its tracker still does not', async () => {
     hits = [];
     await page.click('.fold');
     await until(() => asked().includes('old'), 'the folded picture loading');
     await sleep(300);
     assert.deepEqual(asked(), ['old']);
-    assert.deepEqual(await note(page), ['3 trackers blocked'], 'the same tracker, quoted, is not counted twice');
+    assert.deepEqual(await note(page), ['3 trackers, 3 links blocked'], 'the same tracker, quoted, is not counted twice');
   });
 
   await t.test('a new email in the conversation is looked at as it arrives', async () => {
     hits = [];
     await page.evaluate(() => window.__mailMore());
     await until(() => asked().includes('late'), 'the new picture loading');
-    await until(async () => (await note(page))[0] === '4 trackers blocked', 'the note counting the new tracker');
+    await until(async () => (await note(page))[0] === '4 trackers, 3 links blocked', 'the note counting the new tracker');
     assert.deepEqual(asked(), ['late']);
   });
 
   await t.test('a reload: the tab is still in the rules, so nothing slips through before the script runs', async () => {
     hits = [];
     await page.reload({ waitUntil: 'load' });
-    await until(async () => (await note(page))[0] === '3 trackers blocked', 'the note after a reload');
+    await until(async () => (await note(page))[0] === '3 trackers, 3 links blocked', 'the note after a reload');
     await page.evaluate(() => window.__mailMore());
-    await until(async () => (await note(page))[0] === '4 trackers blocked', 'the note counting the new tracker');
+    await until(async () => (await note(page))[0] === '4 trackers, 3 links blocked', 'the note counting the new tracker');
     await until(() => ORDINARY.every(n => asked().includes(n)), 'the ordinary pictures');
     await sleep(300);
     // The folded picture was shown once, so it has its rule and Chrome asks for it, folded or not. Its tracker has none.
     assert.deepEqual(asked(), [...ORDINARY, 'late', 'old'].sort());
   });
 
-  await t.test('Load them anyway: what was stopped in this conversation is asked for, and the note goes', async () => {
+  await t.test('Unblock this email: what was stopped is asked for, its links work as they were sent, and the note says so', async () => {
     hits = [];
     await press(page, 'note');
     await until(async () => /Stopped in this conversation/.test(await said(page)), 'the box');
-    await press(page, 'Load them anyway');
+    await press(page, 'Unblock this email');
     await until(() => ['bgtrk', 'mc', 'mc2', 'px'].every(n => asked().includes(n)), 'the stopped pictures loading');
-    await until(async () => !(await note(page)).length, 'the note going');
+    await until(async () => (await note(page))[0] === 'Trackers unblocked', 'the note saying it is unblocked');
     assert.equal(await loaded(page, 'mc'), true);
+    assert.deepEqual(await follow(page, '.l-tags'), [TAGGED], 'a link goes where the email wrote it, tags and all');
+    assert.deepEqual(await follow(page, '.l-hidden'), [HIDDEN]);
+    await press(page, 'note');
+    await until(async () => /This email is unblocked/.test(await said(page)), 'the box saying so');
+    await page.keyboard.press('Escape');
+    hits = [];
     assert.deepEqual(anyway(await rules()), ['bgtrk', 'mc', 'mc-again', 'mc2', 'px', 'spacer'], 'one rule for each, numbered apart');
     // Only until Gmail is next loaded: after a reload they are trackers again.
     hits = [];
     await page.reload({ waitUntil: 'load' });
-    await until(async () => (await note(page))[0] === '3 trackers blocked', 'the note after a reload');
+    await until(async () => (await note(page))[0] === '3 trackers, 3 links blocked', 'the note after a reload');
     await until(() => ORDINARY.every(n => asked().includes(n)), 'the ordinary pictures');
     await sleep(300);
     assert.deepEqual(asked(), [...ORDINARY, 'old'].sort());
     assert.deepEqual(anyway(await rules()), []);
     await page.evaluate(() => window.__mailMore());
-    await until(async () => (await note(page))[0] === '4 trackers blocked', 'the next tracker being stopped');
+    await until(async () => (await note(page))[0] === '4 trackers, 3 links blocked', 'the next tracker being stopped');
+    assert.deepEqual(await follow(page, '.l-tags'), ['shop.northgate.example/track?order=48213'], 'and its links are blocked again');
   });
 
   await t.test('Pause for 10 minutes: every picture loads, here and in new emails, and Options says so', async () => {
@@ -237,6 +300,7 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     hits = [];
     await page.evaluate(() => window.__mailMore(4));
     await until(() => asked().includes('mc4') && asked().includes('late4'), 'a new email\'s pictures loading while paused');
+    assert.deepEqual(await follow(page, '.l-shown'), ['x1.r.us-east-1.awstrack.me/L0/https:%2F%2Fshop.northgate.example%2Faccount%3Futm_campaign=dec/1/0100/sig'], 'a link works as it was sent while paused');
     await options.bringToFront();
     await until(() => options.$eval('#block-now', n => /^Paused until \d/.test(n.textContent)), 'Options saying it is paused');
     await page.bringToFront();
@@ -249,8 +313,9 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     await until(async () => (await rules()).filter(r => r.action.type === 'block').length === 2, 'the rules coming back');
     hits = [];
     await page.evaluate(() => window.__mailMore(3));
-    await until(async () => (await note(page))[0] === '1 tracker blocked', 'the note');
+    await until(async () => (await note(page))[0] === '1 tracker, 3 links blocked', 'the note');
     assert.equal(await loaded(page, 'mc3'), false);
+    assert.deepEqual(await follow(page, '.l-shown'), ['shop.northgate.example/account'], 'links are blocked again');
     await until(() => asked().includes('late3'), 'the new picture loading');
     await sleep(300);
     assert.deepEqual(asked(), ['late3']);
@@ -304,18 +369,18 @@ test('Block email trackers: the note in Gmail, on the preview\'s stand-in', { ti
 
   await t.test('it sits on the subject line, after the status when the conversation is in Pocket, and takes one line', async () => {
     const p = await open('&block=on&id=' + IN_POCKET);
-    await until(async () => (await note(p))[0]?.name === '3 trackers blocked', 'the note');
+    await until(async () => (await note(p))[0]?.name === '3 trackers, 3 links blocked', 'the note');
     await until(() => p.evaluate(s => Boolean(document.getElementById(s)), STATUS), 'the status');
     await sleep(200);
     assert.deepEqual(await p.evaluate(() => { const h = document.querySelector('.conv h2'); return [h.nextElementSibling?.id, h.nextElementSibling?.nextElementSibling?.id]; }), [STATUS, CHIP]);
     const [h, s, c] = [await p.evaluate(() => { const r = document.querySelector('.conv h2').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, mid: r.y + r.height / 2 }; }), await box(p, STATUS), await box(p, CHIP)];
     assert.ok(c.x >= s.x + s.w, 'after the status, not over it');
     assert.ok(Math.abs(c.mid - s.mid) <= 3 && Math.abs(c.mid - h.mid) <= 6, 'on the subject\'s line');
-    assert.ok(c.h >= 20 && c.h <= 28 && c.w < 200, `the size of one of Gmail's labels (${c.w}x${c.h})`);
+    assert.ok(c.h >= 20 && c.h <= 28 && c.w < 240, `the size of one of Gmail's labels (${c.w}x${c.h})`);
     assert.equal(await p.evaluate(i => document.querySelectorAll('#' + i).length, CHIP), 1);
     // The script put in twice (an update, or Options turned off and on): still one note.
     for (const f of ['gmail-trackers.js', 'gmail-block.js']) await p.evaluate(fs.readFileSync(path.join(extSrc, f), 'utf8'));
-    await until(async () => (await note(p))[0]?.name === '3 trackers blocked', 'the note of the new copy');
+    await until(async () => (await note(p))[0]?.name === '3 trackers, 3 links blocked', 'the note of the new copy');
     await sleep(200);
     assert.equal(await p.evaluate(i => document.querySelectorAll('#' + i).length, CHIP), 1);
     assert.deepEqual(p.errors, []);
@@ -324,7 +389,7 @@ test('Block email trackers: the note in Gmail, on the preview\'s stand-in', { ti
 
   await t.test('not in Pocket: straight after the subject; and it is a button that says what it opens', async () => {
     const p = await open('&block=on', { theme: 'dark' });
-    await until(async () => (await note(p))[0]?.name === '3 trackers blocked', 'the note');
+    await until(async () => (await note(p))[0]?.name === '3 trackers, 3 links blocked', 'the note');
     assert.equal(await p.evaluate(() => document.querySelector('.conv h2').nextElementSibling?.id), CHIP);
     assert.equal((await note(p))[0].expanded, false);
     // The keyboard: Tab reaches it, Enter opens the box, the box holds the keyboard's place, Esc closes and goes back.
@@ -338,7 +403,7 @@ test('Block email trackers: the note in Gmail, on the preview\'s stand-in', { ti
     assert.ok(all.some(n => n.role === 'dialog' && n.name === 'Stopped in this conversation (3)'), 'a dialog with its title as its name');
     const said = await words(p);
     for (const line of ['Mailchimp open tracker', 'SendGrid open tracker', 'Hidden one-pixel picture from t.northgate.example', 'The sender is not told you opened it.']) assert.ok(said.includes(line), line + ' in: ' + said);
-    assert.deepEqual((await buttons(p)).filter(b => /Load|Pause|Turn/.test(b)), ['Load them anyway', 'Pause for 10 minutes']);
+    assert.deepEqual((await buttons(p)).filter(b => /Unblock|Pause|Turn/.test(b)), ['Unblock this email', 'Pause for 10 minutes']);
     await p.keyboard.press('Escape');
     await until(async () => (await note(p))[0]?.expanded === false, 'the box closing');
     assert.equal((await note(p))[0].focused, true, 'back on the note');
@@ -357,12 +422,44 @@ test('Block email trackers: the note in Gmail, on the preview\'s stand-in', { ti
     assert.deepEqual((await blockAsked(p)).filter(x => x.startsWith('gmailBlockAllow')), [], 'paused: nothing is held, so nothing is asked for');
     await p.click('#' + CHIP);
     await until(async () => /Tracker blocking is paused/.test(await words(p)), 'the box');
-    assert.match(await words(p), /Every picture loads as it comes, in all your Gmail tabs, until \d/);
-    assert.deepEqual((await buttons(p)).filter(b => /Load|Pause|Turn/.test(b)), ['Turn blocking back on']);
+    assert.match(await words(p), /Every picture loads as it comes, in all your Gmail tabs, until \d[^|]*\. Links work as they were sent\./);
+    assert.deepEqual((await buttons(p)).filter(b => /Unblock|Pause|Turn/.test(b)), ['Turn blocking back on']);
     for (let i = 0; i < 4 && !(await heard(p)).some(n => n.focused && n.name === 'Turn blocking back on'); i++) await p.keyboard.press('Tab');
     await p.keyboard.press('Enter');
     await until(async () => (await blockAsked(p)).includes('gmailBlockPause:0'), 'the worker being asked to end the pause');
     await until(async () => (await note(p))[0]?.name !== 'Tracker blocking paused', 'the note no longer saying paused');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+  });
+
+  await t.test('a blocked link: the small box takes the keyboard, and Esc gives it back to the link', async () => {
+    const p = await open('&block=on', { theme: 'dark' });
+    await until(async () => (await note(p))[0]?.name === '3 trackers, 3 links blocked', 'the note');
+    const dialogs = async () => (await heard(p)).filter(n => n.role === 'dialog').map(n => n.name);
+    await p.focus('.l-hidden');
+    await p.keyboard.press('Enter');
+    await until(async () => (await dialogs()).includes('Tracking link blocked'), 'the small box');
+    assert.ok((await heard(p)).some(n => n.focused && n.role === 'button' && n.name === 'Unblock and open'), 'its one button has the keyboard');
+    assert.match(await words(p), /This link goes through Mailchimp's click tracker, which tells the sender you clicked\. The link does not show where it leads/);
+    assert.equal((await browser.pages()).length, 2, 'nothing was opened'); // the first, empty page and this one
+    await p.keyboard.press('Escape');
+    await until(async () => !(await dialogs()).length, 'the small box closing');
+    assert.equal(await p.evaluate(() => document.activeElement?.className), 'l-hidden', 'back on the link');
+    // The note's box and the small box are never open together.
+    await p.click('.l-hidden');
+    await until(async () => (await dialogs()).includes('Tracking link blocked'), 'the small box again');
+    await p.click('#' + CHIP);
+    await until(async () => (await dialogs()).join() === 'Stopped in this conversation (3)', 'only the note\'s box');
+    const said = await words(p);
+    for (const line of ['Tracking links blocked (3)', 'Amazon SES click tracker', 'Mailchimp click tracker', 'Link with tracking tags', 'A click opens where the link leads, without its tracking.']) assert.ok(said.includes(line), line + ' in: ' + said);
+    await p.click('.l-hidden');
+    await until(async () => (await dialogs()).join() === 'Tracking link blocked', 'only the small box');
+    await p.mouse.click(700, 760);
+    await until(async () => !(await dialogs()).length, 'a click elsewhere closing it');
+    // The email's own links were not touched.
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.nl a')].map(a => [a.getAttribute('href').slice(0, 40), a.target, a.rel])), [
+      ['https://shop.northgate.example/orders/48', '_blank', 'noopener'], ['https://shop.northgate.example/track?ord', '_blank', 'noopener'],
+      ['https://x1.r.us-east-1.awstrack.me/L0/ht', '_blank', 'noopener'], ['https://northgate.us5.list-manage.com/tr', '_blank', 'noopener']]);
     assert.deepEqual(p.errors, []);
     await p.close();
   });
@@ -377,9 +474,13 @@ test('Block email trackers: the note in Gmail, on the preview\'s stand-in', { ti
     assert.equal(asked.indexOf('gmailBlockBye'), asked.length - 1, 'nothing is asked after it: ' + asked.join(', '));
     assert.equal(await p.evaluate(i => document.getElementById(i), CHIP), null);
     assert.deepEqual(await note(p), []);
-    // A new email after that is left alone.
+    // A new email after that is left alone, and so is a link.
     await p.evaluate(() => window.__mailMore());
+    await p.evaluate(() => { window.__clicked = 0; document.querySelector('.l-hidden').addEventListener('click', ev => { window.__clicked++; ev.preventDefault(); }); });
+    await p.click('.l-hidden');
     await sleep(300);
+    assert.equal(await p.evaluate(() => window.__clicked), 1, 'the click reached the page');
+    assert.ok(!(await heard(p)).some(n => n.role === 'dialog'));
     assert.deepEqual(await blockAsked(p), asked);
     assert.deepEqual(p.errors, []);
     await p.close();

@@ -1123,6 +1123,54 @@ test('trackers: the addresses in a style and in a srcset, and what the note says
   assert.deepEqual(T.wordsFor([]), { count: 0, short: '0 trackers blocked', lines: [] });
 });
 
+test('trackers: a tracking link is one through a known click tracker, or one with tracking tags; where it really leads is read from the link', () => {
+  const T = loadTrackers();
+  // Nothing to block: an ordinary link, and anything that is not a web link.
+  for (const plain of ['https://shop.vendor.example/orders/48213', 'https://shop.vendor.example/search?q=cable&page=2', 'https://twitter.com/intent/tweet?url=https://vendor.example/post',
+    'https://vendor.example/go?url=https://other.example/', 'https://nam02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fvendor.example%2F', 'https://www.google.com/url?q=https://vendor.example/&sa=D',
+    'mailto:someone@vendor.example?utm_source=x', 'javascript:alert(1)', 'tel:+15550100', 'data:text/html,hi', 'not an address', '', null, undefined, 5]) assert.equal(T.linkOf(plain), null, String(plain));
+  // Tracking tags: the same address without them, and the rest kept letter for letter.
+  assert.deepEqual(T.linkOf('https://shop.vendor.example/track?order=48213&utm_source=news&utm_medium=email&mc_eid=9c1e77'),
+    { href: 'https://shop.vendor.example/track?order=48213&utm_source=news&utm_medium=email&mc_eid=9c1e77', kind: 'tags', name: '', to: 'https://shop.vendor.example/track?order=48213' });
+  assert.equal(T.linkOf('https://vendor.example/a?utm_campaign=dec').to, 'https://vendor.example/a', 'no "?" left behind');
+  assert.equal(T.linkOf('https://vendor.example/a?UTM_Source=x&sig=a%2Bb%3D%3D&t=1+2&_hsenc=p2&mkt_tok=abc&fbclid=1&gclid=2#part').to, 'https://vendor.example/a?sig=a%2Bb%3D%3D&t=1+2#part', 'a signed value is not re-written');
+  assert.equal(T.linkOf('https://vendor.example/a?utm=1&source=email&id=7&e=x'), null, 'only tags that are tracking and nothing else');
+  // A known click tracker that hides where it leads.
+  for (const [name, href] of [
+    ['Mailchimp', 'https://vendor.us5.list-manage.com/track/click?u=4f1c9a&id=77b2e0&e=5d3310'],
+    ['SendGrid', 'https://u2291.ct.sendgrid.net/ls/click?upn=u001.9c1e-2Fabc'], ['SendGrid', 'https://links.vendor.example/ls/click?upn=u001.x'],
+    ['HubSpot', 'https://d2x.na1.hubspotlinks.com/Ctc/GE+113/d2x04/VW1'], ['HubSpot', 'https://t.vendor.example/e3t/Ctc/GE+113/d2x04'],
+    ['Mailgun', 'https://email.mg.vendor.example/c/eJxUzDFuwyAQheHTQO9i5gGzZQ'],
+    ['Salesforce', 'https://click.e.vendor.example/?qs=5a1d0c6f3b7e9a2d4c8b1f0e6a7d3c9b5e2f'],
+    ['Klaviyo', 'https://ctrk.klclick.com/l/01HXYZ'], ['Constant Contact', 'https://r20.rs6.net/tn.jsp?f=001abc'],
+    ['Substack', 'https://substack.com/redirect/2f7c1b9a?j=eyJ1Ijoi'], ['beehiiv', 'https://link.mail.beehiiv.com/ss/c/u001.abc'],
+    ['Postmark', 'https://click.pstmrk.it/3s/vendor.example/abc'], ['Brevo', 'https://r.vendor.example/tr/cl/abcDEF'],
+  ]) assert.deepEqual(T.linkOf(href), { href, kind: 'redirect', name, to: '' }, href);
+  // One whose link shows where it leads: that address, and without its tags.
+  const ses = 'https://x1.r.us-east-1.awstrack.me/L0/https:%2F%2Fshop.vendor.example%2Faccount%3Futm_campaign=dec%26id=7/1/0100/sig';
+  assert.deepEqual(T.linkOf(ses), { href: ses, kind: 'redirect', name: 'Amazon SES', to: 'https://shop.vendor.example/account?id=7' });
+  assert.equal(T.linkOf('https://mailtrack.io/trace/link/9c1e?url=https%3A%2F%2Fvendor.example%2Fquote.pdf&userId=1').to, 'https://vendor.example/quote.pdf');
+  assert.equal(T.linkOf('https://links.vendor.example/CL0/https:%2F%2Fvendor.example%2Fa/1/0100/sig').name, 'Amazon SES');
+  // A tracker inside a tracker that hides it: hidden. And what is inside must be a web address with a real host.
+  assert.equal(T.linkOf('https://mailtrack.io/trace/link/9c1e?url=' + encodeURIComponent('https://vendor.us5.list-manage.com/track/click?u=1&id=2&e=3')).to, '');
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://vendor.example/a', 'https://localhost/a', 'https://user:pw@vendor.example/', '//vendor.example/a', 'vendor.example'])
+    assert.equal(T.linkOf('https://mailtrack.io/trace/link/9c1e?url=' + encodeURIComponent(bad)).to, '', bad);
+  // Gmail's own wrapper around an email's link is undone first; Google's other redirects are not Gmail's.
+  const wrapped = h => 'https://www.google.com/url?q=' + encodeURIComponent(h) + '&source=gmail&ust=1766000000000000&usg=AOvVaw0x';
+  assert.deepEqual(T.linkOf(wrapped('https://vendor.us5.list-manage.com/track/click?u=1&id=2&e=3')), { href: 'https://vendor.us5.list-manage.com/track/click?u=1&id=2&e=3', kind: 'redirect', name: 'Mailchimp', to: '' });
+  assert.equal(T.linkOf(wrapped('https://vendor.example/a?utm_source=x')).to, 'https://vendor.example/a');
+  assert.equal(T.linkOf(wrapped('https://vendor.example/a')), null);
+  assert.equal(T.linkOf(wrapped(wrapped(wrapped(wrapped('https://vendor.example/a?utm_source=x'))))), null, 'not without end');
+  // What the note and its box say.
+  assert.equal(T.noteWords(3, 0), '3 trackers blocked'); assert.equal(T.noteWords(1, 0), '1 tracker blocked');
+  assert.equal(T.noteWords(0, 1), '1 tracking link blocked'); assert.equal(T.noteWords(0, 12), '12 tracking links blocked');
+  assert.equal(T.noteWords(3, 12), '3 trackers, 12 links blocked'); assert.equal(T.noteWords(1, 1), '1 tracker, 1 link blocked');
+  assert.deepEqual(T.linkWords([{ kind: 'redirect', name: 'Mailchimp' }, { kind: 'tags', name: '' }, { kind: 'redirect', name: 'Mailchimp' }, { kind: 'redirect', name: 'Amazon SES' }]),
+    { count: 4, lines: ['Mailchimp click tracker (2)', 'Amazon SES click tracker', 'Link with tracking tags'] });
+  assert.deepEqual(T.linkWords([]), { count: 0, lines: [] });
+  assert.ok(T.CLICKS >= 35);
+});
+
 test('gmail 0.9.0: the stop rules name only Gmail tabs that asked; a let-through rule is one Google-hosted picture; the oldest go first', async () => {
   const { blockRules, allowRule, allowedUrl, cleanProxied, planAllow, cleanPause, BLOCK_FILES, BLOCK_PAUSES, ALLOW_BASE, ANYWAY_BASE, ALLOW_MAX, ALLOW_KEEP, ANYWAY_MAX, ANYWAY_KEEP, ALLOW_BATCH } = await import('../chrome-extension/lib/gmail.js');
   assert.deepEqual(BLOCK_FILES, ['gmail-trackers.js', 'gmail-block.js'], 'the list first: the script reads it');
@@ -1149,7 +1197,7 @@ test('gmail 0.9.0: the stop rules name only Gmail tabs that asked; a let-through
   assert.deepEqual(plan.add, [allowRule(ALLOW_BASE + ALLOW_MAX, B)]);
   assert.deepEqual(plan.remove, full.slice(0, ALLOW_MAX + 1 - ALLOW_KEEP).map(r => r.id));
   assert.ok(ALLOW_MAX + ANYWAY_MAX + 2 + ALLOW_BATCH <= 5000, 'never more than Chrome takes in a session');
-  // Load them anyway: numbered apart, never mixed with the others, and capped lower.
+  // Unblock this email: numbered apart, never mixed with the others, and capped lower.
   assert.deepEqual(planAllow([allowRule(1000, A)], [A, B], { anyway: true }), { add: [allowRule(ANYWAY_BASE, A), allowRule(ANYWAY_BASE + 1, B)], remove: [] });
   assert.deepEqual(planAllow([allowRule(1000, A), allowRule(ANYWAY_BASE + 4, B)], [B, A], { anyway: true }), { add: [allowRule(ANYWAY_BASE + 5, A)], remove: [] });
   assert.deepEqual(planAllow([allowRule(1000, A), allowRule(ANYWAY_BASE, B)], [B]), { add: [allowRule(1001, B)], remove: [] }, 'an ordinary rule is its own');
@@ -1161,7 +1209,7 @@ test('gmail 0.9.0: the stop rules name only Gmail tabs that asked; a let-through
   assert.deepEqual([0, 10, 60, 5, '10', null, undefined, -10, 1e9].map(cleanPause), [0, 10, 60, 0, 0, 0, 0, 0, 0]);
 });
 
-test('gmail 0.9.0: the blocker\'s script never changes an email, a link or what is sent anywhere', () => {
+test('gmail 0.9.0: the blocker\'s script never changes an email or a link, and sends nothing anywhere', () => {
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const code = f => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   const block = code('gmail-block.js'), list = code('gmail-trackers.js');
@@ -1170,12 +1218,17 @@ test('gmail 0.9.0: the blocker\'s script never changes an email, a link or what 
   // The script asks nothing of any server: its only words go to the extension's own worker.
   assert.doesNotMatch(block, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|importScripts|\.open\(/);
   assert.deepEqual([...new Set([...block.matchAll(/type: '(gmailBlock\w+)'/g)].map(m => m[1]))].sort(), ['gmailBlockAllow', 'gmailBlockBye', 'gmailBlockHello', 'gmailBlockPause']);
-  // Links are never read or changed, and nothing of an email is rewritten or removed.
-  assert.doesNotMatch(block, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|\.textContent\s*=\s*['"]{2}|location\.(href|assign|replace)/);
-  // The one "href" is a picture's address made whole, never a link's.
-  assert.equal(block.match(/\bhref\b/g).length, 1);
-  assert.match(block, /new URL\(v, document\.baseURI\)\.href/);
-  assert.doesNotMatch(block, /querySelectorAll\(['"]a\b|closest\(['"]a\b|\.links\b/);
+  // Nothing of an email is rewritten or removed, and this page is never sent anywhere.
+  assert.doesNotMatch(block, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|\.textContent\s*=\s*['"]{2}|location\.(href|assign|replace)|window\.open/);
+  // An email's link is read, never changed. The one address this script sets is on a link of its own, made for the
+  // click and never put on the page: that is how a blocked link opens where it really leads.
+  assert.equal(block.match(/\.href\s*=[^=]/g).length, 1);
+  assert.match(block, /function go\(url\) \{\s+const a = document\.createElement\('a'\);\s+a\.href = url; a\.target = '_blank'; a\.rel = 'noopener noreferrer';\s+a\.click\(\);\s+\}/);
+  assert.doesNotMatch(block, /setAttribute\('(href|target|rel|ping|data-saferedirecturl)'|removeAttribute\('(href|target|rel)'\)|\.ping\s*=/);
+  assert.equal(block.match(/\.(target|rel)\s*=[^=]/g).length, 2, 'only on that link of its own');
+  // A blocked click is stopped before Gmail or Chrome acts on it, and only while blocking is on.
+  assert.match(block, /if \(!on \|\| paused\(\) \|\| \(ev\.type === 'auxclick' && ev\.button !== 1\)\) return;/);
+  assert.match(block, /ev\.preventDefault\(\); ev\.stopImmediatePropagation\(\);\s+if \(l\.to\) \{ closeAsk\(\); go\(l\.to\); \} else openAsk\(a, l\);/);
   // An email's picture is only ever asked for again at the address it already had.
   for (const m of block.matchAll(/setAttribute\(([^)]*)\)/g)) assert.match(m[1], /^'(src|background|aria-[a-z]+|role|type|id|part|tabindex|title|viewBox|d|data-on)'/, m[0]);
   // Those two are put back as they were read.

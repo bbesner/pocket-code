@@ -7784,7 +7784,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Block email trackers: Pocket for Chrome 0.9.0 can stop the hidden pictures that tell a sender you opened their email in Gmail. Links are left alone, and you can pause it or load what was stopped from the open email."
+  "Block email trackers: Pocket for Chrome 0.9.0 can stop the hidden pictures that tell a sender you opened their email in Gmail, and block tracking links. You can unblock an email, or pause it, from the open email."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

@@ -6,14 +6,20 @@
 // at each picture Gmail puts on the page: an ordinary one is let through at once (the worker adds a rule for that one
 // address, and the picture is asked for again); a known open tracker, or a picture the email sizes at nothing, stays
 // stopped, so the sender is never asked for it and never learns the email was opened.
+// Tracking links (gmail-trackers.js, linkOf) are blocked at the click: when the link itself shows where it leads, a
+// new tab opens there, without the click tracker and without the tracking tags; when it does not, the click is stopped
+// and a small box at the link offers "Unblock and open". "Unblock this email" in the note's box lets an email's links
+// work as they were sent (and loads what was stopped), and a pause does the same for every Gmail tab.
 // What it reads from Gmail's page: the addresses of an email's pictures (the src of its img elements, and addresses in
-// its styles) and the sizes the email wrote on them. Not a subject, not a sender, not a word of the email.
-// What leaves the page: those picture addresses, to the extension's worker, which makes the rules from them. Nothing
-// goes to Pocket or to any server.
+// its styles) and the sizes the email wrote on them; the addresses of the links in the open conversation; and that
+// conversation's id, to remember in this page that it was unblocked. Not a subject, not a sender, not a word of it.
+// What leaves the page: the picture addresses, to the extension's worker, which makes the rules from them. A link's
+// address goes nowhere but into the new tab it opens. Nothing goes to Pocket or to any server.
 // What it changes on Gmail's page: nothing an email is made of. A picture that is let through has its own address set
 // again, unchanged, so Chrome asks for it; one small note of its own is drawn after an open conversation's subject when
-// something was stopped, with a box that opens from it. Links are never looked at or changed.
-// If anything here goes wrong, the tab leaves the worker's rules and its pictures load as they always did.
+// something was stopped, with a box that opens from it. A link is never rewritten: a blocked click is stopped, and the
+// tab is opened from a link of this script's own that is never put on the page.
+// If anything here goes wrong, the tab leaves the worker's rules, its pictures load and its links work as they always did.
 (() => {
   'use strict';
   if (window.top !== window) return;
@@ -34,6 +40,10 @@
   let on = false, pausedUntil = 0, dead = false, forcing = false;
   let asking = false, dirtyT = 0, waitT = 0, waitLate = 0, popOpen = false;
   const want = new Map(); // proxied address -> what to do once Chrome may ask for it
+  const linkSeen = new Map(); // a link's address as written -> what linkOf() said of it
+  const freed = new Set();    // links the owner unblocked one at a time, as the email wrote them
+  const openMail = new Set(); // conversations the owner unblocked, by id: until this page is next loaded
+  let askFor = null;          // the link the small box is asking about
 
   const alive = () => { try { return !dead && Boolean(chrome.runtime?.id); } catch { return false; } };
   const paused = () => pausedUntil > Date.now();
@@ -59,7 +69,7 @@
     return { w, h, unseen: el.style.visibility === 'hidden' || (el.style.opacity !== '' && Number(el.style.opacity) === 0) };
   }
   // Ask for these addresses to be let through, and run `then` when they are. `anyway`: the owner asked for what was
-  // stopped (Load them anyway); the worker keeps such a rule only until a Gmail page is next loaded.
+  // stopped (Unblock this email); the worker keeps such a rule only until a Gmail page is next loaded.
   function letThrough(urls, then, anyway = false) {
     for (const [i, url] of urls.entries()) {
       const w = want.get(url) || { fns: [], anyway: false };
@@ -179,6 +189,40 @@
     waitT = setTimeout(look, 150); waitLate = setTimeout(look, 900); // and once more, for a part that opens slowly
   }
 
+  // ---- links ----
+  const mailId = h => h.getAttribute('data-legacy-thread-id') || h.getAttribute('data-thread-perm-id') || '';
+  function linkAt(a) {
+    const raw = a.getAttribute('href');
+    if (!raw) return null;
+    let l = linkSeen.get(raw);
+    if (l === undefined) { if (linkSeen.size > 2000) linkSeen.clear(); l = T.linkOf(abs(raw)); linkSeen.set(raw, l); }
+    return l;
+  }
+  // The tracking links of a conversation, each different one once.
+  function linksIn(root) {
+    const all = new Map();
+    for (const a of root.querySelectorAll('a[href]')) { const l = linkAt(a); if (l && !all.has(l.href)) all.set(l.href, l); }
+    return [...all.values()];
+  }
+  // A new tab at an address, from a link of this script's own that is never put on Gmail's page.
+  function go(url) {
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.click();
+  }
+  // A click on one of an email's links, before Gmail or Chrome acts on it.
+  const onLink = guardFn(ev => {
+    if (!on || paused() || (ev.type === 'auxclick' && ev.button !== 1)) return;
+    const a = ev.target?.closest?.('a[href]');
+    if (!a) return;
+    const l = linkAt(a);
+    if (!l || freed.has(l.href)) return;
+    const h = openSubject();
+    if (h && openMail.has(mailId(h))) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (l.to) { closeAsk(); go(l.to); } else openAsk(a, l);
+  });
+
   // ---- when it must let go ----
   // Everything held is asked for again: used once Chrome is no longer stopping this tab's pictures (a pause, turned off).
   function release() {
@@ -204,8 +248,10 @@
     document.removeEventListener('load', onLoad, true);
     document.removeEventListener('click', recheck, true);
     document.removeEventListener('keyup', recheck, true);
+    window.removeEventListener('click', onLink, true);
+    window.removeEventListener('auxclick', onLink, true);
     try { chrome.runtime.onMessage.removeListener(onMessage); } catch { }
-    closePop();
+    closePop(); closeAsk();
     chipHost.remove(); topHost.remove();
     if (globalThis.pocketBlockStop === stopAll) delete globalThis.pocketBlockStop;
     // The extension itself is gone (updated): its new copy takes over and looks at what is held again. Nothing is
@@ -239,6 +285,7 @@
     .pop[data-on] { display: flex; }
     .pop:focus { outline: none; }
     .pop h2 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; }
+    .pop h2.next { margin-top: 4px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); }
     .pop ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
     .pop p { margin: 0; color: var(--dim); }
     .pop .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 2px -8px -6px 0; }
@@ -292,11 +339,16 @@
   topHost.id = TOP_ID;
   topHost.style.cssText = 'position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483000; pointer-events: none;';
   const popTitle = make('h2', ''), popList = make('ul', ''), popMore = make('p', ''), popNote = make('p', '');
-  const loadBtn = button('', 'Load them anyway'), pauseBtn = button('', `Pause for ${PAUSE_MIN} minutes`), resumeBtn = button('', 'Turn blocking back on');
-  const pop = make('div', 'pop', popTitle, popList, popMore, popNote, make('div', 'foot', loadBtn, pauseBtn, resumeBtn));
+  const linkTitle = make('h2', ''), linkList = make('ul', ''), linkNote = make('p', '');
+  const loadBtn = button('', 'Unblock this email'), pauseBtn = button('', `Pause for ${PAUSE_MIN} minutes`), resumeBtn = button('', 'Turn blocking back on');
+  const pop = make('div', 'pop', popTitle, popList, popMore, popNote, linkTitle, linkList, linkNote, make('div', 'foot', loadBtn, pauseBtn, resumeBtn));
   pop.setAttribute('role', 'dialog'); pop.tabIndex = -1;
-  const topT = rooted(topHost, pop);
-  fence(chipHost); fence(pop);
+  // The small box at a link whose click was stopped.
+  const askTitle = make('h2', '', 'Tracking link blocked'), askText = make('p', ''), askBtn = button('', 'Unblock and open');
+  const askBox = make('div', 'pop', askTitle, askText, make('div', 'foot', askBtn));
+  askBox.setAttribute('role', 'dialog'); askBox.setAttribute('aria-label', 'Tracking link blocked'); askBox.tabIndex = -1;
+  const topT = rooted(topHost, pop, askBox);
+  fence(chipHost); fence(pop); fence(askBox);
 
   function openSubject() {
     for (const h of document.querySelectorAll(SUBJECT)) if (drawn(h)) return h;
@@ -318,51 +370,62 @@
     for (const [el, st] of known) {
       if (!el.isConnected) { known.delete(el); waiting.delete(el); continue; }
       if (!root || !root.contains(el)) continue;
-      if (st.held.length || st.state === 'held') els.push(el); // a spacer is not counted, and "Load them anyway" loads it too
+      if (st.held.length || st.state === 'held') els.push(el); // a spacer is not counted, and "Unblock this email" loads it too
       for (const x of st.held) if (!held.has(x.id)) held.set(x.id, x);
       if (st.state === 'ok' || st.state === 'asked') for (const u of st.urls) passed.add(u);
       if (st.tiny) tiny++;
     }
-    return { held: [...held.values()], els, passed: passed.size, tiny };
+    return { held: [...held.values()], els, passed: passed.size, tiny, links: root ? linksIn(root) : [] };
   }
   const timeOf = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   function paint() {
     if (dead) return;
     if (!alive()) return stop();
-    const h = on ? openSubject() : null, now = h ? tally(h) : null, off = paused();
-    if (!h || (!off && !now.held.length)) { closePop(); chipHost.remove(); return; }
-    const words = T.wordsFor(now.held), text = off ? 'Tracker blocking paused' : words.short;
+    const h = on ? openSubject() : null, now = h ? tally(h) : null, off = paused(), free = Boolean(h) && openMail.has(mailId(h));
+    if (off && askFor) closeAsk();
+    if (!h || (!off && !free && !now.held.length && !now.links.length)) { closePop(); chipHost.remove(); return; }
+    const words = T.wordsFor(now.held), text = off ? 'Tracker blocking paused' : free ? 'Trackers unblocked' : T.noteWords(words.count, now.links.length);
     if (chipWord.textContent !== text) chipWord.textContent = text;
-    chip.title = off ? `Pictures load as they come until ${timeOf(pausedUntil)}.` : 'Pocket stopped these from telling the sender you opened this email.';
+    chip.title = off ? `Pictures load and links work as they come until ${timeOf(pausedUntil)}.` : free ? 'This email is unblocked until Gmail is next loaded.' : 'What Pocket blocked in this email.';
     const status = h.nextElementSibling?.id === STATUS_ID ? h.nextElementSibling : null, after = status || h;
     const margin = status ? '0 8px 0 0' : '0 8px 0 10px';
     if (chipHost.style.margin !== margin) chipHost.style.margin = margin;
     if (after.nextElementSibling !== chipHost) after.after(chipHost);
     const dark = darkAt(h);
     chipT.toggleAttribute('data-dark', dark);
-    if (popOpen) fill(now, words, dark);
+    if (popOpen) fill(now, words, dark, free);
   }
   function dirty() { if (!dirtyT) dirtyT = setTimeout(guardFn(() => { dirtyT = 0; paint(); }), 100); }
-  function fill(now, words, dark) {
-    const off = paused(), many = n => `${n} ${n === 1 ? 'picture' : 'pictures'}`;
+  function fill(now, words, dark, free) {
+    const off = paused(), many = n => `${n} ${n === 1 ? 'picture' : 'pictures'}`, lw = T.linkWords(now.links);
+    const pics = !off && !free && words.count > 0, links = !off && !free && lw.count > 0;
     topT.toggleAttribute('data-dark', dark);
-    popTitle.textContent = off ? 'Tracker blocking is paused' : words.count === 1 ? 'Stopped in this conversation' : `Stopped in this conversation (${words.count})`;
-    pop.setAttribute('aria-label', popTitle.textContent);
-    popList.replaceChildren(...(off ? [] : words.lines.slice(0, LINES).map(line => make('li', '', line))));
-    popList.hidden = off || !words.lines.length;
+    popTitle.textContent = off ? 'Tracker blocking is paused' : free ? 'This email is unblocked' : words.count === 1 ? 'Stopped in this conversation' : `Stopped in this conversation (${words.count})`;
+    popTitle.hidden = !(off || free || pics);
+    popList.replaceChildren(...(pics ? words.lines.slice(0, LINES).map(line => make('li', '', line)) : []));
+    popList.hidden = !pics || !words.lines.length;
     popMore.textContent = words.lines.length > LINES ? `And ${words.lines.length - LINES} more.` : '';
-    popMore.hidden = off || words.lines.length <= LINES;
-    popNote.textContent = off ? `Every picture loads as it comes, in all your Gmail tabs, until ${timeOf(pausedUntil)}.`
-      : `The sender is not told you opened it. ${now.passed ? `${many(now.passed)} loaded as usual.` : 'There were no other pictures.'}`
-        + (now.tiny ? ` ${now.tiny === 1 ? 'One of those turned out to be a single pixel' : `${now.tiny} of those turned out to be a single pixel`}: the email gave no size for it, so it could not be told apart first.` : '');
-    loadBtn.hidden = off || !words.count; pauseBtn.hidden = off; resumeBtn.hidden = !off;
+    popMore.hidden = !pics || words.lines.length <= LINES;
+    popNote.textContent = off ? `Every picture loads as it comes, in all your Gmail tabs, until ${timeOf(pausedUntil)}. Links work as they were sent.`
+      : free ? 'Its pictures load and its links work as they were sent, so the sender can tell that you opened it and what you click. This lasts until Gmail is next loaded.'
+        : `The sender is not told you opened it. ${now.passed ? `${many(now.passed)} loaded as usual.` : 'There were no other pictures.'}`
+          + (now.tiny ? ` ${now.tiny === 1 ? 'One of those turned out to be a single pixel' : `${now.tiny} of those turned out to be a single pixel`}: the email gave no size for it, so it could not be told apart first.` : '');
+    popNote.hidden = !(off || free || pics);
+    linkTitle.textContent = lw.count === 1 ? 'Tracking link blocked' : `Tracking links blocked (${lw.count})`;
+    linkTitle.className = pics ? 'next' : '';
+    linkList.replaceChildren(...(links ? lw.lines.slice(0, LINES).map(line => make('li', '', line)) : []));
+    linkNote.textContent = 'A click opens where the link leads, without its tracking. When a link hides where it leads, you are asked first.';
+    linkTitle.hidden = linkList.hidden = linkNote.hidden = !links;
+    pop.setAttribute('aria-label', links && !pics ? linkTitle.textContent : popTitle.textContent);
+    loadBtn.hidden = off || free || !(pics || links || now.els.length); pauseBtn.hidden = off; resumeBtn.hidden = !off;
   }
   function openPop() {
     const h = openSubject();
     if (!h) return;
     if (!topHost.isConnected) { topHost.style.fontFamily = getComputedStyle(document.body).fontFamily || '"Google Sans", Roboto, Helvetica, Arial, sans-serif'; document.documentElement.append(topHost); }
     const now = tally(h);
-    fill(now, T.wordsFor(now.held), darkAt(document.body));
+    closeAsk();
+    fill(now, T.wordsFor(now.held), darkAt(document.body), openMail.has(mailId(h)));
     popOpen = true;
     pop.setAttribute('data-on', ''); chip.setAttribute('aria-expanded', 'true');
     const a = chipHost.getBoundingClientRect(), w = pop.offsetWidth, ht = pop.offsetHeight;
@@ -383,6 +446,33 @@
   }
   const onAway = ev => { if (ev.target !== topHost && ev.target !== chipHost) closePop(); };
   const onEsc = ev => { if (ev.key === 'Escape') { quiet(ev); closePop({ back: true }); } };
+  // The small box at a link: what stopped the click, and the one button that lets it through.
+  function openAsk(a, l) {
+    closePop(); closeAsk();
+    if (!topHost.isConnected) { topHost.style.fontFamily = getComputedStyle(document.body).fontFamily || '"Google Sans", Roboto, Helvetica, Arial, sans-serif'; document.documentElement.append(topHost); }
+    topT.toggleAttribute('data-dark', darkAt(document.body));
+    askText.textContent = `This link goes through ${l.name}'s click tracker, which tells the sender you clicked. The link does not show where it leads, so it cannot be opened without that.`;
+    askFor = { a, link: l.href };
+    askBox.setAttribute('data-on', '');
+    const r = a.getClientRects()[0] || a.getBoundingClientRect(), w = askBox.offsetWidth, ht = askBox.offsetHeight;
+    const left = Math.max(12, Math.min(Math.round(r.left), window.innerWidth - w - 12));
+    const top = r.bottom + 6 + ht > window.innerHeight - 12 ? Math.max(12, Math.round(r.top - ht - 6)) : Math.round(r.bottom + 6);
+    askBox.style.left = left + 'px'; askBox.style.top = top + 'px';
+    document.addEventListener('mousedown', askAway, true);
+    document.addEventListener('keydown', askEsc, true);
+    askBtn.focus({ preventScroll: true });
+  }
+  function closeAsk({ back = false } = {}) {
+    if (!askFor) return;
+    const { a } = askFor;
+    askFor = null;
+    askBox.removeAttribute('data-on');
+    document.removeEventListener('mousedown', askAway, true);
+    document.removeEventListener('keydown', askEsc, true);
+    if (back && a.isConnected) a.focus({ preventScroll: true });
+  }
+  const askAway = ev => { if (ev.target !== topHost) closeAsk(); };
+  const askEsc = ev => { if (ev.key === 'Escape') { quiet(ev); closeAsk({ back: true }); } };
   function setPause(until) {
     const was = paused();
     pausedUntil = Number(until) || 0;
@@ -397,7 +487,24 @@
     closePop({ back: true });
   }
   chip.addEventListener('click', guardFn(ev => { quiet(ev); if (popOpen) closePop(); else openPop(); }));
-  loadBtn.addEventListener('click', guardFn(ev => { quiet(ev); const h = openSubject(); closePop(); if (h) loadAnyway(tally(h).els); dirty(); }));
+  // Unblock this email: what was stopped loads, and its links work as they were sent, until this page is next loaded.
+  loadBtn.addEventListener('click', guardFn(ev => {
+    quiet(ev);
+    const h = openSubject();
+    closePop({ back: true });
+    if (h) { const id = mailId(h); if (id) openMail.add(id); loadAnyway(tally(h).els); }
+    dirty();
+  }));
+  // Unblock and open: this link, as the email wrote it, from now until this page is next loaded.
+  askBtn.addEventListener('click', guardFn(ev => {
+    quiet(ev);
+    const f = askFor;
+    closeAsk();
+    if (!f) return;
+    freed.add(f.link);
+    if (f.a.isConnected) f.a.click(); else go(f.link);
+    dirty();
+  }));
   pauseBtn.addEventListener('click', guardFn(ev => { quiet(ev); pause(PAUSE_MIN); }));
   resumeBtn.addEventListener('click', guardFn(ev => { quiet(ev); pause(0); }));
 
@@ -419,7 +526,7 @@
   const onLoad = guardFn(ev => {
     const el = ev.target, st = el?.localName === 'img' ? known.get(el) : null;
     if (!st) return;
-    // Held, and it loaded all the same: it was let through earlier in this Chrome session (Load them anyway).
+    // Held, and it loaded all the same: it was let through earlier in this Chrome session (Unblock this email).
     if (st.state === 'held' || st.state === 'wait') { st.state = 'ok'; st.held = []; st.forced = true; waiting.delete(el); return dirty(); }
     if (st.state !== 'ok' || st.tiny || st.forced || el.naturalWidth > 3 || el.naturalHeight > 3) return;
     const p = T.proxied(st.key);
@@ -432,6 +539,8 @@
     return false;
   };
 
+  window.addEventListener('click', onLink, true);
+  window.addEventListener('auxclick', onLink, true);
   globalThis.pocketBlockStop = stopAll;
   say({ type: 'gmailBlockHello' }).then(res => {
     if (dead) return;

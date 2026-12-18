@@ -2291,7 +2291,7 @@ describe('worker 0.9.0: Block email trackers', () => {
     assert.deepEqual(stopped(), [[7], [7]], 'the stop rules were not touched');
   });
 
-  it('Load them anyway: those rules are kept apart and go when a Gmail page is next loaded', async () => {
+  it('Unblock this email: those rules are kept apart and go when a Gmail page is next loaded', async () => {
     await on(); await hello();
     await allow([PIC('a')]);
     const r = await allow([PIC('tracker'), PIC('pixel')], { anyway: true });

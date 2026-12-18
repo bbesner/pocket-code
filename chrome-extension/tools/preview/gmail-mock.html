@@ -20,8 +20,9 @@
      0.9.0, Block email trackers: ?mail=newsletter puts a made-up newsletter in the open conversation, its pictures at
      addresses shaped like Google's image proxy (https://ci3.googleusercontent.com/meips/<name>#<the sender's address>):
      ordinary pictures, backgrounds, a known open tracker, a hidden one-pixel picture, a spacer, a picture for phones
-     that is not drawn, and a folded part. ?block=on makes the stand-in worker say the blocker is on (&block=paused: on
-     and paused). Opened as it is, those pictures are asked of the real host: tests run a browser that cannot reach it
+     that is not drawn, and a folded part; and four links: an ordinary one (.l-plain), one with tracking tags (.l-tags),
+     one through a click tracker that shows where it leads (.l-shown) and one that hides it (.l-hidden).
+     ?block=on makes the stand-in worker say the blocker is on (&block=paused: on and paused). Opened as it is, those pictures are asked of the real host: tests run a browser that cannot reach it
      (--host-resolver-rules), or one where a local server stands in for it (test/chrome-gmail-block.test.mjs). -->
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -73,6 +74,7 @@
   .nl p, .nl td { margin: 0; padding: 12px 16px; } .nl img { display: block; } .nl .row { display: flex; gap: 12px; align-items: center; padding: 12px 16px; }
   .nl .fold { margin: 4px 16px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--chip); color: inherit; font: inherit; line-height: 12px; cursor: pointer; }
   .nl .only-phone { display: none; }
+  .nl .links { padding: 4px 16px 12px; } .nl a { color: inherit; }
   .conv h3 { display: inline; margin: 0 8px 0 0; font-size: 14px; font-weight: 700; } .conv .msg span { color: var(--soft); font-size: 12px; }
   .conv p { max-width: 68ch; margin: 0 0 12px; }
   [hidden] { display: none !important; }
@@ -198,11 +200,18 @@
       // What a sender hides in an email: a known open tracker, a one-pixel picture of its own, one as a background,
       // and one with no size written on it. And what is not a tracker: a shared spacer, a picture drawn only on phones.
       const sly = el('div', '', { style: `width: 1px; height: 1px; background: url("${proxy('bgtrk', 'https://u2291.ct.sendgrid.net/wf/open?upn=u001.9c1e')}")` });
+      // Its links, as Gmail shows an email's links: opening a new tab, with Gmail's own wrapped copy beside the address.
+      const link = (cls, text, href) => el('a', text, { class: cls, href, target: '_blank', rel: 'noopener', 'data-saferedirecturl': `https://www.google.com/url?q=${encodeURIComponent(href)}&source=gmail&ust=1&usg=x` });
+      const links = el('p', '', { class: 'links' });
+      links.append(link('l-plain', 'Order 48213', 'https://shop.northgate.example/orders/48213'), ' · ',
+        link('l-tags', 'Track the delivery', 'https://shop.northgate.example/track?order=48213&utm_source=news&utm_medium=email&mc_eid=9c1e77'), ' · ',
+        link('l-shown', 'Your account', 'https://x1.r.us-east-1.awstrack.me/L0/https:%2F%2Fshop.northgate.example%2Faccount%3Futm_campaign=dec/1/0100/sig'), ' · ',
+        link('l-hidden', 'Email preferences', 'https://northgate.us5.list-manage.com/track/click?u=4f1c9a&id=77b2e0&e=5d3310'));
       const fold = el('button', '…', { type: 'button', class: 'fold', 'aria-label': 'Show trimmed content', 'aria-expanded': 'false' }), quote = el('div', '', { hidden: '' });
       quote.append(el('p', 'On Mon, Dec 14, Northgate Supply wrote:'), pic('old', 'https://images.northgate.example/news/earlier.png', { width: '200', height: '60' }), pic('mc-again', TRACKER, { width: '1', height: '1' }));
       fold.addEventListener('click', () => { quote.hidden = !quote.hidden; fold.setAttribute('aria-expanded', String(!quote.hidden)); });
       nl.append(sheet, pic('hero', 'https://images.northgate.example/news/hero.png', { width: '560', height: '140' }),
-        el('div', '', { class: 'row' }), el('div', '', { class: 'nl-band' }), paper, row, tile,
+        el('div', '', { class: 'row' }), el('div', '', { class: 'nl-band' }), paper, row, links, tile,
         pic('spacer', 'https://images.northgate.example/spacer.gif', { width: '1', height: '1' }),
         pic('phone', 'https://images.northgate.example/news/hero-phone.png', { class: 'only-phone', width: '320', height: '120' }),
         pic('mc', TRACKER, { width: '1', height: '1' }),

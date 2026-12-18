@@ -42,9 +42,9 @@ It does ten things:
   private window of your own open.
 - **Pocket in Gmail (0.7.0).** In Gmail, **Add to Pocket Inbox** on a conversation, where each one stands in your
   Pocket Inbox, and **Stop showing me these**. Off until you turn it on in Options.
-- **Block email trackers (0.9.0).** In Gmail, stops the hidden pictures that tell a sender you opened their email.
-  Ordinary pictures load, links are left alone, and the open email says what was stopped, with **Load them anyway**
-  and **Pause for 10 minutes**. Off until you turn it on in Options.
+- **Block email trackers (0.9.0).** In Gmail, stops the hidden pictures that tell a sender you opened their email,
+  and blocks tracking links. Ordinary pictures load, and the open email says what was blocked, with **Unblock this
+  email** and **Pause for 10 minutes**. Off until you turn it on in Options.
 
 ### The popup, top to bottom
 
@@ -141,7 +141,7 @@ appearing and nothing else breaks.
 
 Off until you turn it on in Options (**Gmail → Block email trackers → Turn on**), which asks Chrome for
 `https://mail.google.com/*` unless Pocket in Gmail already has it. It stops the hidden pictures some senders put in an
-email to learn that you opened it, and when. It does not touch links.
+email to learn that you opened it, and when, and it blocks tracking links.
 
 How it works. Gmail does not load an email's pictures from the sender: it loads them from Google's image proxy, at an
 address that carries the sender's own address after a `#`
@@ -159,29 +159,54 @@ picture when Chrome asks Google. So:
 What stays stopped:
 
 - a picture from a known open tracker, by its own address (the list in `gmail-trackers.js`: Mailchimp, SendGrid,
-  HubSpot, Mailgun, Amazon SES, Salesforce, Klaviyo, Mailtrack, cloudHQ, Yesware, Streak and about fifty more), at
+  HubSpot, Mailgun, Amazon SES, Salesforce, Klaviyo, Mailtrack, cloudHQ, Yesware, Streak and about forty more), at
   any size, and also when it is a background;
 - a picture the email itself sizes at nothing or about a pixel, or makes invisible.
 
 A picture in a part of the email that is folded away or hidden is held until that part is shown, then judged the same
 way. A shared spacer picture (`spacer.gif`, the same address for everyone) is stopped too, and not counted.
 
-In an open conversation that had something stopped, a small note sits after the subject (after the Pocket status,
-when there is one): **3 trackers blocked**. Press it for what was stopped and how many pictures loaded, and for:
+Tracking links. A tracking link tells the sender what you clicked. `linkOf()` in `gmail-trackers.js` knows two kinds:
 
-- **Load them anyway**: asks for what was stopped in this conversation. It holds until Gmail's page is next loaded.
-- **Pause for 10 minutes**: every picture loads as it comes, in all your Gmail tabs. Blocking comes back by itself;
-  **Turn blocking back on** in the same box ends the pause sooner. Options shows **Paused until …** meanwhile.
+- a link that goes to a known click tracker first, which notes the click and sends the browser on (Mailchimp,
+  SendGrid, HubSpot, Mailgun, Amazon SES, Salesforce, Klaviyo, Substack, Mailtrack, cloudHQ and about twenty more);
+- a link that leads where it says but has tracking tags added (`utm_source`, `mc_eid`, `_hsenc`, `mkt_tok`, `fbclid`,
+  `gclid` and the like), which tell the page you land on which email, and often which person, the click came from.
 
-It never changes Gmail's page: no picture is removed, moved or rewritten, and no link is read or changed. A picture
-that was let through is asked for again at the address it already had. If anything is not as the script expects, it
-tells the worker first (the tab leaves the rules), then stops; the held pictures load. The rules live in Chrome's
-session only: closing Chrome clears them, and an update of the extension clears them until the new scripts are
-running.
+Nothing happens to a link until you click it. On a click (the left or the middle button, or Enter):
+
+- when the link itself shows where it leads (the destination is written inside a tracker's link, or the link only
+  has tags), a new tab opens at that address, without the tracker and without the tags;
+- when it hides where it leads, the click is stopped and a small box at the link says which tracker it is, with one
+  button, **Unblock and open**. That link then works as it was sent until Gmail's page is next loaded. Esc, or a
+  click elsewhere, leaves it blocked.
+
+A link that tracks nothing is left to Gmail and Chrome.
+
+In an open conversation that had something blocked, a small note sits after the subject (after the Pocket status,
+when there is one): **3 trackers, 12 links blocked**. Press it for what was stopped, how many pictures loaded and
+which kinds of tracking links the email has, and for:
+
+- **Unblock this email**: asks for what was stopped in this conversation, and lets its links work as they were
+  sent (for a link that has to carry your details through). It holds until Gmail's page is next loaded; the note
+  reads **Trackers unblocked** meanwhile.
+- **Pause for 10 minutes**: every picture loads as it comes and every link works as it was sent, in all your Gmail
+  tabs. Blocking comes back by itself; **Turn blocking back on** in the same box ends the pause sooner. Options
+  shows **Paused until …** meanwhile.
+
+It never changes an email: no picture is removed, moved or rewritten, and no link is rewritten. A picture that was
+let through is asked for again at the address it already had. A blocked click is stopped before Gmail or Chrome
+acts on it, and the new tab is opened from a link of the extension's own that is never put on the page (no opener,
+no referrer). If anything is not as the script expects, it tells the worker first (the tab leaves the rules), then
+stops; the held pictures load and links work as they were sent. The rules live in Chrome's session only: closing
+Chrome clears them, and an update of the extension clears them until the new scripts are running.
 
 Limits. It works in Gmail in Chrome with the extension on, not in Gmail's phone app or another mail program. A tracker
 that looks like an ordinary picture (full size, not on the list) loads; one the email gives no size for loads once,
-and the box then says that one of the loaded pictures turned out to be a single pixel. An email Gmail draws in the
+and the box then says that one of the loaded pictures turned out to be a single pixel. A tracking link from a
+service that is not on the list works as it was sent, and so does any link opened from the right-click menu
+(**Open link in new tab**, **Copy link address**). A link opened without its tracker does not pass through Google's
+own redirect for links in Gmail either; Chrome's Safe Browsing still checks the page. An email Gmail draws in the
 first moment after a brand-new Gmail tab opens, before the script has said it is running, loads everything; a reload,
 a later email, and Gmail's own pop-out and print windows are covered. Google's proxy keeps a copy of a picture it has
 fetched, so a tracker loaded once may not reach the sender again; that is Google's doing, not this.
@@ -358,9 +383,9 @@ Running conversations and new Inbox items appear in the title and the popup, not
 - With **Add to Pocket Inbox in Gmail** on, the id of a conversation and your mailbox address go to your Pocket when
   you press the button or its shortcut, and at no other time. The extension reads nothing else in Gmail. Your inbox
   watcher reads the email, with the access you already gave it.
-- With **Block email trackers** on (0.9.0), the extension reads the addresses and sizes of an email's pictures on
-  Gmail's page, in your browser. Nothing about them goes to your Pocket or to any server, and nothing is kept after
-  Chrome closes.
+- With **Block email trackers** on (0.9.0), the extension reads the addresses and sizes of an email's pictures, and
+  the addresses of its links, on Gmail's page, in your browser. Nothing about them goes to your Pocket or to any
+  server, and nothing is kept after Chrome closes.
 - A screenshot shows whatever is on screen in that tab. Untick Include before attaching a page with something private
   on it; **Screenshot only**, **Attach screenshot** and the shortcut always take the picture.
 - A tab under a conversation's control (0.3.0): the extension reads its visible text and clicks or types in it only
@@ -432,8 +457,8 @@ lists them all.
 | `lib/pocket.js` | The connection, calls to Pocket (`call()`), the status read and its session copy, attaching and sending, the conversation Attach and Give control go to (`targetConversation`, `recentConversations`), finding Pocket's tabs (`openInPocket`, `openConversation`). |
 | `gmail.js` | Pocket in Gmail (0.7.0; statuses and Stop showing me these in 0.8.0): a content script Chrome runs in `mail.google.com` only after you turn it on. A classic script with no imports. |
 | `lib/gmail.js` | What the worker and Options share for it: the site pattern, cleaning the ids and the address, recognising Gmail's page as a sender, and the words of the notice. Since 0.9.0 also the blocker's rules: the two stop rules, the rule that lets one picture through, and which addresses a page may ask to let through. |
-| `gmail-trackers.js` | Block email trackers (0.9.0): what counts as a tracker. Reads Google's proxy address for the sender's own, holds the list of known open trackers, and judges a picture by address and size. No page and no `chrome.*` in it. A classic script. |
-| `gmail-block.js` | Block email trackers (0.9.0): the content script Chrome runs in `mail.google.com` after you turn it on. Looks at each of an email's pictures, asks the worker to let the ordinary ones through, and draws the note and its box. A classic script with no imports. |
+| `gmail-trackers.js` | Block email trackers (0.9.0): what counts as a tracker. Reads Google's proxy address for the sender's own, holds the lists of known open trackers and click trackers, judges a picture by address and size, and says what a link is and where it really leads. No page and no `chrome.*` in it. A classic script. |
+| `gmail-block.js` | Block email trackers (0.9.0): the content script Chrome runs in `mail.google.com` after you turn it on. Looks at each of an email's pictures, asks the worker to let the ordinary ones through, blocks a click on a tracking link, and draws the note and its boxes. A classic script with no imports. |
 | `lib/capture.js` | Reading a page: its visible text, the screenshot and its size ladder, and the words for what was left out. |
 | `lib/badge.js` | Badge and hover-title rules, and painting them. |
 | `lib/dom.js` | Small element and icon helpers. |
