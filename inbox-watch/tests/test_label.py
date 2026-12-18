@@ -714,6 +714,137 @@ def test_not_useful_becomes_a_lesson():
     assert store.story("boat")["priority"] == "low"
 
 
+def stamp(seconds_ago=0):
+    """A time as Pocket writes it."""
+    return (E.now_utc() - E.dt.timedelta(seconds=seconds_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_sent_from_gmail_comes_in_as_labelled_by_hand():
+    """1.165: Add to Pocket Inbox in Gmail (Pocket for Chrome). Pocket hands over the thread; the watcher labels it and the sync
+    that follows reads it as the owner's own label."""
+    store, g, p = setup()
+    E.label_sync(store, g, bring_in=True, dry_run=False)  # the first sync
+    saved = E.LABEL_REQUESTS
+    try:
+        E.LABEL_REQUESTS = [{"thread": A, "at": stamp(20)}, {"thread": B, "at": stamp(10)}]
+        assert E.label_requests_due(store)
+        assert E.take_label_requests(store, g, dry_run=True) == set() and A not in g.labels, "a dry run labels nothing"
+        sent = E.take_label_requests(store, g, dry_run=False)
+        assert sent == {A, B} and g.labels[A] == {"L1"}
+        assert store.get("label_requests_done") == E.LABEL_REQUESTS[1]["at"] and not E.label_requests_pending(store)
+        g.labelled_threads = lambda label_id, cap: set()  # Gmail's search has not caught up with the label yet
+        assert E.label_sync(store, g, bring_in=True, dry_run=False, force=True, sent=sent) == {A, B}
+        assert states(store) == {A: "incoming", B: "incoming"} and "INBOX" in g.labels[A], "judged at this check, and in the inbox"
+        assert E.take_label_requests(store, g, dry_run=False) == set(), "taken up once"
+        bundle = {"thread_id": A, "subject": "Quote request", "messages": [{"message_id": "m1", "from": "Pat <pat@vendor.example>", "body": "", "from_owner": False}]}
+        E.mark_added(store, [bundle])
+        assert bundle["added_by"] == "owner", "a lesson, and on the list whatever the judge chose"
+        # a later request arrives while those are still listed by Pocket: only the new one is taken
+        E.LABEL_REQUESTS = E.LABEL_REQUESTS + [{"thread": Z, "at": stamp(0)}]
+        assert [r["thread"] for r in E.label_requests_pending(store)] == [Z]
+    finally:
+        E.LABEL_REQUESTS = saved
+
+
+def test_sent_from_gmail_again_is_judged_again_and_counts_on_the_first_sync():
+    store, g, p = setup()
+    saved = E.LABEL_REQUESTS
+    try:
+        g.labels[Z] = {"L1"}  # labelled before the sync began
+        E.LABEL_REQUESTS = [{"thread": A, "at": stamp(5)}]
+        sent = E.take_label_requests(store, g, dry_run=False)
+        assert E.label_sync(store, g, bring_in=True, dry_run=False, sent=sent) == {A}, "sent a moment ago: the owner's, even on the first sync"
+        assert states(store) == {A: "incoming", Z: "judged"}
+        E.mark_label(store, A, "dropped")
+        E.LABEL_REQUESTS = [{"thread": A, "at": stamp(0)}, {"thread": Z, "at": stamp(-1)}]
+        sent = E.take_label_requests(store, g, dry_run=False)
+        assert sent == {A, Z} and states(store) == {}, "sending it again asks again"
+        assert E.label_sync(store, g, bring_in=True, dry_run=False, sent=sent) == {A, Z}
+    finally:
+        E.LABEL_REQUESTS = saved
+
+
+def test_sent_from_gmail_when_gmail_refuses():
+    store, g, p = setup()
+    E.label_sync(store, g, bring_in=True, dry_run=False)
+    saved = E.LABEL_REQUESTS
+
+    class Refused(Exception):
+        def __init__(self, status):
+            super().__init__(f"HTTP {status}")
+            self.resp = type("R", (), {"status": status})()
+
+    fail = {}
+    real = g.label_thread
+
+    def label_thread(tid, add=(), remove=()):
+        if tid in fail:
+            raise Refused(fail[tid])
+        real(tid, add, remove)
+    g.label_thread = label_thread
+    try:
+        # another mailbox's conversation: Gmail does not know it, so it is let go and the ones after it still go through
+        first, second, third = stamp(30), stamp(20), stamp(10)
+        E.LABEL_REQUESTS = [{"thread": A, "at": first}, {"thread": B, "at": second}]
+        fail[A] = 404
+        assert E.take_label_requests(store, g, dry_run=False) == {B} and store.get("label_requests_done") == second
+        # Gmail is having a bad minute: the request waits, and is tried again
+        E.LABEL_REQUESTS = [{"thread": Z, "at": third}]
+        fail[Z] = 503
+        assert E.take_label_requests(store, g, dry_run=False) == set() and store.get("label_requests_done") == second
+        assert E.label_requests_due(store)
+        del fail[Z]
+        assert E.take_label_requests(store, g, dry_run=False) == {Z} and store.get("label_requests_done") == third
+        # one that has failed for a quarter of an hour is let go, not tried every minute for a day
+        old = stamp(-5)  # newer than the last one taken, but aged below
+        E.LABEL_REQUESTS = [{"thread": A, "at": old}]
+        fail[A] = 503
+        age = E.label_request_age
+        E.label_request_age = lambda r: E.LABEL_REQUEST_RUSH_S + 1
+        try:
+            assert not E.label_requests_due(store), "no check of its own any more"
+            assert E.take_label_requests(store, g, dry_run=False) == set() and store.get("label_requests_done") == old
+        finally:
+            E.label_request_age = age
+        # the label is off: nothing to do with them
+        newest = stamp(-10)
+        E.LABEL_REQUESTS = [{"thread": B, "at": newest}]
+        E.SETTINGS = {**E.SETTINGS, "gmailLabel": {"enabled": False}}
+        assert E.take_label_requests(store, g, dry_run=False) == set() and store.get("label_requests_done") == newest
+    finally:
+        E.LABEL_REQUESTS = saved
+
+
+def test_sent_from_gmail_gets_a_check_of_its_own():
+    setup()
+    saved = E.load_settings, E.run, E.SETTINGS, E.LABEL_REQUESTS, E.CHECK_REQUEST
+    calls = []
+    E.load_settings = lambda fetch=True: None
+    E.run = lambda dry_run, baseline_only, why="", request=None: calls.append((why, request)) or 0
+    E.SETTINGS = {**E.SETTINGS, "paused": True}
+    E.CHECK_REQUEST = None
+    try:
+        E.LABEL_REQUESTS = [{"thread": A, "at": stamp(5)}]
+        E.tick(False)
+        assert calls == [("Added from Gmail", None)], calls
+        store = E.Store(E.DB_PATH)
+        store.set("label_requests_done", E.LABEL_REQUESTS[0]["at"])
+        store.commit()
+        store.db.close()
+        E.tick(False)
+        assert len(calls) == 1, "taken up: not again"
+        E.LABEL_REQUESTS = [{"thread": B, "at": "2099-01-01T00:00:00Z"}, {"thread": "not-a-thread", "at": 5}]
+        age = E.label_request_age
+        E.label_request_age = lambda r: E.LABEL_REQUEST_RUSH_S + 1
+        try:
+            E.tick(False)
+        finally:
+            E.label_request_age = age
+        assert len(calls) == 1, "an old request waits for the next scheduled check"
+    finally:
+        E.load_settings, E.run, E.SETTINGS, E.LABEL_REQUESTS, E.CHECK_REQUEST = saved
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

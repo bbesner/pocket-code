@@ -10,6 +10,10 @@
 // check on its next tick whatever the schedule says and reports the stamp back as done in its heartbeat.
 // 1.77: an entry remembers the conversations started from its start link (newest last), and an opened entry can be marked
 // unread again. Neither reaches the worker: they are the owner's bookkeeping, not decisions about the alert.
+// 1.165: Add to Pocket Inbox from Gmail (Pocket for Chrome). The owner's request to put one Gmail conversation on this list is
+// a thread id per source, handed to the worker with its settings. The worker puts its Gmail label on the conversation,
+// judges it as it does a label the owner added by hand, and reports the newest request it took up in its heartbeat
+// (status.labelRequestsDone), which is when the request leaves this file. One never taken up leaves after a day.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -86,6 +90,10 @@ const checkDoc = v => { const d = str(v, 40); if (!d) return ''; if (DOC_RE.test
 const pick = (v, list, fallback, what) => { const s = str(v, 40); if (!s) return fallback; if (list.includes(s)) return s; throw fail(`Unknown ${what}. Use ${list.join(', ')}.`, 400, { code: 'bad_' + what }); };
 const checkSince = v => { if (v == null || v === '') return null; const t = Date.parse(String(v)); if (Number.isNaN(t)) throw fail('since must be a date and time (ISO).', 400, { code: 'bad_since' }); return t; };
 const source = v => line(v, LIMITS.source) || 'inbox-monitor';
+export const LABEL_REQUESTS = { max: 50, keepMs: 24 * 3600_000 };
+const THREAD_RE = /^[0-9a-f]{12,20}$/;
+// The conversation a Gmail link opens, as the watcher reads it (engine.py GMAIL_THREAD_RX).
+export const gmailThread = link => /#(?:all|inbox|sent)\/([0-9a-f]{12,20})/.exec(String(link || ''))?.[1] || '';
 const textMax = kind => kind === 'alert' ? LIMITS.text : LIMITS.digestText;
 // 1.95: a digest's items. `ref` is the watcher's handle (an alert id, say) and must be unique within the entry; a bad item is refused
 // on add (the watcher's call) and dropped on load (a file edited by hand). `url` is the item's own briefed start link, when the
@@ -233,7 +241,7 @@ export class InboxStore {
     this.agentEvents = Array.isArray(d.agentEvents) ? d.agentEvents.filter(agentEvent) : [];
     this.sources = {};
     if (d.sources && typeof d.sources === 'object') for (const [k, v] of Object.entries(d.sources)) if (v && !Number.isNaN(ms(v.lastReportAt))) this.sources[source(k)] = { lastReportAt: v.lastReportAt };
-    this.profiles = {}; this.watch = {}; this.checks = {};
+    this.profiles = {}; this.watch = {}; this.checks = {}; this.labels = {};
     if (d.profiles && typeof d.profiles === 'object') for (const [k, v] of Object.entries(d.profiles)) if (v && typeof v === 'object' && v.profile && typeof v.profile === 'object') this.profiles[source(k)] = { at: v.at || null, profile: v.profile };
     if (d.watch && typeof d.watch === 'object') for (const [k, v] of Object.entries(d.watch)) {
       if (!v || typeof v !== 'object') continue;
@@ -241,6 +249,10 @@ export class InboxStore {
       this.watch[source(k)] = { settings, revision: Number.isInteger(v.revision) && v.revision > 0 ? v.revision : 1, updatedAt: v.updatedAt || null, by: v.by === 'cli' ? 'cli' : 'ui' };
     }
     if (d.checks && typeof d.checks === 'object') for (const [k, v] of Object.entries(d.checks)) if (v && !Number.isNaN(ms(v.at))) this.checks[source(k)] = { at: v.at };
+    if (d.labelRequests && typeof d.labelRequests === 'object') for (const [k, v] of Object.entries(d.labelRequests)) {
+      const list = (Array.isArray(v) ? v : []).filter(r => r && THREAD_RE.test(String(r.thread)) && !Number.isNaN(ms(r.at))).map(r => ({ thread: r.thread, at: r.at })).slice(-LABEL_REQUESTS.max);
+      if (list.length) this.labels[source(k)] = list;
+    }
   }
   // A file from an earlier build, or edited by hand, comes back with every field the UI reads.
   normalize(e) {
@@ -256,7 +268,7 @@ export class InboxStore {
       news: checkNews(e.news), newsN: Number.isInteger(e.newsN) && e.newsN > 0 ? e.newsN : 0,
       splitFrom: typeof e.splitFrom === 'string' && ENTRY_RE.test(e.splitFrom) ? e.splitFrom : '', fromStory: line(e.fromStory, LIMITS.story), splitAt: e.splitAt || null, splitAcked: e.splitAcked || null };
   }
-  save() { this.write(this.file, { version: 1, entries: this.entries, sources: this.sources, profiles: this.profiles, watch: this.watch, checks: this.checks, ...(this.agentEvents.length ? { agentEvents: this.agentEvents } : {}) }); }
+  save() { this.write(this.file, { version: 1, entries: this.entries, sources: this.sources, profiles: this.profiles, watch: this.watch, checks: this.checks, ...(Object.keys(this.labels).length ? { labelRequests: this.labels } : {}), ...(this.agentEvents.length ? { agentEvents: this.agentEvents } : {}) }); }
   get(id) { const e = this.entries.find(x => x.id === id); if (!e) throw fail('That Inbox entry does not exist.', 404, { code: 'inbox_missing' }); return e; }
   view(e) { return { ...e, new: e.state === 'new' }; }
   lastReportAt() { let best = null; for (const s of Object.values(this.sources)) if (!best || ms(s.lastReportAt) > ms(best)) best = s.lastReportAt; return best; }
@@ -736,7 +748,35 @@ export class InboxStore {
   watchView(src) {
     const key = src ? source(src) : this.watchSource(), w = this.watch[key] || { settings: null, revision: 0, updatedAt: null, by: null };
     return { source: key, settings: w.settings, revision: w.revision, updatedAt: w.updatedAt, by: w.by, profile: this.profiles[key]?.profile || null,
-      profileAt: this.profiles[key]?.at || null, lastReportAt: this.sources[key]?.lastReportAt || null, checkRequestedAt: this.checks[key]?.at || null };
+      profileAt: this.profiles[key]?.at || null, lastReportAt: this.sources[key]?.lastReportAt || null, checkRequestedAt: this.checks[key]?.at || null,
+      labelRequests: this.labelRequests(key) };
+  }
+  // 1.165: the Gmail conversations the owner sent from Gmail that the watcher has not reported taking up, oldest first.
+  // The watcher reports the newest one it took up; that one and every older one are done. A day is as long as one waits.
+  labelRequests(src) {
+    const key = src ? source(src) : this.watchSource(), all = this.labels[key] || [];
+    const done = ms(this.profiles[key]?.profile?.status?.labelRequestsDone), now = this.now();
+    const live = all.filter(r => !(ms(r.at) <= done) && now - ms(r.at) < LABEL_REQUESTS.keepMs);
+    if (live.length !== all.length) { if (live.length) this.labels[key] = live; else delete this.labels[key]; }
+    return live.map(r => ({ ...r }));
+  }
+  // The open entry a Gmail conversation is on already (its own thread, or one that entry took in), else null.
+  entryForThread(thread) {
+    return this.entries.find(e => (e.state === 'new' || e.state === 'opened') && (gmailThread(e.gmail) === thread || e.merged.some(m => gmailThread(m.gmail) === thread))) || null;
+  }
+  // Answers { thread, at, waiting }: waiting when the same conversation was asked for already and is still on its way.
+  requestLabel(src, thread) {
+    if (typeof thread !== 'string' || !THREAD_RE.test(thread)) throw fail('thread: a Gmail conversation id (12 to 20 hex characters).', 400, { code: 'bad_thread' });
+    const key = src ? source(src) : this.watchSource(), live = this.labelRequests(key);
+    const had = live.find(r => r.thread === thread);
+    if (had) return { ...had, waiting: true };
+    if (live.length >= LABEL_REQUESTS.max) throw fail(`${LABEL_REQUESTS.max} conversations sent from Gmail are still waiting for the watcher. Check that Inbox Watch is running.`, 429, { code: 'label_requests_full' });
+    // later than every request before it and than the last one reported done, so the watcher's report can never cover it early
+    const floor = Math.max(ms(live.at(-1)?.at) || 0, ms(this.profiles[key]?.profile?.status?.labelRequestsDone) || 0), now = this.now();
+    const made = { thread, at: iso(floor >= Math.floor(now / 1000) * 1000 ? floor + 1000 : now) };
+    this.labels[key] = [...live, made];
+    this.save();
+    return { ...made, waiting: false };
   }
   // 1.75: Check now. A second press while the first is still on its way changes nothing; once the watcher reports it done
   // (or ten minutes on, if it never does) a press is a new request.

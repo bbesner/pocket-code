@@ -1,7 +1,7 @@
 {
-  "version": "1.164.1",
-  "assetV": 298,
+  "version": "1.165.0",
+  "assetV": 299,
   "notes": [
-    "Conversations open faster: Pocket shows what you last saw right away and no longer re-reads the whole conversation each time."
+    "Add to Pocket Inbox in Gmail: Pocket for Chrome 0.7.0 puts a button in Gmail that adds a conversation to your Pocket Inbox."
   ]
 }

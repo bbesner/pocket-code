@@ -4,6 +4,7 @@
 import { cleanBase, getPocket, setPocket, clearPocket, call, TOKEN_RE } from './lib/pocket.js';
 import { NEVER_KEY, LOOK_KEY, ATTACH_KEY, ALL, parseSites, carryLists, getAttaches } from './lib/tabs.js';
 import { el } from './lib/dom.js';
+import { GMAIL_PATTERN } from './lib/gmail.js';
 
 const $ = sel => document.querySelector(sel);
 const say = (text, tone = '') => { const s = $('#pocket-state'); s.className = 'line-state' + (tone ? ' ' + tone : ''); s.textContent = text; };
@@ -117,7 +118,7 @@ async function showWide() {
   const inc = await Promise.resolve(chrome.extension?.isAllowedIncognitoAccess?.()).then(Boolean, () => false);
   now('#incognito-now', inc ? 'On' : 'Off', inc);
   const cmds = await chrome.commands?.getAll?.().catch(() => []) || [];
-  for (const [name, sel] of [['take-back', '#shortcut-now'], ['attach-screenshot', '#shot-now']]) {
+  for (const [name, sel] of [['take-back', '#shortcut-now'], ['attach-screenshot', '#shot-now'], ['add-to-inbox', '#send-now']]) {
     const cmd = cmds.find(c => c.name === name);
     now(sel, cmd?.shortcut || 'Not set', Boolean(cmd?.shortcut));
   }
@@ -145,11 +146,39 @@ $('#wide-reconnect').addEventListener('click', () => {
     async err => { await showWide(); mayState(String(err?.message || err), 'err'); });
 });
 $('#incognito-open').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id }));
-for (const sel of ['#shortcut-open', '#shot-open']) $(sel).addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+for (const sel of ['#shortcut-open', '#shot-open', '#send-open']) $(sel).addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 chrome.permissions.onAdded.addListener(showWide);
 chrome.permissions.onRemoved.addListener(showWide);
 window.addEventListener('focus', showWide); // back from Chrome's own settings page: Allow in Incognito or the shortcut may have changed
 showWide();
+
+// ---- Add to Pocket Inbox in Gmail (0.7.0): the worker keeps the state; this page asks Chrome for Gmail's site in the click ----
+const gmailSay = (text, tone = '') => { const s = $('#gmail-state'); s.className = 'line-state' + (tone ? ' ' + tone : ''); s.textContent = text; };
+const gmailAsk = type => chrome.runtime.sendMessage({ type }).then(r => { if (!r?.ok) throw new Error(r?.error || 'The extension did not answer.'); return r.value; });
+async function showGmail() {
+  const st = await gmailAsk('gmailState').catch(() => null);
+  now('#gmail-now', !st ? 'Unknown' : st.on ? 'On' : st.blocked ? 'On your blocked sites' : 'Off', Boolean(st?.on));
+  $('#gmail-on').hidden = !st || st.on || st.blocked;
+  $('#gmail-off').hidden = !st?.on;
+  return st;
+}
+// The request must be the first thing the click does.
+$('#gmail-on').addEventListener('click', () => {
+  chrome.permissions.request({ origins: [GMAIL_PATTERN] }).then(async ok => {
+    if (!ok) { await showGmail(); return gmailSay('Chrome did not allow it, so nothing changed.', 'err'); }
+    const st = await gmailAsk('gmailOn');
+    await showGmail();
+    gmailSay(st.connected ? 'On. The button is in Gmail now, in tabs you have open too.' : 'On. Connect this browser to your Pocket above, and the button will work.', 'ok');
+  }).catch(async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
+});
+$('#gmail-off').addEventListener('click', () => {
+  gmailAsk('gmailOff').then(async () => { await showGmail(); gmailSay('Turned off. The button is gone from Gmail.', 'ok'); },
+    async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
+});
+chrome.permissions.onAdded.addListener(() => showGmail());
+chrome.permissions.onRemoved.addListener(() => showGmail());
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (NEVER_KEY in changes || 'pocket' in changes)) showGmail(); });
+showGmail();
 
 // ---- Under Pocket's control now: everything in this Chrome, with the way to end each ----
 const whenOf = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

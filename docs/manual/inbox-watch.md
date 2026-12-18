@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.164.0
+checked: 1.165.0
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -391,6 +391,10 @@ in step, both ways, at every check:
 - Give a thread that label in Gmail and the next check judges it and puts it on your list as an alert with a summary,
   even in quiet hours, and moves it back to your Gmail inbox if it had been moved out. The watcher also learns from it
   (below).
+- **Add to Pocket Inbox** in Gmail (1.165.0, Pocket for Chrome 0.7.0) does the same from a button on the row or in the
+  open conversation, and the check runs right away, so the entry shows within a minute or two. See
+  [Add a Gmail conversation to your Pocket Inbox](browser-bridge.md#add-a-gmail-conversation-to-your-pocket-inbox).
+  A conversation you finished before and add again is judged again.
 - A Gmail filter can add the label too (to put a kind of mail on your list as it arrives). The watcher tells the two
   apart: mail that arrives already carrying the label was labelled by a filter, so its alert says *Your Gmail filter put
   this on your list*, not *You added this*, and it teaches the watcher nothing. A label you add to mail already in your

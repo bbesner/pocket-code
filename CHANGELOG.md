@@ -3,6 +3,15 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.165.0] — 2026-12-18 · build 299
+
+- **Add a Gmail conversation to your Pocket Inbox from Gmail.** Pocket for Chrome 0.7.0 can put a small Pocket button on the Gmail row you point at, beside Archive and Delete, and **Add to Pocket Inbox** next to the subject of an open conversation. **Alt+Shift+M** does the same for the conversations you ticked, the one that is open or the one you are pointing at.
+- **It lands on your list in a minute or two.** Inbox Watch gives the conversation the Pocket Inbox label and reads it right away, as it does when you add that label by hand. Gmail shows a short notice saying so, with **Open Pocket**.
+- **It is off until you turn it on.** In the extension's Options, under **Gmail**, choose **Turn on** and allow Gmail's site when Chrome asks. The button reads which conversation you chose and your mailbox address. It reads nothing of your email.
+- **It says when it can't.** If Inbox Watch or its Gmail label is off, or the Gmail tab is a different account from the one Inbox Watch reads, the notice says which.
+- **Pocket can open Gmail's menus.** A conversation you gave control of a Gmail tab can now open the drop-down lists in Gmail's settings. Clicks on them did nothing before.
+- Update Pocket for Chrome to 0.7.0 from **Updates** to get the button.
+
 ## [1.164.1] — 2026-12-16 · build 298
 
 - **Conversations open faster.** When you go back to a conversation, what you last saw there shows right away, and anything new replaces it as soon as it arrives. The page used to stay blank until everything had loaded.

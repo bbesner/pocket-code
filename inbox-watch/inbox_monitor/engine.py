@@ -76,6 +76,7 @@ FIRSTPASS: FirstPass | None = None  # the decision model that skips routine mail
 USAGE_DB: sqlite3.Connection | None = None  # where judge_calls rows go (the live ledger, or the replay's)
 CURRENT_RUN: int | None = None
 CHECK_REQUEST: str | None = None  # when the owner last pressed Check now in Pocket (Pocket's timestamp), from the settings read
+LABEL_REQUESTS: list[dict] = []  # 1.165: [{thread, at}] the owner sent from Gmail (Pocket for Chrome), from the same read
 
 
 def configure(cfg: cfgmod.Config) -> None:
@@ -203,6 +204,7 @@ def load_settings(fetch: bool = True) -> None:
             w = None
         if w is not None:
             globals()["CHECK_REQUEST"] = w.get("checkRequestedAt") or None
+            globals()["LABEL_REQUESTS"] = list(w.get("labelRequests") or [])  # read through label_requests_pending, which checks each
             if w.get("settings"):
                 watch_cache().write_text(json.dumps({"revision": w.get("revision"), "settings": w["settings"], "at": iso()}))
                 if isinstance(w["settings"].get("rules"), str):
@@ -282,6 +284,7 @@ LABEL_CAP = 300  # labelled threads read per sync
 LABEL_ACCESS_S = 6 * 3600  # how long a "can it write the label?" answer is trusted
 LABEL_RETRY_S = 30 * 60  # a thread labelled in Gmail and still unjudged after this long is brought in again
 LABEL_SEEN: set[str] | None = None  # the labelled threads this check's first sync found; the end-of-run pass reuses them
+THREAD_ID_RX = re.compile(r"[0-9a-f]{12,20}")
 GMAIL_THREAD_RX = re.compile(r"#(?:all|inbox|sent)/([0-9a-f]{12,20})")  # between checks, still tell Pocket the watcher is alive this often
 
 SCHEMA = """
@@ -2165,6 +2168,9 @@ def pending_skims(store: Store) -> list[dict]:
 #                                                    a filter's label on Promotions/spam/trash ("dropped") -> remove the label
 #   labelled, folded into another thread's alert .. ("with:<alert id>", 1.85.1) follows that alert's entry: in step while it
 #                                                    is listed, the label comes off when it is finished
+# 1.165: Add to Pocket Inbox in Gmail (Pocket for Chrome) is the owner's hand by another road. Pocket hands over the thread ids
+# with the settings; take_label_requests puts the label on each before the sync, which then reads them as "the owner
+# labelled it in Gmail": judged at this check, on the list whatever the judge chose, and a lesson for the watcher.
 # The first sync after the setting is turned on only adds labels: what was labelled before is left alone.
 def label_on() -> bool:
     return bool((SETTINGS.get("gmailLabel") or {}).get("enabled"))
@@ -2284,10 +2290,79 @@ def filed_by_rule(store: Store, tid: str, label: str) -> bool:
         return False
 
 
-def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool = False, fresh: set[str] = frozenset()) -> set[str]:
+LABEL_REQUEST_RUSH_S = 15 * 60  # a request this new gets a check of its own, and another try if Gmail refused the label
+
+
+def label_request_age(r: dict) -> float:
+    try:
+        return (now_utc() - dt.datetime.fromisoformat(r["at"].replace("Z", "+00:00"))).total_seconds()
+    except ValueError:
+        return float("inf")
+
+
+def label_requests_pending(store: Store) -> list[dict]:
+    """What the owner sent from Gmail that this watcher has not taken up, oldest first. Pocket's stamps only ever grow, so
+    the newest one taken up (label_requests_done) covers every one before it."""
+    done = store.get("label_requests_done") or ""
+    return sorted((r for r in LABEL_REQUESTS if isinstance(r, dict) and isinstance(r.get("at"), str) and r["at"] > done
+                   and THREAD_ID_RX.fullmatch(str(r.get("thread") or ""))), key=lambda r: r["at"])
+
+
+def label_requests_due(store: Store) -> bool:
+    return any(label_request_age(r) < LABEL_REQUEST_RUSH_S for r in label_requests_pending(store))
+
+
+def take_label_requests(store: Store, gmail, dry_run: bool) -> set[str]:
+    """1.165: put the label on the conversations the owner sent from Gmail, so the sync that follows brings them in as
+    labelled by hand. Returns the threads labelled. One sent before and since judged or dropped is judged afresh: sending
+    it again is the owner asking again. A thread Gmail does not know (another mailbox's) is let go; any other refusal is
+    tried again at the next check while the request is new. Never fails the check."""
+    pending = label_requests_pending(store)
+    if not pending or dry_run or MODE.replay:
+        return set()
+    sent: set[str] = set()
+    done = None
+    try:
+        if not label_on() or not label_status(store, gmail)["available"]:
+            log(f"label: {len(pending)} conversation(s) sent from Gmail are let go (the label is off, or this watcher cannot write it)")
+            done = pending[-1]["at"]
+            return set()
+        label = gmail.label_id(label_name(), create=True)
+        known = {r["thread_id"]: r["state"] for r in store.db.execute("select thread_id, state from label_sync")}
+        for r in pending:
+            tid = r["thread"]
+            try:
+                gmail.label_thread(tid, [label])
+            except Exception as ex:  # noqa: BLE001
+                status = getattr(getattr(ex, "resp", None), "status", None)
+                if status in (400, 404) or label_request_age(r) >= LABEL_REQUEST_RUSH_S:
+                    log(f"label: thread {tid} sent from Gmail could not be labelled ({str(ex)[:120]}); let go")
+                    done = r["at"]
+                    continue
+                log(f"label: thread {tid} sent from Gmail not labelled yet ({str(ex)[:120]}); the next check tries again")
+                break
+            if known.get(tid) in ("judged", "dropped"):
+                mark_label(store, tid, None)
+            sent.add(tid)
+            done = r["at"]
+    except Exception as ex:  # noqa: BLE001
+        log(f"label: the conversations sent from Gmail wait for the next check ({str(ex)[:200]})")
+    finally:
+        if done:
+            store.set("label_requests_done", done)
+            store.commit()
+    if sent:
+        log(f"label: {len(sent)} conversation(s) sent from Gmail get the {label_name()!r} label and are judged at this check")
+    return sent
+
+
+def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool = False, fresh: set[str] = frozenset(),
+               sent: set[str] = frozenset()) -> set[str]:
     """One pass of the table above. Returns the threads the owner labelled in Gmail that this check should judge
     (only when bring_in; the end-of-run pass reuses the first pass's search and just labels the alerts this run sent).
     `fresh`: the threads this check found with new mail; a finished entry's thread among them keeps its place in INBOX.
+    `sent` (1.165): the threads take_label_requests labelled a moment ago; they count as labelled whether or not Gmail's
+    search shows them yet, and as the owner's even on the first sync.
     A mail source may ask for syncs no closer than `label_sync_min_s` (the connector: each search is a model call);
     Check now forces one. Never fails the check."""
     g = globals()
@@ -2314,7 +2389,7 @@ def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool =
         if label is None:
             log(f"label [dry-run]: would create the {name!r} label")
             return set()
-        labelled = gmail.labelled_threads(label, LABEL_CAP) if bring_in else set(LABEL_SEEN)
+        labelled = (gmail.labelled_threads(label, LABEL_CAP) | set(sent)) if bring_in else set(LABEL_SEEN)
         if bring_in:
             g["LABEL_SEEN"] = labelled
             store.set("label_sync_at", iso())
@@ -2374,7 +2449,7 @@ def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool =
             continue
         elif state == "judged":
             continue
-        elif baseline:
+        elif baseline and tid not in sent:
             mark_label(store, tid, "judged")  # labelled before the sync began: left as it is
         elif bring_in:
             brings.append(tid)  # the owner labelled it in Gmail: judged at this check, and kept in their inbox
@@ -3449,12 +3524,13 @@ def profile(store: Store) -> dict:
     last = last_check(store)
     every, period = schedmod.interval_at(SETTINGS, now)
     nxt = schedmod.next_check(SETTINGS, now, last)
-    return {"version": 1, "engine": f"inbox-monitor {__version__}", "timezone": CFG.timezone, "defaults": DEFAULTS,
+    return {"version": 1, "engine": f"inbox-monitor {__version__}", "timezone": CFG.timezone, "mailbox": MAILBOX, "defaults": DEFAULTS,
             "options": {**judge_options(), "gmailLabel": label_status(store), "labels": label_names(store)},
             "applied": {"from": SETTINGS_FROM, "revision": SETTINGS_REVISION},
             "rules": {"text": rules_text()[:schedmod.RULES_MAX], "max": schedmod.RULES_MAX},
             "status": {"paused": SETTINGS["paused"], "every": every, "period": period, "lastCheckAt": iso(last) if last else None,
                        "nextCheckAt": iso(nxt) if nxt else None, "checkRequestDone": store.get("check_request_done"),
+                       "labelRequestsDone": store.get("label_requests_done"),
                        "backlog": store.db.execute("select count(*) c from backlog").fetchone()["c"],
                        "judges": {"decisions": JUDGE.describe(), "lookahead": LOOKAHEAD_JUDGE.describe()}},
             "usage": {"billing": billing(), "costBasis": "list", "since": store.db.execute("select min(at) a from judge_calls").fetchone()["a"],
@@ -3469,7 +3545,7 @@ def heartbeat(store: Store) -> None:
                 d.seen(profile(store))
                 store.set("last_seen_at", iso())
                 store.set("last_seen_revision", json.dumps(SETTINGS_REVISION))
-                store.set("last_seen_request", json.dumps(store.get("check_request_done")))  # 1.124.5: see tick()
+                store.set("last_seen_request", json.dumps([store.get("check_request_done"), store.get("label_requests_done")]))  # 1.124.5: see tick()
                 store.commit()
             except Exception as ex:  # noqa: BLE001
                 log(f"{d.kind} heartbeat failed: {ex}")
@@ -3490,6 +3566,9 @@ def tick(dry_run: bool) -> int:
     if CHECK_REQUEST and CHECK_REQUEST not in (store.get("check_request_done"), store.get("check_request_taken")):
         store.db.close()
         return run(dry_run, False, why="Check now in Pocket", request=CHECK_REQUEST)
+    if label_requests_due(store):  # 1.165: the owner sent a conversation from Gmail and is waiting to see it on the list
+        store.db.close()
+        return run(dry_run, False, why="Added from Gmail")
     due, why = check_due(store)
     if due:
         store.db.close()
@@ -3497,7 +3576,7 @@ def tick(dry_run: bool) -> int:
     seen = store.get("last_seen_at")
     stale = not seen or (now_utc() - dt.datetime.fromisoformat(seen)).total_seconds() >= HEARTBEAT_IDLE_S
     # 1.124.5: and a finished Check now whose report failed (Pocket was restarting) within a minute, not after half an hour
-    unreported = store.get("last_seen_request") != json.dumps(store.get("check_request_done"))
+    unreported = store.get("last_seen_request") != json.dumps([store.get("check_request_done"), store.get("label_requests_done")])
     if stale or unreported or store.get("last_seen_revision") != json.dumps(SETTINGS_REVISION):
         heartbeat(store)  # a changed setting shows as applied in Pocket within a minute, not at the next check
     return 0
@@ -3561,7 +3640,8 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
             gmail.commit_seen()
         if not dry_run:
             note_arrived(store, gmail)
-        added = label_sync(store, gmail, bring_in=not baseline_only, dry_run=dry_run, force=bool(request), fresh=set(threads))
+        sent = set() if baseline_only else take_label_requests(store, gmail, dry_run)
+        added = label_sync(store, gmail, bring_in=not baseline_only, dry_run=dry_run, force=bool(request or sent), fresh=set(threads), sent=sent)
         if added - set(threads):
             log(f"label: {len(added - set(threads))} thread(s) added in Gmail join the check")
         threads = set(threads) | added
@@ -3582,8 +3662,9 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
         remaining = store.db.execute("select count(*) c from backlog").fetchone()["c"] - len(todo)
         if remaining:
             log(f"backlog: {remaining} more threads wait for the next runs")
+        # 1.165: a conversation the owner sent from Gmail a moment ago goes on the list now, quiet hours or not, as Check now does
         evaluated, notified, error = process(store, archive, gmail, run_id, todo, now_ts() + 60, dry_run, fetch_live=True, cursor_note=new_cursor,
-                                             awake=bool(request))
+                                             awake=bool(request or sent))
         notified += recovered
         if request:  # Check now: what quiet hours were holding goes out with this check, not at the digest hour
             release_held(store, dry_run, everything=True)

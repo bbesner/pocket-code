@@ -151,6 +151,19 @@ an update. The two-second refresh changes text in place, so focus, scroll and op
 selected** belongs to the CLIs and is hidden when none has an upgrade. An available version older than the installed one is
 not shown.
 
+### Add to Pocket Inbox in Gmail (Pocket for Chrome 0.7.0)
+
+Variance 2, motion 2, density 8. Read: one heavy email user inside Gmail's dense list; the control is Gmail's guest and
+must read as one of Gmail's own. It inherits Gmail's font and takes its colours from the page under it (the row's
+background, Gmail's icon grey for the mark), so it sits in light, dark and themed Gmail alike. The row button is the
+`>_` mark at 20px in a 36px patch with Gmail's round hover wash, placed left of Gmail's own row buttons and a pixel
+short of the row's height so the row's hover outline stays whole. The open conversation gets a 28px outlined pill
+after the subject. The notice is Gmail's own shape: bottom centre, the page's inverse, 4px corners, one text action.
+Clay is the only Pocket colour and appears twice: the mark once a conversation is added, and **Open Pocket** in the
+notice (`#efa081` on the dark notice, `#9a3f22` on the light one, both above 4.5:1). No Pocket surface, border or font
+is brought into Gmail. Nothing animates but the notice's 150ms rise and the hover wash, and neither does under
+reduced motion.
+
 ## The / picker (1.83)
 
 Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 7; existing tokens, no new colour.

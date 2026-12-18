@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.164.0
-sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js
+checked: 1.165.0
+sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js
 -->
 # Connected browsers (Pocket for Chrome)
 
@@ -8,7 +8,7 @@ Connected browsers links Pocket to the Pocket for Chrome browser extension on a 
 
 The extension lives in this repository's `chrome-extension` folder; its README covers installing it, its permissions and its toolbar badge.
 
-A connected browser holds a device token. The token can read a short status, read the titles of Pocket's six newest conversations and the title of a conversation it names by its id, make start cards and tasks, and leave a page as unsent attachments in a conversation's message box. It can also carry out what a conversation asks in what you gave it control of, and only there. It cannot start a reply, send a message, read a conversation, change a setting or connect another browser.
+A connected browser holds a device token. The token can read a short status, read the titles of Pocket's six newest conversations and the title of a conversation it names by its id, make start cards and tasks, leave a page as unsent attachments in a conversation's message box, and ask Inbox Watch to put a Gmail conversation, named by its id, on your Inbox. It can also carry out what a conversation asks in what you gave it control of, and only there. It cannot start a reply, send a message, read a conversation, change a setting or connect another browser.
 
 ## Turn it on
 
@@ -100,6 +100,32 @@ The popup has no **Attach this page** on one of your blocked sites or on Pocket'
 With no conversation to attach to, the picture becomes a start card for a new conversation, which opens in Pocket (**Start card opened in Pocket**). When Pocket can't say which conversation it is (it is not answering, say), nothing is sent and the button says why.
 
 It is refused on your blocked sites, on Pocket's own site and on pages that are not web pages. To change the keys, open `chrome://extensions/shortcuts`; the **Shortcut to attach a screenshot** row of the extension's **Options** shows the keys in force (**Not set** if Chrome kept them for something else, as a Chromebook does with Alt+Shift+S), and its **Change** opens that page.
+
+## Add a Gmail conversation to your Pocket Inbox
+
+Pocket for Chrome 0.7.0 can put a button in Gmail that adds the conversation you are looking at to your Pocket Inbox (Pocket Code 1.165.0, with [Inbox Watch](inbox-watch.md) on and its **Pocket Inbox** label in Gmail on). It does what adding that label by hand does: the watcher gives the conversation the label, reads it at a check it runs right away, and puts it on your list as an alert with a summary. Expect it there within a minute or two.
+
+It is off until you turn it on. In the extension's **Options**, under **Gmail**, choose **Turn on** beside **Add to Pocket Inbox in Gmail** and allow what Chrome asks (*Read and change your data on mail.google.com*). Gmail tabs that are open get the button at once. **Turn off** takes it away and gives Gmail's site back to Chrome.
+
+There are three ways to use it:
+
+- **On a row of the list.** Point at a conversation and a small Pocket button (`>_`) appears beside Gmail's own Archive, Delete, Mark as unread and Snooze. Press it.
+- **In an open conversation.** **Add to Pocket Inbox** sits after the subject.
+- **Alt+Shift+M.** It adds the conversations you ticked (up to 20), or else the one that is open, or else the one you are pointing at. The **Shortcut to add to your Pocket Inbox** row of Options shows the keys in force, and its **Change** opens `chrome://extensions/shortcuts`.
+
+A notice at the bottom of Gmail says what happened, with **Open Pocket** to go to your Inbox:
+
+- **Adding to your Pocket Inbox. It shows there within a minute or two.** The button on that conversation turns clay and reads **Added to Pocket Inbox** until you reload Gmail.
+- **Already in your Pocket Inbox.** It is on your list now, and **Open Pocket** opens that entry.
+- **Already asked for. Pocket is adding it.** You pressed it twice.
+- **Inbox Watch has not reported lately, so it shows there when it next runs.** The watcher has been silent for 45 minutes or more. The request waits for it for up to a day.
+- A refusal says why: Inbox Watch is off, the Pocket Inbox label is off or the watcher can only read the mailbox, or the Gmail tab belongs to another account than the one Inbox Watch reads.
+
+A conversation you dismissed before and add again is read again and put back on your list. Adding one counts as your own label, so the watcher learns from it, as it does when you label a thread by hand.
+
+**What the button reads in Gmail.** The id of the conversation (Gmail puts it on the row and on the subject) and the mailbox address in the tab's title. It reads no subject, sender or text of any email, and it changes nothing of Gmail's except to place its own button after an open conversation's subject. Your inbox watcher reads the email, with the access you already gave it. If Gmail changes its page so the button can no longer tell which conversation a row is, the button does not appear; add the label by hand until the extension is updated.
+
+Gmail on your blocked sites turns the button off. Gmail's phone apps and other mail programs do not have it.
 
 ## Start a new conversation or task with a page
 
@@ -264,6 +290,7 @@ To remove it, open the extension's **Options** and, under **What Chrome lets Poc
 ## Limits
 
 - One connected browser can attach pages and make start cards and tasks 30 times in ten minutes, all together. Reading the status and the list of conversations still works past that.
+- One connected browser can add 60 Gmail conversations to your Pocket Inbox in ten minutes, and 50 can wait for the watcher at once.
 - A conversation can run 240 tab commands in ten minutes. A request for a tab that nobody answers in Chrome ends after five minutes.
 - A page's text can be up to 200,000 characters and a screenshot about 1 MB; the extension shrinks the picture to fit, and sends the page without it if it can't.
 - More than 20 calls with a wrong token in a minute, across the whole server, are refused until the minute is out. A connected browser's own token still works meanwhile.

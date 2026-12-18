@@ -255,7 +255,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.6.2');
+  assert.equal(m.version, '0.7.0');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
@@ -263,20 +263,24 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   // The owner's stop from the keyboard.
   assert.deepEqual(m.commands, { 'take-back': { suggested_key: { default: 'Alt+Shift+K' }, description: 'Take back control of Chrome from Pocket' },
     // 0.5.0: a picture of the tab into the conversation used last.
-    'attach-screenshot': { suggested_key: { default: 'Alt+Shift+S' }, description: 'Attach a screenshot of this tab to Pocket' } });
+    'attach-screenshot': { suggested_key: { default: 'Alt+Shift+S' }, description: 'Attach a screenshot of this tab to Pocket' },
+    // 0.7.0: in Gmail, the conversation onto the Pocket Inbox.
+    'add-to-inbox': { suggested_key: { default: 'Alt+Shift+M' }, description: 'In Gmail: add the conversation to your Pocket Inbox' } });
   // Chrome never gives an extension a key it uses itself: 0.4.0 asked for Alt+Shift+P (new tab group on Windows and Linux)
   // and the shortcut was never bound. Chrome's own Alt+Shift letters, from chrome/browser/ui/accelerator_table.cc (2026-12-02).
   for (const name of Object.keys(m.commands)) {
     const key = /^Alt\+Shift\+([A-Z])$/.exec(m.commands[name].suggested_key.default);
     assert.ok(key && !'ABCDINPRTWXZ'.includes(key[1]), name + ': the suggested key is one Chrome does not keep for itself');
   }
-  assert.equal(new Set(Object.values(m.commands).map(c => c.suggested_key.default)).size, 2, 'each shortcut has its own key');
+  assert.equal(new Set(Object.values(m.commands).map(c => c.suggested_key.default)).size, 3, 'each shortcut has its own key');
+  // 0.7.0: the script that runs in Gmail is registered when the owner turns it on in Options, never listed here.
+  assert.equal(m.content_scripts, undefined, 'no content script at install');
   assert.equal(m.host_permissions, undefined, 'no site is granted up front');
   assert.equal(m.chrome_url_overrides, undefined, 'no New Tab override');
   for (const size of ['16', '32', '48', '128']) assert.ok(fs.existsSync(path.join(dir, m.icons[size])), m.icons[size]);
   for (const f of [m.background.service_worker, m.action.default_popup, m.options_ui.page]) assert.ok(fs.existsSync(path.join(dir, f)), f);
   // Nothing in the shipped files reaches anywhere but the paired Pocket: no remote script, style or font.
-  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js', 'lib/tabs.js'];
+  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js'];
   // Every file that ships is in that list (tools/ never ships).
   const all = fs.readdirSync(dir, { recursive: true }).filter(f => /\.(js|mjs|html|css)$/.test(f) && !f.startsWith('tools')).sort();
   assert.deepEqual(all, [...shipped].sort());
@@ -303,9 +307,12 @@ test('the function that runs in the page reads what the page shows, never a form
   // (0.4.0), through one call each that runs the read, click and type functions of lib/tabs.js, and (0.4.0, `back`)
   // the page's own history.back(), and nothing else.
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
-  for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
+  for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
   const bg = fs.readFileSync(path.join(dir, 'background.js'), 'utf8');
-  assert.equal(bg.match(/executeScript\(/g).length, 2, 'one run() for a lent tab, one for a wide attach');
+  // 0.7.0: and gmail.js, a file of the extension's own, into the Gmail tabs that are open when the owner turns it on.
+  assert.equal(bg.match(/executeScript\(/g).length, 3, 'one run() for a lent tab, one for a wide attach, one that puts gmail.js into open Gmail tabs');
+  assert.equal(bg.match(/executeScript\(\{ target: \{ tabId: t\.id \}, files: \['gmail\.js'\] \}\)/g).length, 1, 'the third runs a file, never a function with arguments');
+  assert.equal(bg.match(/files: \[/g).length, 1);
   assert.equal(bg.match(/const run = async/g).length, 2);
   const ran = [...bg.matchAll(/\brun\((?:tab\.id, )?([^,]+),/g)].map(x => x[1]);
   // Every call of run() is one of these (none slips past the pattern with another first argument).
@@ -903,7 +910,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.6.2');
+  assert.equal(m.version, '0.7.0');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));
@@ -911,4 +918,41 @@ test('tabs: the extension asks only for what it needs: tabs is optional, no debu
   assert.ok(m.optional_host_permissions.includes('<all_urls>'));
   assert.ok(!m.permissions.includes('<all_urls>') && !m.optional_permissions.includes('<all_urls>'));
   assert.equal(m.incognito, undefined, 'Chrome\'s default (spanning): the worker sees the agent browser\'s private window');
+});
+
+// ---- 0.7.0: Add to Pocket Inbox in Gmail (lib/gmail.js) ----
+
+test('gmail: only conversation ids and a mailbox address leave Gmail\'s page, and only Gmail\'s own top frame is believed', async () => {
+  const { cleanThreads, cleanAccount, fromGmail, gmailSummary, GMAIL_PATTERN, GMAIL_MAX } = await import('../chrome-extension/lib/gmail.js');
+  const A = '19b2c3d4e5f60718', B = '19b2c3d4e5f60719';
+  assert.equal(GMAIL_PATTERN, 'https://mail.google.com/*'); assert.equal(GMAIL_MAX, 20);
+  assert.deepEqual(cleanThreads([A, A, B, 'x', A.toUpperCase(), '', null, 5, { id: A }, '<b>' + A]), [A, B], 'ids only, each once, in order');
+  assert.deepEqual(cleanThreads(A), [A]); assert.deepEqual(cleanThreads(undefined), []); assert.deepEqual(cleanThreads('nope'), []);
+  assert.equal(cleanAccount(' Owner@Example.com '), 'owner@example.com');
+  for (const bad of ['', 'owner', 'owner@', '@example.com', 'a b@example.com', 'owner@example', 'o@e.c', '<owner@example.com>', 'x'.repeat(65) + '@example.com', 5, null, ['owner@example.com']]) assert.equal(cleanAccount(bad), '', String(bad));
+  const tab = { id: 7 };
+  assert.equal(fromGmail({ tab, frameId: 0, url: 'https://mail.google.com/mail/u/0/#inbox' }), true);
+  for (const s of [null, {}, { frameId: 0, url: 'https://mail.google.com/mail/' }, { tab, frameId: 1, url: 'https://mail.google.com/mail/' }, { tab, url: 'https://mail.google.com/mail/' },
+    { tab, frameId: 0, url: 'http://mail.google.com/mail/' }, { tab, frameId: 0, url: 'https://mail.google.com.evil.example/' }, { tab, frameId: 0, url: 'https://evil.example/?https://mail.google.com/' },
+    { tab, frameId: 0, url: 'https://google.com/mail/' }, { tab, frameId: 0, url: 'not a url' }, { tab, frameId: 0 }]) assert.equal(fromGmail(s), false, JSON.stringify(s));
+
+  // What the notice says for each way it can go.
+  const ok = (state, extra = {}) => ({ ok: true, data: { ok: true, state, label: 'Pocket Inbox', path: '/#/inbox', ...extra } });
+  const no = message => ({ ok: false, message });
+  const soon1 = 'It shows there within a minute or two.', soonN = 'They show there within a minute or two.';
+  assert.deepEqual(gmailSummary([A], [ok('requested')]), { tone: 'ok', text: 'Adding to your Pocket Inbox. ' + soon1, path: '/#/inbox', sent: [A] });
+  assert.deepEqual(gmailSummary([A], [ok('waiting')]), { tone: 'ok', text: 'Already asked for. Pocket is adding it.', path: '/#/inbox', sent: [A] });
+  assert.deepEqual(gmailSummary([A], [ok('listed', { entry: { id: '0123456789ab', path: '/#/inbox/0123456789ab' } })]), { tone: 'ok', text: 'Already in your Pocket Inbox.', path: '/#/inbox/0123456789ab', sent: [A] });
+  // A path Pocket did not send in that form is not followed.
+  for (const p of ['https://evil.example/', '/#/settings', '/#/inbox/../x', undefined, 5]) assert.equal(gmailSummary([A], [ok('listed', { entry: { path: p } })]).path, '/#/inbox', String(p));
+  assert.equal(gmailSummary([A], [ok('requested', { quiet: true })]).text, 'Adding to your Pocket Inbox. Inbox Watch has not reported lately, so it shows there when it next runs.');
+  assert.deepEqual(gmailSummary([A], [no('Inbox Watch is off on this Pocket.')]), { tone: 'err', text: 'Inbox Watch is off on this Pocket.', path: '', sent: [] });
+  assert.equal(gmailSummary([A], [{ ok: false }]).text, 'Pocket did not take it.');
+  assert.equal(gmailSummary([A, B], [ok('requested'), ok('requested')]).text, 'Adding 2 conversations to your Pocket Inbox. ' + soonN);
+  assert.equal(gmailSummary([A, B], [ok('requested'), ok('listed')]).text, 'Adding 1 conversation to your Pocket Inbox. 1 was there already. ' + soonN);
+  assert.equal(gmailSummary([A, B], [ok('listed'), ok('listed')]).text, 'All 2 are already in your Pocket Inbox.');
+  assert.equal(gmailSummary([A, B], [ok('waiting'), ok('listed')]).text, 'All 2 were added already.');
+  // One refused part way: it says how many went, and why the rest did not. The rest were never asked for.
+  assert.deepEqual(gmailSummary([A, B, '19b2c3d4e5f6071a'], [ok('requested'), no('This browser has sent 60 conversations in ten minutes. Wait a little.')]),
+    { tone: 'err', text: 'Added 1 of 3. This browser has sent 60 conversations in ten minutes. Wait a little.', path: '/#/inbox', sent: [A] });
 });
