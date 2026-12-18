@@ -157,7 +157,7 @@
     if (el.nodeType !== 1) return;
     const tag = el.localName;
     if (tag === 'img') return picture(el);
-    if (tag === 'style') { const text = el.textContent || ''; return text.includes('googleusercontent.com') ? backdrop(el, T.cssUrls(text), () => resheet(el)) : undefined; }
+    if (tag === 'style') { const text = el.textContent || ''; return text.includes('url(') ? backdrop(el, T.cssUrls(text), () => resheet(el)) : undefined; }
     const b = el.getAttribute('background'), s = el.getAttribute('style');
     const text = [...(b ? [b] : []), ...(s && s.includes('url(') ? T.cssUrls(el.style.cssText) : [])];
     if (text.length) backdrop(el, text, () => restyle(el));
