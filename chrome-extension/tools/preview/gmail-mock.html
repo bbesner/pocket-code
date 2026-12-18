@@ -4,17 +4,22 @@
 <meta charset="utf-8">
 <!-- A stand-in for Gmail's page, to look at and test gmail.js in an ordinary browser (serve.mjs, /__gmail).
      It has what gmail.js reads from the real one: a conversation list in a table whose rows carry
-     data-legacy-thread-id, row buttons in a role="toolbar", ticked rows as role="checkbox" aria-checked, an open
-     conversation's subject as an h2 with the same attribute, the mailbox address in the title, and Gmail's rule that
-     no script may write HTML as text (Trusted Types). Nothing here is Gmail's code, and every email is made up.
-     ?view=open shows an open conversation. ?answer=listed|waiting|quiet|off|mailbox|slow|silent|gone chooses what
-     the extension's worker answers (default: asked for). -->
+     data-legacy-thread-id on the subject (inside a line that also holds the row's labels), each sender named with an
+     email attribute, row buttons in a role="toolbar", ticked rows as role="checkbox" aria-checked, an open
+     conversation's subject as an h2 with the same attribute followed by its labels, its senders in the messages'
+     headings, the mailbox address in the title, and Gmail's rule that no script may write HTML as text (Trusted
+     Types). Nothing here is Gmail's code, and every email is made up.
+     ?view=open shows an open conversation (&id=<conversation id> chooses which).
+     ?status=mixed|none|off|nofilter|other chooses what Pocket says about the mailbox (default mixed: some
+     conversations in Pocket in each state). ?answer=listed|waiting|quiet|off|mailbox|slow|silent|gone chooses what
+     the worker answers to Add (default: asked for); ?mute=waiting|quiet|refused the same for Stop showing me these.
+     ?toolbar=tight|clip|none makes a row whose own buttons have no room for more (they shrink, or the cell cuts them off), or has none. -->
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Inbox (3) - owner@example.com - Example Mail</title>
 <style>
-  :root { color-scheme: light dark; --page: #f6f8fc; --panel: #ffffff; --read: #f2f6fc; --ink: #1f1f1f; --soft: #5e5e5e; --line: #e4e7ec; --bar: #eaf1fb; --pill: #c2e7ff; --hover-shadow: inset 1px 0 0 #dadce0, inset -1px 0 0 #dadce0, 0 1px 2px 0 rgba(60, 64, 67, .3), 0 1px 3px 1px rgba(60, 64, 67, .15); }
-  @media (prefers-color-scheme: dark) { :root { --page: #111111; --panel: #1f1f1f; --read: #171717; --ink: #e3e3e3; --soft: #a8a8a8; --line: #333333; --bar: #2a2a2a; --pill: #004a77; --hover-shadow: inset 1px 0 0 #444, inset -1px 0 0 #444, 0 1px 3px 1px rgba(0, 0, 0, .5); } }
+  :root { color-scheme: light dark; --page: #f6f8fc; --panel: #ffffff; --read: #f2f6fc; --ink: #1f1f1f; --soft: #5e5e5e; --line: #e4e7ec; --bar: #eaf1fb; --pill: #c2e7ff; --chip: #e8eaed; --hover-shadow: inset 1px 0 0 #dadce0, inset -1px 0 0 #dadce0, 0 1px 2px 0 rgba(60, 64, 67, .3), 0 1px 3px 1px rgba(60, 64, 67, .15); }
+  @media (prefers-color-scheme: dark) { :root { --page: #111111; --panel: #1f1f1f; --read: #171717; --ink: #e3e3e3; --soft: #a8a8a8; --line: #333333; --bar: #2a2a2a; --pill: #004a77; --chip: #3c4043; --hover-shadow: inset 1px 0 0 #444, inset -1px 0 0 #444, 0 1px 3px 1px rgba(0, 0, 0, .5); } }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { display: grid; grid-template: 64px 1fr / 256px 1fr; background: var(--page); color: var(--ink); font: 14px/20px Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif; }
@@ -32,20 +37,28 @@
   table.list tr.unread { background: var(--panel); font-weight: 700; }
   table.list tr:hover { box-shadow: var(--hover-shadow); position: relative; z-index: 1; }
   table.list td { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  td.tick { width: 44px; padding-left: 16px; } td.star { width: 32px; color: var(--soft); } td.from { width: 200px; } td.when { width: 196px; text-align: right; font-size: 12px; padding-right: 16px; position: relative; }
+  td.tick { width: 44px; padding-left: 16px; } td.star { width: 32px; color: var(--soft); } td.from { width: 200px; } table.list td.when { width: 196px; text-align: right; font-size: 12px; padding-right: 16px; position: relative; overflow: visible; }
   [role="checkbox"] { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--soft); border-radius: 2px; vertical-align: middle; }
   [role="checkbox"][aria-checked="true"] { background: var(--soft); }
-  .snip { color: var(--soft); font-weight: 400; }
-  .tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: #ff7537; color: #fff; font-size: 12px; font-weight: 400; line-height: 16px; }
-  ul[role="toolbar"] { display: none; position: absolute; right: 8px; top: 0; height: 40px; margin: 0; padding: 0; list-style: none; align-items: center; background: inherit; }
+  .xt { display: flex; align-items: center; min-width: 0; }
+  .yi { flex: none; } .y6 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .snip { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-weight: 400; }
+  .tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: #ff7537; color: #fff; font-size: 12px; font-weight: 400; line-height: 16px; vertical-align: middle; }
+  ul[role="toolbar"] { display: none; position: absolute; right: 8px; top: 0; height: 40px; margin: 0; padding: 0; list-style: none; align-items: center; background: var(--read); padding-left: 8px; }
+  tr.unread ul[role="toolbar"] { background: var(--panel); }
   tr:hover ul[role="toolbar"] { display: flex; } tr:hover td.when time { visibility: hidden; }
-  ul[role="toolbar"] li { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--soft); }
-  ul[role="toolbar"] li:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+  ul[role="toolbar"] > li[title] { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--soft); }
+  ul[role="toolbar"] > li[title]:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
   ul[role="toolbar"] svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  body.tight ul[role="toolbar"] { width: 144px; overflow: hidden; }
+  body.clip table.list td.when { overflow: hidden; } /* the row's cell cuts off buttons that no longer fit */
   .conv { padding: 0 24px 32px 72px; }
   .conv .ha { padding: 20px 0 8px; }
   .conv h2 { display: inline; margin: 0; font-size: 22px; font-weight: 400; line-height: 28px; }
-  .conv .who { display: flex; justify-content: space-between; margin: 16px 0 12px; } .conv .who span { color: var(--soft); font-size: 12px; }
+  .conv .lbl { display: inline-block; margin: 0 0 0 8px; padding: 0 6px; border-radius: 4px; background: var(--chip); font-size: 12px; line-height: 20px; vertical-align: middle; }
+  .conv .lbl.hot { background: #ff7537; color: #fff; }
+  .conv .msg { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 12px; }
+  .conv h3 { display: inline; margin: 0 8px 0 0; font-size: 14px; font-weight: 700; } .conv .msg span { color: var(--soft); font-size: 12px; }
   .conv p { max-width: 68ch; margin: 0 0 12px; }
   [hidden] { display: none !important; }
 </style>
@@ -58,7 +71,7 @@
   <a href="#starred"><span>Starred</span></a>
   <a href="#snoozed"><span>Snoozed</span></a>
   <a href="#sent"><span>Sent</span></a>
-  <a href="#label"><span>Pocket Inbox</span><span>2</span></a>
+  <a href="#label"><span>Pocket Inbox</span><span>3</span></a>
 </nav>
 <main role="main">
   <div class="tools"><span role="checkbox" aria-checked="false" aria-label="Select"></span><span>Refresh</span><span>More</span></div>
@@ -68,18 +81,18 @@
   <div id="open-view" hidden>
     <table role="presentation" style="width:100%;border-collapse:collapse"><tbody><tr><td>
       <div class="conv">
-        <div class="ha"><h2 data-thread-perm-id="thread-f:1854127690012345601" data-legacy-thread-id="19bb2c3d4e5f6101" tabindex="-1">Gate controller offline at the north entrance</h2></div>
-        <div class="who"><b>Dana Whitfield</b><span>10:42 AM (2 hours ago)</span></div>
-        <p>Good morning. The north entrance gate controller dropped off the network around 6:15 this morning and has not come back. Residents are using the south gate for now.</p>
+        <div class="ha"><h2 id="open-subject" tabindex="-1"></h2><span class="lbl">Inbox</span><span class="lbl hot" id="open-tag" hidden>Pocket Inbox</span></div>
+        <div class="msg"><div><h3 id="open-from"></h3><span>to <span email="owner@example.com" name="me">me</span>, <span email="frontdesk@harborpoint.example" name="Front Desk">Front Desk</span></span></div><span>10:42 AM (2 hours ago)</span></div>
+        <p id="open-text"></p>
         <p>Can someone come out today or tomorrow? The guard on duty can let your technician into the equipment room.</p>
-        <p>Thank you,<br>Dana</p>
+        <p>Thank you</p>
       </div>
     </td></tr></tbody></table>
   </div>
 </main>
 <template id="row">
   <tr><td class="tick"><span role="checkbox" aria-checked="false" tabindex="0"></span></td><td class="star">☆</td><td class="from"></td>
-    <td class="what"><span class="tag" hidden>Pocket Inbox</span><span class="subj"></span><span class="snip"></span></td>
+    <td class="what"><div class="xs"><div class="xt"><div class="yi"><span class="tag" hidden>Pocket Inbox</span></div><div class="y6"><span class="bog"><span class="subj"></span></span></div><span class="snip"></span></div></div></td>
     <td class="when"><time></time>
       <ul role="toolbar">
         <li title="Archive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v12H4z"/><path d="M3 4h18v3H3z"/><path d="M12 10v6m-3-3l3 3 3-3"/></svg></li>
@@ -93,44 +106,55 @@
   // The made-up mailbox. Built with the DOM, never as HTML text, as Gmail's page requires of every script in it.
   (() => {
     const q = new URLSearchParams(location.search);
+    // id, senders [[name, address]], subject, snippet, when, unread, carries the Pocket Inbox label
     const MAIL = [
-      ['19bb2c3d4e5f6101', 'Dana Whitfield', 'Gate controller offline at the north entrance', 'The north entrance gate controller dropped off the network around 6:15', '10:42 AM', true, false],
-      ['19bb2c3d4e5f6102', 'Marcus Lindqvist', 'Re: Quote for the pool cameras', 'Thanks. The board meets Thursday, can you send the revised number before then', '10:17 AM', true, true],
-      ['19bb2c3d4e5f6103', 'Harbor Point Office', 'Camera 14 view is blocked by the new signage', 'Could a technician adjust it at the next visit', '9:58 AM', true, false],
-      ['19bb2c3d4e5f6104', 'Priya Raman', 'Invoice 20418 remittance', 'Payment was released this morning by ACH', '9:31 AM', false, false],
-      ['19bb2c3d4e5f6105', 'Northgate Supply', 'Your order has shipped', 'Tracking is available for the two pallets', '8:50 AM', false, false],
-      ['19bb2c3d4e5f6106', 'Elliot Brandt', 'Site walk on Tuesday', 'Confirming 9 AM at the clubhouse', 'Dec 17', false, true],
-      ['19bb2c3d4e5f6107', 'Monitoring Desk', 'Weekly device health summary', '3 cameras need attention across 2 sites', 'Dec 17', false, false],
-      ['19bb2c3d4e5f6108', 'Sofia Marchetti', 'Access cards for the new staff', 'We need twelve more cards programmed', 'Dec 16', false, false],
-      ['19bb2c3d4e5f6109', 'Lakeside Property Group', 'Renewal paperwork', 'The signed agreement is attached', 'Dec 16', false, false],
-      ['19bb2c3d4e5f610a', 'Tomas Reyes', 'Recorder firmware question', 'Is the December release safe to install on the older units', 'Dec 15', false, false],
+      ['19bb2c3d4e5f6101', [['Dana Whitfield', 'dana@harborpoint.example']], 'Gate controller offline at the north entrance', 'The north entrance gate controller dropped off the network around 6:15', '10:42 AM', true, false],
+      ['19bb2c3d4e5f6102', [['Marcus Lindqvist', 'marcus@lindqvist.example'], ['me', 'owner@example.com']], 'Re: Quote for the pool cameras', 'Thanks. The board meets Thursday, can you send the revised number before then', '10:17 AM', true, true],
+      ['19bb2c3d4e5f6103', [['Harbor Point Office', 'office@harborpoint.example'], ['Brightline Signs', 'jobs@brightline.example']], 'Camera 14 view is blocked by the new signage', 'Could a technician adjust it at the next visit', '9:58 AM', true, false],
+      ['19bb2c3d4e5f6104', [['Priya Raman', 'priya@lakeside.example']], 'Invoice 20418 remittance', 'Payment was released this morning by ACH', '9:31 AM', false, false],
+      ['19bb2c3d4e5f6105', [['Northgate Supply', 'orders@northgate.example']], 'Your order has shipped', 'Tracking is available for the two pallets', '8:50 AM', false, false],
+      ['19bb2c3d4e5f6106', [['Elliot Brandt', 'elliot@brandt.example']], 'Site walk on Tuesday', 'Confirming 9 AM at the clubhouse', 'Dec 17', false, true],
+      ['19bb2c3d4e5f6107', [['Monitoring Desk', 'alerts@monitoring.example']], 'Weekly device health summary', '3 cameras need attention across 2 sites', 'Dec 17', false, false],
+      ['19bb2c3d4e5f6108', [['Sofia Marchetti', 'sofia@marchetti.example']], 'Access cards for the new staff', 'We need twelve more cards programmed', 'Dec 16', false, true],
+      ['19bb2c3d4e5f6109', [['Lakeside Property Group', 'office@lakeside.example']], 'Renewal paperwork', 'The signed agreement is attached', 'Dec 16', false, false],
+      ['19bb2c3d4e5f610a', [['Tomas Reyes', 'tomas@reyes.example']], 'Recorder firmware question', 'Is the December release safe to install on the older units', 'Dec 15', false, false],
     ];
+    const el = (tag, text, attrs = {}) => { const n = document.createElement(tag); if (text) n.textContent = text; for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+    const people = (cell, senders) => senders.forEach(([name, email], i) => { if (i) cell.append(', '); cell.append(el('span', name, { email, name })); });
+    const ids = (node, id) => { node.setAttribute('data-thread-id', '#thread-f:' + BigInt('0x' + id).toString()); node.setAttribute('data-legacy-thread-id', id); }; // Gmail gives a subject both forms of the conversation's id
     const rows = document.getElementById('rows'), tpl = document.getElementById('row');
-    for (const [id, from, subject, snippet, when, unread, tagged] of MAIL) {
+    if (q.get('toolbar') === 'tight') document.body.classList.add('tight');
+    if (q.get('toolbar') === 'clip') document.body.classList.add('clip');
+    for (const [id, senders, subject, snippet, when, unread, tagged] of MAIL) {
       const tr = tpl.content.firstElementChild.cloneNode(true);
       if (unread) tr.className = 'unread';
-      tr.querySelector('.from').textContent = from;
+      people(tr.querySelector('.from'), senders);
       const subj = tr.querySelector('.subj');
       subj.textContent = subject;
-      // Gmail gives the row's subject both forms of the conversation's id.
-      subj.setAttribute('data-thread-id', '#thread-f:' + BigInt('0x' + id).toString());
-      subj.setAttribute('data-legacy-thread-id', id);
+      ids(subj, id);
       tr.querySelector('.snip').textContent = ' - ' + snippet;
       tr.querySelector('time').textContent = when;
       tr.querySelector('.tag').hidden = !tagged;
+      if (q.get('toolbar') === 'none') tr.querySelector('[role="toolbar"]').remove();
       const box = tr.querySelector('[role="checkbox"]');
       box.addEventListener('click', ev => { ev.stopPropagation(); box.setAttribute('aria-checked', String(box.getAttribute('aria-checked') !== 'true')); });
       tr.addEventListener('click', () => { window.__rowClicks = (window.__rowClicks || 0) + 1; });
       rows.append(tr);
     }
     if (q.get('view') === 'open') {
+      const mail = MAIL.find(m => m[0] === q.get('id')) || MAIL[0], h = document.getElementById('open-subject');
+      h.textContent = mail[2];
+      h.setAttribute('data-thread-perm-id', 'thread-f:' + BigInt('0x' + mail[0]).toString()); h.setAttribute('data-legacy-thread-id', mail[0]);
+      people(document.getElementById('open-from'), mail[1].filter(s => s[1] !== 'owner@example.com'));
+      document.getElementById('open-text').textContent = mail[3] + '.';
+      document.getElementById('open-tag').hidden = !mail[6];
       document.getElementById('list-view').hidden = true; document.getElementById('open-view').hidden = false;
-      document.title = 'Gate controller offline at the north entrance - owner@example.com - Example Mail';
+      document.title = mail[2] + ' - owner@example.com - Example Mail';
     }
-    document.addEventListener('keydown', ev => { window.__pageKeys = (window.__pageKeys || 0) + 1; });
+    document.addEventListener('keydown', () => { window.__pageKeys = (window.__pageKeys || 0) + 1; });
 
     // A stand-in for the extension's worker: what it was asked is kept in __asked, and it answers as the real one would.
-    const answer = q.get('answer') || 'requested';
+    const answer = q.get('answer') || 'requested', mute = q.get('mute') || 'requested', scene = q.get('status') || 'mixed';
     const ANSWERS = {
       requested: () => ({ ok: true, data: { ok: true, state: 'requested', label: 'Pocket Inbox', path: '/#/inbox' } }),
       waiting: () => ({ ok: true, data: { ok: true, state: 'waiting', label: 'Pocket Inbox', path: '/#/inbox' } }),
@@ -139,6 +163,21 @@
       off: () => ({ ok: false, message: 'Inbox Watch is off on this Pocket. Turn it on in Settings → Features.' }),
       mailbox: () => ({ ok: false, message: 'Inbox Watch reads owner@example.com. This Gmail tab is other@example.com, so there is nothing it can add from here.' }),
     };
+    const MUTES = new Map([
+      ['requested', { ok: true, data: { ok: true, state: 'requested' } }],
+      ['waiting', { ok: true, data: { ok: true, state: 'waiting' } }],
+      ['quiet', { ok: true, data: { ok: true, state: 'requested', quiet: true } }],
+      ['refused', { ok: false, message: 'This browser has asked for 10 senders in ten minutes. Wait a little.' }],
+    ]);
+    // What Pocket says about this mailbox: which conversations are on the list and where each stands.
+    const pocket = { threads: {}, adding: [], muted: [] };
+    if (scene === 'mixed' || scene === 'nofilter') {
+      pocket.threads = { '19bb2c3d4e5f6102': { state: 'new', id: 'aaaaaaaaaa02' }, '19bb2c3d4e5f6104': { state: 'done', id: 'aaaaaaaaaa04' }, '19bb2c3d4e5f6106': { state: 'working', id: 'aaaaaaaaaa06' }, '19bb2c3d4e5f6108': { state: 'open', id: 'aaaaaaaaaa08' } };
+      pocket.adding = ['19bb2c3d4e5f6109'];
+    }
+    // The watcher got to it: a conversation that was on its way is on the list, or a sender's filter is made (or was not).
+    window.__land = id => { pocket.adding = pocket.adding.filter(x => x !== id); pocket.threads[id] = { state: 'new', id: 'bbbbbbbbbbbb' }; };
+    window.__muted = (from, ok = true, moved = 14, why = '') => { pocket.muted.unshift({ from, at: new Date().toISOString() + pocket.muted.length, ok, moved, why }); };
     const listeners = new Set();
     window.__asked = [];
     // What the worker tells this tab: the shortcut was pressed (pocketGmailSend), or the owner turned the button off (pocketGmailOff).
@@ -148,14 +187,22 @@
       onMessage: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
       async sendMessage(msg) {
         window.__asked.push(JSON.parse(JSON.stringify(msg)));
-        if (msg.type !== 'gmailSend') return { ok: true, value: null };
+        const { gmailSummary, muteSummary, cleanStatus } = await import('/lib/gmail.js');
+        if (msg.type === 'gmailStatus') {
+          if (scene === 'off') return { ok: true, value: { known: false } };
+          if (scene === 'other') return { ok: true, value: cleanStatus({ on: false, filter: false, threads: {}, adding: [], muted: [] }) };
+          return { ok: true, value: cleanStatus({ on: true, filter: scene !== 'nofilter', filterLabel: 'Pocket Filtered', ...JSON.parse(JSON.stringify(pocket)) }) };
+        }
+        if (msg.type !== 'gmailSend' && msg.type !== 'gmailMute') return { ok: true, value: null };
         if (answer === 'gone') { window.chrome.runtime.id = undefined; throw new Error('Extension context invalidated.'); }
         if (answer === 'silent') return undefined;
         if (answer === 'slow') await new Promise(r => setTimeout(r, 1500));
-        const { gmailSummary } = await import('/lib/gmail.js');
+        if (msg.type === 'gmailMute') return { ok: true, value: muteSummary(msg.from, MUTES.get(mute) || MUTES.get('requested')) };
         const known = Object.keys(ANSWERS).find(k => k === answer) || 'requested';
         const make = ANSWERS[known];
-        return { ok: true, value: gmailSummary(msg.threads, msg.threads.map(() => (typeof make === 'function' ? make() : null))) };
+        const out = gmailSummary(msg.threads, msg.threads.map(() => (typeof make === 'function' ? make() : null)));
+        if (known === 'requested' || known === 'quiet') for (const id of out.sent) if (!pocket.adding.includes(id)) pocket.adding.push(id);
+        return { ok: true, value: out };
       },
     } };
   })();

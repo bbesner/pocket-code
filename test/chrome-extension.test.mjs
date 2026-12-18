@@ -255,7 +255,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.7.0');
+  assert.equal(m.version, '0.8.0');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
@@ -910,7 +910,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.7.0');
+  assert.equal(m.version, '0.8.0');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));
@@ -955,4 +955,43 @@ test('gmail: only conversation ids and a mailbox address leave Gmail\'s page, an
   // One refused part way: it says how many went, and why the rest did not. The rest were never asked for.
   assert.deepEqual(gmailSummary([A, B, '19b2c3d4e5f6071a'], [ok('requested'), no('This browser has sent 60 conversations in ten minutes. Wait a little.')]),
     { tone: 'err', text: 'Added 1 of 3. This browser has sent 60 conversations in ten minutes. Wait a little.', path: '/#/inbox', sent: [A] });
+});
+
+// ---- 0.8.0: a conversation's status in Gmail, and Stop showing me these (lib/gmail.js) ----
+
+test('gmail 0.8.0: Gmail\'s page is told ids and a status word only, and a sender is one plain address', async () => {
+  const { cleanSender, cleanStatus, muteSummary, GMAIL_STATES } = await import('../chrome-extension/lib/gmail.js');
+  const A = '19b2c3d4e5f60718', B = '19b2c3d4e5f60719', C = '19b2c3d4e5f6071a';
+  assert.deepEqual(GMAIL_STATES, ['new', 'open', 'working', 'done']);
+  assert.equal(cleanSender(' News@Vendor.Example '), 'news@vendor.example');
+  assert.equal(cleanSender('first.last+tag@sub.vendor-name.example'), 'first.last+tag@sub.vendor-name.example');
+  // Nothing that means something in a Gmail filter or search: a wildcard, a list, a quote, a space, an operator.
+  for (const bad of ['', 'vendor.example', '@vendor.example', 'news@vendor', '*@vendor.example', 'a@b.example,c@d.example', 'a@b.example OR is:starred', '{a b}@vendor.example', '"news"@vendor.example', '<news@vendor.example>',
+    '-news@vendor.example', 'news@vendor.example\nbcc@x.example', 'n'.repeat(65) + '@vendor.example', 5, null, ['news@vendor.example'], { from: 'news@vendor.example' }]) assert.equal(cleanSender(bad), '', JSON.stringify(bad));
+
+  // What Pocket answered, cut down to what the page may be told.
+  const told = cleanStatus({ ok: true, on: true, why: '', label: 'Pocket Inbox', filter: true, filterLabel: ' Pocket Filtered ',
+    threads: { [A]: { state: 'new', id: '0123456789ab', title: 'Quote for the pool cameras', from: 'marcus@lindqvist.example' }, [B]: { state: 'done', id: 'not-an-id' }, [C]: { state: 'dismissed', id: '0123456789ac' }, 'not-a-thread': { state: 'new', id: '0123456789ad' }, [A.toUpperCase()]: { state: 'open' } },
+    adding: [C, C, 'x', 7], muting: [{ from: 'news@vendor.example', at: '2026-12-18T15:00:00Z' }],
+    muted: [{ from: 'News@Vendor.Example', at: '2026-12-18T15:00:00Z', ok: true, moved: 14, why: '', thread: A }, { from: 'nobody', at: '2026-12-18T15:00:00Z', ok: true }, { from: 'x@y.example', ok: true }, { from: 'bad@vendor.example', at: '2026-12-18T15:01:00Z', ok: 'yes', moved: -2, why: 'w'.repeat(300) }],
+    entries: [{ title: 'never passed on' }] });
+  assert.deepEqual(told, { known: true, on: true, filter: true, filterLabel: 'Pocket Filtered',
+    threads: { [A]: { state: 'new', id: '0123456789ab' }, [B]: { state: 'done', id: '' } }, adding: [C],
+    muted: [{ from: 'news@vendor.example', at: '2026-12-18T15:00:00Z', ok: true, moved: 14, why: '' }, { from: 'bad@vendor.example', at: '2026-12-18T15:01:00Z', ok: false, moved: 0, why: 'w'.repeat(200) }] });
+  assert.doesNotMatch(JSON.stringify(told), /Quote|marcus|never passed on/);
+  // An answer that is not one: known, off, and empty.
+  for (const odd of [null, undefined, 'x', 5, [], { threads: 'x', adding: 'y', muted: 5 }]) assert.deepEqual(cleanStatus(odd), { known: true, on: false, filter: false, filterLabel: 'Pocket Filtered', threads: {}, adding: [], muted: [] }, JSON.stringify(odd));
+  // No more than Gmail could show: two thousand conversations, a hundred on their way, ten results.
+  const many = cleanStatus({ on: true, threads: Object.fromEntries(Array.from({ length: 2100 }, (_, i) => ['19b2c3d4e5f7' + String(i).padStart(4, '0'), { state: 'open', id: '0123456789ab' }])),
+    adding: Array.from({ length: 150 }, (_, i) => '19b2c3d4e5f8' + String(i).padStart(4, '0')), muted: Array.from({ length: 15 }, (_, i) => ({ from: `s${i}@bulk.example`, at: 'x', ok: true })) });
+  assert.deepEqual([Object.keys(many.threads).length, many.adding.length, many.muted.length], [2000, 100, 10]);
+
+  // What the notice says about Stop showing me these.
+  const F = 'news@vendor.example';
+  assert.deepEqual(muteSummary(F, { ok: true, data: { ok: true, state: 'requested', from: F } }), { tone: 'ok', text: 'Asked. Mail from news@vendor.example skips your inbox within a minute or two.', path: '' });
+  assert.equal(muteSummary(F, { ok: true, data: { state: 'requested', quiet: true } }).text, 'Asked. Mail from news@vendor.example skips your inbox once Inbox Watch next runs; it has not reported lately.');
+  assert.equal(muteSummary(F, { ok: true, data: { state: 'waiting' } }).text, 'Already asked for. Pocket is making the filter for news@vendor.example.');
+  assert.deepEqual(muteSummary(F, { ok: false, message: 'That is your own address. Mail from yourself is not filtered.' }), { tone: 'err', text: 'That is your own address. Mail from yourself is not filtered.', path: '' });
+  assert.equal(muteSummary(F, { ok: false }).text, 'Pocket did not take it.');
+  assert.equal(muteSummary(F, null).tone, 'err');
 });

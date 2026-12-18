@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.165.0
+checked: 1.166.0
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -103,19 +103,41 @@ It is refused on your blocked sites, on Pocket's own site and on pages that are 
 
 ## Add a Gmail conversation to your Pocket Inbox
 
-Pocket for Chrome 0.7.0 can put a button in Gmail that adds the conversation you are looking at to your Pocket Inbox (Pocket Code 1.165.0, with [Inbox Watch](inbox-watch.md) on and its **Pocket Inbox** label in Gmail on). It does what adding that label by hand does: the watcher gives the conversation the label, reads it at a check it runs right away, and puts it on your list as an alert with a summary. Expect it there within a minute or two.
+Pocket for Chrome can show your Pocket Inbox inside Gmail (0.7.0 and Pocket Code 1.165.0; statuses and **Stop showing me these** in 0.8.0 and Pocket Code 1.166.0). It needs [Inbox Watch](inbox-watch.md) on, with its **Pocket Inbox** label in Gmail on. It does three things:
 
-It is off until you turn it on. In the extension's **Options**, under **Gmail**, choose **Turn on** beside **Add to Pocket Inbox in Gmail** and allow what Chrome asks (*Read and change your data on mail.google.com*). Gmail tabs that are open get the button at once. **Turn off** takes it away and gives Gmail's site back to Chrome.
+- **It shows where a conversation stands in Pocket.** A coloured word, first on the subject line.
+- **It adds a conversation to your Pocket Inbox.** The same as adding the Pocket Inbox label by hand: the watcher gives the conversation the label, reads it at a check it runs right away, and puts it on your list as an alert with a summary. Expect it there within a minute or two.
+- **It stops a sender's mail from showing in your inbox.** **Stop showing me these** makes a Gmail filter for a sender you choose.
 
-There are three ways to use it:
+It is off until you turn it on. In the extension's **Options**, under **Gmail**, choose **Turn on** beside **Pocket in Gmail** and allow what Chrome asks (*Read and change your data on mail.google.com*). Gmail tabs that are open get it at once. **Turn off** takes it away and gives Gmail's site back to Chrome.
 
-- **On a row of the list.** Point at a conversation and a small Pocket button (`>_`) appears beside Gmail's own Archive, Delete, Mark as unread and Snooze. Press it.
-- **In an open conversation.** **Add to Pocket Inbox** sits after the subject.
+### Where a conversation stands
+
+A conversation in your Pocket Inbox carries one of these, in the list and in the open conversation. Press it to open that entry in Pocket.
+
+| It says | It means |
+|---|---|
+| **New** | In your Pocket Inbox, not read there yet. |
+| **In Pocket** | In your Pocket Inbox, and you have opened it there. |
+| **Working** | A Pocket conversation was started on it. |
+| **Done** | You finished it in Pocket (resolved). |
+| **Adding** | You just added it; the watcher is reading it. |
+
+A conversation that is not in your Pocket Inbox shows nothing, and so does one you dismissed or marked not useful. Gmail asks your Pocket for the list about once a minute while the tab is in view, so a change you make in Pocket shows in Gmail within a minute.
+
+### Add to Pocket Inbox
+
+There are three ways:
+
+- **On a row of the list.** Point at a conversation that is not in your Pocket Inbox. The Pocket button (`>_`, in clay) is the last button on the right, after Gmail's own Archive, Delete, Mark as unread and Snooze. Press it.
+- **In an open conversation.** **Add to Pocket Inbox** sits on the subject line, after Gmail's labels.
 - **Alt+Shift+M.** It adds the conversations you ticked (up to 20), or else the one that is open, or else the one you are pointing at. The **Shortcut to add to your Pocket Inbox** row of Options shows the keys in force, and its **Change** opens `chrome://extensions/shortcuts`.
+
+A conversation that is already in your Pocket Inbox has no Add button: its status is there, at the left. One that says **Done** can be added again (**Add to Pocket Inbox again**).
 
 A notice at the bottom of Gmail says what happened, with **Open Pocket** to go to your Inbox:
 
-- **Adding to your Pocket Inbox. It shows there within a minute or two.** The button on that conversation turns clay and reads **Added to Pocket Inbox** until you reload Gmail.
+- **Adding to your Pocket Inbox. It shows there within a minute or two.** The conversation says **Adding**, then **New** once the watcher has read it.
 - **Already in your Pocket Inbox.** It is on your list now, and **Open Pocket** opens that entry.
 - **Already asked for. Pocket is adding it.** You pressed it twice.
 - **Inbox Watch has not reported lately, so it shows there when it next runs.** The watcher has been silent for 45 minutes or more. The request waits for it for up to a day.
@@ -123,7 +145,23 @@ A notice at the bottom of Gmail says what happened, with **Open Pocket** to go t
 
 A conversation you dismissed before and add again is read again and put back on your list. Adding one counts as your own label, so the watcher learns from it, as it does when you label a thread by hand.
 
-**What the button reads in Gmail.** The id of the conversation (Gmail puts it on the row and on the subject) and the mailbox address in the tab's title. It reads no subject, sender or text of any email, and it changes nothing of Gmail's except to place its own button after an open conversation's subject. Your inbox watcher reads the email, with the access you already gave it. If Gmail changes its page so the button can no longer tell which conversation a row is, the button does not appear; add the label by hand until the extension is updated.
+### Stop showing me these
+
+For mail you never want in your inbox again (a newsletter, a vendor's notices). Point at a row and press **Stop showing me these**, the button just left of Add, or press it on the subject line of an open conversation. A small box lists who sent mail in that conversation (up to three people, never yourself). Choose one, or **Cancel**. Nothing happens until you choose. From the keyboard, Tab moves to the first sender; the box opens with none chosen, so Enter alone does nothing.
+
+For the sender you choose, Inbox Watch then:
+
+1. makes a Gmail filter for that address: its mail skips the inbox, is marked read and goes under the label **Pocket Filtered**;
+2. moves what is in your inbox from that sender now under the same label, marked read. A conversation you starred, or one that is in your Pocket Inbox, stays where it is, with all its messages;
+3. stops reading that sender's mail, so it never raises an alert.
+
+A notice says **Asked. Mail from … skips your inbox within a minute or two.**, and then, once the watcher has done it, **Mail from … now skips your inbox.** with how many emails moved. If a filter for that sender was there already, it says so and makes no second one.
+
+Nothing is deleted. The mail is under **Pocket Filtered** in Gmail, and the filter is an ordinary one: to undo it, open Gmail's **Settings → Filters and blocked addresses** and delete it. Pocket has no undo button for it yet.
+
+The button shows only when your watcher can make filters, which needs the Gmail API with permission to change settings (see [Inbox Watch](inbox-watch.md#your-list-in-gmail)). The watcher makes a filter only for an address that really sent mail in that conversation, and never for your own address or another address you send from (Gmail's **Send mail as** list).
+
+**What it reads in Gmail.** The id of the conversation (Gmail puts it on the row and on the subject) and the mailbox address in the tab's title. When you press **Stop showing me these**, and only then, it reads the addresses of the people who sent mail in that one conversation, to list them for you. It reads no subject and no text of any email, and it changes nothing of Gmail's except to place its own status and buttons on a conversation's line. Your mailbox address goes to your Pocket about once a minute, to ask which conversations are in your Pocket Inbox; Pocket answers with conversation ids and a status word, and no titles. Your inbox watcher reads the email, with the access you already gave it. If Gmail changes its page so the extension can no longer tell which conversation a row is, the status and the buttons do not appear; add the label by hand until the extension is updated.
 
 Gmail on your blocked sites turns the button off. Gmail's phone apps and other mail programs do not have it.
 

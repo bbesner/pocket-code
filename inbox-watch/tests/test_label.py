@@ -845,6 +845,221 @@ def test_sent_from_gmail_gets_a_check_of_its_own():
         E.load_settings, E.run, E.SETTINGS, E.LABEL_REQUESTS, E.CHECK_REQUEST = saved
 
 
+class FilterGmail(FakeGmail):
+    """A mailbox that can take a filter: who sent what, the filters it has, and what was filed."""
+
+    def __init__(self, senders, filters=None, inbox=None, can=True, own=("alex@example.com",)):
+        super().__init__()
+        self.senders, self.filters, self.inbox, self.can = senders, list(filters or []), dict(inbox or {}), can
+        self.filed, self.skip_ids, self.names, self.own = [], set(), {"Pocket Inbox": "L1"}, set(own)
+
+    def own_addresses(self):
+        return set(self.own)
+
+    def label_id(self, name, create=True):
+        if name not in self.names and create:
+            self.names[name] = f"L{len(self.names) + 2}"
+        return self.names.get(name)
+
+    def filter_access(self):
+        return None if self.can else "the Gmail sign-in cannot change filters"
+
+    def thread_senders(self, tid):
+        if tid not in self.senders:
+            err = Exception("Requested entity was not found.")
+            err.resp = type("R", (), {"status": 404})()
+            raise err
+        return set(self.senders[tid])
+
+    def sender_filter(self, addr, label_id):
+        for f in self.filters:
+            if f["from"] == addr:
+                return f["id"], False
+        self.filters.append({"id": f"F{len(self.filters) + 1}", "from": addr, "label": label_id})
+        return self.filters[-1]["id"], True
+
+    def file_sender(self, addr, label_id, keep_label_id=None, cap=500):
+        self.filed.append((addr, label_id, keep_label_id))
+        return self.inbox.get(addr, 0)
+
+
+def test_stop_showing_makes_one_filter_for_a_sender_of_that_conversation():
+    """1.166: "Stop showing me these" in Gmail (Pocket for Chrome). The watcher checks the address against the conversation,
+    makes the filter, files what is in the inbox, and from then on does not read mail filed under that label."""
+    store, _, p = setup()
+    g = FilterGmail({A: {"news@shop.example", "alex@example.com"}, B: {"pat@vendor.example"}}, inbox={"news@shop.example": 14})
+    saved = E.MUTE_REQUESTS, E.MAILBOX
+    try:
+        E.MAILBOX = "alex@example.com"
+        E.MUTE_REQUESTS = [{"thread": A, "from": "News@Shop.example", "at": stamp(30)},  # a sender of A: taken
+                           {"thread": B, "from": "boss@work.example", "at": stamp(20)},   # not a sender of B: refused
+                           {"thread": A, "from": "alex@example.com", "at": stamp(10)},    # the owner's own address: refused
+                           {"thread": "nope", "from": "x@y.example", "at": stamp(5)}, {"thread": B, "from": 7, "at": stamp(4)}]  # not requests
+        assert len(E.mute_requests_pending(store)) == 3 and E.mute_requests_due(store)
+        assert E.take_mute_requests(store, g, dry_run=True) == 0 and not g.filters, "a dry run changes nothing"
+        assert E.take_mute_requests(store, g, dry_run=False) == 1
+        label = g.names[E.FILTER_LABEL]
+        assert g.filters == [{"id": "F1", "from": "news@shop.example", "label": label}], g.filters
+        assert g.filed == [("news@shop.example", label, "L1")], "a conversation under the Pocket Inbox label stays where it is"
+        assert g.skip_ids == {label} and json.loads(store.get("filter_label"))["id"] == label, "mail filed by the filter is not read from now on"
+        assert store.get("mute_requests_done") == E.MUTE_REQUESTS[2]["at"] and not E.mute_requests_pending(store)
+        done = E.mutes_done(store)
+        assert [(r["from"], r["ok"], r["moved"]) for r in done] == [("news@shop.example", True, 14), ("boss@work.example", False, 0), ("alex@example.com", False, 0)], done
+        assert "sent no mail" in done[1]["why"] and "own address" in done[2]["why"]
+        assert E.take_mute_requests(store, g, dry_run=False) == 0 and len(g.filters) == 1, "taken up once"
+        prof = E.profile(store)
+        assert prof["options"]["gmailFilter"] == {"label": "Pocket Filtered", "available": True, "reason": None}
+        assert prof["status"]["muteRequestsDone"] == E.MUTE_REQUESTS[2]["at"] and len(prof["status"]["mutes"]) == 3
+        # the same sender again later: the filter that is there is used, and the result says so
+        E.MUTE_REQUESTS = [{"thread": A, "from": "news@shop.example", "at": stamp(0)}]
+        assert E.take_mute_requests(store, g, dry_run=False) == 1 and len(g.filters) == 1
+        assert "there already" in E.mutes_done(store)[-1]["why"]
+        # a new run of the watcher starts with the label already skipped
+        fresh = FilterGmail({})
+        E.skip_filtered(store, fresh)
+        assert fresh.skip_ids == {label}
+        # the same state read for another mailbox: that label's id means nothing there, and whether it may is asked again
+        E.MAILBOX = "someone.else@example.com"
+        other = FilterGmail({})
+        E.skip_filtered(store, other)
+        assert other.skip_ids == set(), "a label id is not carried to another mailbox"
+        assert E.filter_status(store)["available"] is None, "nor is the answer to whether filters can be made"
+    finally:
+        E.MUTE_REQUESTS, E.MAILBOX = saved
+
+
+def test_stop_showing_never_filters_an_address_the_owner_sends_as():
+    """The owner's replies in a conversation may come from another address of theirs (Gmail's send-as list). Mail from any
+    of them is the owner's own."""
+    store, _, p = setup()
+    g = FilterGmail({A: {"news@shop.example", "sales@alias.example"}}, own=("alex@example.com", "Sales@Alias.example".lower()))
+    saved = E.MUTE_REQUESTS
+    try:
+        E.MUTE_REQUESTS = [{"thread": A, "from": "sales@alias.example", "at": stamp(10)}]
+        assert E.take_mute_requests(store, g, dry_run=False) == 0 and not g.filters and not g.filed
+        done = E.mutes_done(store)
+        assert done[-1]["ok"] is False and "own address" in done[-1]["why"], done
+        assert not E.mute_requests_pending(store)
+    finally:
+        E.MUTE_REQUESTS = saved
+
+
+def test_stop_showing_says_what_happened_when_only_half_of_it_worked():
+    """The filter is made and then the sender's mail in the inbox cannot be moved: the filter stands, the result says so,
+    and it is not tried again. When Gmail's filters cannot be reached at all, a new request waits (with a pause between
+    tries) and an old one is let go and said."""
+    store, _, p = setup()
+    g = FilterGmail({A: {"news@shop.example"}})
+
+    def broke(addr, label_id, keep_label_id=None, cap=500):
+        raise Exception("backend error")
+    g.file_sender = broke
+    saved = E.MUTE_REQUESTS
+    try:
+        E.MUTE_REQUESTS = [{"thread": A, "from": "news@shop.example", "at": stamp(10)}]
+        assert E.take_mute_requests(store, g, dry_run=False) == 1 and len(g.filters) == 1
+        done = E.mutes_done(store)
+        assert done[-1]["ok"] is True and done[-1]["moved"] == 0 and "could not be moved" in done[-1]["why"], done
+        assert "there already" not in done[-1]["why"] and not E.mute_requests_pending(store), "said once, as it is"
+
+        store, _, p = setup()
+        g = FilterGmail({A: {"news@shop.example"}})
+
+        def down():
+            raise Exception("backend error")
+        g.own_addresses = down
+        E.MUTE_REQUESTS = [{"thread": A, "from": "news@shop.example", "at": stamp(30 * 60)}, {"thread": A, "from": "news@shop.example", "at": stamp(10)}]
+        assert E.take_mute_requests(store, g, dry_run=False) == 0 and not g.filters, "who the owner is could not be read: nothing is filtered"
+        done = E.mutes_done(store)
+        assert len(done) == 1 and done[0]["ok"] is False and "could not reach" in done[0]["why"], "the old request is let go and said"
+        assert store.get("mute_requests_done") == E.MUTE_REQUESTS[0]["at"] and len(E.mute_requests_pending(store)) == 1, "the new one waits"
+        assert not E.mute_requests_due(store), "a pause before the next check of its own"
+        store.set("mute_failed_at", stamp(E.MUTE_RETRY_S + 5))
+        assert E.mute_requests_due(store)
+        del g.own_addresses
+        assert E.take_mute_requests(store, g, dry_run=False) == 1 and store.get("mute_failed_at") == ""
+    finally:
+        E.MUTE_REQUESTS = saved
+
+
+def test_stop_showing_takes_one_plain_address_only():
+    """The address goes into a Gmail filter and a Gmail search, so one that is more than a plain address is refused even
+    when the conversation really came from it."""
+    store, _, p = setup()
+    odd = ["*@shop.example", "{a b}@shop.example", "a@shop.example OR is:starred", '"x"@shop.example', "-in:inbox@shop.example"]
+    g = FilterGmail({A: set(odd) | {"news@shop.example"}})
+    saved = E.MUTE_REQUESTS
+    try:
+        E.MUTE_REQUESTS = [{"thread": A, "from": addr, "at": stamp(60 - i)} for i, addr in enumerate(odd)]
+        assert E.take_mute_requests(store, g, dry_run=False) == 0 and not g.filters and not g.filed
+        done = E.mutes_done(store)
+        assert len(done) == len(odd) and all(r["ok"] is False and "cannot be used" in r["why"] for r in done), done
+        assert not E.mute_requests_pending(store), "refused once, not asked again"
+    finally:
+        E.MUTE_REQUESTS = saved
+
+
+def test_stop_showing_is_let_go_where_filters_cannot_be_made():
+    """A mail source that cannot make a filter (the connector, a sign-in without the permission) says so and lets the
+    request go; a thread Gmail does not know is let go; a passing failure waits for the next check."""
+    store, plain, p = setup()
+    saved = E.MUTE_REQUESTS
+    try:
+        E.MUTE_REQUESTS = [{"thread": A, "from": "news@shop.example", "at": stamp(10)}]
+        assert E.take_mute_requests(store, plain, dry_run=False) == 0, "the connector: no filter"
+        assert E.filter_status(store)["available"] is False and "connector" in E.filter_status(store)["reason"]
+        assert store.get("mute_requests_done") == E.MUTE_REQUESTS[0]["at"] and E.mutes_done(store)[-1]["ok"] is False
+
+        store, _, p = setup()
+        g = FilterGmail({A: {"news@shop.example"}}, can=False)
+        assert E.take_mute_requests(store, g, dry_run=False) == 0 and not g.filters
+        assert "cannot change filters" in E.filter_status(store)["reason"]
+
+        store, _, p = setup()
+        g = FilterGmail({A: {"news@shop.example"}})
+        E.MUTE_REQUESTS = [{"thread": Z, "from": "news@shop.example", "at": stamp(20)}, {"thread": A, "from": "news@shop.example", "at": stamp(10)}]
+        assert E.take_mute_requests(store, g, dry_run=False) == 1, "the unknown thread is let go, the next one is taken"
+        assert [r["ok"] for r in E.mutes_done(store)] == [False, True]
+
+        store, _, p = setup()
+        g = FilterGmail({A: {"news@shop.example"}})
+
+        def busy(addr, label_id):
+            err = Exception("backend error")
+            err.resp = type("R", (), {"status": 503})()
+            raise err
+        g.sender_filter = busy
+        E.MUTE_REQUESTS = [{"thread": A, "from": "news@shop.example", "at": stamp(10)}]
+        assert E.take_mute_requests(store, g, dry_run=False) == 0 and store.get("mute_requests_done") is None, "tried again at the next check"
+        assert not E.mutes_done(store) and not E.mute_requests_due(store), "after a pause"
+        store.set("mute_failed_at", stamp(E.MUTE_RETRY_S + 5))
+        assert E.mute_requests_due(store)
+    finally:
+        E.MUTE_REQUESTS = saved
+
+
+def test_stop_showing_gets_a_check_of_its_own():
+    setup()
+    saved = E.load_settings, E.run, E.SETTINGS, E.LABEL_REQUESTS, E.MUTE_REQUESTS, E.CHECK_REQUEST
+    calls = []
+    E.load_settings = lambda fetch=True: None
+    E.run = lambda dry_run, baseline_only, why="", request=None: calls.append((why, request)) or 0
+    E.SETTINGS = {**E.SETTINGS, "paused": True}
+    E.CHECK_REQUEST, E.LABEL_REQUESTS = None, []
+    try:
+        E.MUTE_REQUESTS = [{"thread": A, "from": "news@shop.example", "at": stamp(5)}]
+        E.tick(False)
+        assert calls == [("Asked in Gmail", None)], calls
+        store = E.Store(E.DB_PATH)
+        store.set("mute_requests_done", E.MUTE_REQUESTS[0]["at"])
+        store.commit()
+        store.db.close()
+        E.tick(False)
+        assert len(calls) == 1, "taken up: not again"
+    finally:
+        E.load_settings, E.run, E.SETTINGS, E.LABEL_REQUESTS, E.MUTE_REQUESTS, E.CHECK_REQUEST = saved
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

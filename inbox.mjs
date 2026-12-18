@@ -14,6 +14,10 @@
 // a thread id per source, handed to the worker with its settings. The worker puts its Gmail label on the conversation,
 // judges it as it does a label the owner added by hand, and reports the newest request it took up in its heartbeat
 // (status.labelRequestsDone), which is when the request leaves this file. One never taken up leaves after a day.
+// 1.166: the same page shows where a conversation stands here (threadStates: on the list and unread, read, being worked on
+// in a conversation, or finished), and can ask that mail from one sender stops reaching the inbox (muteRequests: a thread
+// and a sender's address per source, handed to the worker the same way; it checks the address against the thread, makes a
+// Gmail filter and reports the request done in status.muteRequestsDone, with what it did in status.mutes).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -91,7 +95,13 @@ const pick = (v, list, fallback, what) => { const s = str(v, 40); if (!s) return
 const checkSince = v => { if (v == null || v === '') return null; const t = Date.parse(String(v)); if (Number.isNaN(t)) throw fail('since must be a date and time (ISO).', 400, { code: 'bad_since' }); return t; };
 const source = v => line(v, LIMITS.source) || 'inbox-monitor';
 export const LABEL_REQUESTS = { max: 50, keepMs: 24 * 3600_000 };
+export const MUTE_REQUESTS = { max: 20, keepMs: 24 * 3600_000, done: 10 };
 const THREAD_RE = /^[0-9a-f]{12,20}$/;
+// One plain address: letters, digits and . _ + - before the @. The watcher puts it in a Gmail filter and a Gmail search, so
+// nothing that means something there (a wildcard, a brace, a quote, a space) is taken.
+const ADDRESS_RE = /^[a-z0-9_][a-z0-9._+-]{0,63}@[a-z0-9](?:[a-z0-9.-]{0,180}[a-z0-9])?\.[a-z]{2,24}$/i;
+// A sender's address as a Gmail filter takes it: one plain address, lower case, or '' when it does not read as one.
+export const senderAddress = v => (typeof v === 'string' && v.length <= 254 && ADDRESS_RE.test(v.trim()) ? v.trim().toLowerCase() : '');
 // The conversation a Gmail link opens, as the watcher reads it (engine.py GMAIL_THREAD_RX).
 export const gmailThread = link => /#(?:all|inbox|sent)\/([0-9a-f]{12,20})/.exec(String(link || ''))?.[1] || '';
 const textMax = kind => kind === 'alert' ? LIMITS.text : LIMITS.digestText;
@@ -241,7 +251,7 @@ export class InboxStore {
     this.agentEvents = Array.isArray(d.agentEvents) ? d.agentEvents.filter(agentEvent) : [];
     this.sources = {};
     if (d.sources && typeof d.sources === 'object') for (const [k, v] of Object.entries(d.sources)) if (v && !Number.isNaN(ms(v.lastReportAt))) this.sources[source(k)] = { lastReportAt: v.lastReportAt };
-    this.profiles = {}; this.watch = {}; this.checks = {}; this.labels = {};
+    this.profiles = {}; this.watch = {}; this.checks = {}; this.labels = {}; this.mutes = {};
     if (d.profiles && typeof d.profiles === 'object') for (const [k, v] of Object.entries(d.profiles)) if (v && typeof v === 'object' && v.profile && typeof v.profile === 'object') this.profiles[source(k)] = { at: v.at || null, profile: v.profile };
     if (d.watch && typeof d.watch === 'object') for (const [k, v] of Object.entries(d.watch)) {
       if (!v || typeof v !== 'object') continue;
@@ -252,6 +262,10 @@ export class InboxStore {
     if (d.labelRequests && typeof d.labelRequests === 'object') for (const [k, v] of Object.entries(d.labelRequests)) {
       const list = (Array.isArray(v) ? v : []).filter(r => r && THREAD_RE.test(String(r.thread)) && !Number.isNaN(ms(r.at))).map(r => ({ thread: r.thread, at: r.at })).slice(-LABEL_REQUESTS.max);
       if (list.length) this.labels[source(k)] = list;
+    }
+    if (d.muteRequests && typeof d.muteRequests === 'object') for (const [k, v] of Object.entries(d.muteRequests)) {
+      const list = (Array.isArray(v) ? v : []).filter(r => r && THREAD_RE.test(String(r.thread)) && senderAddress(r.from) && !Number.isNaN(ms(r.at))).map(r => ({ thread: r.thread, from: senderAddress(r.from), at: r.at })).slice(-MUTE_REQUESTS.max);
+      if (list.length) this.mutes[source(k)] = list;
     }
   }
   // A file from an earlier build, or edited by hand, comes back with every field the UI reads.
@@ -268,7 +282,7 @@ export class InboxStore {
       news: checkNews(e.news), newsN: Number.isInteger(e.newsN) && e.newsN > 0 ? e.newsN : 0,
       splitFrom: typeof e.splitFrom === 'string' && ENTRY_RE.test(e.splitFrom) ? e.splitFrom : '', fromStory: line(e.fromStory, LIMITS.story), splitAt: e.splitAt || null, splitAcked: e.splitAcked || null };
   }
-  save() { this.write(this.file, { version: 1, entries: this.entries, sources: this.sources, profiles: this.profiles, watch: this.watch, checks: this.checks, ...(Object.keys(this.labels).length ? { labelRequests: this.labels } : {}), ...(this.agentEvents.length ? { agentEvents: this.agentEvents } : {}) }); }
+  save() { this.write(this.file, { version: 1, entries: this.entries, sources: this.sources, profiles: this.profiles, watch: this.watch, checks: this.checks, ...(Object.keys(this.labels).length ? { labelRequests: this.labels } : {}), ...(Object.keys(this.mutes).length ? { muteRequests: this.mutes } : {}), ...(this.agentEvents.length ? { agentEvents: this.agentEvents } : {}) }); }
   get(id) { const e = this.entries.find(x => x.id === id); if (!e) throw fail('That Inbox entry does not exist.', 404, { code: 'inbox_missing' }); return e; }
   view(e) { return { ...e, new: e.state === 'new' }; }
   lastReportAt() { let best = null; for (const s of Object.values(this.sources)) if (!best || ms(s.lastReportAt) > ms(best)) best = s.lastReportAt; return best; }
@@ -749,7 +763,7 @@ export class InboxStore {
     const key = src ? source(src) : this.watchSource(), w = this.watch[key] || { settings: null, revision: 0, updatedAt: null, by: null };
     return { source: key, settings: w.settings, revision: w.revision, updatedAt: w.updatedAt, by: w.by, profile: this.profiles[key]?.profile || null,
       profileAt: this.profiles[key]?.at || null, lastReportAt: this.sources[key]?.lastReportAt || null, checkRequestedAt: this.checks[key]?.at || null,
-      labelRequests: this.labelRequests(key) };
+      labelRequests: this.labelRequests(key), muteRequests: this.muteRequests(key) };
   }
   // 1.165: the Gmail conversations the owner sent from Gmail that the watcher has not reported taking up, oldest first.
   // The watcher reports the newest one it took up; that one and every older one are done. A day is as long as one waits.
@@ -775,6 +789,58 @@ export class InboxStore {
     const floor = Math.max(ms(live.at(-1)?.at) || 0, ms(this.profiles[key]?.profile?.status?.labelRequestsDone) || 0), now = this.now();
     const made = { thread, at: iso(floor >= Math.floor(now / 1000) * 1000 ? floor + 1000 : now) };
     this.labels[key] = [...live, made];
+    this.save();
+    return { ...made, waiting: false };
+  }
+  // 1.166: where each Gmail conversation stands on this list, for Gmail's own page (Pocket for Chrome): { thread: { state, id } }.
+  // 'new' is on the list and unread; 'open' is on the list and read; 'working' has a conversation started from it; 'done'
+  // was resolved. An entry on the list wins over a finished one on the same thread, the newer over the older. A dismissed
+  // entry, or one marked not useful, is not on the list and says nothing. Ids only: no title, no sender, no text.
+  threadStates() {
+    const out = {}, byAge = [...this.entries].sort((a, b) => ms(b.at) - ms(a.at));
+    const put = (thread, e, state) => { if (thread && !Object.hasOwn(out, thread)) out[thread] = { state, id: e.id }; };
+    for (const e of byAge) {
+      if (!(e.state === 'new' || e.state === 'opened')) continue;
+      const state = e.state === 'new' ? 'new' : e.sessions.some(x => !x.handed) ? 'working' : 'open';
+      put(gmailThread(e.gmail), e, state);
+      for (const m of e.merged) put(gmailThread(m.gmail), e, state);
+    }
+    for (const e of byAge) if (e.state === 'resolved') put(gmailThread(e.gmail), e, 'done');
+    return out;
+  }
+  // 1.166: can the watcher make a Gmail filter (it says so in its profile)? { label } (the label filtered mail gets), else null.
+  gmailFilter() {
+    const opt = this.profiles[this.watchSource()]?.profile?.options?.gmailFilter;
+    if (!opt || typeof opt !== 'object' || opt.available !== true) return null;
+    return { label: typeof opt.label === 'string' && opt.label.trim() ? opt.label.trim().slice(0, 60) : 'Pocket Filtered' };
+  }
+  // "Stop showing me these" requests the watcher has not reported done, oldest first; as labelRequests, by its own stamp.
+  muteRequests(src) {
+    const key = src ? source(src) : this.watchSource(), all = this.mutes[key] || [];
+    const done = ms(this.profiles[key]?.profile?.status?.muteRequestsDone), now = this.now();
+    const live = all.filter(r => !(ms(r.at) <= done) && now - ms(r.at) < MUTE_REQUESTS.keepMs);
+    if (live.length !== all.length) { if (live.length) this.mutes[key] = live; else delete this.mutes[key]; }
+    return live.map(r => ({ ...r }));
+  }
+  // What the watcher did with the last few requests: [{ from, at, ok, moved, why }], newest first. Its own report, bounded.
+  muteResults(src) {
+    const key = src ? source(src) : this.watchSource(), list = this.profiles[key]?.profile?.status?.mutes;
+    return (Array.isArray(list) ? list : []).filter(r => r && senderAddress(r.from) && !Number.isNaN(ms(r.at)))
+      .map(r => ({ from: senderAddress(r.from), at: r.at, ok: r.ok === true, moved: Number.isInteger(r.moved) && r.moved > 0 ? r.moved : 0, why: line(r.why, 200) }))
+      .sort((a, b) => ms(b.at) - ms(a.at)).slice(0, MUTE_REQUESTS.done);
+  }
+  // Answers { thread, from, at, waiting }: waiting when the same sender was asked for already and is still on its way.
+  requestMute(src, thread, from) {
+    if (typeof thread !== 'string' || !THREAD_RE.test(thread)) throw fail('thread: a Gmail conversation id (12 to 20 hex characters).', 400, { code: 'bad_thread' });
+    const addr = senderAddress(from);
+    if (!addr) throw fail('from: the sender\'s email address.', 400, { code: 'bad_from' });
+    const key = src ? source(src) : this.watchSource(), live = this.muteRequests(key);
+    const had = live.find(r => r.from === addr);
+    if (had) return { ...had, waiting: true };
+    if (live.length >= MUTE_REQUESTS.max) throw fail(`${MUTE_REQUESTS.max} senders are still waiting for the watcher. Check that Inbox Watch is running.`, 429, { code: 'mute_requests_full' });
+    const floor = Math.max(ms(live.at(-1)?.at) || 0, ms(this.profiles[key]?.profile?.status?.muteRequestsDone) || 0), now = this.now();
+    const made = { thread, from: addr, at: iso(floor >= Math.floor(now / 1000) * 1000 ? floor + 1000 : now) };
+    this.mutes[key] = [...live, made];
     this.save();
     return { ...made, waiting: false };
   }
