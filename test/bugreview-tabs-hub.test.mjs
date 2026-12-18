@@ -968,7 +968,7 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
     // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
     assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
-    assert.equal(MANIFEST_VERSION, '0.7.0');
+    assert.equal(MANIFEST_VERSION, '0.8.0');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');
@@ -1991,7 +1991,7 @@ describe('worker 0.4.0: all of Chrome and the agent browser', () => {
 });
 
 // =========================================================================================== 0.7.0
-describe('worker 0.7.0: Add to Pocket Inbox in Gmail', () => {
+describe('worker 0.7.0, 0.8.0: Pocket in Gmail', () => {
   const GM = 'https://mail.google.com/*', T1 = '19b2c3d4e5f60718', T2 = '19b2c3d4e5f60719';
   const GTAB = () => ({ id: 7, windowId: 1, url: 'https://mail.google.com/mail/u/0/#inbox', title: 'Inbox - owner@example.com - Example Mail', active: false, status: 'complete' });
   // What Chrome says of a message from the script in Gmail's page, and of ones that are not that.
@@ -2099,5 +2099,87 @@ describe('worker 0.7.0: Add to Pocket Inbox in Gmail', () => {
     chrome.commands.onCommand.emit('add-to-inbox', GTAB()); await sleep(60);
     assert.deepEqual(told, [[7, { type: 'pocketGmailSend' }, { frameId: 0 }]]);
     chrome.tabs.sendMessage = async () => undefined;
+  });
+
+  // ---- 0.8.0: where a conversation stands, and Stop showing me these ----
+  const STATUS = { ok: true, on: true, why: '', label: 'Pocket Inbox', filter: true, filterLabel: 'Pocket Filtered', threads: { [T1]: { state: 'new', id: '0123456789ab', title: 'never passed on' } }, adding: [T2], muting: [], muted: [] };
+  const statusAsks = () => H.fetches.filter(c => c.path === '/api/bridge/gmail-status');
+  const mutes = () => posts('/api/bridge/gmail-mute');
+
+  it('0.8.0 status: asked of Pocket with the browser\'s token and the mailbox, and Gmail\'s page gets ids and a status word only', async () => {
+    await on();
+    H.route = c => c.path === '/api/bridge/gmail-status' ? jsonRes(STATUS) : c.path === '/api/bridge/gmail-thread' ? jsonRes({ ok: true, state: 'requested', label: 'Pocket Inbox', path: '/#/inbox' }, 201) : undefined;
+    const r = await sendMsg({ type: 'gmailStatus', account: ' Owner@Example.com ', subject: 'never read' }, gmailPage());
+    assert.deepEqual(r.value, { known: true, on: true, filter: true, filterLabel: 'Pocket Filtered', threads: { [T1]: { state: 'new', id: '0123456789ab' } }, adding: [T2], muted: [] });
+    assert.equal(statusAsks().length, 1);
+    const c = statusAsks()[0];
+    assert.deepEqual([c.method, c.url, c.headers.authorization, c.body], ['GET', BASE + '/api/bridge/gmail-status?account=owner%40example.com', 'Bearer ' + TOKEN, null]);
+    // Asked again at once, by this tab or another: answered from what was just read.
+    await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage());
+    await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage({ tab: { id: 9, url: 'https://mail.google.com/mail/u/0/#inbox' } }));
+    assert.equal(statusAsks().length, 1);
+    // Another mailbox is another question.
+    await sendMsg({ type: 'gmailStatus', account: 'second@example.com' }, gmailPage());
+    assert.equal(statusAsks().length, 2);
+    // After an Add, what was read is stale: the next ask goes to Pocket.
+    await sendMsg({ type: 'gmailSend', threads: [T2], account: 'owner@example.com' }, gmailPage());
+    await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage());
+    assert.equal(statusAsks().length, 3);
+  });
+
+  it('0.8.0 status: turned off, blocked, not connected or Pocket not answering: the page is told nothing is known, and nothing else', async () => {
+    await boot({ tabs: [TAB5(), GTAB()] }); await nextPoll(); await sleep(60);
+    assert.deepEqual((await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage())).value, { known: false });
+    assert.equal(statusAsks().length, 0, 'off: Pocket is not asked');
+    await on();
+    H.route = c => c.path === '/api/bridge/gmail-status' ? jsonRes({ error: 'not found' }, 404) : undefined;
+    assert.deepEqual((await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage())).value, { known: false }, 'an older Pocket that has no such route');
+    H.route = c => { if (c.path === '/api/bridge/gmail-status') throw new TypeError('Failed to fetch'); };
+    assert.deepEqual((await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage())).value, { known: false }, 'Pocket not reachable');
+    await chrome.storage.local.set({ pocketNever: ['mail.google.com'] }); await sleep(150);
+    const before = statusAsks().length;
+    assert.deepEqual((await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage())).value, { known: false });
+    assert.equal(statusAsks().length, before, 'blocked: Pocket is not asked');
+  });
+
+  it('0.8.0 Stop showing me these: the conversation, the one sender and the mailbox go to Pocket, and nothing else', async () => {
+    await on();
+    H.route = c => c.path === '/api/bridge/gmail-mute' ? jsonRes({ ok: true, state: 'requested', from: 'news@vendor.example' }, 201) : c.path === '/api/bridge/gmail-status' ? jsonRes(STATUS) : undefined;
+    await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage());
+    const r = await sendMsg({ type: 'gmailMute', thread: T1, from: ' News@Vendor.Example ', account: ' Owner@Example.com ', subject: 'never read', senders: ['x@y.example'] }, gmailPage());
+    assert.deepEqual(r.value, { tone: 'ok', text: 'Asked. Mail from news@vendor.example skips your inbox within a minute or two.', path: '' });
+    assert.deepEqual(mutes().map(c => c.body), [{ thread: T1, from: 'news@vendor.example', account: 'owner@example.com' }]);
+    assert.deepEqual([mutes()[0].url, mutes()[0].headers.authorization], [BASE + '/api/bridge/gmail-mute', 'Bearer ' + TOKEN]);
+    // What was read about the mailbox is stale now.
+    await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, gmailPage());
+    assert.equal(statusAsks().length, 2);
+    // Pocket's refusal is what the notice says.
+    H.route = c => c.path === '/api/bridge/gmail-mute' ? jsonRes({ error: 'That is your own address. Mail from yourself is not filtered.', code: 'own_address' }, 400) : undefined;
+    const no = await sendMsg({ type: 'gmailMute', thread: T1, from: 'owner@example.com', account: 'owner@example.com' }, gmailPage());
+    assert.deepEqual(no.value, { tone: 'err', text: 'That is your own address. Mail from yourself is not filtered.', path: '' });
+    // Not a conversation, or not one plain address: Pocket is not asked.
+    const before = mutes().length;
+    for (const bad of [{ thread: 'x', from: 'news@vendor.example' }, { thread: T1, from: '*@vendor.example' }, { thread: T1, from: 'a@b.example OR is:starred' }, { thread: T1, from: ['news@vendor.example'] }, { thread: [T1], from: 'news@vendor.example' }, { thread: T1 }]) {
+      const x = await sendMsg({ type: 'gmailMute', ...bad }, gmailPage());
+      assert.equal(x.value.tone, 'err'); assert.match(x.value.text, /could not tell which sender/, JSON.stringify(bad));
+    }
+    assert.equal(mutes().length, before);
+  });
+
+  it('0.8.0: only Gmail\'s own top frame may ask where things stand or for a filter, and not when it is turned off', async () => {
+    await on();
+    H.route = c => c.path === '/api/bridge/gmail-status' ? jsonRes(STATUS) : c.path === '/api/bridge/gmail-mute' ? jsonRes({ ok: true, state: 'requested' }, 201) : undefined;
+    const strangers = [gmailPage({ frameId: 3 }), gmailPage({ url: 'https://example.com/page', tab: { id: 5, url: 'https://example.com/page' } }), gmailPage({ url: 'https://mail.google.com.evil.example/mail/' }),
+      gmailPage({ url: 'http://mail.google.com/mail/' }), gmailPage({ id: 'someotherextensionid' }), { id: EXT_ID, url: 'https://mail.google.com/mail/u/0/' }];
+    for (const s of strangers) {
+      assert.equal(await sendMsg({ type: 'gmailStatus', account: 'owner@example.com' }, s), undefined, JSON.stringify(s));
+      assert.equal(await sendMsg({ type: 'gmailMute', thread: T1, from: 'news@vendor.example' }, s), undefined, JSON.stringify(s));
+    }
+    assert.deepEqual([statusAsks().length, mutes().length], [0, 0]);
+    // Turned off in Options: a Gmail tab that still has the old script is refused in words.
+    await sendMsg({ type: 'gmailOff' });
+    const r = await sendMsg({ type: 'gmailMute', thread: T1, from: 'news@vendor.example' }, gmailPage());
+    assert.equal(r.value.tone, 'err'); assert.match(r.value.text, /Pocket in Gmail is turned off in Pocket for Chrome's options/);
+    assert.equal(mutes().length, 0);
   });
 });

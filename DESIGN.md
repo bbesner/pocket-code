@@ -151,18 +151,38 @@ an update. The two-second refresh changes text in place, so focus, scroll and op
 selected** belongs to the CLIs and is hidden when none has an upgrade. An available version older than the installed one is
 not shown.
 
-### Add to Pocket Inbox in Gmail (Pocket for Chrome 0.7.0)
+### Pocket in Gmail (Pocket for Chrome 0.7.0, 0.8.0)
 
 Variance 2, motion 2, density 8. Read: one heavy email user inside Gmail's dense list; the control is Gmail's guest and
-must read as one of Gmail's own. It inherits Gmail's font and takes its colours from the page under it (the row's
-background, Gmail's icon grey for the mark), so it sits in light, dark and themed Gmail alike. The row button is the
-`>_` mark at 20px in a 36px patch with Gmail's round hover wash, placed left of Gmail's own row buttons and a pixel
-short of the row's height so the row's hover outline stays whole. The open conversation gets a 28px outlined pill
-after the subject. The notice is Gmail's own shape: bottom centre, the page's inverse, 4px corners, one text action.
-Clay is the only Pocket colour and appears twice: the mark once a conversation is added, and **Open Pocket** in the
-notice (`#efa081` on the dark notice, `#9a3f22` on the light one, both above 4.5:1). No Pocket surface, border or font
-is brought into Gmail. Nothing animates but the notice's 150ms rise and the hover wash, and neither does under
-reduced motion.
+must read as one of Gmail's own. It inherits Gmail's font and takes its neutrals from the page under it (the row's
+background, Gmail's icon grey), so it sits in light, dark and themed Gmail alike. No Pocket surface, border or font is
+brought into Gmail.
+
+Placement follows the pointer (0.8.0). What a conversation already is sits first on the left: its status opens the line.
+What can be done to it sits last on the right, where the pointer rests among Gmail's row buttons: **Stop showing me
+these** (an eye with a stroke), then **Add to Pocket Inbox** (the `>_` mark in clay) as the last button. The row
+buttons are Gmail's size, with Gmail's round hover wash. In an open conversation the status follows the subject and the
+two actions follow Gmail's labels, as 28px pills.
+
+A status is an 18px pill, 11px/500, with the Pocket mark (a check when done), always a word and never colour alone. There are five, and no more:
+
+| Status | Light | Dark | Form |
+|---|---|---|---|
+| New | `#b5502f` fill, white text | `#e58a6a` fill, `#1f1f1f` text | solid: the one that asks for attention |
+| In Pocket | `#9a3f22` on a 10% tint of itself | `#f0a184` on a 10% tint | tint |
+| Working | `#0b57d0` on a 10% tint | `#a8c7fa` on a 10% tint | tint (Gmail's own blue) |
+| Done | `#146c2e` on a 10% tint | `#6dd58c` on a 10% tint | tint, with a check |
+| Adding | `#444746` outline | `#c4c7c5` outline | outline, no fill |
+
+Clay is Pocket's colour and marks what is Pocket's and waiting; blue and green are Gmail's own, so Working and Done read
+as states and not as brands. Every pair passes 4.5:1 on Gmail's row backgrounds, read, unread or pointed at, light or
+dark (the lowest is 4.67). A pill under the pointer gains a 1px ring of its own colour; its fill does not deepen, because a
+deeper tint takes the word under 4.5:1 on Gmail's tinted rows.
+
+The sender choice is a small Gmail-shaped menu (8px corners, the page's surface, one line of explanation, one plain
+button per sender, **Cancel**). The notice is Gmail's own shape: bottom centre, the page's inverse, 4px corners, one
+text action (**Open Pocket**: `#efa081` on the dark notice, `#9a3f22` on the light one). Nothing animates but the
+notice's 150ms rise and the hover wash, and neither does under reduced motion.
 
 ## The / picker (1.83)
 

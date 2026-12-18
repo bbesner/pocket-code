@@ -331,7 +331,8 @@ class PocketPush(Delivery):
         if not isinstance(d, dict):
             return None
         return {"settings": d.get("settings"), "revision": d.get("revision"), "checkRequestedAt": d.get("checkRequestedAt"),
-                "labelRequests": d.get("labelRequests") or []}  # 1.165: conversations the owner sent from Gmail
+                "labelRequests": d.get("labelRequests") or [],  # 1.165: conversations the owner sent from Gmail
+                "muteRequests": d.get("muteRequests") or []}  # 1.166: senders the owner asked to stop seeing, from Gmail
 
     # ---- Pocket 1.65–1.68: pushes and Files
     def _push(self, title: str, body: str, url: str | None, tag: str) -> str | None:

@@ -152,7 +152,7 @@ chrome.permissions.onRemoved.addListener(showWide);
 window.addEventListener('focus', showWide); // back from Chrome's own settings page: Allow in Incognito or the shortcut may have changed
 showWide();
 
-// ---- Add to Pocket Inbox in Gmail (0.7.0): the worker keeps the state; this page asks Chrome for Gmail's site in the click ----
+// ---- Pocket in Gmail (0.7.0, 0.8.0): the worker keeps the state; this page asks Chrome for Gmail's site in the click ----
 const gmailSay = (text, tone = '') => { const s = $('#gmail-state'); s.className = 'line-state' + (tone ? ' ' + tone : ''); s.textContent = text; };
 const gmailAsk = type => chrome.runtime.sendMessage({ type }).then(r => { if (!r?.ok) throw new Error(r?.error || 'The extension did not answer.'); return r.value; });
 async function showGmail() {
@@ -168,11 +168,11 @@ $('#gmail-on').addEventListener('click', () => {
     if (!ok) { await showGmail(); return gmailSay('Chrome did not allow it, so nothing changed.', 'err'); }
     const st = await gmailAsk('gmailOn');
     await showGmail();
-    gmailSay(st.connected ? 'On. The button is in Gmail now, in tabs you have open too.' : 'On. Connect this browser to your Pocket above, and the button will work.', 'ok');
+    gmailSay(st.connected ? 'On. Pocket is in Gmail now, in tabs you have open too.' : 'On. Connect this browser to your Pocket above, and it will work in Gmail.', 'ok');
   }).catch(async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
 });
 $('#gmail-off').addEventListener('click', () => {
-  gmailAsk('gmailOff').then(async () => { await showGmail(); gmailSay('Turned off. The button is gone from Gmail.', 'ok'); },
+  gmailAsk('gmailOff').then(async () => { await showGmail(); gmailSay('Turned off. Pocket is gone from Gmail.', 'ok'); },
     async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
 });
 chrome.permissions.onAdded.addListener(() => showGmail());

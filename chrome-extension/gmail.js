@@ -1,30 +1,53 @@
-// Pocket for Chrome 0.7.0: Add to Pocket Inbox in Gmail.
-// Chrome runs this in Gmail (https://mail.google.com) only after the owner turned it on in the extension's Options. It
-// adds three ways to put a conversation on the owner's Pocket Inbox: a button on the row the pointer is on, a button
-// beside the subject of an open conversation, and the shortcut (which sends the ticked rows, else the open
-// conversation, else the row the pointer is on).
+// Pocket for Chrome 0.8.0: Pocket in Gmail.
+// Chrome runs this in Gmail (https://mail.google.com) only after the owner turned it on in the extension's Options.
+// What it shows:
+//   - on a conversation that is in the owner's Pocket Inbox, its status there (New, In Pocket, Working, Done, or Adding
+//     while it is on its way): a coloured word, first on the left, in the list and beside an open conversation's
+//     subject. A press opens that item in Pocket.
+//   - on a conversation that is not there, Add to Pocket Inbox: at the far right of the row's own buttons, and after the
+//     labels of an open conversation. The shortcut adds the ticked rows, else the open conversation, else the row the
+//     pointer is on.
+//   - Stop showing me these, beside Add: the owner picks one of the conversation's senders, and Pocket's inbox watcher
+//     makes a Gmail filter so that sender's mail skips the inbox.
 // What it reads from Gmail's page: the id of a conversation (an attribute Gmail puts on its row and on its subject) and
-// the mailbox address in the tab's title. Nothing else: no subject, sender or text of an email. Both go to the
-// extension's worker, which sends them to the owner's own Pocket with this browser's token; the token never comes here.
-// What it changes on Gmail's page: one element of its own on top of the page (the row button and the notice), and one
-// beside an open conversation's subject. It never touches Gmail's own controls. If Gmail's page is not what this
-// expects, the buttons do not appear and nothing else happens.
+// the mailbox address in the tab's title. When the owner presses Stop showing me these, and only then, the addresses of
+// that one conversation's senders, to show them the choice. No subject and no text of an email, ever. What it reads goes
+// to the extension's worker, which talks to the owner's own Pocket with this browser's token; the token never comes here.
+// What it is told: which of this mailbox's conversations are in Pocket and the status word of each. No title or text.
+// What it changes on Gmail's page: elements of its own, each a closed box Gmail's page cannot read: one on top of the page
+// (the notice and the sender choice), a status in a row's subject line, its buttons at the end of the row's own, and two
+// beside an open conversation's subject. It never presses or changes Gmail's own controls. If Gmail's page is not what
+// this expects, its elements do not appear and nothing else happens.
 (() => {
   'use strict';
   if (window.top !== window) return;
-  const HOST_ID = 'pocket-for-chrome-gmail', OPEN_ID = 'pocket-for-chrome-gmail-open';
-  for (const id of [HOST_ID, OPEN_ID]) document.getElementById(id)?.remove(); // an earlier copy's, left when the extension was updated
+  const HOST_ID = 'pocket-for-chrome-gmail', OPEN_ID = 'pocket-for-chrome-gmail-open', ACT_ID = 'pocket-for-chrome-gmail-actions', ROW_ID = 'pocket-for-chrome-gmail-row';
+  const PILL = 'data-pocket-for-chrome-status';
+  for (const id of [HOST_ID, OPEN_ID, ACT_ID, ROW_ID]) document.getElementById(id)?.remove(); // an earlier copy's, left when the extension was updated
+  for (const n of document.querySelectorAll(`[${PILL}]`)) n.remove();
 
   const THREAD = '[data-legacy-thread-id],[data-thread-id]';
-  const HEX = /^[0-9a-f]{12,20}$/;
-  const MAX = 20, ROW_MAX = 140, PATCH = 36;
-  const NAME = 'Add to Pocket Inbox';
-  const sent = new Set(), pending = new Set(); // conversation ids, for this page's life
-  let dead = false, hovered = null, raf = 0, hideT = 0, toastT = 0, moT = 0;
+  const HEX = /^[0-9a-f]{12,20}$/, ENTRY = /^[0-9a-f]{12}$/;
+  const ADDRESS = /^[a-z0-9_][a-z0-9._+-]{0,63}@[a-z0-9](?:[a-z0-9.-]{0,180}[a-z0-9])?\.[a-z]{2,24}$/i;
+  const MAX = 20, ROW_MAX = 140, ACT_W = 36, SENDERS = 3, SLOW_MS = 60_000, FAST_MS = 8000, FAST_FOR = 5 * 60_000, LOCAL_MS = 10 * 60_000;
+  const NAME = 'Add to Pocket Inbox', STOP = 'Stop showing me these';
+  // A conversation's status in Pocket: the word shown, and what a screen reader and the tooltip say.
+  const STATES = {
+    adding: { word: 'Adding', say: 'On its way to your Pocket Inbox' },
+    new: { word: 'New', say: 'In your Pocket Inbox, not read there yet' },
+    open: { word: 'In Pocket', say: 'In your Pocket Inbox' },
+    working: { word: 'Working', say: 'In your Pocket Inbox, with a conversation started on it' },
+    done: { word: 'Done', say: 'Finished in Pocket' },
+  };
+  const pending = new Set();      // conversation ids being sent now
+  const local = new Map();        // id -> when this page sent it: shown as Adding until Pocket's own answer has it
+  const asked = new Map();        // sender -> the newest result Pocket had for it when this page asked
+  let status = { known: false, on: true, filter: false, filterLabel: 'Pocket Filtered', threads: new Map(), adding: new Set(), muted: [] };
+  let dead = false, hovered = null, raf = 0, hideT = 0, toastT = 0, moT = 0, pollT = 0, fastUntil = 0, popFor = null;
 
   const alive = () => { try { return !dead && Boolean(chrome.runtime?.id) && host.isConnected; } catch { return false; } };
 
-  // ---- reading Gmail's page: conversation ids only ----
+  // ---- reading Gmail's page: conversation ids; a conversation's senders only when Stop showing me these is pressed ----
   const hexOf = perm => { const m = /thread-f:(\d+)$/.exec(perm || ''); try { return m ? BigInt(m[1]).toString(16) : ''; } catch { return ''; } };
   const pick = (node, sel) => (node.matches?.(sel) ? node : node.querySelector?.(sel));
   function idIn(node) {
@@ -50,7 +73,25 @@
     const rows = [...document.querySelectorAll('tr [role="checkbox"][aria-checked="true"]')].map(b => listRow(b)).filter(shown);
     return [...new Set(rows.map(idIn).filter(Boolean))];
   }
-  const account = () => /[^\s@<>"()]+@[^\s@<>"()]+\.[a-z]{2,24}/i.exec(document.title)?.[0] || '';
+  // The mailbox is the last address in the tab's title ("<subject> - <mailbox> - Gmail"): a subject can hold an address too.
+  const account = () => { const all = document.title.match(/[^\s@<>"()]+@[^\s@<>"()]+\.[a-z]{2,24}/gi); return all ? all[all.length - 1] : ''; };
+  // Gmail names each sender with an `email` attribute. In a row every one is a sender; in an open conversation the senders
+  // are in the messages' headings (the people it was sent to are named elsewhere).
+  function sendersIn(nodes) {
+    const me = account().toLowerCase(), out = [];
+    for (const n of nodes) {
+      const a = (n.getAttribute('email') || '').trim().toLowerCase();
+      if (a.length <= 254 && ADDRESS.test(a) && a !== me && !out.includes(a)) out.push(a);
+    }
+    return out.slice(0, SENDERS);
+  }
+  function openSenders(h) {
+    for (let n = h.parentElement, i = 0; n && i < 10; n = n.parentElement, i++) {
+      const hit = n.querySelectorAll('h3 [email]');
+      if (hit.length) return sendersIn(hit);
+    }
+    return [];
+  }
 
   // ---- colours taken from the page, so the buttons sit in any Gmail theme ----
   function rgbOf(color) {
@@ -72,29 +113,63 @@
     return matchMedia('(prefers-color-scheme: dark)').matches ? { r: 31, g: 31, b: 31, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
   }
   const css = c => `rgb(${c.r}, ${c.g}, ${c.b})`;
-  const inkFor = dark => ({ ink: dark ? '#c4c7c5' : '#444746', clay: dark ? '#d97757' : '#c4623f' });
+  const darkAt = el => lum(surfaceOf(el)) < 0.4;
 
   // ---- this script's own elements ----
+  // One sheet for every box. .t carries the colours: ink is Gmail's own icon grey; clay is Pocket's accent (Add, and a
+  // status that is the owner's to read); blue is work in hand; green is finished. Each status also says its word.
   const SHEET = `
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
+    .t { --ink: #444746; --clay: #b5502f; --on-clay: #ffffff; --clay-ink: #9a3f22; --blue: #0b57d0; --green: #146c2e; display: contents; }
+    .t[data-dark] { --ink: #c4c7c5; --clay: #e58a6a; --on-clay: #1f1f1f; --clay-ink: #f0a184; --blue: #a8c7fa; --green: #6dd58c; }
     button { margin: 0; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
     button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
     svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    [data-state="sending"] svg { opacity: 0.45; }
-    [data-state="sent"] svg { color: var(--clay); }
 
-    .row { position: fixed; display: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 0; background: var(--bg); color: var(--ink); pointer-events: auto; }
-    .row[data-on] { display: flex; }
-    .row .dot { display: flex; align-items: center; justify-content: center; width: var(--dot); height: var(--dot); border-radius: 50%; transition: background-color 120ms ease-out; }
-    .row:hover .dot { background: color-mix(in srgb, currentColor 12%, transparent); }
-    .row:active .dot { background: color-mix(in srgb, currentColor 20%, transparent); }
+    .pill, .chip { --c: var(--ink); display: inline-flex; align-items: center; border: 0; background: color-mix(in srgb, var(--c) 10%, transparent); color: var(--c); font-weight: 500; letter-spacing: 0.01em; white-space: nowrap; transition: box-shadow 120ms ease-out; }
+    .pill { gap: 3px; height: 18px; padding: 0 7px 0 4px; border-radius: 9px; font-size: 11px; line-height: 18px; }
+    .pill svg { width: 12px; height: 12px; stroke-width: 2.4; }
+    .chip { gap: 6px; height: 28px; padding: 0 12px 0 7px; border-radius: 14px; font-size: 12px; line-height: 1; }
+    .chip svg { width: 18px; height: 18px; }
+    .chip:focus-visible { outline-offset: 2px; }
+    [data-state="open"] { --c: var(--clay-ink); }
+    [data-state="working"] { --c: var(--blue); }
+    [data-state="done"] { --c: var(--green); }
+    [data-state="adding"] { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent); }
+    .pill:hover, .chip:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); } /* a ring, not a deeper tint: that takes the word under 4.5:1 on Gmail's tinted rows */
+    [data-state="new"], [data-state="new"]:hover { background: var(--clay); color: var(--on-clay); }
+    [data-state="new"]:hover { filter: brightness(0.94); box-shadow: none; } /* darker, not lighter: white on a lighter clay is under 4.5:1 */
 
-    .open { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 6px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 14px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; transition: background-color 120ms ease-out; }
-    .open:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-    .open:active { background: color-mix(in srgb, currentColor 14%, transparent); }
-    .open:focus-visible { outline-offset: 2px; }
-    .open svg { width: 18px; height: 18px; }
+    .do { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
+    .do:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+    .do:active { background: color-mix(in srgb, currentColor 14%, transparent); }
+    .do.add { --c: var(--clay-ink); }
+    .do + .do { margin-left: 8px; }
+    [data-busy] svg { opacity: 0.45; }
+
+    .acts { display: flex; align-items: center; }
+    .act { display: flex; align-items: center; justify-content: center; width: ${ACT_W}px; height: var(--h, 36px); padding: 0; border: 0; background: transparent; color: var(--ink); }
+    .act.add { color: var(--clay-ink); }
+    .act .dot { display: flex; align-items: center; justify-content: center; width: var(--dot, 32px); height: var(--dot, 32px); border-radius: 50%; transition: background-color 120ms ease-out; }
+    .act:hover .dot { background: color-mix(in srgb, currentColor 12%, transparent); }
+    .act:active .dot { background: color-mix(in srgb, currentColor 20%, transparent); }
+    .patch { position: fixed; display: none; background: var(--bg); pointer-events: auto; }
+    .patch[data-on] { display: flex; }
+
+    .pop { position: fixed; display: none; flex-direction: column; gap: 10px; width: 336px; max-width: calc(100vw - 24px); padding: 16px; border-radius: 8px; background: var(--pop-bg); color: var(--pop-ink); font-size: 13px; line-height: 18px; letter-spacing: 0.01em; box-shadow: 0 4px 8px 3px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.3); pointer-events: auto; }
+    .pop[data-on] { display: flex; }
+    .pop:focus { outline: none; }
+    .pop h2 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; }
+    .pop p { margin: 0; color: var(--pop-dim); }
+    .pop .who { display: flex; flex-direction: column; gap: 6px; }
+    .pop .pick { min-height: 36px; padding: 8px 14px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 18px; background: transparent; color: inherit; font-size: 13px; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
+    .pop .pick b { font-weight: 500; }
+    .pop .pick:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+    .pop .foot { display: flex; justify-content: flex-end; }
+    .pop .cancel { min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; color: var(--pop-act); font-size: 13px; font-weight: 500; }
+    .pop .cancel:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+    .pop button:focus-visible { outline-offset: 2px; }
 
     .toast { position: fixed; left: 50%; bottom: 24px; display: flex; align-items: center; min-height: 48px; max-width: min(640px, calc(100vw - 32px)); padding: 6px 6px 6px 16px; border-radius: 4px; background: var(--toast-bg); color: var(--toast-ink); font-size: 14px; line-height: 20px; letter-spacing: 0.01em; box-shadow: 0 3px 5px -1px rgba(0, 0, 0, 0.2), 0 6px 10px rgba(0, 0, 0, 0.14), 0 1px 18px rgba(0, 0, 0, 0.12); opacity: 0; visibility: hidden; transform: translate(-50%, 8px); pointer-events: none; transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1), visibility 0s 150ms; }
     .toast[data-on] { opacity: 1; visibility: visible; transform: translate(-50%, 0); pointer-events: auto; transition-delay: 0s; }
@@ -103,8 +178,10 @@
     .toast button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
     .toast .x { display: flex; align-items: center; justify-content: center; width: 36px; padding: 0; color: var(--toast-ink); }
     .toast .x svg { width: 18px; height: 18px; }
-    @media (prefers-reduced-motion: reduce) { .toast, .row .dot, .open { transition: none; } .toast { transform: translate(-50%, 0); } }
+    @media (prefers-reduced-motion: reduce) { .toast, .act .dot, .pill, .chip { transition: none; } .toast { transform: translate(-50%, 0); } }
   `;
+  let sheet = null;
+  try { sheet = new CSSStyleSheet(); sheet.replaceSync(SHEET); } catch { sheet = null; }
   const SVG = 'http://www.w3.org/2000/svg';
   function glyph(paths) {
     const s = document.createElementNS(SVG, 'svg');
@@ -112,100 +189,294 @@
     for (const d of paths) { const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); s.append(p); }
     return s;
   }
-  const mark = () => glyph(['M6 7l6 5-6 5', 'M13.5 17H19']); // Pocket's prompt mark
+  const MARK = ['M6 7l6 5-6 5', 'M13.5 17H19'], CHECK = ['M5 12.5l4.5 4.5L19 7.5'], CROSS = ['M7 7l10 10', 'M17 7L7 17']; // Pocket's prompt mark; finished; close
+  const EYE_OFF = ['M4 4l16 16', 'M9.9 5.2A9.6 9.6 0 0 1 12 5c5.2 0 8.6 4.2 9.5 7-.4 1.2-1.3 2.7-2.6 4', 'M6.3 7.1C4.3 8.5 3 10.5 2.5 12c.9 2.8 4.3 7 9.5 7 1.6 0 3-.4 4.2-1', 'M9.9 9.9a3 3 0 0 0 4.2 4.2'];
   const make = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids); return n; };
-  function rooted(el) {
-    const root = el.attachShadow({ mode: 'closed' });
-    try { const sheet = new CSSStyleSheet(); sheet.replaceSync(SHEET); root.adoptedStyleSheets = [sheet]; }
-    catch { const st = document.createElement('style'); st.textContent = SHEET; root.append(st); }
-    return root;
+  const button = (cls, ...kids) => { const b = make('button', cls, ...kids); b.type = 'button'; return b; };
+  // A closed box on an element of this script's, holding one .t (the colours) around what is given.
+  function rooted(el, ...kids) {
+    const root = el.attachShadow({ mode: 'closed' }), t = make('div', 't', ...kids);
+    if (sheet) { try { root.adoptedStyleSheets = [sheet]; } catch { sheet = null; } }
+    if (!sheet) { const st = document.createElement('style'); st.textContent = SHEET; root.append(st); }
+    root.append(t);
+    return t;
   }
   const font = getComputedStyle(document.body).fontFamily || '"Google Sans", Roboto, Helvetica, Arial, sans-serif';
+  const quiet = ev => { ev.preventDefault(); ev.stopPropagation(); };
+  // Gmail's own keys and row clicks stay out of this script's elements.
+  const fence = el => { for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'keydown', 'keyup', 'keypress']) el.addEventListener(type, ev => ev.stopPropagation()); };
 
-  // On top of the page: the row button and the notice. It takes no room and no clicks except on those two.
+  // On top of the page: the notice, the sender choice, and the row buttons where Gmail's row has no place for them.
   const host = make('div');
   host.id = HOST_ID;
   host.style.cssText = `position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483000; pointer-events: none; font-family: ${font};`;
-  const top = rooted(host);
-  const rowBtn = make('button', 'row', make('span', 'dot', mark()));
-  rowBtn.type = 'button';
-  const toastText = make('span', 'text'), toastOpen = make('button', 'act', 'Open Pocket'), toastX = make('button', 'x', glyph(['M7 7l10 10', 'M17 7L7 17']));
-  toastOpen.type = toastX.type = 'button';
+  // The row's two buttons, made twice: once to sit at the end of Gmail's own row buttons, once on top of the page.
+  function rowActs() {
+    const stop = button('act stop', make('span', 'dot', glyph(EYE_OFF))), add = button('act add', make('span', 'dot', glyph(MARK)));
+    stop.title = STOP; stop.setAttribute('aria-label', STOP);
+    // The id is read from the row at the press, with its senders: Gmail may have redrawn the row as another conversation.
+    stop.addEventListener('click', ev => { quiet(ev); const id = rowNow(); if (id) askStop(id, sendersIn(hovered.row.querySelectorAll('[email]')), stop); });
+    add.addEventListener('click', ev => { quiet(ev); const id = rowNow(); if (id) send([id]); });
+    return { stop, add, box: make('div', 'acts', stop, add) };
+  }
+  const patch = rowActs();
+  patch.box.className = 'acts patch';
+  patch.box.addEventListener('mouseleave', () => hideSoon());
+  const toastText = make('span', 'text'), toastOpen = button('act-open', 'Open Pocket'), toastX = button('x', glyph(CROSS));
   toastX.setAttribute('aria-label', 'Close');
   const toastEl = make('div', 'toast', toastText, toastOpen, toastX);
   toastEl.setAttribute('role', 'status');
-  top.append(rowBtn, toastEl);
+  const popTitle = make('h2', '', STOP), popText = make('p', ''), popWho = make('div', 'who'), popCancel = button('cancel', 'Cancel');
+  const pop = make('div', 'pop', popTitle, popText, popWho, make('div', 'foot', popCancel));
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', STOP); pop.tabIndex = -1;
+  const topT = rooted(host, patch.box, pop, toastEl);
+  fence(patch.box); fence(pop); fence(toastEl);
   document.documentElement.append(host);
 
-  // Beside an open conversation's subject.
+  // At the end of the row's own buttons (Archive, Delete, Mark as unread, Snooze): Stop showing me these, then Add.
+  // (Gmail's row buttons are a list, so this is a list item; a list item cannot hold a closed box, so a span in it does.)
+  const rowHost = make('li'), rowBox = make('span');
+  rowHost.id = ROW_ID;
+  rowHost.style.cssText = `display: flex; flex: none; align-items: center; margin: 0; padding: 0; list-style: none; font-family: ${font};`;
+  rowBox.style.cssText = 'display: flex; align-items: center;';
+  rowHost.append(rowBox);
+  const inline = rowActs(), rowT = rooted(rowBox, inline.box);
+  fence(rowHost);
+
+  // Beside an open conversation's subject: the status first; Add and Stop showing me these after Gmail's labels.
   const openHost = make('span');
   openHost.id = OPEN_ID;
-  openHost.style.cssText = 'display: inline-block; margin: 0 0 0 10px; vertical-align: middle; font-size: 12px; line-height: 1;';
-  const openLabel = make('span', '', NAME), openBtn = make('button', 'open', mark(), openLabel);
-  openBtn.type = 'button';
-  rooted(openHost).append(openBtn);
+  openHost.style.cssText = 'display: inline-block; margin: 0 8px 0 10px; vertical-align: middle; font-size: 12px; line-height: 1;';
+  const openIcon = make('span', ''), openWord = make('span', ''), openChip = button('chip', openIcon, openWord);
+  openIcon.style.display = 'contents';
+  const openT = rooted(openHost, openChip);
+  const actHost = make('span');
+  actHost.id = ACT_ID;
+  actHost.style.cssText = 'display: inline-block; margin: 0 0 0 10px; vertical-align: middle; font-size: 12px; line-height: 1; white-space: nowrap;';
+  const addLabel = make('span', '', NAME), addChip = button('chip do add', glyph(MARK), addLabel), stopChip = button('chip do stop', glyph(EYE_OFF), make('span', '', STOP));
+  const actT = rooted(actHost, stopChip, addChip); // the same order as on a row: Add is the last thing on the right
+  fence(openHost); fence(actHost);
 
-  const stateOf = id => (pending.has(id) ? 'sending' : sent.has(id) ? 'sent' : '');
-  const titleOf = state => (state === 'sent' ? 'Added to Pocket Inbox' : state === 'sending' ? 'Adding to Pocket Inbox' : NAME);
-  function tint(btn, around) {
-    const bg = surfaceOf(around), c = inkFor(lum(bg) < 0.4);
-    btn.style.setProperty('--bg', css(bg)); btn.style.setProperty('--ink', c.ink); btn.style.setProperty('--clay', c.clay);
+  // ---- what Pocket says about this mailbox's conversations ----
+  function stateOf(id) {
+    if (pending.has(id)) return 'sending';
+    const t = status.threads.get(id);
+    if (t && t.state !== 'done') return t.state;
+    if (status.adding.has(id) || local.has(id)) return 'adding';
+    return t ? 'done' : '';
   }
-  function paint() {
-    if (hovered) { const s = stateOf(hovered.id); rowBtn.dataset.state = s; rowBtn.title = titleOf(s); rowBtn.setAttribute('aria-label', titleOf(s)); }
-    if (openHost.isConnected) { const s = stateOf(openHost.dataset.thread || ''); openBtn.dataset.state = s; openLabel.textContent = titleOf(s); }
+  // Add is offered where the conversation is not on the list: never sent, or finished there (adding it again asks again).
+  const canAdd = s => status.on && (s === '' || s === 'done' || s === 'sending');
+  const sayOf = s => `${STATES[s].say}. Open it in Pocket.`;
+  const pathOf = id => { const e = status.threads.get(id)?.id; return ENTRY.test(e || '') ? '/#/inbox/' + e : '/#/inbox'; };
+  function openInPocket(id) {
+    try { chrome.runtime.sendMessage({ type: 'gmailOpen', path: pathOf(id) }).catch(() => {}); } catch { }
+  }
+  const lastResult = from => status.muted.find(r => r.from === from)?.at || '';
+  async function refresh() {
+    clearTimeout(pollT);
+    if (!alive()) return teardown();
+    let res = null;
+    try { res = await chrome.runtime.sendMessage({ type: 'gmailStatus', account: account() }); } catch { res = null; }
+    if (dead) return;
+    const v = res?.ok ? res.value : null;
+    if (v && v.known) {
+      const threads = new Map();
+      for (const [id, t] of Object.entries(v.threads || {})) if (HEX.test(id) && t && Object.hasOwn(STATES, t.state) && t.state !== 'adding') threads.set(id, { state: t.state, id: ENTRY.test(t.id || '') ? t.id : '' });
+      status = { known: true, on: v.on === true, filter: v.filter === true, filterLabel: String(v.filterLabel || 'Pocket Filtered').slice(0, 60), threads,
+        adding: new Set([].concat(v.adding || []).filter(id => HEX.test(id))), muted: [].concat(v.muted || []).filter(r => r && typeof r.from === 'string' && typeof r.at === 'string') };
+      const now = Date.now();
+      for (const [id, at] of local) if (now - at > LOCAL_MS || (threads.has(id) && threads.get(id).state !== 'done')) local.delete(id);
+      // What the watcher did with a sender this page asked about.
+      for (const [from, before] of asked) {
+        const r = status.muted.find(x => x.from === from);
+        if (!r || r.at === before) continue;
+        asked.delete(from);
+        if (r.ok) toast({ tone: 'ok', text: `Mail from ${from} now skips your inbox.${r.moved > 0 ? ` ${r.moved} moved to ${status.filterLabel}.` : ''}${r.why ? ' ' + r.why : ''}` });
+        else toast({ tone: 'err', text: `Pocket did not stop mail from ${from}. ${r.why || 'Try again.'}` });
+      }
+    }
+    paintAll();
+    plan();
+  }
+  function plan() {
+    clearTimeout(pollT);
+    if (dead || document.visibilityState !== 'visible') return;
+    const fast = Date.now() < fastUntil && (local.size || asked.size || status.adding.size);
+    pollT = setTimeout(refresh, fast ? FAST_MS : SLOW_MS);
+  }
+  const hurry = () => { fastUntil = Date.now() + FAST_FOR; refresh(); };
+  const onVisible = () => { if (document.visibilityState === 'visible') refresh(); else clearTimeout(pollT); };
+
+  // ---- the status on a row ----
+  const pills = new WeakMap(); // a pill's element -> its parts
+  function makePill() {
+    const el = make('span');
+    el.setAttribute(PILL, '');
+    el.style.cssText = `display: inline-flex; flex: none; align-items: center; margin: 0 6px 0 0; vertical-align: middle; font-family: ${font}; font-size: 11px; line-height: 18px; font-weight: 400;`;
+    const icon = make('span', ''), word = make('span', ''), btn = button('pill', icon, word);
+    icon.style.display = 'contents';
+    const t = rooted(el, btn);
+    fence(el);
+    btn.addEventListener('click', ev => { quiet(ev); const id = el.dataset.thread; if (id) openInPocket(id); });
+    pills.set(el, { t, btn, icon, word });
+    return el;
+  }
+  function setStatus(parts, s) {
+    if (parts.btn.dataset.state === s) return;
+    parts.btn.dataset.state = s;
+    parts.icon.replaceChildren(glyph(s === 'done' ? CHECK : MARK));
+    parts.word.textContent = STATES[s].word;
+    parts.btn.title = sayOf(s); parts.btn.setAttribute('aria-label', `${STATES[s].word}: ${sayOf(s)}`);
+  }
+  // The subject's line in a row: going up from the subject, the first element that holds more than the subject alone.
+  function lineOf(t) {
+    const cell = t.closest('td') || t.parentElement;
+    let n = t;
+    while (n.parentElement && n.parentElement !== cell && n.parentElement.childElementCount < 2) n = n.parentElement;
+    return n.parentElement || cell;
+  }
+  function paintRows() {
+    const kept = new Set();
+    if (status.threads.size || status.adding.size || local.size) {
+      const rows = new Set();
+      for (const t of document.querySelectorAll(THREAD)) {
+        const row = listRow(t);
+        if (!row || rows.has(row)) continue;
+        rows.add(row);
+        const id = idIn(row), s = id ? stateOf(id) : '';
+        if (!Object.hasOwn(STATES, s)) continue;
+        let el = row.querySelector(`[${PILL}]`);
+        if (!el) { el = makePill(); const line = lineOf(pick(row, THREAD)); line.insertBefore(el, line.firstElementChild); }
+        const parts = pills.get(el);
+        if (!parts) continue;
+        if (el.dataset.thread !== id) el.dataset.thread = id;
+        setStatus(parts, s);
+        parts.t.toggleAttribute('data-dark', darkAt(row));
+        kept.add(el);
+      }
+    }
+    for (const el of document.querySelectorAll(`[${PILL}]`)) if (!kept.has(el)) el.remove();
   }
 
   // ---- the row the pointer is on ----
-  function hide() { clearTimeout(hideT); cancelAnimationFrame(raf); hovered = null; rowBtn.removeAttribute('data-on'); }
-  const hideSoon = () => { clearTimeout(hideT); hideT = setTimeout(hide, 160); }; // time to travel from the row to the button
+  function hide() { clearTimeout(hideT); cancelAnimationFrame(raf); hovered = null; patch.box.removeAttribute('data-on'); rowHost.remove(); }
+  const hideSoon = () => { clearTimeout(hideT); hideT = setTimeout(() => { if (!popFor) hide(); }, 160); }; // time to travel from the row to the button
+  function dress(ui, s, add, stop, h) {
+    ui.add.hidden = !add; ui.stop.hidden = !stop;
+    ui.add.toggleAttribute('data-busy', s === 'sending');
+    const name = s === 'sending' ? 'Adding to Pocket Inbox' : s === 'done' ? 'Add to Pocket Inbox again' : NAME;
+    ui.add.title = name; ui.add.setAttribute('aria-label', name);
+    ui.box.style.setProperty('--h', h + 'px'); ui.box.style.setProperty('--dot', Math.max(20, Math.min(32, h)) + 'px');
+  }
+  const widthOf = el => el.getBoundingClientRect().width;
+  // Is this element drawn where it is, with nothing over it (a cell that cuts off what no longer fits, say)?
+  function onTop(el) {
+    const b = el.getBoundingClientRect();
+    if (b.width < 2 || b.height < 2) return false;
+    const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return !!at && el.contains(at);
+  }
+  // Is this element where it should be: wide enough, inside the row, and on top where it is drawn?
+  function seen(el, r, want) {
+    const b = el.getBoundingClientRect();
+    if (b.width < want - 1 || b.height < 16 || b.right > r.right + 2 || b.left < r.left) return false;
+    return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+  }
+  function place(row) {
+    if (!hovered || hovered.row !== row || !row.isConnected) return;
+    const r = row.getBoundingClientRect();
+    if (r.width < 320 || r.height < 18 || r.height > ROW_MAX) return hide();
+    const s = stateOf(hovered.id), add = canAdd(s), stop = status.filter;
+    if (!add && !stop) { patch.box.removeAttribute('data-on'); rowHost.remove(); return; }
+    const dark = darkAt(row), h = Math.min(36, Math.round(r.height) - 2), want = ACT_W * (Number(add) + Number(stop));
+    // Gmail's own row buttons (Archive, Delete, Mark as unread, Snooze): these go at their far right end.
+    const bars = [...row.querySelectorAll('[role="toolbar"]')], bar = bars.find(shown) || bars[0] || null;
+    if (bar) {
+      rowT.toggleAttribute('data-dark', dark);
+      dress(inline, s, add, stop, h);
+      let fits = true;
+      if (rowHost.parentElement !== bar || bar.lastElementChild !== rowHost) {
+        rowHost.remove();
+        const own = [...bar.children], was = own.map(widthOf), had = own.map(onTop); // Gmail's own buttons must keep their size and stay in view beside these
+        bar.append(rowHost);
+        fits = own.every((c, i) => widthOf(c) >= was[i] - 1 && (!had[i] || onTop(c)));
+      }
+      if (fits && seen(rowHost, r, want)) { patch.box.removeAttribute('data-on'); return; }
+      rowHost.remove(); // Gmail's row has no room for them there: on top of the page instead
+    }
+    // On top of the page: left of the row's own buttons when they can be found, else at the row's right end.
+    const b = bar && shown(bar) ? bar.getBoundingClientRect() : null;
+    const left = Math.max(r.left + 120, Math.round(b && b.left > r.left + r.width / 2 ? b.left - want - 2 : r.right - want - 12));
+    topT.toggleAttribute('data-dark', dark);
+    dress(patch, s, add, stop, Math.round(r.height) - 2); // a pixel short at the top and bottom: the row's own hover outline stays whole
+    patch.box.style.left = left + 'px'; patch.box.style.top = Math.round(r.top) + 1 + 'px'; patch.box.style.setProperty('--bg', css(surfaceOf(row)));
+    patch.box.setAttribute('data-on', '');
+  }
+  // The conversation the row under the pointer shows now ('' when it shows none any more).
+  function rowNow() {
+    if (!hovered) return '';
+    const id = hovered.row.isConnected ? idIn(hovered.row) : '';
+    if (!id) { hide(); return ''; }
+    if (id !== hovered.id) { hovered.id = id; closePop(); }
+    return id;
+  }
   function show(row) {
     const id = idIn(row);
     if (!id) return hide();
     clearTimeout(hideT);
     hovered = { row, id };
     cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => {
-      if (!hovered || hovered.row !== row || !row.isConnected) return;
-      const r = row.getBoundingClientRect();
-      if (r.width < 320 || r.height < 18 || r.height > ROW_MAX) return hide();
-      // Left of Gmail's own row buttons (Archive, Delete, Mark as unread, Snooze) when they can be found, else where they are.
-      const bar = [...row.querySelectorAll('[role="toolbar"]')].map(t => t.getBoundingClientRect()).find(b => b.width > 20 && b.height > 0 && b.right <= r.right + 2 && b.left > r.left + r.width / 2);
-      const left = Math.max(r.left + 120, Math.round(bar ? bar.left - PATCH - 2 : r.right - 196 - PATCH));
-      const h = Math.round(r.height) - 2; // a pixel short at the top and bottom: the row's own hover outline stays whole
-      rowBtn.style.left = left + 'px'; rowBtn.style.top = Math.round(r.top) + 1 + 'px'; rowBtn.style.width = PATCH + 'px'; rowBtn.style.height = h + 'px';
-      rowBtn.style.setProperty('--dot', Math.max(20, Math.min(32, h)) + 'px');
-      tint(rowBtn, row);
-      paint();
-      rowBtn.setAttribute('data-on', '');
-    });
+    raf = requestAnimationFrame(() => place(row));
   }
   function onOver(ev) {
     if (!alive()) return teardown();
-    if (ev.target === host) return void clearTimeout(hideT); // on the button itself
+    if (ev.target === host || rowHost.contains(ev.target)) return void clearTimeout(hideT); // on the buttons themselves
     const row = listRow(ev.target);
     if (row) { clearTimeout(hideT); if (!hovered || hovered.row !== row) show(row); } else if (hovered) hideSoon();
   }
   const onOut = ev => { if (!ev.relatedTarget && hovered) hideSoon(); }; // the pointer left the window
-  const onMove = () => { if (hovered) hide(); };
+  const onMove = () => { closePop(); if (hovered) hide(); };
 
   // ---- the open conversation ----
   function placeOpen() {
     const h = openSubject();
-    if (!h) { openHost.remove(); delete openHost.dataset.thread; return; }
-    if (h.nextElementSibling !== openHost) h.after(openHost);
-    openHost.dataset.thread = idIn(h);
-    const c = inkFor(lum(surfaceOf(h)) < 0.4);
-    openBtn.style.setProperty('--ink', c.ink); openBtn.style.setProperty('--clay', c.clay);
-    paint();
+    if (!h) { openHost.remove(); actHost.remove(); delete openHost.dataset.thread; delete actHost.dataset.thread; return; }
+    const id = idIn(h), s = stateOf(id), dark = darkAt(h);
+    if (Object.hasOwn(STATES, s)) { // the status, first: straight after the subject, before Gmail's labels
+      if (h.nextElementSibling !== openHost) h.after(openHost);
+      if (openHost.dataset.thread !== id) openHost.dataset.thread = id;
+      if (openChip.dataset.state !== s) {
+        openChip.dataset.state = s;
+        openIcon.replaceChildren(glyph(s === 'done' ? CHECK : MARK));
+        openWord.textContent = s === 'open' ? 'In Pocket' : s === 'adding' ? 'Adding to Pocket' : `In Pocket: ${STATES[s].word}`;
+        openChip.title = sayOf(s);
+      }
+      openT.toggleAttribute('data-dark', dark);
+    } else { openHost.remove(); delete openHost.dataset.thread; }
+    const add = canAdd(s), stop = status.filter, line = h.parentElement;
+    if ((add || stop) && line) { // Stop showing me these, then Add: after Gmail's labels, at the end of the subject's line
+      if (actHost.parentElement !== line || line.lastElementChild !== actHost) line.append(actHost);
+      if (actHost.dataset.thread !== id) actHost.dataset.thread = id;
+      addChip.hidden = !add; stopChip.hidden = !stop;
+      addChip.toggleAttribute('data-busy', s === 'sending');
+      const name = s === 'sending' ? 'Adding to Pocket Inbox' : s === 'done' ? 'Add to Pocket Inbox again' : NAME;
+      if (addChip.dataset.name !== name) { addChip.dataset.name = name; addLabel.textContent = name; }
+      actT.toggleAttribute('data-dark', dark);
+    } else { actHost.remove(); delete actHost.dataset.thread; }
   }
-  const watch = new MutationObserver(() => { if (!moT) moT = setTimeout(() => { moT = 0; if (alive()) placeOpen(); else teardown(); }, 250); });
+  function paintAll() {
+    if (dead) return;
+    paintRows(); placeOpen();
+    if (hovered) place(hovered.row);
+  }
+  const watch = new MutationObserver(() => { if (!moT) moT = setTimeout(() => { moT = 0; if (alive()) { paintRows(); placeOpen(); if (hovered && rowNow()) place(hovered.row); } else teardown(); }, 250); });
 
   // ---- the notice ----
   function hideToast() { clearTimeout(toastT); toastEl.removeAttribute('data-on'); }
   function toast({ tone = 'ok', text = '', path = '' }) {
     clearTimeout(toastT);
-    const dark = lum(surfaceOf(document.body)) < 0.4; // the notice is the page's inverse, as Gmail's own is
+    const dark = darkAt(document.body); // the notice is the page's inverse, as Gmail's own is
     toastEl.style.setProperty('--toast-bg', dark ? '#e3e3e3' : '#2f2f2f'); toastEl.style.setProperty('--toast-ink', dark ? '#1f1f1f' : '#f2f2f2');
     toastEl.style.setProperty('--toast-act', dark ? '#9a3f22' : '#efa081');
     toastEl.dataset.tone = tone === 'err' ? 'err' : 'ok';
@@ -215,27 +486,29 @@
     toastEl.setAttribute('data-on', '');
     toastT = setTimeout(hideToast, tone === 'err' ? 10_000 : 6000);
   }
-  const GONE = 'Pocket for Chrome was updated or turned off. Reload this Gmail tab to use Add to Pocket Inbox.';
+  const GONE = 'Pocket for Chrome was updated or turned off. Reload this Gmail tab to use Pocket here.';
+  // The worker did not answer as expected: say why, and leave the page if the extension is gone.
+  function failed(res) {
+    let there = false; try { there = Boolean(chrome.runtime?.id); } catch { there = false; }
+    toast({ tone: 'err', text: there ? (res?.error ? String(res.error) : 'Pocket for Chrome did not answer. Try again.') : GONE });
+    if (!there) teardown({ keepToast: true });
+  }
 
-  // ---- sending ----
+  // ---- Add to Pocket Inbox ----
   async function send(ids) {
     ids = ids.filter(id => HEX.test(id) && !pending.has(id));
     if (!ids.length) return;
     if (!alive()) { toast({ tone: 'err', text: GONE }); return teardown({ keepToast: true }); }
     for (const id of ids) pending.add(id);
-    paint();
+    paintAll();
     let res = null;
     try { res = await chrome.runtime.sendMessage({ type: 'gmailSend', threads: ids, account: account() }); } catch { res = null; }
     for (const id of ids) pending.delete(id);
-    if (!res?.ok || !res.value) {
-      paint();
-      let there = false; try { there = Boolean(chrome.runtime?.id); } catch { there = false; }
-      toast({ tone: 'err', text: there ? (res?.error ? String(res.error) : 'Pocket for Chrome did not answer. Try again.') : GONE });
-      return there ? undefined : teardown({ keepToast: true });
-    }
-    for (const id of [].concat(res.value.sent || [])) if (HEX.test(id)) sent.add(id);
-    paint();
+    if (!res?.ok || !res.value) { paintAll(); return failed(res); }
+    for (const id of [].concat(res.value.sent || [])) if (HEX.test(id)) local.set(id, Date.now());
+    paintAll();
     toast(res.value);
+    hurry();
   }
   function sendCurrent() {
     const ticked = tickedIds();
@@ -245,11 +518,59 @@
     if (!ids.length) return toast({ tone: 'err', text: 'Open a conversation, tick one or point at one, then add it to your Pocket Inbox.' });
     send(ids);
   }
-  const quiet = ev => { ev.preventDefault(); ev.stopPropagation(); };
-  rowBtn.addEventListener('click', ev => { quiet(ev); if (hovered) send([hovered.id]); });
-  rowBtn.addEventListener('mouseleave', hideSoon);
-  openBtn.addEventListener('click', ev => { quiet(ev); const id = openHost.dataset.thread; if (id) send([id]); });
-  for (const type of ['mousedown', 'mouseup', 'dblclick', 'keydown', 'keyup', 'keypress']) for (const b of [rowBtn, openBtn, toastEl]) b.addEventListener(type, ev => ev.stopPropagation()); // Gmail's own keys and row clicks stay out of it
+
+  // ---- Stop showing me these ----
+  function closePop() {
+    if (!popFor) return;
+    popFor = null;
+    pop.removeAttribute('data-on');
+    document.removeEventListener('mousedown', onAway, true);
+    document.removeEventListener('keydown', onEsc, true);
+  }
+  const onAway = ev => { if (ev.target !== host) closePop(); };
+  const onEsc = ev => { if (ev.key === 'Escape') { quiet(ev); closePop(); } };
+  // The owner chooses which sender: nothing is asked of Pocket until they press one.
+  function askStop(thread, senders, anchor) {
+    closePop();
+    if (!HEX.test(thread)) return;
+    if (!alive()) { toast({ tone: 'err', text: GONE }); return teardown({ keepToast: true }); }
+    if (!senders.length) return toast({ tone: 'err', text: 'Pocket could not read who sent this on Gmail\'s page. Open the email and try from there.' });
+    const dark = darkAt(document.body);
+    pop.style.setProperty('--pop-bg', dark ? '#2d2f31' : '#ffffff'); pop.style.setProperty('--pop-ink', dark ? '#e3e3e3' : '#1f1f1f');
+    pop.style.setProperty('--pop-dim', dark ? '#c4c7c5' : '#444746'); pop.style.setProperty('--pop-act', dark ? '#a8c7fa' : '#0b57d0');
+    popText.textContent = `Mail from the sender you choose skips your inbox from now on. It is marked read and kept under the label ${status.filterLabel}, and what is in your inbox from them now moves there too.`;
+    popWho.replaceChildren(...senders.map(from => {
+      const b = button('pick', 'Stop mail from ', make('b', '', from));
+      b.addEventListener('click', ev => { quiet(ev); stopShowing(thread, from); });
+      return b;
+    }));
+    popFor = thread;
+    pop.setAttribute('data-on', '');
+    const a = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    const left = Math.max(12, Math.min(Math.round(a.right - w), window.innerWidth - w - 12));
+    const top = a.bottom + 6 + h > window.innerHeight - 12 ? Math.max(12, Math.round(a.top - h - 6)) : Math.round(a.bottom + 6);
+    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+    document.addEventListener('mousedown', onAway, true);
+    document.addEventListener('keydown', onEsc, true);
+    pop.focus({ preventScroll: true }); // on the box, not on a sender: a key still held from opening it chooses nothing
+  }
+  async function stopShowing(thread, from) {
+    closePop();
+    if (!alive()) { toast({ tone: 'err', text: GONE }); return teardown({ keepToast: true }); }
+    asked.set(from, lastResult(from));
+    let res = null;
+    try { res = await chrome.runtime.sendMessage({ type: 'gmailMute', thread, from, account: account() }); } catch { res = null; }
+    if (!res?.ok || !res.value) { asked.delete(from); return failed(res); }
+    if (res.value.tone === 'err') asked.delete(from);
+    toast(res.value);
+    hurry();
+  }
+
+  openChip.addEventListener('click', ev => { quiet(ev); const id = openHost.dataset.thread; if (id) openInPocket(id); });
+  // The open conversation is read at the press, its id and its senders from the same heading.
+  addChip.addEventListener('click', ev => { quiet(ev); const h = openSubject(), id = h ? idIn(h) : ''; if (id) send([id]); });
+  stopChip.addEventListener('click', ev => { quiet(ev); const h = openSubject(), id = h ? idIn(h) : ''; if (id) askStop(id, openSenders(h), stopChip); });
+  popCancel.addEventListener('click', ev => { quiet(ev); closePop(); });
   toastX.addEventListener('click', ev => { quiet(ev); hideToast(); });
   toastOpen.addEventListener('click', ev => {
     quiet(ev);
@@ -271,23 +592,28 @@
   function teardown({ keepToast = false } = {}) {
     if (dead) return;
     dead = true;
+    closePop();
     hide();
-    clearTimeout(moT);
+    clearTimeout(moT); clearTimeout(pollT);
     watch.disconnect();
     document.removeEventListener('mouseover', onOver, true);
     document.removeEventListener('mouseout', onOut, true);
+    document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('scroll', onMove, true);
     window.removeEventListener('resize', onMove, true);
     try { chrome.runtime.onMessage.removeListener(onMessage); } catch { }
-    openHost.remove();
+    openHost.remove(); actHost.remove(); rowHost.remove();
+    for (const el of document.querySelectorAll(`[${PILL}]`)) el.remove();
     if (keepToast) setTimeout(() => host.remove(), 10_500); else host.remove();
   }
 
   document.addEventListener('mouseover', onOver, { capture: true, passive: true });
   document.addEventListener('mouseout', onOut, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('scroll', onMove, { capture: true, passive: true });
   window.addEventListener('resize', onMove, { capture: true, passive: true });
   chrome.runtime.onMessage.addListener(onMessage);
-  watch.observe(document.body, { childList: true, subtree: true });
+  watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-legacy-thread-id', 'data-thread-id', 'data-thread-perm-id'] }); // rows come and go, and Gmail reuses a row for another conversation
   placeOpen();
+  refresh();
 })();

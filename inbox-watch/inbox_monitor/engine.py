@@ -77,6 +77,7 @@ USAGE_DB: sqlite3.Connection | None = None  # where judge_calls rows go (the liv
 CURRENT_RUN: int | None = None
 CHECK_REQUEST: str | None = None  # when the owner last pressed Check now in Pocket (Pocket's timestamp), from the settings read
 LABEL_REQUESTS: list[dict] = []  # 1.165: [{thread, at}] the owner sent from Gmail (Pocket for Chrome), from the same read
+MUTE_REQUESTS: list[dict] = []  # 1.166: [{thread, from, at}] "Stop showing me these", pressed in Gmail, from the same read
 
 
 def configure(cfg: cfgmod.Config) -> None:
@@ -205,6 +206,7 @@ def load_settings(fetch: bool = True) -> None:
         if w is not None:
             globals()["CHECK_REQUEST"] = w.get("checkRequestedAt") or None
             globals()["LABEL_REQUESTS"] = list(w.get("labelRequests") or [])  # read through label_requests_pending, which checks each
+            globals()["MUTE_REQUESTS"] = list(w.get("muteRequests") or [])  # read through mute_requests_pending, likewise
             if w.get("settings"):
                 watch_cache().write_text(json.dumps({"revision": w.get("revision"), "settings": w["settings"], "at": iso()}))
                 if isinstance(w["settings"].get("rules"), str):
@@ -285,6 +287,8 @@ LABEL_ACCESS_S = 6 * 3600  # how long a "can it write the label?" answer is trus
 LABEL_RETRY_S = 30 * 60  # a thread labelled in Gmail and still unjudged after this long is brought in again
 LABEL_SEEN: set[str] | None = None  # the labelled threads this check's first sync found; the end-of-run pass reuses them
 THREAD_ID_RX = re.compile(r"[0-9a-f]{12,20}")
+# 1.166: a sender a Gmail filter is made for. One plain address; nothing that means something in a Gmail search.
+SENDER_RX = re.compile(r"[a-z0-9_][a-z0-9._+-]{0,63}@[a-z0-9](?:[a-z0-9.-]{0,180}[a-z0-9])?\.[a-z]{2,24}")
 GMAIL_THREAD_RX = re.compile(r"#(?:all|inbox|sent)/([0-9a-f]{12,20})")  # between checks, still tell Pocket the watcher is alive this often
 
 SCHEMA = """
@@ -2356,6 +2360,165 @@ def take_label_requests(store: Store, gmail, dry_run: bool) -> set[str]:
     return sent
 
 
+# 1.166: "Stop showing me these" (Pocket for Chrome, in Gmail). The owner chose a sender on a conversation; Pocket hands over
+# the conversation's id and that address with the settings. The watcher checks the address really sent mail in that
+# conversation (the page that named it is Gmail's, not Pocket's), makes one Gmail filter (from that address: skip the inbox,
+# mark as read, file under FILTER_LABEL), files the sender's mail that is in the inbox now, and from then on never reads
+# mail that arrives under that label. It changes and deletes no filter and deletes no mail; the filter is an ordinary one
+# in Gmail's settings, which is where the owner takes it back.
+FILTER_LABEL = "Pocket Filtered"
+FILTER_ACCESS_S = 6 * 3600
+MUTES_KEPT = 10
+
+
+def filter_label_name() -> str:
+    return str((CFG.gmail_label or {}).get("filtered_name") or FILTER_LABEL)
+
+
+def filter_who() -> str:
+    """The mailbox and the way it is read: what is remembered about filters (may it, the label's id) belongs to these."""
+    mail = getattr(CFG, "mail", None) or {}
+    return f"{(MAILBOX or '').lower()}|{mail.get('provider', 'gmail')}|{mail.get('auth', '')}"
+
+
+def filter_status(store: Store, gmail=None) -> dict:
+    """{available, label, reason}: can this watcher make a Gmail filter (asked of Gmail now and then, remembered between)."""
+    out = {"label": filter_label_name(), "available": None, "reason": None}
+    try:
+        cached = json.loads(store.get("filter_access") or "null")
+    except ValueError:
+        cached = None
+    if not isinstance(cached, dict) or cached.get("who") != filter_who():
+        cached = None  # another mailbox, or the same one read another way: ask again
+    age = (now_utc() - dt.datetime.fromisoformat(cached["at"])).total_seconds() if cached else None
+    fresh = age is not None and age < (FILTER_ACCESS_S if cached["reason"] is None else 30 * 60)
+    if gmail is not None and not fresh:
+        if not hasattr(gmail, "sender_filter"):
+            why = "this mail source reads Gmail only (the connector); a filter needs the Gmail API with permission to change settings"
+        else:
+            why = gmail.filter_access() or gmail.label_access()  # the filter itself, and the label its mail is filed under
+        cached = {"at": iso(), "reason": why, "who": filter_who()}
+        store.set("filter_access", json.dumps(cached))
+    if cached:
+        out["available"], out["reason"] = cached["reason"] is None, cached["reason"]
+    return out
+
+
+def skip_filtered(store: Store, gmail) -> None:
+    """Mail that arrives under the filter's label is never read: the owner said to stop showing it."""
+    try:
+        kept = json.loads(store.get("filter_label") or "null")
+    except ValueError:
+        kept = None
+    # A label id means something in one mailbox only: in another it may be an ordinary label of the owner's.
+    if isinstance(kept, dict) and kept.get("who") == filter_who() and kept.get("id") and hasattr(gmail, "skip_ids"):
+        gmail.skip_ids = {kept["id"]}
+
+
+def mute_requests_pending(store: Store) -> list[dict]:
+    done = store.get("mute_requests_done") or ""
+    return sorted((r for r in MUTE_REQUESTS if isinstance(r, dict) and isinstance(r.get("at"), str) and r["at"] > done
+                   and THREAD_ID_RX.fullmatch(str(r.get("thread") or "")) and isinstance(r.get("from"), str) and "@" in r["from"]), key=lambda r: r["at"])
+
+
+MUTE_RETRY_S = 3 * 60  # after a try that failed, the next check of its own waits this long
+
+
+def mute_requests_due(store: Store) -> bool:
+    try:
+        failed = (now_utc() - dt.datetime.fromisoformat((store.get("mute_failed_at") or "").replace("Z", "+00:00"))).total_seconds()
+    except ValueError:
+        failed = None
+    if failed is not None and 0 <= failed < MUTE_RETRY_S:
+        return False
+    return any(label_request_age(r) < LABEL_REQUEST_RUSH_S for r in mute_requests_pending(store))
+
+
+def mutes_done(store: Store) -> list[dict]:
+    try:
+        rows = json.loads(store.get("mutes") or "[]")
+    except ValueError:
+        rows = []
+    return [r for r in rows if isinstance(r, dict)][-MUTES_KEPT:]
+
+
+def take_mute_requests(store: Store, gmail, dry_run: bool) -> int:
+    """1.166: make the filters the owner asked for in Gmail. Returns how many senders now skip the inbox. A request whose
+    address did not send mail in its conversation is refused; a thread Gmail does not know is let go; any other failure
+    is tried again at the next check while the request is new. What was done with each is kept (mutes) for Pocket to
+    show. Never fails the check."""
+    pending = mute_requests_pending(store)
+    if not pending or dry_run or MODE.replay:
+        return 0
+    results, done, n, failed = mutes_done(store), None, 0, False
+
+    def note(r: dict, ok: bool, why: str = "", moved: int = 0) -> None:
+        results.append({"from": r["from"].strip().lower(), "at": iso(), "ok": ok, "moved": moved, "why": why[:200]})
+
+    try:
+        status = filter_status(store, gmail)
+        if not status["available"]:
+            log(f"filter: {len(pending)} sender(s) asked for in Gmail are let go ({status['reason'] or 'this watcher cannot make Gmail filters'})")
+            for r in pending:
+                note(r, False, "Inbox Watch cannot make Gmail filters here.")
+            done = pending[-1]["at"]
+            return 0
+        label = gmail.label_id(filter_label_name(), create=True)
+        store.set("filter_label", json.dumps({"id": label, "who": filter_who()}))
+        keep = gmail.label_id(label_name(), create=False)  # the Pocket Inbox label: a conversation under it stays in the inbox
+        own = {(MAILBOX or "").lower()} | set(gmail.own_addresses())  # the owner's own mail is never filtered, under any address they send as
+        for r in pending:
+            addr, tid = r["from"].strip().lower(), r["thread"]
+            try:
+                if not SENDER_RX.fullmatch(addr) or not THREAD_ID_RX.fullmatch(str(tid)):
+                    log("filter: a request that does not name one plain address and a conversation; refused")
+                    note(r, False, "That address cannot be used in a Gmail filter.")
+                elif addr in own:
+                    note(r, False, "That is your own address.")
+                elif addr not in gmail.thread_senders(tid):
+                    log(f"filter: thread {tid}: the address asked for sent no mail in it; refused")
+                    note(r, False, "That address sent no mail in that conversation.")
+                else:
+                    _fid, made = gmail.sender_filter(addr, label)
+                    why, moved = "" if made else "A filter for this sender was there already.", 0
+                    try:  # the filter stands whether or not this does: it is said as it is, and not tried again
+                        moved = gmail.file_sender(addr, label, keep_label_id=keep)
+                    except Exception as ex:  # noqa: BLE001
+                        log(f"filter: thread {tid}: the filter is in place, but the sender's mail in the inbox was not moved ({str(ex)[:120]})")
+                        why = (why + " " if why else "") + "Their mail that is in your inbox now could not be moved."
+                    note(r, True, why, moved)
+                    n += 1
+                    log(f"filter: mail from one sender (thread {tid}) now skips the inbox; {moved} message(s) filed under {filter_label_name()!r}")
+            except Exception as ex:  # noqa: BLE001
+                code = getattr(getattr(ex, "resp", None), "status", None)
+                if code in (400, 404) or label_request_age(r) >= LABEL_REQUEST_RUSH_S:
+                    log(f"filter: thread {tid}: no filter made ({str(ex)[:120]}); let go")
+                    note(r, False, "Gmail did not take the filter.")
+                else:
+                    log(f"filter: thread {tid}: no filter made yet ({str(ex)[:120]}); the next check tries again")
+                    failed = True
+                    break
+            done = r["at"]
+    except Exception as ex:  # noqa: BLE001
+        log(f"filter: the senders asked for in Gmail wait for the next check ({str(ex)[:200]})")
+        failed = True
+        for r in pending:  # oldest first: one that has waited long enough is let go, and said
+            if done and r["at"] <= done:
+                continue
+            if label_request_age(r) < LABEL_REQUEST_RUSH_S:
+                break
+            note(r, False, "Inbox Watch could not reach Gmail's filters. Try again.")
+            done = r["at"]
+    finally:
+        store.set("mute_failed_at", iso() if failed else "")
+        store.set("mutes", json.dumps(results[-MUTES_KEPT:]))
+        if done:
+            store.set("mute_requests_done", done)
+        store.commit()
+    skip_filtered(store, gmail)
+    return n
+
+
 def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool = False, fresh: set[str] = frozenset(),
                sent: set[str] = frozenset()) -> set[str]:
     """One pass of the table above. Returns the threads the owner labelled in Gmail that this check should judge
@@ -3525,12 +3688,13 @@ def profile(store: Store) -> dict:
     every, period = schedmod.interval_at(SETTINGS, now)
     nxt = schedmod.next_check(SETTINGS, now, last)
     return {"version": 1, "engine": f"inbox-monitor {__version__}", "timezone": CFG.timezone, "mailbox": MAILBOX, "defaults": DEFAULTS,
-            "options": {**judge_options(), "gmailLabel": label_status(store), "labels": label_names(store)},
+            "options": {**judge_options(), "gmailLabel": label_status(store), "gmailFilter": filter_status(store), "labels": label_names(store)},
             "applied": {"from": SETTINGS_FROM, "revision": SETTINGS_REVISION},
             "rules": {"text": rules_text()[:schedmod.RULES_MAX], "max": schedmod.RULES_MAX},
             "status": {"paused": SETTINGS["paused"], "every": every, "period": period, "lastCheckAt": iso(last) if last else None,
                        "nextCheckAt": iso(nxt) if nxt else None, "checkRequestDone": store.get("check_request_done"),
                        "labelRequestsDone": store.get("label_requests_done"),
+                       "muteRequestsDone": store.get("mute_requests_done"), "mutes": mutes_done(store),
                        "backlog": store.db.execute("select count(*) c from backlog").fetchone()["c"],
                        "judges": {"decisions": JUDGE.describe(), "lookahead": LOOKAHEAD_JUDGE.describe()}},
             "usage": {"billing": billing(), "costBasis": "list", "since": store.db.execute("select min(at) a from judge_calls").fetchone()["a"],
@@ -3545,7 +3709,7 @@ def heartbeat(store: Store) -> None:
                 d.seen(profile(store))
                 store.set("last_seen_at", iso())
                 store.set("last_seen_revision", json.dumps(SETTINGS_REVISION))
-                store.set("last_seen_request", json.dumps([store.get("check_request_done"), store.get("label_requests_done")]))  # 1.124.5: see tick()
+                store.set("last_seen_request", json.dumps([store.get("check_request_done"), store.get("label_requests_done"), store.get("mute_requests_done")]))  # 1.124.5: see tick()
                 store.commit()
             except Exception as ex:  # noqa: BLE001
                 log(f"{d.kind} heartbeat failed: {ex}")
@@ -3569,6 +3733,9 @@ def tick(dry_run: bool) -> int:
     if label_requests_due(store):  # 1.165: the owner sent a conversation from Gmail and is waiting to see it on the list
         store.db.close()
         return run(dry_run, False, why="Added from Gmail")
+    if mute_requests_due(store):  # 1.166: the owner pressed "Stop showing me these" in Gmail
+        store.db.close()
+        return run(dry_run, False, why="Asked in Gmail")
     due, why = check_due(store)
     if due:
         store.db.close()
@@ -3576,7 +3743,7 @@ def tick(dry_run: bool) -> int:
     seen = store.get("last_seen_at")
     stale = not seen or (now_utc() - dt.datetime.fromisoformat(seen)).total_seconds() >= HEARTBEAT_IDLE_S
     # 1.124.5: and a finished Check now whose report failed (Pocket was restarting) within a minute, not after half an hour
-    unreported = store.get("last_seen_request") != json.dumps([store.get("check_request_done"), store.get("label_requests_done")])
+    unreported = store.get("last_seen_request") != json.dumps([store.get("check_request_done"), store.get("label_requests_done"), store.get("mute_requests_done")])
     if stale or unreported or store.get("last_seen_revision") != json.dumps(SETTINGS_REVISION):
         heartbeat(store)  # a changed setting shows as applied in Pocket within a minute, not at the next check
     return 0
@@ -3606,6 +3773,7 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
     gmail = gmail_client()
     if hasattr(gmail, "read_before"):
         gmail.read_before = archive.known  # 1.142.1: the connector's first follow-up read does not judge again what was read before
+    skip_filtered(store, gmail)  # 1.166: mail a "Stop showing me these" filter filed is not read
     changed_n = evaluated = notified = recovered = 0
     error = None
     try:
@@ -3640,6 +3808,9 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
             gmail.commit_seen()
         if not dry_run:
             note_arrived(store, gmail)
+        if not baseline_only:
+            filter_status(store, gmail)  # asked of Gmail now and then, so Pocket knows whether to offer the button
+            take_mute_requests(store, gmail, dry_run)
         sent = set() if baseline_only else take_label_requests(store, gmail, dry_run)
         added = label_sync(store, gmail, bring_in=not baseline_only, dry_run=dry_run, force=bool(request or sent), fresh=set(threads), sent=sent)
         if added - set(threads):
@@ -3818,7 +3989,8 @@ def _main(argv: list[str] | None = None) -> int:
     r.add_argument("--tick", type=int, default=15, help="simulated minutes per run")
     r.add_argument("--db", default=None, help="replay ledger (default state/replay.sqlite)")
     r.add_argument("--fresh", action="store_true", help="start the replay ledger from empty")
-    sub.add_parser("gmail-auth", help="one-time browser consent for mail.auth = \"oauth\"")
+    ga = sub.add_parser("gmail-auth", help="one-time browser consent for mail.auth = \"oauth\"")
+    ga.add_argument("--filters", action="store_true", help="also allow making Gmail filters (Stop showing me these, in Gmail)")
     m = sub.add_parser("remember", help="write everything that reached the owner to memory now (also runs at the end of every run)")
     m.add_argument("--all", action="store_true", help="keep going until nothing is left (a first backfill)")
     sub.add_parser("check", help="load the config, build the judge and deliveries, read the mailbox profile; send nothing")
@@ -3836,7 +4008,7 @@ def _main(argv: list[str] | None = None) -> int:
     cfg = cfgmod.load(args.config)
     if args.cmd == "gmail-auth":
         from .mail_gmail import oauth_consent
-        print(f"token written to {oauth_consent(cfg.mail, label=bool(cfg.gmail_label.get('enabled', True)))}")
+        print(f"token written to {oauth_consent(cfg.mail, label=bool(cfg.gmail_label.get('enabled', True)), filters=bool(getattr(args, 'filters', False)))}")
         return 0
     configure(cfg)
     if args.cmd in (None, "tick", "notify", "settings", "check", "tidy", "learn"):

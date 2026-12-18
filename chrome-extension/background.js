@@ -7,7 +7,7 @@
 import { KEY, CACHE_KEY, TARGET_KEY, SESSION_RE, getPocket, getInclude, fetchStatus, peekStatus, sendToPocket, openInPocket, call, hasAccess, cleanBase, attachToConversation, findTarget, getTarget, setTarget, chatIdOf, pageOf } from './lib/pocket.js';
 import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
-import { GMAIL_KEY, GMAIL_PATTERN, GMAIL_SCRIPT, GMAIL_MAX, cleanThreads, cleanAccount, fromGmail, gmailSummary } from './lib/gmail.js';
+import { GMAIL_KEY, GMAIL_PATTERN, GMAIL_SCRIPT, GMAIL_MAX, THREAD_RE, cleanThreads, cleanAccount, cleanSender, cleanStatus, muteSummary, fromGmail, gmailSummary } from './lib/gmail.js';
 import { NEVER_KEY, HELD_NOTE, ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
@@ -527,7 +527,7 @@ async function finishWide(pocket, pending, note) {
 // that failed, a worker stopped mid-allow or an allow that ended oddly is retried by the next sweep.
 async function giveBack(pattern) {
   if (!pattern || pattern === ALL) return;
-  // 0.7.0: Gmail's site stays while Add to Pocket Inbox in Gmail is on; the owner gave it for that in Options.
+  // 0.7.0: Gmail's site stays while Pocket in Gmail is on; the owner gave it for that in Options.
   if (pattern === GMAIL_PATTERN && (await chrome.storage.local.get(GMAIL_KEY).catch(() => ({})))[GMAIL_KEY] === true) return forgetGrant(pattern);
   const pocket = await getPocket();
   if (pocket && pattern === cleanBase(pocket.base).pattern) return forgetGrant(pattern);
@@ -958,7 +958,7 @@ async function unmarkTab(tabId) {
 }
 const bumpTab = a => markTab(a.tabId);
 
-// ---- Add to Pocket Inbox in Gmail (0.7.0) ----
+// ---- Pocket in Gmail (0.7.0: Add to Pocket Inbox; 0.8.0: status, Stop showing me these) ----
 // Off until the owner turns it on in Options, which asks Chrome for Gmail's site. On means: the choice is kept
 // (GMAIL_KEY), Chrome still allows the site, and gmail.js is registered to run there. Chrome forgets registered scripts
 // when the extension is updated, so every start of this worker puts back what the choice says.
@@ -1010,7 +1010,7 @@ async function gmailOff() {
 // The button in Gmail was pressed (or the shortcut): each conversation's id goes to Pocket, with the mailbox the tab named.
 async function gmailSend(msg) {
   const state = await gmailState();
-  if (!state.on) return { tone: 'err', text: state.blocked ? 'mail.google.com is on your blocked sites in Pocket for Chrome.' : 'Add to Pocket Inbox in Gmail is turned off in Pocket for Chrome\'s options.', path: '', sent: [] };
+  if (!state.on) return { tone: 'err', text: state.blocked ? 'mail.google.com is on your blocked sites in Pocket for Chrome.' : 'Pocket in Gmail is turned off in Pocket for Chrome\'s options.', path: '', sent: [] };
   const threads = cleanThreads(msg.threads);
   if (!threads.length) return { tone: 'err', text: 'Pocket could not tell which conversation that is. Gmail\'s page may have changed.', path: '', sent: [] };
   if (threads.length > GMAIL_MAX) return { tone: 'err', text: `Add up to ${GMAIL_MAX} conversations at a time.`, path: '', sent: [] };
@@ -1025,7 +1025,41 @@ async function gmailSend(msg) {
   }
   const out = gmailSummary(threads, answers);
   if (out.sent.length) await chrome.storage.session.remove(CACHE_KEY).catch(() => {}); // the Inbox count on the badge is read again
+  gmailSeen.clear();
   return out;
+}
+// 0.8.0: where this mailbox's conversations stand in Pocket, for Gmail's page to draw. Asked of Pocket at most every few
+// seconds per mailbox, however many Gmail tabs ask. { known: false } when Pocket could not be asked: the page keeps
+// what it had.
+const GMAIL_STATUS_MS = 5000, gmailSeen = new Map(); // mailbox -> { at, value }
+async function gmailStatus(msg) {
+  const state = await gmailState();
+  if (!state.on) return { known: false };
+  const pocket = await getPocket();
+  if (!pocket || !(await hasAccess(pocket))) return { known: false };
+  const account = cleanAccount(msg.account), had = gmailSeen.get(account), now = Date.now();
+  if (had && now - had.at < GMAIL_STATUS_MS) return had.value;
+  const res = await call(pocket, '/api/bridge/gmail-status' + (account ? '?account=' + encodeURIComponent(account) : '')).catch(() => null);
+  if (!res?.ok || !res.data) return { known: false };
+  const value = cleanStatus(res.data);
+  if (gmailSeen.size > 8) gmailSeen.clear();
+  gmailSeen.set(account, { at: now, value });
+  return value;
+}
+// 0.8.0: Stop showing me these. The owner chose one sender of a conversation in Gmail: the conversation's id and that
+// address go to Pocket, whose inbox watcher checks the address against the conversation and makes the Gmail filter.
+async function gmailMute(msg) {
+  const state = await gmailState(), fail = text => ({ tone: 'err', text, path: '' });
+  if (!state.on) return fail(state.blocked ? 'mail.google.com is on your blocked sites in Pocket for Chrome.' : 'Pocket in Gmail is turned off in Pocket for Chrome\'s options.');
+  const thread = typeof msg.thread === 'string' && THREAD_RE.test(msg.thread) ? msg.thread : '', from = cleanSender(msg.from);
+  if (!thread || !from) return fail('Pocket could not tell which sender that is. Gmail\'s page may have changed.');
+  const pocket = await getPocket();
+  if (!pocket) return fail('This browser is not connected to Pocket. Connect it in Pocket for Chrome\'s options.');
+  if (!(await hasAccess(pocket))) return fail('Chrome no longer lets this extension reach your Pocket. Connect again in its options.');
+  const account = cleanAccount(msg.account);
+  const res = await call(pocket, '/api/bridge/gmail-mute', { method: 'POST', body: { thread, from, ...(account ? { account } : {}) } });
+  gmailSeen.clear();
+  return muteSummary(from, res);
 }
 async function gmailOpen(msg) {
   const pocket = await getPocket();
@@ -1035,7 +1069,7 @@ async function gmailOpen(msg) {
 }
 // What Gmail's page may ask of this worker, and nothing else: a web page's content script is not one of the extension's
 // own pages, and takes back no control, allows nothing and reads no status.
-const fromPage = { gmailSend, gmailOpen };
+const fromPage = { gmailSend, gmailOpen, gmailStatus, gmailMute };
 
 // ---- messages from the extension's own pages ----
 const handlers = {

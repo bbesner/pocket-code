@@ -1,6 +1,9 @@
 """Gmail access for one mailbox: history sync, thread and message reads, searches. Read-only, except for one label: with
 the Pocket Inbox label on (Pocket 1.75), the watcher creates that label and adds or removes it (and INBOX: put back for a thread the
-owner labelled, taken off when an entry finished in Pocket archives its thread) on threads, with the gmail.modify scope. Nothing else is ever changed.
+owner labelled, taken off when an entry finished in Pocket archives its thread) on threads, with the gmail.modify scope.
+And one kind of filter (Pocket 1.166, "Stop showing me these"): for a sender the owner chose in Gmail, a filter that keeps
+that sender's mail out of the inbox, marked read and under a label of its own, with the gmail.settings.basic scope; the
+sender's mail already in the inbox is filed the same way. No filter is ever changed or deleted, and no mail is deleted.
 
 Two ways in:
   auth = "service_account": a Google Workspace service account with domain-wide delegation impersonates the owner
@@ -21,6 +24,7 @@ from googleapiclient.errors import HttpError  # noqa: F401  (re-exported for the
 GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 LABEL_SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]  # the Pocket Inbox label: create it, add and remove it on threads
 WRITE_GRANTS = {"https://www.googleapis.com/auth/gmail.modify", "https://mail.google.com/"}
+FILTER_SCOPES = ["https://www.googleapis.com/auth/gmail.settings.basic"]  # "Stop showing me these": list filters, create one
 
 
 def write_private(path: Path, text: str) -> None:
@@ -48,7 +52,10 @@ def credentials(mail: dict, owner_email: str, scopes: list[str] | None = None):
             granted = json.loads(token.read_text()).get("scopes") or GMAIL_SCOPES
         except ValueError:
             granted = GMAIL_SCOPES
-        if scopes and not WRITE_GRANTS & set(granted):
+        if scopes and set(scopes) & set(FILTER_SCOPES):
+            if not set(FILTER_SCOPES) & set(granted):
+                raise PermissionError("the Gmail sign-in cannot change filters; run `inbox-monitor gmail-auth --filters` to allow it")
+        elif scopes and not WRITE_GRANTS & set(granted):
             raise PermissionError("the Gmail sign-in is read-only; run `inbox-monitor gmail-auth` again to allow the Pocket Inbox label")
         creds = Credentials.from_authorized_user_file(str(token), granted)
         if not creds.valid:
@@ -59,11 +66,12 @@ def credentials(mail: dict, owner_email: str, scopes: list[str] | None = None):
     raise ValueError(f"mail.auth must be service_account or oauth, not {auth!r}")
 
 
-def oauth_consent(mail: dict, label: bool = True) -> Path:
+def oauth_consent(mail: dict, label: bool = True, filters: bool = False) -> Path:
     """One-time browser consent for auth = "oauth"; writes the token file. With the Pocket Inbox label on it asks for
-    gmail.modify too (reads stay reads; the only change ever made is that one label)."""
+    gmail.modify too (reads stay reads; the only change ever made is that one label). With filters (asked for by name:
+    `gmail-auth --filters`) it also asks for gmail.settings.basic, for "Stop showing me these"."""
     from google_auth_oauthlib.flow import InstalledAppFlow
-    flow = InstalledAppFlow.from_client_secrets_file(mail["oauth_client_file"], GMAIL_SCOPES + (LABEL_SCOPES if label else []))
+    flow = InstalledAppFlow.from_client_secrets_file(mail["oauth_client_file"], GMAIL_SCOPES + (LABEL_SCOPES if label else []) + (FILTER_SCOPES if filters else []))
     creds = flow.run_local_server(port=0, open_browser=False)
     token = Path(mail["oauth_token_file"])
     token.parent.mkdir(parents=True, exist_ok=True)
@@ -78,10 +86,14 @@ SKIP_LABELS = {"SPAM", "TRASH", "DRAFT", "CHAT", "CATEGORY_PROMOTIONS"}
 
 
 class Gmail:
+    skip_ids: frozenset | set = frozenset()  # 1.166: label ids whose mail is never read (set per run, from the label Stop showing me these files under)
+    _filters = None
+
     def __init__(self, mail: dict, owner_email: str, baseline_query: str, archive_query: str):
         self.svc = build("gmail", "v1", credentials=credentials(mail, owner_email), cache_discovery=False)
         self.u = self.svc.users()
-        self.mail, self.owner_email, self._writer = mail, owner_email, None
+        self.mail, self.owner_email, self._writer, self._filters = mail, owner_email, None, None
+        self.skip_ids = set()
         self.arrived_labels: dict[str, set[str]] = {}  # thread -> labels its new mail arrived with (a filter's, never the owner's hand)
         self.baseline_query = baseline_query
         self.archive_query = archive_query
@@ -153,8 +165,8 @@ class Gmail:
                 for h in resp.get("history", []):
                     for item in h.get("messagesAdded", []):
                         m = item.get("message", {})
-                        if SKIP_LABELS & set(m.get("labelIds", [])):
-                            continue
+                        if (SKIP_LABELS | self.skip_ids) & set(m.get("labelIds", [])):
+                            continue  # spam, trash, promotions; and mail a "Stop showing me these" filter filed as it arrived
                         want, labels = self.scope_label_ids(), set(m.get("labelIds", []))
                         if want is not None and not (want & labels) and not ("SENT" in labels and (self.is_reply(m.get("threadId"))
                                                                                                     or self.sent_to_owner(m.get("id")))):
@@ -237,6 +249,85 @@ class Gmail:
             except HttpError:
                 continue
         return ok
+
+    # ---- "Stop showing me these" (1.166): one Gmail filter per sender the owner chose
+    def filter_access(self) -> str | None:
+        """None when filters can be listed and made, else why not."""
+        try:
+            self._settings().settings().filters().list(userId="me").execute()
+            return None
+        except Exception as ex:  # noqa: BLE001
+            return str(ex)[:200]
+
+    def _settings(self):
+        if self._filters is None:
+            creds = credentials(self.mail, self.owner_email, FILTER_SCOPES)
+            if not getattr(creds, "valid", False):
+                from google.auth.transport.requests import Request
+                creds.refresh(Request())
+            self._filters = build("gmail", "v1", credentials=creds, cache_discovery=False).users()
+        return self._filters
+
+    def thread_senders(self, thread_id: str) -> set[str]:
+        """The addresses that sent a message in the thread (From), lower case."""
+        from email.utils import parseaddr
+        msgs = self.u.threads().get(userId="me", id=thread_id, format="metadata", metadataHeaders=["From"]).execute().get("messages", [])
+        out: set[str] = set()
+        for m in msgs:
+            for h in (m.get("payload") or {}).get("headers") or []:
+                if h.get("name", "").lower() == "from":
+                    addr = parseaddr(h.get("value", ""))[1].strip().lower()
+                    if addr:
+                        out.add(addr)
+        return out
+
+    def own_addresses(self) -> set[str]:
+        """Every address the owner sends as (Gmail's send-as list, which includes the mailbox's own), lower case."""
+        rows = self._settings().settings().sendAs().list(userId="me").execute().get("sendAs", [])
+        return {str(r.get("sendAsEmail") or "").strip().lower() for r in rows} - {""}
+
+    def sender_filter(self, addr: str, label_id: str | None) -> tuple[str, bool]:
+        """A filter that keeps mail from addr out of the inbox: (its id, whether it was made now). One the owner already
+        has for exactly that sender (from only, skipping the inbox) is used as it is."""
+        for f in self._settings().settings().filters().list(userId="me").execute().get("filter", []):
+            crit, act = f.get("criteria") or {}, f.get("action") or {}
+            if set(crit) == {"from"} and str(crit["from"]).strip().lower() == addr and "INBOX" in (act.get("removeLabelIds") or []):
+                return f["id"], False
+        body = {"criteria": {"from": addr}, "action": {"removeLabelIds": ["INBOX", "UNREAD"], **({"addLabelIds": [label_id]} if label_id else {})}}
+        return self._settings().settings().filters().create(userId="me", body=body).execute()["id"], True
+
+    def file_sender(self, addr: str, label_id: str | None, keep_label_id: str | None = None, cap: int = 500) -> int:
+        """What the new filter would have done to the sender's mail that is in the inbox now: out of the inbox, read, under
+        the label. A conversation with a star, or with keep_label_id (the Pocket Inbox label), on any of its messages stays
+        whole: the owner is keeping it in view. Only a message whose From is exactly addr moves (Gmail's from: search
+        also finds near addresses). Returns how many messages moved."""
+        from email.utils import parseaddr
+        found: list[tuple[str, str]] = []
+        page = None
+        while len(found) < cap:
+            resp = self.u.messages().list(userId="me", q=f"from:{addr} in:inbox", maxResults=min(500, cap - len(found)), pageToken=page).execute()
+            found += [(m["id"], m.get("threadId") or m["id"]) for m in resp.get("messages", [])]
+            page = resp.get("nextPageToken")
+            if not page:
+                break
+        stays: dict[str, bool] = {}
+        sender: dict[str, str] = {}
+        ids: list[str] = []
+        for mid, tid in found[:cap]:
+            if tid not in stays:
+                msgs = self.u.threads().get(userId="me", id=tid, format="metadata", metadataHeaders=["From"]).execute().get("messages", [])
+                labels = {lab for m in msgs for lab in m.get("labelIds", [])}
+                stays[tid] = "STARRED" in labels or bool(keep_label_id and keep_label_id in labels)
+                for m in msgs:
+                    for h in (m.get("payload") or {}).get("headers") or []:
+                        if h.get("name", "").lower() == "from":
+                            sender[m["id"]] = parseaddr(h.get("value", ""))[1].strip().lower()
+            if not stays[tid] and sender.get(mid) == addr:
+                ids.append(mid)
+        for i in range(0, len(ids), 500):
+            self._labels().messages().batchModify(userId="me", body={"ids": ids[i:i + 500], "removeLabelIds": ["INBOX", "UNREAD"],
+                                                                  **({"addLabelIds": [label_id]} if label_id else {})}).execute()
+        return len(ids)
 
     def baseline_threads(self, query: str | None = None, cap: int = 60) -> set[str]:
         threads: set[str] = set()

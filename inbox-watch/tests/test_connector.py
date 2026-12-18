@@ -1059,6 +1059,81 @@ def test_mail_counts_as_seen_only_once_its_thread_is_in_the_backlog():
             setattr(E, k, v)
 
 
+def test_stop_showing_moves_only_that_senders_mail_and_leaves_conversations_kept_in_view():
+    """1.166, the Gmail API side of "Stop showing me these". Of the sender's mail in the inbox, a message moves only when its
+    From is exactly that address, and no message moves from a conversation that carries a star or the Pocket Inbox label
+    on any of its messages. Mail under the filter's label is not read again; the owner's send-as addresses are read."""
+    try:
+        import googleapiclient  # noqa: F401
+    except ImportError:  # CI has no Google client, and this test makes no real call
+        class HttpError(Exception):
+            def __init__(self, resp, content):
+                super().__init__(resp.reason)
+                self.resp = resp
+
+        fake = {"googleapiclient": {}, "googleapiclient.discovery": {"build": None}, "googleapiclient.errors": {"HttpError": HttpError}}
+        for name, attrs in fake.items():
+            sys.modules[name] = type(sys)(name)
+            vars(sys.modules[name]).update(attrs)
+    from inbox_monitor.mail_gmail import Gmail
+
+    def msg(mid, sender, labels):
+        return {"id": mid, "labelIds": labels, "payload": {"headers": [{"name": "From", "value": f"Someone <{sender}>"}]}}
+
+    threads = {
+        "plain": [msg("m1", "news@shop.example", ["INBOX", "UNREAD"]), msg("m2", "News@Shop.example", ["INBOX"])],
+        "starred": [msg("m3", "alex@example.com", ["SENT", "STARRED"]), msg("m4", "news@shop.example", ["INBOX"])],  # the star is on another message
+        "pocket": [msg("m5", "news@shop.example", ["Label_51"]), msg("m6", "news@shop.example", ["INBOX"])],        # labelled Pocket Inbox earlier
+        "near": [msg("m7", "old.news@shop.example", ["INBOX"]), msg("m8", "news@shop.example.au", ["INBOX"])],      # near addresses the search also found
+    }
+    calls = {"q": [], "modify": [], "sendas": 0}
+
+    class Req:
+        def __init__(self, v):
+            self.v = v
+
+        def execute(self):
+            return self.v
+
+    class Api:
+        def messages(self):
+            return self
+
+        def threads(self):
+            return Threads()
+
+        def settings(self):
+            return self
+
+        def sendAs(self):
+            return SendAs()
+
+        def list(self, q=None, **_kw):
+            calls["q"].append(q)
+            return Req({"messages": [{"id": m["id"], "threadId": t} for t, ms in threads.items() for m in ms if "INBOX" in m["labelIds"]]})
+
+        def batchModify(self, userId, body):
+            calls["modify"].append(body)
+            return Req({})
+
+    class Threads:
+        def get(self, id, **_kw):
+            return Req({"messages": threads[id]})
+
+    class SendAs:
+        def list(self, **_kw):
+            calls["sendas"] += 1
+            return Req({"sendAs": [{"sendAsEmail": "Alex@Example.com"}, {"sendAsEmail": "sales@alias.example"}, {}]})
+
+    g = Gmail.__new__(Gmail)
+    g.u, g._writer, g._filters = Api(), Api(), Api()
+    assert g.skip_ids == frozenset(), "a mailbox nothing was filtered in skips no label"
+    assert g.file_sender("news@shop.example", "Label_77", keep_label_id="Label_51") == 2
+    assert calls["q"] == ["from:news@shop.example in:inbox"], calls["q"]
+    assert calls["modify"] == [{"ids": ["m1", "m2"], "removeLabelIds": ["INBOX", "UNREAD"], "addLabelIds": ["Label_77"]}], calls["modify"]
+    assert g.own_addresses() == {"alex@example.com", "sales@alias.example"} and calls["sendas"] == 1
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

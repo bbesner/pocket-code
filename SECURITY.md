@@ -357,7 +357,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   stored hash in constant time, with no early exit. The token is never logged or audited. Each connected browser has its
   own token, up to 10, each disconnected on its own; disconnecting one stops its token on the next call.
 - **Who may call.** The token opens `GET /api/bridge/status`, `POST /api/bridge/send`, `GET /api/bridge/conversation/<id>`,
-  `GET /api/bridge/conversations` (1.142.0), `POST /api/bridge/attach` and `POST /api/bridge/gmail-thread` (1.165.0), and nothing else. On those
+  `GET /api/bridge/conversations` (1.142.0), `POST /api/bridge/attach`, `POST /api/bridge/gmail-thread` (1.165.0), `GET /api/bridge/gmail-status` and `POST /api/bridge/gmail-mute` (1.166.0), and nothing else. On those
   routes the app's sign-in cookie is ignored, never accepted: a call with the cookie and no token gets 401 `no_token`. A
   bearer value of exactly 64 hex characters, the shape of the CLI token, gets 403 `device_token_only`. A request whose
   `Origin` is a web page (`http:` or `https:`) gets 403 `not_extension`, even with a right token; an extension names itself
@@ -419,7 +419,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   whichever tab is showing, so the tab must be the one showing before and after, at the same address, and not shown
   again in between (`lastAccessed` unchanged); otherwise the picture is dropped. The toolbar badge says where it went
   or why not.
-- **Add to Pocket Inbox in Gmail (1.165.0, Pocket for Chrome 0.7.0).** The first script the extension runs in a page by
+- **Pocket in Gmail (1.165.0, Pocket for Chrome 0.7.0; statuses and Stop showing me these in 1.166.0, 0.8.0).** The first script the extension runs in a page by
   itself, and only in Gmail. It is off until the owner turns it on in Options, which asks Chrome for
   `https://mail.google.com/*` in that click; nothing is listed under `content_scripts` in the manifest, and the script
   (`gmail.js`) is registered with `chrome.scripting.registerContentScripts` for that one pattern. Turning it off
@@ -428,15 +428,31 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   way.
   - *What it reads.* The id of a conversation, from an attribute Gmail puts on a row and on an open conversation's
     subject (`data-legacy-thread-id`, or the number in `data-thread-id`), and the mailbox address in the tab's title.
-    It reads no subject, sender, body or attachment, no field and no selection, and it keeps nothing. A value that is
+    It reads no subject, body or attachment, no field and no selection, and it keeps nothing. A value that is
     not 12 to 20 hex characters is not an id and is dropped in the page, again in the worker and again by Pocket.
-  - *What it changes.* It adds two elements of its own (one over the page for the row button and the notice, one after
-    an open conversation's subject), each in a closed shadow root, built with DOM calls and never from HTML text (Gmail
-    enforces Trusted Types). It never alters, clicks or hides a control of Gmail's.
+    Since 0.8.0 it also reads, on the press of **Stop showing me these** and at no other time, the `email` attribute
+    Gmail puts on the senders of that one conversation (a row's, or an open conversation's message headers), to list
+    up to three for the owner to choose from. An address goes to the worker only when the owner presses it. Only one
+    plain address is taken (letters, digits and `._+-` before the `@`, a host name after it): no wildcard, quote,
+    brace, space or search operator, because the address goes into a Gmail filter and a Gmail search. The same pattern
+    is applied in the page, in the worker, by Pocket and by the watcher.
+  - *What it changes.* It adds elements of its own, each in a closed shadow root, built with DOM calls and never from
+    HTML text (Gmail enforces Trusted Types): one over the page for the notice, the sender choice and the row buttons
+    when they cannot go in the row; since 0.8.0 a status at the start of a listed conversation's subject line and one
+    after an open conversation's subject, the row's two buttons as a last item of Gmail's own row toolbar, and the
+    open conversation's two after its labels. It never alters, clicks or hides a control of Gmail's; when its item
+    would squeeze Gmail's row buttons (it measures them before and after), it takes the item out and draws the
+    buttons over the row instead. The status it shows is one of five fixed words chosen by a state name; no text from
+    Pocket or from the mail is written into Gmail's page except the sender addresses read from that page, shown back in
+    the choice and the notice, and the name of the filter's label.
   - *What the page may ask the worker.* A content script's messages are not the extension's own pages'. The worker tells
     them apart by the sender: one of its own pages (an address under `chrome-extension://<id>/`), or Gmail's top frame
-    (a tab, frame 0, `https:` and host exactly `mail.google.com`). Gmail's page may ask two things: `gmailSend` (ids and
-    the mailbox address) and `gmailOpen` (open Pocket's Inbox, or one entry of it; any other path becomes `/#/inbox`).
+    (a tab, frame 0, `https:` and host exactly `mail.google.com`). Gmail's page may ask four things: `gmailSend` (ids and
+    the mailbox address), `gmailOpen` (open Pocket's Inbox, or one entry of it; any other path becomes `/#/inbox`),
+    and since 0.8.0 `gmailStatus` (the mailbox address; answered with conversation ids, each with one of four state
+    words and its entry's id, the ids being added, whether a filter can be made and the label's name, and the last
+    ten senders the watcher was asked to stop with the outcome; never a title, a summary or anything of an email) and
+    `gmailMute` (one conversation id, one sender address and the mailbox address).
     It cannot take back or give control, connect or disconnect, read the status or the token, or change a setting; a
     frame inside Gmail, another site's page and another extension can ask nothing. The token never reaches the page.
   - *What the token can do with it.* `POST /api/bridge/gmail-thread` takes `{ thread, account }` and nothing else (400
@@ -449,13 +465,43 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     entry's id and title (a token could already read the titles of waiting conversations; this names one Inbox entry
     by a thread id it must already hold). 60 new requests per browser in ten minutes (429 `rate_limited`), 50 waiting at
     once (429 `label_requests_full`); a request leaves when the watcher reports it taken up, or after a day.
+    `GET /api/bridge/gmail-status?account=` (1.166.0) answers with the Gmail conversation ids of the entries on the
+    Inbox (open ones, and resolved ones as `done`; dismissed and not-useful ones are left out), each with a state word
+    (`new`, `open`, `working`, `done`) and the entry's id, plus the ids waiting to be added and the last ten filter
+    requests with their outcome. It answers with nothing (`on: false`) when Inbox Watch is off or the tab's mailbox is
+    not the watched one, so another Google account's tab learns nothing. It carries no title, sender, summary or text.
+    `POST /api/bridge/gmail-mute` (1.166.0) takes `{ thread, from, account }` and nothing else (400 `bad_mute`). It
+    makes no filter and reads no mail: it records that the owner asked (`muteRequests` in `inbox.json`: the thread
+    id, the address and a time) and asks the watcher for a check. The watcher, with the Gmail access the owner gave
+    it, reads that thread's From headers and makes the filter only when the address sent a message in it and is not
+    one the owner sends as (the mailbox's address and Gmail's send-as list, read at that check; when the list cannot
+    be read nothing is filtered); otherwise it reports why and makes nothing. The filter has one fixed shape: `from:` that address;
+    out of the inbox, marked read, under the watcher's own label (*Pocket Filtered*). It never forwards, deletes,
+    stars or trashes, and a caller chooses nothing of it but the address. Mail from that sender in the inbox now gets
+    the same treatment (500 messages at most; only a message whose From is exactly that address, and none from a
+    conversation with a star or the Pocket Inbox label on any of its messages). Refused when
+    Inbox Watch is off (409 `inbox_off`), when the watcher does not report that it can make filters (409
+    `filter_off`; it needs the Gmail API with `gmail.settings.basic`, which it asks for only for this), for another
+    mailbox's tab (409 `other_mailbox`) and for the owner's own address (400 `own_address`). 10 requests per browser
+    in ten minutes (429 `rate_limited`), 20 waiting at once (429 `mute_requests_full`); a request leaves when the
+    watcher reports it taken up, or after a day.
   - *What it is worth to someone who has the token.* They can make the watcher read threads of the owner's mailbox whose
     ids they already know and list them for the owner, 60 in ten minutes. They learn nothing from it but whether such a
     thread is on the list, and its entry's title when it is. The audit line (`gmail_thread`, `gmail_refused`) names the
-    browser and the outcome, never the thread or the mailbox; the server log names the thread id.
+    browser and the outcome, never the thread or the mailbox; the server log names the thread id. Since 1.166.0 they
+    can also read which Gmail conversation ids are on the Inbox and how far along each is (ids and state words; no
+    more than the titles of waiting conversations the token could read before), and they can have mail from one
+    sender filed out of the owner's inbox, but only a sender of a thread whose id they hold, ten in ten minutes.
+    That hides mail; it does not delete, forward or expose it. The owner sees the label *Pocket Filtered* in Gmail and
+    the filter in Gmail's settings, and deleting the filter there undoes it. The audit line (`gmail_mute`) names the
+    browser, the outcome and the sender's domain, never the full address.
   - *What it is worth to Gmail's page.* A script in Gmail's page (Google's, or another extension's) can read everything
     this button reads already. It cannot reach into the closed shadow roots, but it can press the button by dispatching
     events at it, which adds a conversation the owner did not choose to their own list; the owner sees it there.
+    Since 0.8.0 it can also see which conversations carry a status element (so, which are on the Inbox, though not
+    the word, which is inside the closed root), and by dispatching events it could press **Stop showing me these**
+    and then a sender; the worker and the watcher hold it to a sender of that conversation in the watched mailbox,
+    the rate above applies, and the owner sees the notice, the label and the filter.
 - **A list that cannot be read blocks everything.** When `chrome.storage.local` fails while the worker reads the blocked
   sites or the view-only sites, the list counts as every site (`EVERY_SITE`), so nothing is attached, read, pictured or
   controlled on the strength of a list that was not read. No line the owner types becomes that rule.

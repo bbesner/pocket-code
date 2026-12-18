@@ -195,6 +195,26 @@ Through the connector (1.74) the label goes through Codex's Gmail app: a second 
 `apply_labels_to_emails`, called from a prompt that holds message ids and the label name, never email text; a call made with
 other arguments than asked does not count. Through Claude Code's Gmail connector (1.75.1) a run of its own allows only `list_labels`, `create_label`, `label_thread` and `unlabel_thread`, and a PreToolUse hook passes only the label name, label ids and thread ids the program asked for; the label's id is remembered (`state/connector/label-ids.json`). A connector Google granted read-only answers "insufficient scope": Settings shows it with what to do, the sync tries again every 30 minutes, and with Codex as the other transport the change goes through Codex instead.
 
+**Stop showing me these (`gmailFilter`, 1.166.0).** Pocket for Chrome's button in Gmail asks, through Pocket, for one
+sender of one conversation to be kept out of the inbox. `watch --json` carries the waiting requests (`muteRequests`:
+thread id, address, time), and the timer's tick runs a check for them at once (`why` "Asked in Gmail"). For each, the
+watcher takes only one plain address (`SENDER_RX`), refuses any address the owner sends as (the mailbox's and Gmail's
+send-as list), reads the thread's From headers and goes
+on only when that address sent a message in it. It then makes one Gmail filter (`from:` the address; remove `INBOX` and
+`UNREAD`, add the label `[gmail_label] filtered_name`, default "Pocket Filtered", created when missing), or uses a
+from-only skip-inbox filter that is already there, and gives the same treatment to that sender's mail in the inbox now
+(500 messages at most; only messages whose From is exactly that address, and none from a conversation that carries a
+star or the Pocket Inbox label on any message; if this step fails the filter stands and the result says the mail was not
+moved). The label's id and the answer to whether filters can be made are remembered for one mailbox and one way of
+reading it. A try that fails waits three minutes before the next check of its own. Mail under that label is skipped at
+every later check. Nothing is deleted, and there is no undo but deleting the filter in Gmail. The outcome of each
+request goes back in the heartbeat (`status.mutes`: address, ok, how many moved, why; `status.muteRequestsDone`).
+It needs the Gmail API with `https://www.googleapis.com/auth/gmail.settings.basic` (added to the service account's
+delegation, or `inbox-monitor gmail-auth --filters` for an OAuth sign-in) and the label's write access; the watcher
+asks Gmail whether it may, remembers the answer (six hours when it may, 30 minutes when it may not) and reports it as
+`options.gmailFilter` (`available`, `label`, `reason`). Pocket shows the button only when it is available. The
+connector cannot make filters.
+
 **Neutral instructions.** `prompts/` assume nothing about the owner's work or industry. Everything specific to a person
 (what matters, what doesn't, their systems, their staff, their thresholds) belongs in their rules (the preferences file, or
 Settings → Features → Inbox Watch → Your rules).

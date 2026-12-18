@@ -72,7 +72,7 @@ import {createMailer, looksLikeEmail, dueMessage} from './mail.mjs';
 import {syncSkills, googleInstructions, manualInstructions, shellArg} from './skills.mjs';
 import {DocumentStore, linkKeyFrom, documentInstructions, mimeOf, LIMITS as DOC_LIMITS, REQUEST_LIMITS as DOC_REQUEST_LIMITS} from './documents.mjs';
 import {TaskStore, taskInstructions} from './tasks.mjs';
-import {InboxStore, inboxInstructions} from './inbox.mjs';
+import {InboxStore, inboxInstructions, senderAddress} from './inbox.mjs';
 import { InboxRunner } from './inbox-runner.mjs';
 import { StartStore, handoffInstructions, LIMITS as START_LIMITS } from './starts.mjs';
 import { BridgeStore, readSend as readBridgeSend, readAttach as readBridgeAttach, pageFile as bridgePageFile, pageFileNames as bridgeFileNames, SESSION_RE as BRIDGE_SESSION_RE, startBriefing as bridgeBriefing, startTitle as bridgeStartTitle, taskFields as bridgeTaskFields, taskMore as bridgeTaskMore, siteOf as bridgeSite, DEVICE_ID_RE as BRIDGE_DEVICE_RE, LIMITS as BRIDGE_LIMITS, readShot as readBridgeShot } from './bridge.mjs';
@@ -7784,7 +7784,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Add to Pocket Inbox in Gmail: Pocket for Chrome 0.7.0 puts a button in Gmail that adds a conversation to your Pocket Inbox."
+  "Pocket in Gmail: Gmail shows where each conversation stands in your Pocket Inbox, and Stop showing me these makes a filter for a sender you choose (Pocket for Chrome 0.8.0)."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -10715,6 +10715,52 @@ app.post('/api/bridge/gmail-thread', bridgeCaller, (req, res) => {
     log(`bridge gmail thread=${b.thread} ${made.waiting ? 'already waiting' : 'requested'} source=${view.source} from ${d.id}`);
     res.status(made.waiting ? 200 : 201).json({ ok: true, state: made.waiting ? 'waiting' : 'requested', label: label.name, path: '/#/inbox',
       ...(now - last > WATCHER_QUIET_MS ? { quiet: true } : {}) }); // the watcher has not reported lately: the button says it may take a while
+  } catch (e) { if (!e.status) throw e; refuse(e.status, e.code || 'refused', e.message); }
+});
+// 1.166: what Gmail's page shows on its conversations (Pocket for Chrome 0.8.0). Ids and a state word per conversation on
+// the list or finished there, the ones on their way, and the senders the owner asked to stop seeing. No title, sender or
+// text of an entry: the page is Gmail's, and it learns only what it needs to draw a status. A tab on another mailbox gets
+// nothing to draw.
+app.get('/api/bridge/gmail-status', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice, account = typeof req.query.account === 'string' ? req.query.account.trim().toLowerCase().slice(0, 254) : '';
+  const off = why => res.json({ ok: true, on: false, why, label: '', filter: false, threads: {}, adding: [], muting: [], muted: [] });
+  if (!settings.inbox) return off('inbox_off');
+  const view = inboxStore.watchView(''), mailbox = typeof view.profile?.mailbox === 'string' ? view.profile.mailbox.trim().toLowerCase() : '';
+  if (mailbox && account && account !== mailbox) return off('other_mailbox');
+  const label = inboxStore.gmailLabel(), filter = inboxStore.gmailFilter();
+  bridgeSeen(d);
+  res.json({ ok: true, on: Boolean(label), why: label ? '' : 'label_off', label: label?.name || '', filter: Boolean(filter), filterLabel: filter?.label || '',
+    threads: inboxStore.threadStates(), adding: view.labelRequests.map(r => r.thread),
+    muting: view.muteRequests.map(r => ({ from: r.from, at: r.at })), muted: inboxStore.muteResults(view.source) });
+});
+// 1.166: "Stop showing me these". The owner pressed it on a conversation in Gmail and chose one of its senders. Pocket
+// keeps the request (the conversation's id and that address); the watcher checks the address really sent mail in that
+// conversation, makes a Gmail filter so mail from it skips the inbox and is marked read, and moves what is in the inbox
+// now. Nothing is deleted, and the filter is an ordinary one in Gmail's settings.
+const BRIDGE_MUTE = { windowMs: 10 * 60_000, max: 10 }, bridgeMuteSent = new Map();
+app.post('/api/bridge/gmail-mute', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice, b = req.body;
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Expected JSON.', code: 'not_json' });
+  if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => k !== 'thread' && k !== 'from' && k !== 'account') || typeof b.thread !== 'string' || !/^[0-9a-f]{12,20}$/.test(b.thread)
+    || !senderAddress(b.from) || (b.account !== undefined && (typeof b.account !== 'string' || b.account.length > 254))) return res.status(400).json({ error: 'Expected { thread: a Gmail conversation id, from: the sender\'s address, account: the mailbox address }.', code: 'bad_mute' });
+  const refuse = (status, code, error) => { bridgeAudit('gmail_refused', d, { reason: code }); return res.status(status).json({ error, code }); };
+  if (!settings.inbox) return refuse(409, 'inbox_off', 'Inbox Watch is off on this Pocket. Turn it on in Settings → Features.');
+  if (!inboxStore.gmailFilter()) return refuse(409, 'filter_off', 'Inbox Watch cannot make Gmail filters on this Pocket. It needs the Gmail API with permission to change settings.');
+  const view = inboxStore.watchView(''), mailbox = typeof view.profile?.mailbox === 'string' ? view.profile.mailbox.trim().toLowerCase() : '';
+  const account = (b.account || '').trim().toLowerCase(), from = senderAddress(b.from);
+  if (mailbox && account && account !== mailbox) return refuse(409, 'other_mailbox', `Inbox Watch reads ${mailbox}. This Gmail tab is ${account}, so there is nothing it can change from here.`);
+  if (from === mailbox || (account && from === account)) return refuse(400, 'own_address', 'That is your own address. Mail from yourself is not filtered.');
+  try {
+    const now = Date.now(), times = (bridgeMuteSent.get(d.id) || []).filter(t => now - t < BRIDGE_MUTE.windowMs);
+    const asked = view.muteRequests.some(r => r.from === from);
+    if (!asked && times.length >= BRIDGE_MUTE.max) return refuse(429, 'rate_limited', `This browser has asked for ${BRIDGE_MUTE.max} senders in ten minutes. Wait a little.`);
+    const made = inboxStore.requestMute(view.source, b.thread, from);
+    if (!made.waiting) { times.push(now); bridgeMuteSent.set(d.id, times); inboxStore.requestCheck(view.source); inboxRunner.kick(); }
+    const last = view.lastReportAt ? Date.parse(view.lastReportAt) : 0;
+    bridgeSeen(d, { sent: !made.waiting });
+    bridgeAudit('gmail_mute', d, { state: made.waiting ? 'waiting' : 'requested', host: from.slice(from.indexOf('@') + 1) }); // the sender's domain, not the address
+    log(`bridge gmail mute thread=${b.thread} ${made.waiting ? 'already waiting' : 'requested'} source=${view.source} from ${d.id}`);
+    res.status(made.waiting ? 200 : 201).json({ ok: true, state: made.waiting ? 'waiting' : 'requested', from, ...(now - last > WATCHER_QUIET_MS ? { quiet: true } : {}) });
   } catch (e) { if (!e.status) throw e; refuse(e.status, e.code || 'refused', e.message); }
 });
 // 1.137: "Add to open conversation". The extension reads which conversation a Pocket tab has open from that tab's address,

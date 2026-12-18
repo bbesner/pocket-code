@@ -1,7 +1,7 @@
 {
-  "version": "1.165.0",
-  "assetV": 299,
+  "version": "1.166.0",
+  "assetV": 300,
   "notes": [
-    "Add to Pocket Inbox in Gmail: Pocket for Chrome 0.7.0 puts a button in Gmail that adds a conversation to your Pocket Inbox."
+    "Pocket in Gmail: Gmail shows where each conversation stands in your Pocket Inbox, and Stop showing me these makes a filter for a sender you choose (Pocket for Chrome 0.8.0)."
   ]
 }

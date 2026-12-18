@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.165.0
+checked: 1.166.0
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -395,6 +395,17 @@ in step, both ways, at every check:
   open conversation, and the check runs right away, so the entry shows within a minute or two. See
   [Add a Gmail conversation to your Pocket Inbox](browser-bridge.md#add-a-gmail-conversation-to-your-pocket-inbox).
   A conversation you finished before and add again is judged again.
+- Gmail shows where each conversation stands in your Pocket Inbox (1.166.0, Pocket for Chrome 0.8.0): **New**,
+  **In Pocket**, **Working** or **Done**, first on its subject line. Press it to open the entry.
+- **Stop showing me these** in Gmail (1.166.0, Pocket for Chrome 0.8.0) makes a Gmail filter for a sender you choose
+  from that conversation. Their mail skips the inbox, is marked read and goes under the label *Pocket Filtered*; what
+  is in your inbox from them now moves there too (a conversation with a star or the Pocket Inbox label stays whole); and the
+  watcher no longer reads mail under that label. The watcher runs a check of its own for it right away, makes the
+  filter only for an address that sent mail in that conversation, never for an address you send from, and uses a filter for
+  that sender that is already there. Nothing is deleted; to undo it, delete the filter in Gmail's settings. This needs
+  the Gmail API with permission to change settings: for a service account, add the scope
+  `https://www.googleapis.com/auth/gmail.settings.basic` to its delegation; for your own sign-in, run
+  `inbox-monitor gmail-auth --filters`. Without it the button is not shown. Through a connector there are no filters.
 - A Gmail filter can add the label too (to put a kind of mail on your list as it arrives). The watcher tells the two
   apart: mail that arrives already carrying the label was labelled by a filter, so its alert says *Your Gmail filter put
   this on your list*, not *You added this*, and it teaches the watcher nothing. A label you add to mail already in your
@@ -424,7 +435,8 @@ must have been granted more than reading; through the Gmail API, the `gmail.modi
 read, the sheet says *Inbox Watch can only read this mailbox, so it can't add the label yet* with the reason, and it
 asks again every 30 minutes. With both connectors, Codex's Gmail app makes the change when Claude's may only read.
 
-Two config keys under `[gmail_label]` have no Pocket setting: `archive = false` keeps finished threads in the inbox
+Three config keys under `[gmail_label]` have no Pocket setting: `filtered_name` names the label that **Stop showing
+me these** files mail under (default *Pocket Filtered*), `archive = false` keeps finished threads in the inbox
 (only the label comes off), and `inbox = true` also puts a thread into the inbox, once, when it gets the label (for
 filters that file whole kinds of mail past the inbox). `name` changes the label's name.
 

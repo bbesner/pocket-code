@@ -3,6 +3,15 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.166.0] — 2026-12-18 · build 300
+
+- **Gmail shows where a conversation stands in Pocket.** With Pocket for Chrome 0.8.0, a conversation that is in your Pocket Inbox carries a coloured word at the start of its subject line: **New**, **In Pocket**, **Working** or **Done**. Press it to open that entry in Pocket. It is there in the list and in the open conversation.
+- **Add to Pocket Inbox moved to the right.** On a conversation that is not in your Pocket Inbox, the Pocket button is now the last button on the right of the row, after Archive, Delete and Snooze, and after the labels of an open conversation. A conversation already in your Pocket Inbox has no Add button; its status is there instead.
+- **Stop showing me these.** A new button beside Add. It lists who sent the conversation, and for the sender you choose Inbox Watch makes a Gmail filter: their mail skips your inbox, is marked read and goes under the label **Pocket Filtered**, and what is in your inbox from them now moves there too. A conversation you starred, or one that is in your Pocket Inbox, stays where it is. It never filters an address you send from yourself. Nothing is deleted, and deleting the filter in Gmail's settings undoes it.
+- **It needs one more Gmail permission.** Making a filter needs the Gmail API with permission to change settings (`gmail.settings.basic`). The button shows only when your inbox watcher has it.
+- **The option has a new name.** In the extension's Options it is now **Pocket in Gmail**. If it was on, it stays on.
+- Update Pocket for Chrome to 0.8.0 from **Updates** to get these.
+
 ## [1.165.0] — 2026-12-18 · build 299
 
 - **Add a Gmail conversation to your Pocket Inbox from Gmail.** Pocket for Chrome 0.7.0 can put a small Pocket button on the Gmail row you point at, beside Archive and Delete, and **Add to Pocket Inbox** next to the subject of an open conversation. **Alt+Shift+M** does the same for the conversations you ticked, the one that is open or the one you are pointing at.
