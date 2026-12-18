@@ -2086,7 +2086,7 @@ describe('worker 0.7.0: Add to Pocket Inbox in Gmail', () => {
     // Open Pocket goes to the Inbox, or to one entry there, and nowhere else the page names.
     for (const [asked, went] of [['/#/inbox/0123456789ab', '/#/inbox/0123456789ab'], ['/#/settings', '/#/inbox'], ['https://evil.example/', '/#/inbox'], [undefined, '/#/inbox']]) {
       // A Pocket tab that is open is used again, so each is asked with none open.
-      for (const [id, t] of [...tabsMap]) if (String(t.url).startsWith(BASE)) tabsMap.delete(id);
+      for (const [id, t] of [...tabsMap]) if (URL.canParse(String(t.url)) && new URL(t.url).origin === new URL(BASE).origin) tabsMap.delete(id);
       H.created.length = 0;
       await sendMsg({ type: 'gmailOpen', path: asked }, gmailPage());
       assert.deepEqual(H.created.map(c => c.url), [BASE + went], String(asked));

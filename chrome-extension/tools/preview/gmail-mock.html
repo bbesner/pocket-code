@@ -153,7 +153,7 @@
         if (answer === 'silent') return undefined;
         if (answer === 'slow') await new Promise(r => setTimeout(r, 1500));
         const { gmailSummary } = await import('/lib/gmail.js');
-        const make = ANSWERS[answer] || ANSWERS.requested;
+        const make = new Map(Object.entries(ANSWERS)).get(answer) || ANSWERS.requested;
         return { ok: true, value: gmailSummary(msg.threads, msg.threads.map(() => make())) };
       },
     } };
