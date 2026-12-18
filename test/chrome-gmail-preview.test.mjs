@@ -1,6 +1,7 @@
-// Pocket for Chrome 0.8.0: gmail.js (Pocket in Gmail) as it runs in a page, in a real Chromium, on the preview's stand-in
+// Pocket for Chrome 0.8.1: gmail.js (Pocket in Gmail) as it runs in a page, in a real Chromium, on the preview's stand-in
 // for Gmail (chrome-extension/tools/preview/gmail-mock.html). That page has what the script reads from the real one (rows
-// with a conversation id in a subject line that also holds the row's labels, senders named with an email attribute, row
+// with a conversation id in a subject line that also holds the row's labels, the same subject and id once more in a hidden
+// summary for screen readers that comes first in the row, senders named with an email attribute, row
 // buttons in a toolbar, ticked rows, an open conversation's subject followed by its labels, the mailbox address in the
 // title) and Gmail's rule that no script writes HTML as text, so a slip into innerHTML fails here as it would there. What
 // this cannot show is Gmail's own page changing under it: on a page it does not recognise the script shows nothing, which
@@ -81,7 +82,9 @@ test('Pocket in Gmail in a real Chromium, on the stand-in for Gmail', { timeout:
     const tr = document.querySelector(`#rows tr:nth-child(${i})`), e = tr.querySelector('[data-pocket-for-chrome-status]');
     if (!e) return null;
     const b = e.getBoundingClientRect(), tag = tr.querySelector('.tag').getBoundingClientRect(), subj = tr.querySelector('.subj').getBoundingClientRect();
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2, right: b.right, h: b.height, first: e.parentElement.firstElementChild === e, tag: tag.width ? tag.left : null, subj: subj.left };
+    const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2, right: b.right, h: b.height, w: b.width, first: e.parentElement.firstElementChild === e, tag: tag.width ? tag.left : null, subj: subj.left,
+      line: e.parentElement.className, heardOnly: Boolean(e.closest('.afn')), onTop: at === e, name: tr.querySelector('[role="checkbox"]').getAttribute('aria-labelledby') ? document.getElementById(tr.querySelector('[role="checkbox"]').getAttribute('aria-labelledby')).textContent : '' };
   }, n);
   const dialog = async p => { const all = await heard(p), i = all.findIndex(n => n.role === 'dialog'); return i < 0 ? null : all.slice(i + 1).filter(n => n.role === 'button').map(n => n.name).filter(x => /^Stop mail from |^Cancel$/.test(x)); };
 
@@ -171,11 +174,30 @@ test('Pocket in Gmail in a real Chromium, on the stand-in for Gmail', { timeout:
     await p.close();
   });
 
+  // Gmail writes each row's subject twice with the conversation's id: first in a summary for screen readers that is kept
+  // out of sight, then in the line that shows. 0.8.0 put the status with the first one, where nobody could see it.
+  for (const [query, how] of [['', 'cut to nothing'], ['&summary=away', 'moved off the page'], ['&link=none', 'cut to nothing, and the subject\'s cell is not marked as a link'], ['&summary=none', 'left out']]) {
+    await t.test('the status is drawn where the subject shows, not in the row\'s summary for screen readers (' + how + ')', async () => {
+      const p = await open('?status=mixed' + query);
+      for (const n of [2, 4, 6, 8, 9]) {
+        const s = await pill(p, n);
+        assert.ok(s, 'row ' + n + ' has its status');
+        assert.equal(s.heardOnly, false, `row ${n} is not in the hidden summary`);
+        assert.equal(s.line, 'xt', `row ${n} is on the subject's line`);
+        assert.ok(s.first && s.onTop && s.w >= 24 && s.h >= 16 && s.right <= s.subj, `row ${n} shows, first on the line: ${JSON.stringify(s)}`);
+        assert.ok(!/New|Working|Done|In Pocket|Adding/.test(s.name), `row ${n}: the tick box's name is Gmail's own: ${s.name}`);
+      }
+      assert.equal(await p.evaluate(() => document.querySelectorAll('.afn [data-pocket-for-chrome-status]').length), 0);
+      assert.deepEqual(p.errors, []);
+      await p.close();
+    });
+  }
+
   await t.test('a row Gmail redraws as another conversation while the pointer rests on it, and a subject that holds an address', async () => {
     const p = await open('?status=none');
     await point(p, 5);
     // Gmail reuses the row for another conversation (new mail came in above it): its id and its senders change in place.
-    await p.evaluate(id => { const tr = document.querySelector('#rows tr:nth-child(5)'), s = tr.querySelector('.subj'); s.setAttribute('data-legacy-thread-id', id); s.setAttribute('data-thread-id', '#thread-f:' + BigInt('0x' + id)); for (const n of tr.querySelectorAll('[email]')) n.setAttribute('email', 'someone@new.example'); }, '19bb2c3d4e5f61aa');
+    await p.evaluate(id => { const tr = document.querySelector('#rows tr:nth-child(5)'); for (const s of tr.querySelectorAll('[data-legacy-thread-id]')) { s.setAttribute('data-legacy-thread-id', id); s.setAttribute('data-thread-id', '#thread-f:' + BigInt('0x' + id)); } for (const n of tr.querySelectorAll('[email]')) n.setAttribute('email', 'someone@new.example'); }, '19bb2c3d4e5f61aa');
     const a = await acts(p);
     await pressAt(p, a.right - 18, a.y);
     await says(p, /^Adding to your Pocket Inbox/);
@@ -203,7 +225,7 @@ test('Pocket in Gmail in a real Chromium, on the stand-in for Gmail', { timeout:
     await says(p, /^Adding 2 conversations to your Pocket Inbox\. They show there within a minute or two\.$/);
     assert.deepEqual((await asked(p)).at(-1), { type: 'gmailSend', threads: [ROW2, ROW3], account: 'owner@example.com' });
     // More than twenty ticked: none is asked for.
-    await p.evaluate(() => { const tb = document.getElementById('rows'); for (let i = 0; i < 20; i++) { const tr = tb.firstElementChild.cloneNode(true); tr.querySelector('.subj').setAttribute('data-legacy-thread-id', '19bb2c3d4e5f7' + String(i).padStart(3, '0')); tr.querySelector('[role="checkbox"]').setAttribute('aria-checked', 'true'); tb.append(tr); } });
+    await p.evaluate(() => { const tb = document.getElementById('rows'); for (let i = 0; i < 20; i++) { const tr = tb.firstElementChild.cloneNode(true); for (const s of tr.querySelectorAll('[data-legacy-thread-id]')) s.setAttribute('data-legacy-thread-id', '19bb2c3d4e5f7' + String(i).padStart(3, '0')); tr.querySelector('[role="checkbox"]').setAttribute('aria-checked', 'true'); tb.append(tr); } });
     const before = (await asked(p)).length;
     await p.evaluate(() => window.__tell('pocketGmailSend'));
     await says(p, /^22 conversations are ticked\. Add up to 20 at a time\.$/);
@@ -445,7 +467,7 @@ test('Pocket in Gmail in a real Chromium, on the stand-in for Gmail', { timeout:
   await t.test('a page that is not what it expects: nothing shows and nothing is asked', async () => {
     const p = await open();
     // Rows with no conversation id, and one whose id is not an id.
-    await p.evaluate(() => { for (const s of document.querySelectorAll('#rows .subj')) { s.removeAttribute('data-legacy-thread-id'); s.removeAttribute('data-thread-id'); } document.querySelector('#rows tr:nth-child(3) .subj').setAttribute('data-legacy-thread-id', '"><img src=x onerror=1>'); });
+    await p.evaluate(() => { for (const s of document.querySelectorAll('#rows [data-legacy-thread-id]')) { s.removeAttribute('data-legacy-thread-id'); s.removeAttribute('data-thread-id'); } for (const s of document.querySelectorAll('#rows tr:nth-child(3) .subj, #rows tr:nth-child(3) .afn span span')) s.setAttribute('data-legacy-thread-id', '"><img src=x onerror=1>'); });
     await until(() => p.evaluate(() => document.querySelectorAll('[data-pocket-for-chrome-status]').length === 0), 'the statuses leaving rows that are no longer conversations');
     for (const n of [2, 3]) { await hover(p, n); await sleep(250); assert.deepEqual(await pocket(p), [], 'row ' + n); }
     await p.evaluate(() => window.__tell('pocketGmailSend'));

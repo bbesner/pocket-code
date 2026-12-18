@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.166.0
+checked: 1.166.1
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -105,7 +105,7 @@ It is refused on your blocked sites, on Pocket's own site and on pages that are 
 
 Pocket for Chrome can show your Pocket Inbox inside Gmail (0.7.0 and Pocket Code 1.165.0; statuses and **Stop showing me these** in 0.8.0 and Pocket Code 1.166.0). It needs [Inbox Watch](inbox-watch.md) on, with its **Pocket Inbox** label in Gmail on. It does three things:
 
-- **It shows where a conversation stands in Pocket.** A coloured word, first on the subject line.
+- **It shows where a conversation stands in Pocket.** A coloured word, first on the subject line. (Pocket for Chrome 0.8.0 did not show it in Gmail's list; 0.8.1 does.)
 - **It adds a conversation to your Pocket Inbox.** The same as adding the Pocket Inbox label by hand: the watcher gives the conversation the label, reads it at a check it runs right away, and puts it on your list as an alert with a summary. Expect it there within a minute or two.
 - **It stops a sender's mail from showing in your inbox.** **Stop showing me these** makes a Gmail filter for a sender you choose.
 

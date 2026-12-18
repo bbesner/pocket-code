@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.8.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.8.1.
 
 It does eight things:
 
@@ -98,7 +98,8 @@ the **In Pocket** counts, the list of what the conversation in control last did.
 Off until you turn it on in Options (**Gmail → Pocket in Gmail → Turn on**), which asks Chrome for
 `https://mail.google.com/*`. Then `gmail.js` runs in Gmail's top frame and adds:
 
-- **where a conversation stands in your Pocket Inbox** (0.8.0): a coloured word, first on its subject line in the list
+- **where a conversation stands in your Pocket Inbox** (0.8.0; 0.8.1 draws it on the subject line that shows, not in
+  the copy of the row Gmail keeps out of sight for screen readers): a coloured word, first on its subject line in the list
   and straight after the subject of an open conversation. **New** (not read in Pocket yet), **In Pocket**, **Working**
   (a Pocket conversation was started on it), **Done** (finished in Pocket), and **Adding** while it is on its way.
   Press it to open that entry in Pocket. A conversation that is not in your Pocket Inbox shows nothing;

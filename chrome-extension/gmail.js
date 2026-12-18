@@ -1,4 +1,4 @@
-// Pocket for Chrome 0.8.0: Pocket in Gmail.
+// Pocket for Chrome 0.8.1: Pocket in Gmail.
 // Chrome runs this in Gmail (https://mail.google.com) only after the owner turned it on in the extension's Options.
 // What it shows:
 //   - on a conversation that is in the owner's Pocket Inbox, its status there (New, In Pocket, Working, Done, or Adding
@@ -329,12 +329,45 @@
     parts.word.textContent = STATES[s].word;
     parts.btn.title = sayOf(s); parts.btn.setAttribute('aria-label', `${STATES[s].word}: ${sayOf(s)}`);
   }
+  // Whether something in a row can be seen there: it has a box inside the row's, and nothing above it hides or clips it.
+  function seenIn(el, row) {
+    const box = row.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) return false;
+    for (let n = el; n && n !== row; n = n.parentElement) {
+      const c = getComputedStyle(n);
+      if (c.display === 'none' || c.visibility === 'hidden' || c.opacity === '0' || c.clipPath !== 'none') return false;
+      if (c.clip !== 'auto' && (c.position === 'absolute' || c.position === 'fixed')) return false;
+      if (c.overflowX !== 'visible' || c.overflowY !== 'visible') { const b = n.getBoundingClientRect(); if (b.width < 2 || b.height < 2) return false; }
+    }
+    return true;
+  }
+  // Gmail writes a row's subject twice, each with the conversation's id: in a summary for screen readers that is kept out
+  // of sight, and in the line that shows. The status goes with the one that shows (the one in the row's link, if it
+  // cannot be told by looking).
+  function subjectIn(row) {
+    let best = null, most = -1;
+    for (const t of row.querySelectorAll(THREAD)) {
+      const n = (seenIn(t, row) ? 2 : 0) + (t.closest('[role="link"]') ? 1 : 0);
+      if (n > most) { best = t; most = n; }
+    }
+    return best;
+  }
   // The subject's line in a row: going up from the subject, the first element that holds more than the subject alone.
   function lineOf(t) {
     const cell = t.closest('td') || t.parentElement;
     let n = t;
     while (n.parentElement && n.parentElement !== cell && n.parentElement.childElementCount < 2) n = n.parentElement;
     return n.parentElement || cell;
+  }
+  // First on the subject's line, before the row's own labels; beside the subject itself if the start of that line is out
+  // of sight.
+  function putPill(el, row) {
+    const t = subjectIn(row);
+    if (!t) return false;
+    const line = lineOf(t);
+    line.insertBefore(el, line.firstElementChild);
+    if (shown(row) && !seenIn(el, row)) t.parentElement.insertBefore(el, t);
+    return true;
   }
   function paintRows() {
     const kept = new Set();
@@ -347,7 +380,7 @@
         const id = idIn(row), s = id ? stateOf(id) : '';
         if (!Object.hasOwn(STATES, s)) continue;
         let el = row.querySelector(`[${PILL}]`);
-        if (!el) { el = makePill(); const line = lineOf(pick(row, THREAD)); line.insertBefore(el, line.firstElementChild); }
+        if (!el) { el = makePill(); if (!putPill(el, row)) continue; }
         const parts = pills.get(el);
         if (!parts) continue;
         if (el.dataset.thread !== id) el.dataset.thread = id;

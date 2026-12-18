@@ -1,7 +1,7 @@
 {
-  "version": "1.166.0",
-  "assetV": 300,
+  "version": "1.166.1",
+  "assetV": 301,
   "notes": [
-    "Pocket in Gmail: Gmail shows where each conversation stands in your Pocket Inbox, and Stop showing me these makes a filter for a sender you choose (Pocket for Chrome 0.8.0)."
+    "Pocket in Gmail: the status of a conversation now shows in Gmail's list. Pocket for Chrome 0.8.0 drew it where it could not be seen (fixed in 0.8.1)."
   ]
 }

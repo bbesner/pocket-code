@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <!-- A stand-in for Gmail's page, to look at and test gmail.js in an ordinary browser (serve.mjs, /__gmail).
      It has what gmail.js reads from the real one: a conversation list in a table whose rows carry
-     data-legacy-thread-id on the subject (inside a line that also holds the row's labels), each sender named with an
-     email attribute, row buttons in a role="toolbar", ticked rows as role="checkbox" aria-checked, an open
+     data-legacy-thread-id on the subject (inside a line that also holds the row's labels), the same subject and
+     senders written once more in a summary for screen readers that is kept out of sight and comes first in the row
+     (the row's tick box is named by it), each sender named with an email attribute, row buttons in a role="toolbar", ticked rows as role="checkbox" aria-checked, an open
      conversation's subject as an h2 with the same attribute followed by its labels, its senders in the messages'
      headings, the mailbox address in the title, and Gmail's rule that no script may write HTML as text (Trusted
      Types). Nothing here is Gmail's code, and every email is made up.
@@ -13,7 +14,9 @@
      ?status=mixed|none|off|nofilter|other chooses what Pocket says about the mailbox (default mixed: some
      conversations in Pocket in each state). ?answer=listed|waiting|quiet|off|mailbox|slow|silent|gone chooses what
      the worker answers to Add (default: asked for); ?mute=waiting|quiet|refused the same for Stop showing me these.
-     ?toolbar=tight|clip|none makes a row whose own buttons have no room for more (they shrink, or the cell cuts them off), or has none. -->
+     ?toolbar=tight|clip|none makes a row whose own buttons have no room for more (they shrink, or the cell cuts them off), or has none.
+     ?summary=clip|away|none chooses how the screen-reader summary is kept out of sight (default clip: cut to nothing;
+     away: moved off the page), or leaves it out; ?link=none takes the link role off the subject's cell. -->
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Inbox (3) - owner@example.com - Example Mail</title>
@@ -37,9 +40,11 @@
   table.list tr.unread { background: var(--panel); font-weight: 700; }
   table.list tr:hover { box-shadow: var(--hover-shadow); position: relative; z-index: 1; }
   table.list td { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  td.tick { width: 44px; padding-left: 16px; } td.star { width: 32px; color: var(--soft); } td.from { width: 200px; } table.list td.when { width: 196px; text-align: right; font-size: 12px; padding-right: 16px; position: relative; overflow: visible; }
+  td.tick { width: 44px; padding-left: 16px; } td.star { width: 32px; color: var(--soft); } td.from { width: 200px; position: relative; } table.list td.when { width: 196px; text-align: right; font-size: 12px; padding-right: 16px; position: relative; overflow: visible; }
   [role="checkbox"] { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--soft); border-radius: 2px; vertical-align: middle; }
   [role="checkbox"][aria-checked="true"] { background: var(--soft); }
+  .afn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  body.away .afn { clip: auto; width: auto; height: auto; overflow: visible; left: -10000px; top: 0; }
   .xt { display: flex; align-items: center; min-width: 0; }
   .yi { flex: none; } .y6 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .snip { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-weight: 400; }
@@ -91,8 +96,8 @@
   </div>
 </main>
 <template id="row">
-  <tr><td class="tick"><span role="checkbox" aria-checked="false" tabindex="0"></span></td><td class="star">☆</td><td class="from"></td>
-    <td class="what"><div class="xs"><div class="xt"><div class="yi"><span class="tag" hidden>Pocket Inbox</span></div><div class="y6"><span class="bog"><span class="subj"></span></span></div><span class="snip"></span></div></div></td>
+  <tr><td class="tick"><span role="checkbox" aria-checked="false" tabindex="0"></span></td><td class="star">☆</td><td class="from"><div class="afn"></div><div class="yw"></div></td>
+    <td class="what"><div class="xs" role="link"><div class="xt"><div class="yi"><span class="tag" hidden>Pocket Inbox</span></div><div class="y6"><span class="bog"><span class="subj"></span></span></div><span class="snip"></span></div></div></td>
     <td class="when"><time></time>
       <ul role="toolbar">
         <li title="Archive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v12H4z"/><path d="M3 4h18v3H3z"/><path d="M12 10v6m-3-3l3 3 3-3"/></svg></li>
@@ -125,13 +130,27 @@
     const rows = document.getElementById('rows'), tpl = document.getElementById('row');
     if (q.get('toolbar') === 'tight') document.body.classList.add('tight');
     if (q.get('toolbar') === 'clip') document.body.classList.add('clip');
+    if (q.get('summary') === 'away') document.body.classList.add('away');
     for (const [id, senders, subject, snippet, when, unread, tagged] of MAIL) {
       const tr = tpl.content.firstElementChild.cloneNode(true);
       if (unread) tr.className = 'unread';
-      people(tr.querySelector('.from'), senders);
+      people(tr.querySelector('.yw'), senders);
       const subj = tr.querySelector('.subj');
       subj.textContent = subject;
       ids(subj, id);
+      // The summary for screen readers: senders, subject (with the conversation's id again), time and first words.
+      const sum = tr.querySelector('.afn'), heard = el('span', subject);
+      if (q.get('summary') === 'none') sum.remove();
+      else {
+        sum.id = 'sum-' + id;
+        ids(heard, id);
+        sum.append(unread ? 'unread, ' : '');
+        people(sum, senders);
+        const bog = el('span'); bog.append(heard);
+        sum.append(', ', bog, ', ', el('span', when), ', ', el('span', snippet), '.');
+        tr.querySelector('[role="checkbox"]').setAttribute('aria-labelledby', sum.id);
+      }
+      if (q.get('link') === 'none') tr.querySelector('.xs').removeAttribute('role');
       tr.querySelector('.snip').textContent = ' - ' + snippet;
       tr.querySelector('time').textContent = when;
       tr.querySelector('.tag').hidden = !tagged;

@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.166.1] — 2026-12-18 · build 301
+
+- **The status of a conversation now shows in Gmail's list.** Pocket for Chrome 0.8.0 was meant to put **New**, **In Pocket**, **Working** or **Done** at the start of the subject line of a conversation that is in your Pocket Inbox. In Gmail itself nothing showed: Gmail writes each row's subject a second time, out of sight, for screen readers, and the status was drawn there. It now goes on the line you can see, before the row's labels.
+- Nothing else changed. **Add to Pocket Inbox** and **Stop showing me these** on the row you point at work as they did.
+- Update Pocket for Chrome to 0.8.1 from **Updates** to get it. Refreshing the Gmail tab does not load a new version of the extension: the last step in Updates (the round arrow in `chrome://extensions`) does, and so does closing Chrome and opening it again.
+
 ## [1.166.0] — 2026-12-18 · build 300
 
 - **Gmail shows where a conversation stands in Pocket.** With Pocket for Chrome 0.8.0, a conversation that is in your Pocket Inbox carries a coloured word at the start of its subject line: **New**, **In Pocket**, **Working** or **Done**. Press it to open that entry in Pocket. It is there in the list and in the open conversation.
