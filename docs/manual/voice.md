@@ -1,12 +1,33 @@
 <!-- manual
-checked: 1.124.9
-sources: voice.mjs, voice/, public/voice.js, public/voice-text.js, public/voice-worklet.js, scripts/voice-setup.sh
+checked: 1.168.0
+sources: openai-voice.mjs, public/openai-voice.js, public/openai-voice.css, voice.mjs, voice/, public/voice.js, public/voice-text.js, public/voice-worklet.js, scripts/voice-setup.sh
 -->
 # Voice mode (beta)
 
-Voice mode lets you speak to a conversation and hear its reply read aloud. The mic sends one spoken message; the headset starts a hands-free conversation that reads each reply and listens for your answer. Speech-to-text (Whisper) and text-to-speech (Kokoro) run in a process on your Pocket Code server, so no audio or text goes to a speech service. It is optional and in beta: its timing and wording are still being tuned.
+Pocket offers two ways to talk. The OpenAI bar follows you around Pocket. The mic and headset beside the message box use the local speech engine.
+
+## OpenAI voice
+
+In **Settings → Voice (beta)** turn on **Show OpenAI voice on this device**. Close Settings and tap **Start**. Allow microphone access. This requires HTTPS, WebRTC and a compatible Codex installation signed in with ChatGPT with access to GPT-Live 1.2. The bar works without the local speech engine. Your subscription limits apply. No OpenAI API key is used for this connection.
+
+| Say | What happens |
+|---|---|
+| “New Claude session” or “New Codex session” | Opens New and selects that agent if available. Check the workspace and model. The session starts when you send a task. OpenRouter and Antigravity work the same way. |
+| “Open conversation monthly warehouse summary” | Opens the one conversation whose title contains those words. If several match, choose on screen. |
+| “Which cameras were offline yesterday?” | Drafts a message for the displayed conversation. The selected agent does the work with its usual permissions. |
+| “Send this message” or “Send it” | Sends the current short draft. A tap is required for Full access, Review before sending, drafts over 240 characters or after 45 seconds. |
+| “Edit” or “Discard” | Moves the draft to the message box or clears it. Changing conversations clears an unsent voice draft. |
+| “Ask OpenAI, what is a subnet?” | Asks a separate OpenAI conversation for a short answer. It has its own context for this call. It cannot see the selected conversation. |
+| “What's running?” or “Read the last reply” | Summarizes the running list or reads a short version of the current reply. |
+| “Pause voice” or “End voice” | Pauses the microphone until you tap Resume, or ends the call. |
+
+A chime signals a draft if chimes are on. Check the words and destination before sending. Allow several seconds for a spoken command to register. Tap **Send** if it stays on screen. The bar reads a short reply while you stay in the conversation with **Speak replies** on. If OpenAI skips the spoken reply, Pocket tries its local voice when installed. Speech can paraphrase or mishear numbers. Trust the text and delivery status in Pocket. Review questions and approvals on screen.
+
+Audio streams to OpenAI while connected and listening, including nearby voices. OpenAI also receives text for speech, which can include conversation titles and reply excerpts. Keep secrets out of earshot. Pause before a private discussion. Opening a sheet pauses the microphone. Hiding the tab, leaving the page or signing out ends the call. Only one call can be active per server. Start again after one hour or a disconnect. Administrators can disable this bar with `POCKET_OPENAI_VOICE=off` or all voice with `POCKET_VOICE=off` and a restart.
 
 ## Set it up
+
+The composer mic sends one spoken message. The headset starts a hands-free conversation that reads each reply and listens for your answer. Whisper and Kokoro run on the Pocket server. The rest of this page describes this local mode.
 
 Voice needs a one-time install on the server, then a restart.
 

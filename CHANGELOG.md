@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.168.0] — 2026-12-18 · build 303
+
+- **Talk to Pocket with OpenAI voice.** Turn on the voice bar under Settings → Voice (beta), then tap Start. Open a conversation or say “New Claude session”. Check the text, then say “send it” or tap Send. Pocket keeps your selected agent, workspace and permissions.
+- This optional mode sends microphone audio and spoken reply excerpts to OpenAI using your ChatGPT sign-in for Codex. The local mic and headset remain available.
+
 ## [1.167.0] — 2026-12-18 · build 302
 
 - **Block email trackers in Gmail.** Pocket for Chrome 0.9.0 can stop the hidden pictures some senders put in an email to learn that you opened it, and when. A picture from a known open tracker (Mailchimp, SendGrid, HubSpot, Mailtrack, cloudHQ and about forty more), or one the email sizes at nothing, is never asked for. Every other picture loads as usual.

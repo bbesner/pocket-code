@@ -1,7 +1,7 @@
 {
-  "version": "1.167.0",
-  "assetV": 302,
+  "version": "1.168.0",
+  "assetV": 303,
   "notes": [
-    "Block email trackers: Pocket for Chrome 0.9.0 can stop the hidden pictures that tell a sender you opened their email in Gmail, and block tracking links. You can unblock an email, or pause it, from the open email."
+    "OpenAI voice (beta) can follow you across Pocket. Turn it on in Voice settings, then review spoken messages before sending them to the selected agent."
   ]
 }

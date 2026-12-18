@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+
+// Exercise the real router and both composer paths without a microphone,
+// a model or any change to the other browser fixtures.
+export async function checkOpenAIVoice(browser,base) {
+  const context=await browser.createBrowserContext(), p=await context.newPage();
+  const errors=[], sent=[];
+  p.setDefaultTimeout(8000);
+  p.on('pageerror',e=>errors.push(e.message));
+  try {
+    await p.setViewport({width:390,height:844});
+    await p.evaluateOnNewDocument(()=>{
+      window.RTCPeerConnection=class {
+        addTrack(){} createDataChannel(){} createOffer(){return {sdp:'test'}}
+        setLocalDescription(d){this.localDescription=d}
+        setRemoteDescription(){this.connectionState='connected';this.onconnectionstatechange()}
+        close(){}
+      };
+      window.track={enabled:true,stop(){this.stopped=true}};
+      navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]});
+      window.ev=[];window.said=[];window.seq=0;window.writes=[];
+      const raw=window.fetch;
+      window.fetch=async(url,opt)=>{
+        if(url==='/api/voice/status')return Response.json({openai:true,available:false});
+        if(url==='/api/new'||String(url).endsWith('/message')){
+          writes.push([url,JSON.parse(opt.body)]);
+          return Response.json({id:'44444444-4444-4444-8444-444444444444',ok:true},{status:202});
+        }
+        if(url!=='/api/openai-voice')return raw(url,opt);
+        const x=JSON.parse(opt.body);
+        if(x.op==='listen'){await new Promise(r=>setTimeout(r,40));return Response.json({events:ev.splice(0)})}
+        if(x.op==='say')said.push(x.text);
+        return Response.json({id:'fake',sdp:'test',answer:'Eleven.'});
+      };
+    });
+    const id='44444444-4444-4444-8444-444444444444';
+    await p.goto(base+'/#/chat/'+id);
+    await p.waitForSelector('#box');
+    assert.equal(await p.$('#oa-toggle'),null);
+    await p.evaluate(()=>{localStorage.setItem('pc-openai-voice','on');OpenAIVoice.login(true)});
+    await p.click('#oa-toggle');
+    await p.waitForSelector('#oa-voice.connected');
+    const speak=async(...texts)=>{
+      await p.evaluate(texts=>texts.forEach(text=>ev.push({seq:++seq,text})),texts);
+      await p.waitForFunction(()=>!ev.length);
+    };
+    await speak('Ask OpenAI, what is seven plus four?');
+    await p.waitForFunction(()=>said.includes('Eleven.'));
+    await speak('Review the report','Send it');
+    await p.waitForSelector('#oa-send',{visible:true});
+    assert.equal(await p.evaluate(()=>writes.length),0);
+    await speak('Sand it.');
+    assert.equal(await p.$eval('#oa-draft',el=>el.textContent),'Review the report');
+    await speak('Send this message.');
+    await p.waitForFunction(()=>writes.length===1);
+    await p.evaluate(()=>{
+      Voice.onAssistant(chatId,{blocks:[{t:'text',text:'Only this reply.'}]});
+      Voice.onTurnEnd(chatId,true);
+    });
+    await p.waitForFunction(()=>said.includes('Claude says, Only this reply.'));
+    await speak('Send it.');
+    await speak('Draft to discard');
+    await p.waitForSelector('#oa-send',{visible:true});
+    await p.evaluate(()=>{const el=document.createElement('div');el.className='scrim';document.body.append(el)});
+    await p.waitForFunction(()=>!track.enabled);
+    await p.evaluate(()=>document.querySelector('.scrim').remove());
+    await speak('Send it');
+    await p.click('#oa-mic');
+    await speak('New Codex session');
+    await p.waitForFunction(()=>document.querySelector('#first') && tb.provider==='codex');
+    await p.evaluate(()=>localStorage.setItem('pc-voice',JSON.stringify({review:true})));
+    await speak('Read the camera inventory');
+    await p.waitForSelector('#oa-send',{visible:true});
+    await speak('Send it');
+    assert.equal(await p.evaluate(()=>writes.length),1);
+    await p.click('#oa-send');
+    await p.waitForFunction(()=>writes.length===2);
+    sent.push(...await p.evaluate(()=>writes));
+    assert.equal(sent[0][0],'/api/session/'+id+'/message');
+    assert.equal(sent[0][1].text,'Review the report');
+    assert.equal(sent[1][0],'/api/new');
+    assert.equal(sent[1][1].provider,'codex');
+    assert.equal(sent[1][1].text,'Read the camera inventory');
+    assert.ok(sent[1][1].cwd && sent[1][1].clientMessageId);
+    await p.click('#oa-toggle');
+    assert.equal(await p.evaluate(()=>track.stopped),true);
+    assert.deepEqual(errors,[]);
+  } finally { await context.close(); }
+}

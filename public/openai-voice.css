@@ -1,0 +1,22 @@
+/* Occupy real space above the workspace. Leave the chat composer, drafts,
+   modal approvals and the Pause all banner in their normal stacking order. */
+body:has(> #oa-voice) { display:flex; flex-direction:column; }
+body:has(> #oa-voice) .frame { flex:1; height:auto; min-height:0; }
+#oa-voice {
+  background:var(--surface); color:var(--text); border-bottom:1px solid var(--line);
+  flex:none; padding: max(4px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 4px max(14px, env(safe-area-inset-left));
+}
+#oa-voice .oa-row { display:flex; gap:10px; align-items:center; max-width:860px; margin:auto; }
+#oa-voice .oa-copy { min-width:0; flex:1; line-height:1.35; }
+#oa-voice strong,#oa-status { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#oa-voice strong { font-size:14px; }
+#oa-status { color:var(--dim); font-size:13px; }
+#oa-voice svg { color:var(--dim); flex:none; }
+#oa-voice.connected svg { color:var(--clay); }
+#oa-voice button { min-height:44px; min-width:52px; justify-content:center; font-size:14px; }
+#oa-review { max-width:860px; margin:4px auto 0; padding-top:6px; border-top:1px solid var(--line); }
+#oa-draft { font-size:16px; line-height:1.4; overflow-wrap:anywhere; max-height:20dvh; overflow:auto; }
+#oa-review .oa-row { justify-content:end; margin-top:6px; }
+#oa-voice #oa-send { background:var(--clay); color:var(--on-accent); }
+@media (pointer:fine) { #oa-voice button { min-height:36px; } }
+#oa-voice.connected #oa-status { white-space:normal; overflow-wrap:anywhere; max-height:12dvh; overflow:auto; }

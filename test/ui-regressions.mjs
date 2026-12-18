@@ -399,6 +399,9 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    await page.screenshot({path:path.join(out,'fixed-toolbar-mobile.png')});
    await page.setViewport({width:1440,height:900});await page.waitForFunction(()=>document.querySelector('.toolbar-next').hidden);
   });
+  await check('Voice: global OpenAI sends only confirmed drafts to the selected agent',async()=>{
+   const {checkOpenAIVoice}=await import('./openai-voice-browser.mjs');await checkOpenAIVoice(browser,base);
+  });
   await check('Voice: hold to talk records, transcribes and sends to the session',async()=>{
    setMode({voice:true,voiceText:'Please review the incoming quantities again.'});
    await page.setViewport({width:390,height:844});await chat();await page.waitForSelector('#micb:not([hidden])');
@@ -1556,7 +1559,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    await page.$eval('#first',e=>{e.value='';e.dispatchEvent(new Event('input'));});await page.evaluate(()=>clearDraft(NEW_KEY));
   });
   await scan('chat-desktop');await page.setViewport({width:390,height:844});await scan('chat-mobile');
-  await page.evaluate(()=>settingsSheet());await scan('settings-mobile');
+  await page.mouse.move(1,1);await page.evaluate(()=>settingsSheet());await scan('settings-mobile');
   assert.deepEqual(errors,[]);
 
   await check('Tasks (1.36): off by default, then the list, done, the sheet and Start, a task from a session with its briefing, the rail, split, settings and the phone',async()=>{
