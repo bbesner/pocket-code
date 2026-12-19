@@ -2348,6 +2348,12 @@ function paintSessionResults() {
     const focus = el.contains(document.activeElement) ? document.activeElement?.dataset : null;
     const id = focus?.id, more = focus?.more, grip = focus?.grip, pin = focus?.pinToggle, shut = focus?.rowClose;
     const list = filteredSessions(), html = reviewBarHTML(list) + groupedSessionsHTML(list);
+    const showAll = el.parentElement.querySelector('.rail-show-all');
+    if (showAll) {
+      showAll.hidden = sessionsStale || !!list.length || !!sessionQuery || !!workspaceFilter || !!providerFilter ||
+        !['active','attention','pinned'].includes(sessionFilter);
+      showAll.onclick = () => el.parentElement.querySelector('[data-filter="all"]').click();
+    }
     // 1.119: a refresh that changes nothing leaves the rows alone (a row's clock, its pin, the node under the pointer);
     // a control a tap disabled is still reset by the repaint, as before.
     if (sessionListPainted.get(el) === html && el.firstElementChild && !el.querySelector('button:disabled')) return;
@@ -2555,13 +2561,18 @@ function paintTurnFailure(live) {
 function sessionPanelHTML(rail = false) {
   const summary = `<p class="session-summary" data-session-summary role="status">${esc(sessionSummary())}</p>`;
   const held = `<a class="session-held" href="#/coordination" data-session-held ${coordHeldLine() ? '' : 'hidden'}>${esc(coordHeldLine())}</a>`;
-  const filters = `<div data-workspace-filters></div><nav class="session-filters" data-session-filters aria-label="Filter conversations">${filterButtons()}</nav>`;
+  const filters = `<nav class="session-filters rail-shortcuts" data-session-filters data-filter-keys="all active attention pinned" aria-label="Conversation shortcuts">${filterButtons(['all','active','attention','pinned'])}</nav>
+    <div id="rail-filter-summary" class="rail-filter-summary" hidden><span></span><button id="clear-rail-filters">Clear filters</button></div>
+    <div id="rail-filter-controls" hidden>${summary}<div data-workspace-filters></div>
+      <nav class="session-filters" data-session-filters data-filter-keys="new hidden" aria-label="More conversation filters">${filterButtons(['new','hidden'])}</nav>
+    </div>`;
   return `<div class="session-panel ${rail ? 'compact' : ''}">
     ${rail ? '' : summary}${held}
     <div class="session-search">${IC.search}<input type="search" data-session-search aria-label="Search recent conversations" placeholder="Search conversations" value="${esc(sessionQuery)}" autocomplete="off"></div>
-    ${rail ? `<div id="rail-filter-summary" class="rail-filter-summary" hidden><span></span><button id="clear-rail-filters">Clear filters</button></div><div id="rail-filter-controls">${summary}${filters}</div>` : `<nav class="session-filters" data-session-filters data-filter-keys="all active attention" aria-label="Conversation shortcuts">${filterButtons(['all','active','attention'])}</nav><details class="session-more-filters" data-more-filters ${readLocal('pc-session-filters-open',false)?'open':''}><summary>Filters<span data-filter-summary></span></summary>${`<div data-workspace-filters></div><nav class="session-filters" data-session-filters data-filter-keys="new pinned hidden" aria-label="More conversation filters">${filterButtons(['new','pinned','hidden'])}</nav>`}</details><button class="chip clear-more-filters" data-clear-more-filters hidden>Clear filters</button>`}
+    ${rail ? filters : `<nav class="session-filters" data-session-filters data-filter-keys="all active attention" aria-label="Conversation shortcuts">${filterButtons(['all','active','attention'])}</nav><details class="session-more-filters" data-more-filters ${readLocal('pc-session-filters-open',false)?'open':''}><summary>Filters<span data-filter-summary></span></summary>${`<div data-workspace-filters></div><nav class="session-filters" data-session-filters data-filter-keys="new pinned hidden" aria-label="More conversation filters">${filterButtons(['new','pinned','hidden'])}</nav>`}</details><button class="chip clear-more-filters" data-clear-more-filters hidden>Clear filters</button>`}
     <p class="session-warning" data-session-warning hidden></p>
     <div class="session-results" data-session-results></div>
+    ${rail ? '<button type="button" class="rail-show-all" hidden>Show all chats</button>' : ''}
     <div class="convo-results" data-convo-results></div>
     <p class="session-footnote">Recent conversations and everything Pocket ran. Activity from other apps is an estimate.</p>
   </div>`;
@@ -3787,6 +3798,7 @@ function paintRailBadges() {
 async function paintRail() {
   const el = $('#rail'); if (!el) return;
   const ft = $('#rail-filter-toggle'); if (ft) ft.hidden = !['sessions', 'tasks', 'vault'].includes(railView()); // 1.125: it folds the Tasks and Vault search row too
+  if (railView() !== 'sessions') $('.rail-actions .session-search')?.remove();
   if (ft) paintWorkspaceDensity(); // its label names what it folds
   if (railView() === 'agents') return paintRailAgents(el);
   if (railView() === 'projects') { if (!el.querySelector('.rail-board')) el.innerHTML = ''; paintRailProjects(); return; } // 1.77.3: .rail-board is the project list alone; .rail-projects is also the Tasks, Vault and Inbox lists' styling class
@@ -3794,7 +3806,17 @@ async function paintRail() {
   if (railView() === 'tasks') { if (!el.querySelector('.rail-tasks')) el.innerHTML = ''; paintRailTasks(); return; } // 1.36
   if (railView() === 'vault') { if (!el.querySelector('.rail-vault')) el.innerHTML = ''; paintRailVault(); return; } // 1.39
   if (railView() === 'inbox') { if (!el.querySelector('.rail-inbox')) el.innerHTML = ''; paintRailInbox(); return; } // 1.69
-  if (!el.querySelector('.session-panel')) { el.innerHTML = sessionPanelHTML(true); bindSessionPanel(el); }
+  if (!el.querySelector('.session-panel')) {
+    el.innerHTML = sessionPanelHTML(true);
+    bindSessionPanel(el);
+    // A full row of named workspace icons leaves the left half of the actions row free.
+    const actions = $('.rail-switch.many + .rail-actions');
+    if (actions) {
+      const search = el.querySelector('.session-search');
+      search.querySelector('input').placeholder = 'Search chats';
+      actions.prepend(search);
+    }
+  }
   await refreshSessions();
 }
 

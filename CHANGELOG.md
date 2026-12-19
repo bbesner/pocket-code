@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.173.1] — 2026-12-19 · build 313
+
+- The desktop sidebar puts search beside the toolbar when the workspace icons have their own row. All, Active, Attention and Pinned stay in view. Use the sliders for workspace, agent, new and hidden chats.
+- An empty Attention list offers Show all chats. The desktop voice panel gives the transcript more room and labels the speaker, microphone and end controls where space allows.
+
 ## [1.173.0] — 2026-12-19 · build 312
 
 - One GPT-Live 1.2 call follows you between numbered conversation tabs. Talk to Pocket sits at the bottom of the desktop sidebar. On phones, start with the waveform beside Send.

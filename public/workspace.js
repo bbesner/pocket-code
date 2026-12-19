@@ -178,7 +178,9 @@ phoneLayout.addEventListener('change', () => preserveConversationView(() => {
  paintWorkspaceDensity();
  paintComposerDensity();
 }));
+// Keep chat options independent of search and sort in Tasks and Vault.
 let railFiltersCollapsed=readLocal('pc-rail-filters-collapsed',false)===true;
+let chatFiltersCollapsed=readLocal('pc-rail-chat-filters-collapsed',true)===true;
 // 1.19: the run status sits in the title bar beside the project name instead of its own 28px strip;
 // 1.35: at every width, with the session links in the same header (one header, not three rows).
 function paintWorkspaceDensity(){
@@ -204,16 +206,17 @@ function paintWorkspaceDensity(){
  }
  reportWorkspaceChrome();
  const toggle=document.getElementById('rail-filter-toggle'),controls=document.getElementById('rail-filter-controls');
+ const chats=!!toggle && railView()==='sessions';
+ const collapsed=chats?chatFiltersCollapsed:railFiltersCollapsed;
  if(toggle){
-  const what=typeof railView==='function'&&railView()!=='sessions'?'search and sort':'conversation filters'; // 1.125
-  const label=(railFiltersCollapsed?'Expand':'Collapse')+' '+what;
-  toggle.setAttribute('aria-expanded',String(!railFiltersCollapsed));toggle.setAttribute('aria-label',label);toggle.title=label;
-  toggle.innerHTML='Filters '+(railFiltersCollapsed?IC.down1:IC.up1);
+  const label=(collapsed?'Expand':'Collapse')+' '+(chats?'conversation filters':'search and sort');
+  toggle.setAttribute('aria-expanded',String(!collapsed));toggle.setAttribute('aria-label',label);toggle.title=label;
+  toggle.innerHTML=chats?IC.sliders:'Filters '+(collapsed?IC.down1:IC.up1);
  }
- if(controls)controls.hidden=railFiltersCollapsed;
+ if(controls)controls.hidden=collapsed;
  const summary=document.getElementById('rail-filter-summary');
  if(summary){
-  const parts=[workspaceFilter?projShort(workspaceFilter):'',providerFilter?window.PocketEngines.label(providerFilter):'',sessionFilter!=='all'?({active:'Active',attention:'Attention',new:'New',pinned:'Pinned',hidden:'Hidden'}[sessionFilter]||sessionFilter):''].filter(Boolean);
+  const parts=[workspaceFilter?projShort(workspaceFilter):'',providerFilter?window.PocketEngines.label(providerFilter):'',({new:'New',hidden:'Hidden'})[sessionFilter]||''].filter(Boolean);
   summary.hidden=!parts.length;summary.querySelector('span').textContent=parts.join(' · ');
   summary.querySelector('button').onclick=()=>{
    workspaceFilter='';providerFilter='';sessionFilter='all';
@@ -256,7 +259,16 @@ function bindWorkspaceDensity(){
  const header=document.getElementById('header-toggle');
  if(header)header.onclick=()=>setHeaderCollapsed(!headerIsCollapsed());
  const filters=document.getElementById('rail-filter-toggle');
- if(filters)filters.onclick=()=>{railFiltersCollapsed=!railFiltersCollapsed;writeLocal('pc-rail-filters-collapsed',railFiltersCollapsed);paintWorkspaceDensity();};
+ if(filters)filters.onclick=()=>{
+  if(railView()==='sessions'){
+   chatFiltersCollapsed=!chatFiltersCollapsed;
+   writeLocal('pc-rail-chat-filters-collapsed',chatFiltersCollapsed);
+  }else{
+   railFiltersCollapsed=!railFiltersCollapsed;
+   writeLocal('pc-rail-filters-collapsed',railFiltersCollapsed);
+  }
+  paintWorkspaceDensity();
+ };
  paintWorkspaceDensity();
 }
 let workspaceFilter=readLocal('pc-workspace-filter',''), providerFilter=readLocal('pc-provider-filter','');

@@ -100,14 +100,14 @@ window.OpenAIVoice = (() => {
       message.startsWith('Waiting for ') ? 'Working' : message || (connected ? 'Listening' : call ? 'Connecting…' : 'Start OpenAI voice');
     $id('oa-status').textContent=call?.talk && /^Listening/.test(state) ? (call.cues?(call.cue?'Say “send it”':'Say “Pocket”'):'Hands-free') : state;
     $id('oa-status').title=message || state;
-    control('oa-toggle',call?'End OpenAI voice':'Start OpenAI voice',call?icon('M6 6h12v12H6Z'):micIcon+'<span>Talk to Pocket</span>',true);
+    control('oa-toggle',call?'End OpenAI voice':'Start OpenAI voice',call?icon('M6 6h12v12H6Z')+'<span class="oa-action">End</span>':micIcon+'<span>Talk to Pocket</span>',true);
     $id('oa-toggle').setAttribute('aria-pressed',String(!!call));
     control('oa-mic',muted?'Resume microphone':'Mute microphone',
-      icon('M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6'+(muted?'M3 3l18 18':''))+'<span id="oa-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>',connected);
+      icon('M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6'+(muted?'M3 3l18 18':''))+'<span id="oa-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="oa-action">'+(muted?'Resume':'Mute')+'</span>',connected);
     $id('oa-mic').setAttribute('aria-pressed',String(!!muted));
     control('oa-skip','Stop talking','Skip audio',connected && !!call?.reading);
     control('oa-sound',Voice.speakLive()?'Turn spoken replies off':'Turn spoken replies on',
-      icon('M3 9h4l5-4v14l-5-4H3Z'+(Voice.speakLive()?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 9l6 6m0-6-6 6')),connected);
+      icon('M3 9h4l5-4v14l-5-4H3Z'+(Voice.speakLive()?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 9l6 6m0-6-6 6'))+'<span class="oa-action">'+(Voice.speakLive()?'Sound on':'Sound off')+'</span>',connected);
     $id('oa-sound').setAttribute('aria-pressed',String(Voice.speakLive()));
     paintVideo();
   }

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.164.0
+checked: 1.173.1
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -34,8 +34,10 @@ Its head holds:
   **Tasks**, **Vault** and **Inbox** carry counts (due reminders and tasks, Vault requests waiting,
   unread Inbox items) on every view. Selecting an agent opens its dashboard in a side pane when space
   allows (or a separate browser tab via the arrow beside its name or on a narrow screen).
-- **Filters**, which folds the conversation filters away (the applied ones stay named, with **Clear
-  filters**). On **Tasks** and **Vault** it folds their search box and sort button.
+- In Chats, **Search chats** shares the toolbar where space allows. **All**, **Active**, **Attention**
+  and **Pinned** stay visible. Use the sliders to open **Workspace**, **Agent**, **New** and **Hidden**.
+  The extra filters start closed. Pocket remembers your choice independently from **Tasks** and **Vault**,
+  where the arrow folds the search box and sort button. **Clear filters** resets the filters without erasing your search.
 - **More** (**⋯**, labelled *More: Pause all and unattended work*), which opens **Pause all** (it reads **Resume** while Pocket is
   paused) and **Unattended work settings** ([Automation](automation.md#pause-all)). With **More** present, **Filters** shows as an icon
   only; its name is still its label.
@@ -179,7 +181,7 @@ These controls work at every width:
   **Side chat**, **Branch**, **Handoff**, the project chip and **Add task**. The paperclip, the globe button
   (when [Connected browsers](browser-bridge.md) has an online browser), the context ring and Send
   stay, and so do attachments, upload problems, Stop, the steering choice, the Chrome Controlling strip and agent requests.
-- **Filters** on the rail and on the conversation list fold the filters behind a summary line.
+- The rail sliders and **Filters** on the conversation list fold the extra filters behind a summary line.
 - **Settings → Conversations → Collapse steps** folds each run of agent steps behind a one-line summary.
 
 Assistant mode (**Layout** at the top of Settings) hides the developer controls altogether: the chips,

@@ -3111,3 +3111,56 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
 .email-review footer button { padding-inline: 1rem; width: auto; }
 
 .email-review footer a { color: var(--text); text-underline-offset: .2em; }
+
+/* Conversation rail: search shares the tool row when the list switch has its own row. */
+@media (min-width:900px) {
+  .railhead .rail-actions:has(.session-search) {
+    flex:1 0 100%; align-items:center; flex-wrap:wrap; padding-top:4px;
+  }
+  .rail-actions .session-search {
+    flex:1 0 116px; min-width:0; margin:0 4px; padding:0 8px; gap:6px;
+    min-height:44px; background:var(--bg);
+  }
+  .rail-actions .session-search .i { width:16px; height:16px; flex:none; }
+  .rail-actions .session-search input { padding:6px 0; font-size:14px; }
+  .rail-actions .session-search:focus-within { border-color:var(--clay); }
+  .rail-actions #rail-filter-toggle .i { width:19px; height:19px; }
+  .railhead:has([data-rail-view="sessions"][aria-pressed="true"]) #rail-filter-toggle[aria-expanded="true"] {
+    color:var(--clay); background:var(--raised);
+  }
+  .rail .rail-shortcuts { gap:2px; border-bottom:1px solid var(--line); }
+  .rail .rail-shortcuts button { flex:1 0 auto; padding-inline:5px; gap:4px; }
+  .rail .session-results > .empty { padding:16px 12px 6px; font-size:14px; }
+  .rail .rail-show-all:not([hidden]) {
+    display:block; min-height:44px; margin:0 auto; padding-inline:12px;
+    font-size:14px; color:var(--clay);
+  }
+  .rail .session-panel:has(.session-results > .empty) .session-footnote { display:none; }
+}
+@media (min-width:900px) and (pointer:fine) {
+  .railhead .rail-actions:has(.session-search) > button { min-width:36px; min-height:36px; }
+  .rail-actions .session-search, .rail .session-filters button, .rail .rail-show-all,
+  .rail .workspace-filters select, .rail .rail-filter-summary button { min-height:36px; }
+}
+@container (max-width: 317px) {
+  .rail-actions .session-search { flex-basis:100%; margin-bottom:2px; }
+  .rail-actions:has(.session-search) { justify-content:flex-end; }
+}
+@media (pointer:fine) {
+  @container (min-width:285px) {
+    .rail-actions .session-search { flex-basis:116px; margin-bottom:0; }
+  }
+}
+/* Let longer names borrow a few pixels from Files and Vault. */
+@container (min-width:300px) {
+  .rail-switch.many button { flex-basis:auto; }
+}
+.rail .session-panel .session-item .meta {
+  display:block; margin-top:2px; line-height:1.4;
+}
+.rail .session-panel .session-status {
+  display:inline-flex; vertical-align:baseline; margin-top:2px; margin-right:6px;
+  font-size:12px; gap:4px; line-height:1.45;
+}
+.rail .session-panel .activity-detail { display:inline; }
+.rail-actions .session-search input { font-weight:400; }
