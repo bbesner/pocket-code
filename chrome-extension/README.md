@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.9.1.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.10.0.
 
 It does ten things:
 

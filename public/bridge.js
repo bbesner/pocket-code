@@ -9,6 +9,8 @@
    conversation, mode, site, since, actions, held? }] }], heldMinutes, idleMinutes }; POST /api/chrome/release { session } takes one back.
    1.143: the setting `bridgeHeldMinutes` (15, 60, 240, or 0 for no limit) is shown from heldMinutes and saved with
    POST /api/settings. 1.163: so is `bridgeIdleMinutes`, from idleMinutes: how long control nothing uses lasts.
+   Email tracking: the settings `track`, `trackBase` and `trackClean` (GET/POST /api/settings) have their group at the end
+   of the page; they work only while this switch is on, and /api/me features.track says whether tracking is live.
    Loaded before app.js: everything here runs only when called, so app.js's helpers (api, esc, toast, mountSheet, IC,
    assistantMode, vaultCopy, onSheetGone) are there by then.
    The token lives only in the read-only field that shows it: never in a variable that outlives the answer, localStorage,
@@ -104,6 +106,18 @@ const Bridge = (() => {
       <p class="title-note" id="s-bridge-status" role="status"></p>
       <p class="vault-field-error" id="s-bridge-error" role="alert"></p>
      </div>
+     <div class="title-settings model-offer" id="s-track-group" role="group" aria-labelledby="s-track-h">
+      <h3 class="vault-set-head" id="s-track-h">Email tracking</h3>
+      <p class="title-note automation-inactive-note" id="s-track-off"${v ? ' hidden' : ''}>Turn on Connected browsers to track emails.</p>
+      <button class="opt" id="s-track" aria-pressed="false" disabled><span class="dot"></span><span>Track emails I send<span class="sub" id="s-track-state">Loading this setting…</span></span></button>
+      <form class="access-form email-form" id="s-track-base-form" novalidate>
+        <label class="voice-field">Address for tracking pictures<input type="url" id="s-track-base" placeholder="https://track.example.com" maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="url" enterkeyhint="done" aria-describedby="s-track-base-help s-track-base-err" disabled></label>
+        <p class="title-note" id="s-track-base-help">Recipients' mail programs fetch a tiny picture from this address. It must be reachable without signing in. Leave it empty to use this Pocket's own address.</p>
+        <p class="vault-field-error" id="s-track-base-err" role="alert"></p>
+        <span class="vault-set-actions"><button class="chip" type="submit" id="s-track-base-save" disabled>Save</button></span>
+      </form>
+      <button class="opt" id="s-track-clean" aria-pressed="false" disabled><span class="dot"></span><span>Remove the tracking picture from my Sent copy<span class="sub">So opening your own sent email on your phone is not counted. Needs Inbox Watch with access to your mailbox.</span></span></button>
+     </div>
     </div>`;
   }
   const rowHTML = d => { const now = nowOf(d); return `<li class="trusted-row" data-bridge-device="${esc(d.id)}"><span class="job-key-text"><span class="job-key-name">${esc(d.name)}</span>${now ? `<span class="title-note bridge-now${live.get(d.id).reachable ? ' on' : ''}" data-bridge-now>${esc(now)}</span>` : ''}<span class="title-note" data-bridge-facts>${esc(factsOf(d))}</span></span><button type="button" class="chip" data-bridge-remove="${esc(d.id)}" aria-label="Disconnect ${esc(d.name)}">Disconnect</button></li>`; };
@@ -114,6 +128,63 @@ const Bridge = (() => {
       : [since && 'Since ' + since, l.mode !== 'tab' && l.site && 'now on ' + l.site, n ? `${n} action${n === 1 ? '' : 's'}` : 'nothing done yet'].filter(Boolean).join(' · ');
     return `<li class="trusted-row" data-bridge-lent="${esc(l.session)}"><span class="job-key-text"><span class="job-key-name">${esc(what)} on ${esc(l.deviceName)}</span><span class="title-note bridge-conv">${esc(l.conversation || 'A conversation')}</span><span class="title-note" data-bridge-lent-facts>${esc(facts)}</span></span><button type="button" class="chip" data-bridge-back="${esc(l.session)}" aria-label="${esc(`Take back control of ${what.replace(/^A/, 'a')} from ${l.conversation || 'the conversation'}`)}">Take back control</button></li>`;
   };
+
+  /* ---------- email tracking ---------- */
+  // The settings `track`, `trackBase` and `trackClean` (GET/POST /api/settings). null until Settings has read them; a
+  // server without email tracking leaves `track` out of its answer, and the three controls stay off and say so.
+  let track = null;
+  const TRACK_BASE_RE = /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5})?\/?$/;
+  function trackFrom(srv) {
+    if (!srv || typeof srv !== 'object') return;
+    track = 'track' in srv ? { track: srv.track === true, trackBase: typeof srv.trackBase === 'string' ? srv.trackBase : '', trackClean: srv.trackClean !== false } : { missing: true };
+    window.pocketFeatures = { ...(window.pocketFeatures || {}), track: Boolean(track.track) && on() };
+  }
+  function paintTrack() {
+    const sw = $h('#s-track'); if (!sw) return;
+    const v = on(), known = Boolean(track && !track.missing), usable = v && known;
+    $h('#s-track-off').hidden = v;
+    const t = known && track.track, c = known && track.trackClean;
+    sw.disabled = !usable || Boolean(sw.dataset.saving); sw.setAttribute('aria-pressed', String(t)); sw.querySelector('.dot').classList.toggle('on', t);
+    $h('#s-track-state').textContent = !track ? 'Loading this setting…' : track.missing ? 'This Pocket server does not have email tracking yet.'
+      : t ? (v ? 'On: emails you send from Gmail in Chrome with Pocket for Chrome carry a tracking picture, and Tracked emails lists who opened them' : 'On, but nothing is tracked while Connected browsers is off')
+      : 'Off. Turn on to see when the emails you send from Gmail in Chrome are opened';
+    const clean = $h('#s-track-clean');
+    clean.disabled = !usable || Boolean(clean.dataset.saving); clean.setAttribute('aria-pressed', String(c)); clean.querySelector('.dot').classList.toggle('on', c);
+    const input = $h('#s-track-base'), save = $h('#s-track-base-save');
+    input.disabled = save.disabled = !usable;
+    if (known && document.activeElement !== input && !input.dataset.dirty) input.value = track.trackBase;
+  }
+  async function saveTrack(body, btn, said) {
+    if (btn) { btn.disabled = true; btn.dataset.saving = '1'; }
+    try {
+      const srv = await api('/settings', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+      trackFrom(srv); if (said) toast(said(track));
+      return true;
+    } catch (err) { if (err.message !== 'login') toast('Could not save: ' + (err.message || 'error')); return err; }
+    finally { if (btn) delete btn.dataset.saving; paintTrack(); }
+  }
+  async function saveTrackBase(ev) {
+    ev.preventDefault();
+    const input = $h('#s-track-base'), err = $h('#s-track-base-err'), save = $h('#s-track-base-save');
+    if (!input || save.disabled) return;
+    const want = input.value.trim().replace(/\/$/, '');
+    const refuse = msg => { err.textContent = msg; input.setAttribute('aria-invalid', 'true'); input.focus({ preventScroll: true }); };
+    err.textContent = ''; input.removeAttribute('aria-invalid');
+    if (want && !TRACK_BASE_RE.test(want)) return refuse('Use an address that starts with https:// and has nothing after the name, like https://track.example.com.');
+    save.disabled = true;
+    const r = await saveTrack({ trackBase: want }, null, t => t.trackBase ? 'Tracking pictures come from ' + t.trackBase : 'Tracking pictures come from this Pocket\'s own address');
+    delete input.dataset.dirty;
+    if (r !== true) { input.value = want; if (r?.message && r.message !== 'login') refuse(r.message); } else paintTrack();
+  }
+  function bindTrack(sh) {
+    const sw = sh.querySelector('#s-track'); if (!sw) return;
+    sw.onclick = () => { if (track && !track.missing) saveTrack({ track: !track.track }, sw, t => t.track ? 'Email tracking is on' : 'Email tracking is off'); };
+    const clean = sh.querySelector('#s-track-clean');
+    clean.onclick = () => { if (track && !track.missing) saveTrack({ trackClean: !track.trackClean }, clean, t => t.trackClean ? 'Your Sent copy loses its tracking picture' : 'Your Sent copy keeps its tracking picture'); };
+    sh.querySelector('#s-track-base-form').onsubmit = saveTrackBase;
+    sh.querySelector('#s-track-base').addEventListener('input', e => { e.target.dataset.dirty = '1'; e.target.removeAttribute('aria-invalid'); sh.querySelector('#s-track-base-err').textContent = ''; });
+    paintTrack();
+  }
 
   /* ---------- painting ---------- */
   const $h = sel => host?.querySelector(sel) || null;
@@ -156,6 +227,7 @@ const Bridge = (() => {
     empty.hidden = rows.length > 0;
     empty.textContent = !v ? 'Connected browsers are kept while this is off. Turn it on to see them.'
       : !devices ? 'Loading the connected browsers…' : `No browser is connected yet. Up to ${limit} can be.`;
+    paintTrack();
   }
   // The token's field, emptied and hidden. Called on Done, on leaving the page or Settings, before another pairing, and off.
   function hideToken() {
@@ -192,6 +264,7 @@ const Bridge = (() => {
     try {
       const srv = await api('/settings', { method: 'POST', body: JSON.stringify({ bridge: want }), signal: AbortSignal.timeout(8000) });
       window.pocketFeatures = { ...(window.pocketFeatures || {}), bridge: Boolean(srv.bridge) };
+      trackFrom(srv); // features.track follows the bridge: it is live only while both are on
       devices = null; live = null; alertLine(''); say('');
       paintSwitch(); paintPage(); load();
       toast(srv.bridge ? 'Connected browsers is on' : 'Connected browsers is off');
@@ -284,8 +357,9 @@ const Bridge = (() => {
   function bindSettings(sh) {
     const page = sh.querySelector('#s-bridge-page'), sw = sh.querySelector('#s-bridge');
     if (!page || !sw) { host = null; return; }
-    host = sh; devices = null; live = null; loading = null;
+    host = sh; devices = null; live = null; loading = null; track = null;
     sw.onclick = () => toggle(sw);
+    bindTrack(sh);
     page.querySelector('#s-bridge-form').onsubmit = pair;
     for (const which of Object.keys(TIMES)) page.querySelector('#s-bridge-' + which).onchange = e => saveTime(which, e.currentTarget);
     page.querySelector('#s-bridge-name').addEventListener('input', e => { e.target.removeAttribute('aria-invalid'); });
@@ -314,8 +388,9 @@ const Bridge = (() => {
   // app.js: Settings' own load of /api/settings, so the switch shows the server's value.
   function fromSettings(srv) {
     if (!srv || typeof srv.bridge !== 'boolean' || !host?.isConnected) return;
-    if (Boolean(window.pocketFeatures?.bridge) === srv.bridge) return;
+    if (Boolean(window.pocketFeatures?.bridge) === srv.bridge) { trackFrom(srv); paintTrack(); return; }
     window.pocketFeatures = { ...(window.pocketFeatures || {}), bridge: srv.bridge };
+    trackFrom(srv);
     devices = null; live = null; paintSwitch(); paintPage(); load();
   }
 

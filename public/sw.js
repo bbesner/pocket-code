@@ -1,6 +1,6 @@
 /* Pocket Code SW — cache the shell, never the API; handle push notifications */
 const V = 'pc-v306';
-const SHELL = ['/theme.js?v=306', '/', '/release.json?v=306', '/app.css?v=306', '/app.js?v=306', '/specialists.js?v=306', '/chrome-updates.js?v=306', '/cli-updates.js?v=306', '/workspace.js?v=306', '/sidechat.js?v=306', '/projects.js?v=306', '/documents.js?v=306', '/links.js?v=306', '/listtools.js?v=306', '/tasks.js?v=306', '/coordination.js?v=306', '/conversation-notes.js?v=306', '/inbox.js?v=306', '/vault.js?v=306', '/secret-detect.js?v=306', '/phrases.js?v=306', '/approvals.js?v=306', '/session-approvals.js?v=306', '/voice-agent.js?v=306', '/automation.js?v=306', '/checkbacks.js?v=306', '/jobs.js?v=306', '/bridge.js?v=306', '/chrome-tabs.js?v=306', '/split.js?v=306', '/tips.js?v=306', '/format.js?v=306', '/voice-text.js?v=306', '/voice.js?v=306', '/openai-voice.js?v=306', '/openai-voice.css?v=306', '/voice-worklet.js?v=306', '/vendor/marked.js?v=306', '/vendor/purify.js?v=306', '/manifest.webmanifest', '/icon-192.png'];
+const SHELL = ['/theme.js?v=306', '/', '/release.json?v=306', '/app.css?v=306', '/app.js?v=306', '/specialists.js?v=306', '/chrome-updates.js?v=306', '/cli-updates.js?v=306', '/workspace.js?v=306', '/sidechat.js?v=306', '/projects.js?v=306', '/documents.js?v=306', '/links.js?v=306', '/listtools.js?v=306', '/tasks.js?v=306', '/coordination.js?v=306', '/tracked.js?v=306', '/conversation-notes.js?v=306', '/inbox.js?v=306', '/vault.js?v=306', '/secret-detect.js?v=306', '/phrases.js?v=306', '/approvals.js?v=306', '/session-approvals.js?v=306', '/voice-agent.js?v=306', '/automation.js?v=306', '/checkbacks.js?v=306', '/jobs.js?v=306', '/bridge.js?v=306', '/chrome-tabs.js?v=306', '/split.js?v=306', '/tips.js?v=306', '/format.js?v=306', '/voice-text.js?v=306', '/voice.js?v=306', '/openai-voice.js?v=306', '/openai-voice.css?v=306', '/voice-worklet.js?v=306', '/vendor/marked.js?v=306', '/vendor/purify.js?v=306', '/manifest.webmanifest', '/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -9,7 +9,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/files/') || url.pathname.startsWith('/share/') || url.pathname.startsWith('/intake/')) return; // network only; documents and intake pages (1.110) are never cached
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/files/') || url.pathname.startsWith('/share/') || url.pathname.startsWith('/intake/') || url.pathname.startsWith('/o/')) return; // network only; documents and intake pages (1.110) are never cached, nor a tracking picture (/o/), whose every load is an open
   e.respondWith(
     fetch(e.request).then(r => {
       if (r.ok && e.request.method === 'GET') {

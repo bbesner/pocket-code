@@ -77,6 +77,23 @@
   .nl .links { padding: 4px 16px 12px; } .nl a { color: inherit; }
   .conv h3 { display: inline; margin: 0 8px 0 0; font-size: 14px; font-weight: 700; } .conv .msg span { color: var(--soft); font-size: 12px; }
   .conv p { max-width: 68ch; margin: 0 0 12px; }
+  /* 0.10.0: a message being written, shaped as Gmail's (a separate window, or a reply inside the conversation) */
+  .M9 { position: fixed; right: 24px; bottom: 0; z-index: 5; width: 520px; border-radius: 8px 8px 0 0; background: var(--bg); color: var(--ink); box-shadow: 0 8px 10px 1px rgba(0,0,0,.14), 0 3px 14px 2px rgba(0,0,0,.12), 0 5px 5px -3px rgba(0,0,0,.2); }
+  .M9 .head { padding: 10px 16px; border-radius: 8px 8px 0 0; background: var(--pill); font-size: 14px; font-weight: 500; }
+  .reply-box { margin: 16px 0; border: 1px solid var(--line); border-radius: 8px; }
+  .cmp .who, .cmp .subj-line { display: flex; align-items: center; gap: 6px; margin: 0 16px; padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+  .cmp [role="option"] { padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font-size: 13px; }
+  .cmp input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
+  .cmp .editable { min-height: 140px; padding: 12px 16px; outline: 0; font-size: 14px; line-height: 1.5; }
+  .reply-box .editable { min-height: 90px; }
+  .cmp .gmail_quote { margin-top: 12px; padding-left: 12px; border-left: 2px solid var(--line); color: var(--soft); }
+  .cmp table.IZ { border-collapse: collapse; } .cmp .btC td { padding: 10px 0 12px 16px; vertical-align: middle; }
+  .cmp .dC { display: inline-flex; vertical-align: middle; }
+  .cmp .aoO { display: inline-flex; align-items: center; height: 36px; padding: 0 16px 0 24px; border-radius: 18px 0 0 18px; background: #0b57d0; color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; }
+  .cmp .G-asx { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 36px; margin-left: 1px; border-radius: 0 18px 18px 0; background: #0b57d0; color: #fff; font-size: 10px; cursor: pointer; }
+  .cmp .fmt { display: inline-flex; gap: 2px; vertical-align: middle; } .cmp .fmt [role="button"] { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--soft); font-size: 15px; cursor: pointer; }
+  .undo-bar { position: fixed; left: 24px; bottom: 24px; z-index: 6; display: flex; gap: 16px; padding: 12px 16px; border-radius: 4px; background: #202124; color: #fff; font-size: 14px; }
+  .undo-bar [role="link"] { color: #8ab4f8; cursor: pointer; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -229,6 +246,72 @@
       document.getElementById('open-mail').append(more);
     };
 
+    // 0.10.0: a message being written, the way Gmail's page holds one, and an email the owner sent, open.
+    //   ?compose=new      a new message in its own window          ?compose=reply   a reply inside the open conversation
+    //   ?quoted=<token>   the reply quotes an earlier email of the owner's, tracking picture and all
+    //   ?mail=sent        the open conversation is one the owner sent, with its tracking picture (as Google's proxy carries it)
+    const trackBase = q.get('track-base') || 'https://pocket.example', SENT_TOKEN = q.get('token') || 'AbCdEfGhIjKlMnOpQrStUv';
+    window.__sent = [];
+    function compose({ reply = false, html = null, to = [['Marcus Lindqvist', 'marcus@lindqvist.example'], ['Front Desk', 'frontdesk@harborpoint.example']], subject = 'Revised quote for the pool cameras' } = {}) {
+      const box = el('div', '', reply ? { class: 'cmp reply-box ip adB' } : { class: 'cmp M9', role: 'dialog', 'aria-label': 'New Message' });
+      if (!reply) box.append(el('div', 'New Message', { class: 'head' }));
+      const form = el('form', '', { class: 'bAs' }), who = el('div', '', { class: 'who', name: 'to' });
+      who.append(el('span', 'To'));
+      for (const [name, email] of to) who.append(el('div', name, { role: 'option', 'data-hovercard-id': email, 'data-name': name }));
+      who.append(el('input', '', { 'aria-label': 'To recipients', type: 'text' }));
+      const subj = el('input', '', { name: 'subjectbox', placeholder: 'Subject', 'aria-label': 'Subject' });
+      subj.value = reply ? '' : subject;
+      const line = el('div', '', { class: 'subj-line' }); line.append(subj);
+      if (reply) line.hidden = true;
+      form.append(who, line);
+      const body = el('div', '', { class: 'Am Al editable', contenteditable: 'true', role: 'textbox', 'aria-label': 'Message Body', 'aria-multiline': 'true', g_editable: 'true', tabindex: '1' });
+      if (html !== null) body.replaceChildren(...html.map(n => n.cloneNode(true)));
+      else {
+        body.append(el('div', reply ? 'Thanks, Thursday works.' : 'Here is the revised number for the pool cameras.'));
+        if (reply) {
+          const quote = el('div', '', { class: 'gmail_quote' });
+          quote.append(el('div', 'On Mon, Dec 14, Marcus Lindqvist wrote:', { class: 'gmail_attr' }), el('blockquote', 'Can you send the revised number before Thursday?'));
+          if (q.get('quoted')) quote.append(el('img', '', { src: `${trackBase}/o/${q.get('quoted')}.gif`, width: '1', height: '1', alt: '' }));
+          body.append(quote);
+        }
+      }
+      const send = el('div', 'Send', { role: 'button', class: 'T-I J-J5-Ji aoO v7 T-I-atl L3', tabindex: '1', 'data-tooltip': 'Send \u202a(Ctrl-Enter)\u202c', 'aria-label': 'Send \u202a(Ctrl-Enter)\u202c' });
+      const more = el('div', '\u25be', { role: 'button', class: 'T-I J-J5-Ji hG T-I-atl L3 G-asx', tabindex: '1', 'aria-label': 'More send options' });
+      const dC = el('div', '', { class: 'dC' }); dC.append(send, more);
+      const btA = el('div', '', { class: 'J-J5-Ji btA' }); btA.append(dC);
+      const fmt = el('div', '', { class: 'fmt' });
+      for (const [label, mark] of [['Formatting options', 'A'], ['Attach files', '\u{1F4CE}'], ['Insert link', '\u{1F517}']]) fmt.append(el('div', mark, { role: 'button', 'aria-label': label, 'data-tooltip': label }));
+      const table = el('table', '', { class: 'IZ', role: 'presentation' }), tr = el('tr', '', { class: 'btC' }), td1 = el('td', '', { class: 'gU Up' }), td2 = el('td', '', { class: 'gU aYL' });
+      td1.append(btA); td2.append(fmt); tr.append(td1, td2); table.append(el('tbody')); table.firstChild.append(tr);
+      box.append(form, body, table);
+      // Gmail reads the message when Send is clicked (or its shortcut is pressed), and the window goes.
+      const go = () => {
+        const kept = [...body.childNodes].map(n => n.cloneNode(true));
+        window.__sent.push({ html: body.innerHTML, subject: subj.value, to: to.map(t => t[1]), reply });
+        box.remove();
+        document.querySelector('.undo-bar')?.remove();
+        const bar = el('div', '', { class: 'undo-bar' }), undo = el('span', 'Undo', { role: 'link', id: 'undo', tabindex: '0' });
+        undo.addEventListener('click', () => { bar.remove(); window.__sent.pop(); compose({ reply, html: kept, to, subject: subj.value }); });
+        bar.append(el('span', 'Message sent'), undo);
+        document.body.append(bar);
+      };
+      send.addEventListener('click', go);
+      send.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') go(); });
+      box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go(); } });
+      if (reply) document.querySelector('.conv').append(box); else document.body.append(box);
+      return box;
+    }
+    window.__compose = compose;
+    window.addEventListener('load', () => setTimeout(() => {
+      if (q.get('compose') === 'new') compose();
+      if (q.get('compose') === 'reply') compose({ reply: true, to: [['Marcus Lindqvist', 'marcus@lindqvist.example']] });
+      if (q.get('view') === 'open' && q.get('mail') === 'sent') {
+        const box = document.getElementById('open-mail'), mail = el('div', '', { class: 'nl' });
+        mail.append(el('p', 'Here is the revised number for the pool cameras.'), pic('own1', `${trackBase}/o/${SENT_TOKEN}.gif`, { width: '1', height: '1', style: 'border:0;width:1px;height:1px;' }));
+        box.append(mail);
+      }
+    }, 200));
+
     // A stand-in for the extension's worker: what it was asked is kept in __asked, and it answers as the real one would.
     const answer = q.get('answer') || 'requested', mute = q.get('mute') || 'requested', scene = q.get('status') || 'mixed';
     const ANSWERS = {
@@ -271,11 +354,24 @@
       if (msg.type === 'gmailBlockPause') { blockPause = msg.minutes ? Date.now() + msg.minutes * 60_000 : 0; setTimeout(() => window.__tell('pocketGmailBlock', { pausedUntil: blockPause })); }
       return { on: true, pausedUntil: blockPause, allowed: msg.type === 'gmailBlockAllow' ? msg.urls : [] };
     }
+    // 0.10.0, Track emails I send: ?track=on (or off, or away: on in this browser and off in Pocket), ?opens=<n> for the
+    // open conversation's count (none: that email is not tracked).
+    const track = q.get('track') || 'off', opens = q.get('opens');
+    window.__trackAsked = [];
+    const trackThreads = () => (opens === null ? {} : { [q.get('id') || MAIL[0][0]]: { opens: Number(opens) || 0, last: new Date(Date.now() - 42 * 60_000).toISOString() } });
+    function trackAnswer(msg) {
+      window.__trackAsked.push(JSON.parse(JSON.stringify(msg)));
+      if (msg.type !== 'gmailTrackHello') return { ok: true };
+      if (track === 'off') return { ready: false, on: false, base: '', threads: {} };
+      if (track === 'away') return { ready: true, on: false, why: 'off', base: '', threads: {} };
+      return { ready: true, on: true, why: '', base: trackBase, threads: trackThreads() };
+    }
     window.chrome = { runtime: {
       id: 'previewpreviewpreviewpreviewprev',
       onMessage: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
       async sendMessage(msg) {
-        if (/^gmailBlock/.test(msg?.type || '')) return { ok: true, value: blockAnswer(msg) };
+        if (/^gmailBlock/.test(msg?.type || '')) { const v = blockAnswer(msg); return { ok: true, value: v && msg.type === 'gmailBlockHello' && track === 'on' ? { ...v, own: trackBase + '/o/' } : v }; }
+        if (/^gmailTrack/.test(msg?.type || '')) return { ok: true, value: trackAnswer(msg) };
         window.__asked.push(JSON.parse(JSON.stringify(msg)));
         const { gmailSummary, muteSummary, cleanStatus } = await import('/lib/gmail.js');
         if (msg.type === 'gmailStatus') {
@@ -300,5 +396,6 @@
 <script src="/gmail.js"></script>
 <script src="/gmail-trackers.js"></script>
 <script src="/gmail-block.js"></script>
+<script src="/gmail-track.js"></script>
 </body>
 </html>

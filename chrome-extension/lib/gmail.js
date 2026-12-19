@@ -133,3 +133,77 @@ export function planAllow(have, urls, { anyway = false } = {}) {
   return { add, remove };
 }
 export const cleanPause = v => (BLOCK_PAUSES.includes(v) ? v : 0);
+
+// ---- Track emails I send (0.10.0) ----
+// The owner's own email, sent from Gmail in this browser, carries a tracking picture addressed to their Pocket. What goes
+// to Pocket for a tracked email: its token, the mailbox, the subject and the recipients. Never the text of the email.
+export const TRACK_KEY = 'pocketGmailTrack';           // local: true once the owner turned tracking on in this browser
+export const TRACK_SCRIPT = 'pocket-gmail-track';
+export const TRACK_FILES = ['gmail-track.js'];
+export const TRACK_QUEUE = 'pocketGmailTrackQueue';    // local: sends Pocket has not been told about yet
+export const TRACK_SEQ = 'pocketGmailTrackSeq';        // local: the newest open this browser has shown a notification for
+export const TRACK_RULE = 4900;                        // dynamic rule: Gmail's own page never asks Pocket for a tracking picture
+export const TRACK_QUEUE_MAX = 50, TRACK_QUEUE_AGE = 3 * 24 * 60 * 60_000;
+export const TRACK_NOTE_GAP = 10 * 60_000;             // the same email opened again: one notification in this long
+export const TOKEN_RE = /^[A-Za-z0-9_-]{22}$/;
+export const cleanToken = v => (typeof v === 'string' && TOKEN_RE.test(v) ? v : '');
+export const cleanTokens = list => [...new Set([].concat(list || []).map(cleanToken).filter(Boolean))].slice(0, 50);
+const oneLine = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+export const cleanSubject = v => oneLine(v, 200);
+// Recipients as the page read them: [{ name, address }], an address once, at most 20.
+export function cleanRecipients(list) {
+  const out = [], seen = new Set();
+  for (const r of [].concat(list || [])) {
+    const address = cleanSender(r?.address);
+    if (!address || seen.has(address)) continue;
+    seen.add(address);
+    const name = oneLine(r?.name, 80);
+    out.push({ name: name && name.toLowerCase() !== address ? name : '', address });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+// Where the tracking pictures live: "https://host[:port]", or '' for anything else.
+export function cleanTrackBase(v) {
+  try {
+    const u = new URL(String(v || ''));
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    return (u.protocol === 'https:' || (u.protocol === 'http:' && local)) && (u.pathname === '/' || u.pathname === '') && !u.search && !u.hash && !u.username ? u.origin : '';
+  } catch { return ''; }
+}
+// Gmail's own page (the message being written, a sent email before Google's proxy has it) must not ask Pocket for a
+// tracking picture: that would count as an open by the owner.
+export function trackRule(base) {
+  const u = new URL(base);
+  return { id: TRACK_RULE, priority: 1, action: { type: 'block' }, condition: { urlFilter: `|${u.origin}/o/`, initiatorDomains: ['mail.google.com'], resourceTypes: ['image'] } };
+}
+// One open, as the notification says it: { title, message, context }.
+export function openWords(e) {
+  const who = oneLine(e?.to, 80) || 'Someone', more = Number.isInteger(e?.more) && e.more > 0 ? e.more : 0, n = Number.isInteger(e?.n) && e.n > 0 ? e.n : 1;
+  const subject = cleanSubject(e?.subject) || '(no subject)';
+  return {
+    title: more ? `${who} or ${more === 1 ? '1 other' : more + ' others'} opened your email` : `${who} opened your email`,
+    message: subject,
+    context: n > 1 ? `Opened ${n} times` : 'First open',
+  };
+}
+// Where a click on that notification goes in Gmail: the conversation when Pocket knows it, or else a search of Sent.
+export function openTarget(e) {
+  const account = cleanAccount(e?.mailbox), who = account ? '?authuser=' + encodeURIComponent(account) : '';
+  const base = 'https://mail.google.com/mail/u/0/' + who;
+  if (typeof e?.thread === 'string' && THREAD_RE.test(e.thread)) return `${base}#all/${e.thread}`;
+  const subject = cleanSubject(e?.subject);
+  return `${base}#search/${encodeURIComponent('in:sent' + (subject ? ` subject:"${subject.replace(/"/g, '')}"` : ''))}`;
+}
+// What Pocket said of this mailbox's tracked emails, as the page may use it: { on, base, threads: { id: { opens, last } } }.
+export function cleanTrackStatus(d) {
+  const base = cleanTrackBase(d?.base);
+  if (d?.on !== true || !base) return { on: false, why: d?.why === 'no_address' ? 'no_address' : 'off', base: '', threads: {} };
+  const threads = {};
+  for (const [id, t] of Object.entries(d.threads && typeof d.threads === 'object' ? d.threads : {}).slice(0, 500)) {
+    if (!THREAD_RE.test(id) || !t || typeof t !== 'object') continue;
+    const last = typeof t.last === 'string' && !Number.isNaN(Date.parse(t.last)) ? t.last : '';
+    threads[id] = { opens: Number.isInteger(t.opens) && t.opens > 0 ? t.opens : 0, last };
+  }
+  return { on: true, why: '', base, threads };
+}

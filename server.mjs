@@ -77,6 +77,7 @@ import {TaskStore, taskInstructions} from './tasks.mjs';
 import {InboxStore, inboxInstructions, senderAddress} from './inbox.mjs';
 import { InboxRunner } from './inbox-runner.mjs';
 import { StartStore, handoffInstructions, LIMITS as START_LIMITS } from './starts.mjs';
+import { TrackStore, TOKEN_RE as TRACK_TOKEN_RE, THREAD_RE as TRACK_THREAD_RE, FILTERS as TRACK_FILTERS } from './track.mjs';
 import { BridgeStore, readSend as readBridgeSend, readAttach as readBridgeAttach, pageFile as bridgePageFile, pageFileNames as bridgeFileNames, SESSION_RE as BRIDGE_SESSION_RE, startBriefing as bridgeBriefing, startTitle as bridgeStartTitle, taskFields as bridgeTaskFields, taskMore as bridgeTaskMore, siteOf as bridgeSite, DEVICE_ID_RE as BRIDGE_DEVICE_RE, LIMITS as BRIDGE_LIMITS, readShot as readBridgeShot } from './bridge.mjs';
 import { TabHub, TABS, MSG_ID_RE, RELEASE_REASONS, WIDE_ACTIONS, MODES, cleanSite, cleanTitle as tabTitle, blockedSite, isTabId, readCommand, commandWords, attachView, requestView, noControl, isDraft, DRAFT_TITLE, CHROME_ENGINES } from './bridge-tabs.mjs';
 import { conductorPlaybook, conductorHandoffAt, startOf, LEAD_EFFORT } from './project-mode.mjs';
@@ -572,7 +573,7 @@ const pinRank = id => Number.isFinite(smeta[id]?.pinOrder) ? smeta[id].pinOrder 
 // Claude Code itself — read the CLI/code-server's custom-title/ai-title records from the
 // transcript and write renames back as custom-title lines (their own rename mechanism).
 const SETTINGS_FILE = path.join(DATA_DIR, 'pocket-settings.json');
-const SETTINGS_DEFAULTS = { contextPolicy: null, handoffOffer: null, titleSync: false, projects: false, documents: false, tasks: false, inbox: false, coordination: false, bridge: false, bridgeHeldMinutes: 60, bridgeIdleMinutes: 60, ownerTimezone: '', vault: false, vaultAutoLockMinutes: 0, vaultAccess: 'once', secretGuard: true, markAllReviewed: true, remindAhead: 0, notifyEmail: '', offeredClaudeModels: null, trustedActions: null, tasksOrder: null, vaultOrder: null }; // 1.125: tasksOrder, vaultOrder (null = the list's own default) // 1.116: markAllReviewed (false hides the bar in Attention and New); 1.50: remindAhead (hours, 0 or 24), notifyEmail; 1.52: offeredClaudeModels (null = the server default); 1.56: trustedActions (null = the server default)
+const SETTINGS_DEFAULTS = { contextPolicy: null, handoffOffer: null, titleSync: false, projects: false, documents: false, tasks: false, inbox: false, coordination: false, bridge: false, bridgeHeldMinutes: 60, bridgeIdleMinutes: 60, ownerTimezone: '', vault: false, vaultAutoLockMinutes: 0, vaultAccess: 'once', secretGuard: true, markAllReviewed: true, remindAhead: 0, notifyEmail: '', offeredClaudeModels: null, trustedActions: null, tasksOrder: null, vaultOrder: null, track: false, trackBase: '', trackClean: true }; // track, trackBase, trackClean: the open tracker for sent email // 1.125: tasksOrder, vaultOrder (null = the list's own default) // 1.116: markAllReviewed (false hides the bar in Attention and New); 1.50: remindAhead (hours, 0 or 24), notifyEmail; 1.52: offeredClaudeModels (null = the server default); 1.56: trustedActions (null = the server default)
 const TASK_ORDERS = ['due', 'new', 'old', 'name', 'workspace'], VAULT_ORDERS = ['new', 'name', 'who', 'used', 'kind', 'expiry']; // 1.125: the first is each list's default
 const listOrder = () => ({ tasks: TASK_ORDERS.includes(settings.tasksOrder) ? settings.tasksOrder : 'due', vault: VAULT_ORDERS.includes(settings.vaultOrder) ? settings.vaultOrder : 'new', vaultChosen: VAULT_ORDERS.includes(settings.vaultOrder) });
 const loadSettings = () => ({ ...SETTINGS_DEFAULTS, ...readStore(SETTINGS_FILE, { log }) }); // 1.124.3: one that does not parse is kept aside and logged
@@ -695,6 +696,13 @@ const startsClaimed = new Set(); // 1.96: handoffs whose /api/new is running, so
 // Settings → Features → Browser bridge turns it on; off, a paired browser is told so and the pairings are kept.
 const bridgeStore = new BridgeStore(path.join(DATA_DIR, 'bridge.json'), { log });
 const bridgeOn = () => settings.bridge === true;
+// The open tracker for sent email (track.mjs): <data dir>/track.json. Live only while connected browsers are on. Pictures
+// are addressed to settings.trackBase (an https origin), else to Pocket's public address; '' when neither is known.
+// POCKET_TEST_TRACK_MS (tests only) can only shorten the first seconds after creating or sending in which a picture's load is the owner's.
+const TRACK_TEST_MS = msSetting('POCKET_TEST_TRACK_MS', -1);
+const trackStore = new TrackStore(path.join(DATA_DIR, 'track.json'), { log, ...(TRACK_TEST_MS >= 0 && TRACK_TEST_MS < 10_000 ? { limits: { draftGraceMs: TRACK_TEST_MS, sentGraceMs: TRACK_TEST_MS } } : {}) });
+const trackOn = () => bridgeOn() && settings.track === true;
+const trackBase = () => (settings.trackBase || publicBase() || '').replace(/\/+$/, '');
 // 1.137: pages a paired browser added to a conversation, until a Pocket window with that conversation open takes them
 // into its message box (POST /api/bridge/incoming). Kept in memory: a restart forgets what was waiting (the files stay).
 const BRIDGE_IN = { files: 10, conversations: 50, keepMs: 60 * 60_000 };
@@ -3354,7 +3362,7 @@ const sessionStatusLimit = rateLimit({
   keyGenerator: req => ipKeyGenerator((TRUSTED_PROXY && req.get('cf-connecting-ip')) || req.socket.remoteAddress || 'unknown'),
   message: { error: 'Too many sign-in status checks. Try again in a minute.' },
 });
-app.get('/api/me', sessionStatusLimit, async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), bridge: bridgeOn(), ...(VOICE_AGENT_SESSIONS && VOICE_AGENTS.size ? { voiceAgents: VOICE_AGENTS.size } : {}) } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
+app.get('/api/me', sessionStatusLimit, async (req, res) => { const ok = checkCookie(getCookie(req, 'pc_auth')) || await accessSignIn(req, res); if (ok) learnPublicUrl(req); return res.json({ ok, features: ok ? { coordination: coordLive(), projects: Boolean(settings.projects), documents: Boolean(settings.documents), tasks: Boolean(settings.tasks), inbox: Boolean(settings.inbox), vault: vaultLive(), assistantMode: assistantOn(), assistantLocked, handoffAt: handoffAt(), markAllReviewed: settings.markAllReviewed !== false, automation: true, checkbacks: checkbacksOn(), jobs: jobsOn(), bridge: bridgeOn(), track: trackOn(), ...(VOICE_AGENT_SESSIONS && VOICE_AGENTS.size ? { voiceAgents: VOICE_AGENTS.size } : {}) } : { assistantMode: assistantOn() }, ...(ok ? { paused: pausedNow() ? { at: pausedNow().at } : null } : {}) }); }); // 1.117: automation, paused
 
 // One list, both providers. Codex threads carry their own recency and titles, so the
 // merge is just a sort — pins still float, and a Codex failure never costs the Claude
@@ -5548,7 +5556,14 @@ app.post('/api/settings', requireAuth, (req, res) => {
       accessTouched = true;
     }
   }
-  for (const k of ['titleSync', 'autoTitles', 'awaySummaries', 'liveTitles', 'projects', 'documents', 'tasks', 'inbox', 'coordination', 'bridge', 'secretGuard', 'markAllReviewed']) if (typeof b[k] === 'boolean') next[k] = b[k]; // inbox 1.69, secretGuard 1.42
+  for (const k of ['titleSync', 'autoTitles', 'awaySummaries', 'liveTitles', 'projects', 'documents', 'tasks', 'inbox', 'coordination', 'bridge', 'secretGuard', 'markAllReviewed', 'track', 'trackClean']) if (typeof b[k] === 'boolean') next[k] = b[k]; // inbox 1.69, secretGuard 1.42
+  if ('trackBase' in b) { // the open tracker: '' = Pocket's public address, else an https origin with no path
+    const v = typeof b.trackBase === 'string' ? b.trackBase.trim().replace(/\/+$/, '') : null;
+    let u = null; try { u = v ? new URL(v) : null; } catch { }
+    if (v === null || (v && (!u || u.protocol !== 'https:' || u.username || u.password || u.pathname !== '/' || u.search || u.hash || u.origin !== v.toLowerCase())))
+      return res.status(400).json({ error: 'Tracking address: an https address with no path, like https://track.example.com, or empty to use Pocket\'s address.', code: 'bad_track_base' });
+    next.trackBase = v ? u.origin : '';
+  }
   if (['auto', 'claude', 'codex'].includes(b.titleProvider)) next.titleProvider = b.titleProvider;
   if (b.remindAhead === 0 || b.remindAhead === 24) next.remindAhead = b.remindAhead; // 1.50: the day-before notice
   // 1.125: the order each list opens in, on every device (Damon's request). Picking an order in the list saves it here.
@@ -5633,6 +5648,7 @@ app.post('/api/settings', requireAuth, (req, res) => {
   if (routerTouched) buildRouter();
   if (accessTouched) buildAccess();
   if ('bridge' in next && !bridgeOn()) endTabs(tabHub.reset('bridge_off'), 'bridge_off'); // slice C: off ends every lent tab
+  if (['track', 'trackBase'].some(k => k in next) && bridgeOn()) tabHub.nudge(); // the connected browsers read the poll's `track` at once
   if ('bridgeIdleMinutes' in next) { applyIdleLimit(); log(`bridge: unused control ends after ${idleMinutes() ? idleMinutes() + ' minutes' : 'no set time'}`); }
   if ('bridgeHeldMinutes' in next) { applyHeldLimit(); log(`bridge: waiting control ends after ${heldMinutes() ? heldMinutes() + ' minutes' : 'no set time'}`); }
   if ('offeredClaudeModels' in next) log(`claude models offered: ${claudeOffer().offered.join(',') || '(none)'} (${claudeOffer().source})`);
@@ -6687,13 +6703,35 @@ app.post('/api/inbox/ack', requireBoardAuth, inboxOn, (req, res) => {
   catch (e) { inboxError(res, e); }
 });
 app.post('/api/inbox/seen', requireBoardAuth, inboxOn, (req, res) => {
-  try { inboxStore.seen(req.body?.source, req.body?.at ?? undefined, req.body?.profile ?? undefined); res.json({ ok: true }); }
+  try { inboxStore.seen(req.body?.source, req.body?.at ?? undefined, req.body?.profile ?? undefined); trackFromProfile(req.body?.profile); res.json({ ok: true }); }
   catch (e) { inboxError(res, e); }
 });
+// The open tracker's hand-off with the mail watcher (track.mjs). Pocket asks, in the watch settings, for clean copies of
+// tracked emails in Sent (trackRequests, while trackClean is on) and for news of replies in their conversations
+// (trackThreads); the watcher reports what it did in its profile's status (tracks, trackReplies). Only for the mailbox
+// the watcher reads. Reports are applied whenever a profile arrives; applying one twice changes nothing.
+function trackWatch(view) {
+  const base = trackBase(), mailbox = typeof view.profile?.mailbox === 'string' ? view.profile.mailbox.trim().toLowerCase() : '';
+  if (!trackOn() || !base || !mailbox) return {};
+  return { trackBase: base + '/o/', trackRequests: settings.trackClean !== false ? trackStore.cleanPending(mailbox) : [], trackThreads: trackStore.replyWatch(mailbox) };
+}
+function trackFromProfile(profile) {
+  const st = profile?.status;
+  if (!st || typeof st !== 'object') return;
+  const mailbox = typeof profile.mailbox === 'string' ? profile.mailbox.trim().toLowerCase() : '';
+  let cleaned = 0, quiet = 0;
+  try {
+    for (const r of (Array.isArray(st.tracks) ? st.tracks : []).slice(0, 50)) if (r && typeof r === 'object' && typeof r.token === 'string')
+      if (trackStore.cleanDone(r.token, { ok: r.ok === true, thread: r.thread, message: r.message, why: r.why, at: r.at })) cleaned++;
+    for (const r of (Array.isArray(st.trackReplies) ? st.trackReplies : []).slice(0, 100)) if (r && typeof r === 'object')
+      quiet += trackStore.replied(r.thread, r.at, { mailbox });
+  } catch (e) { log(`track: the watcher's report could not be applied: ${e.message}`); }
+  if (cleaned || quiet) log(`track: watcher report applied, clean copies=${cleaned} quiet after reply=${quiet}`);
+}
 // 1.70: when the watcher checks and which models judge. The owner sets them in Settings → Features → Inbox Watch (or an agent, when
 // asked, through pocket-inbox watch set); the worker reads them every minute and reports back in its heartbeat's profile.
 app.get('/api/inbox/watch', requireBoardAuth, inboxOn, (req, res) => {
-  try { res.set('Cache-Control', 'private, no-store').json({ ok: true, ...inboxStore.watchView(typeof req.query.source === 'string' ? req.query.source : '') }); }
+  try { const view = inboxStore.watchView(typeof req.query.source === 'string' ? req.query.source : ''); res.set('Cache-Control', 'private, no-store').json({ ok: true, ...view, ...trackWatch(view) }); }
   catch (e) { inboxError(res, e); }
 });
 app.post('/api/inbox/watch', requireBoardAuth, inboxOn, (req, res) => {
@@ -7459,6 +7497,44 @@ app.get('/share/:token', (req, res) => {
   const r = docs.resolveShare(req.params.token); if (!r) return res.status(404).end();
   sendDocument(res, r, { download: req.query.download === '1' });
 });
+// Unauthenticated: the open tracker's picture (track.mjs). Every request gets the same 43-byte transparent GIF and the
+// same headers, known token or not, tracker on or off, over the limit or not, so the answer says nothing. Only a GET
+// counts (a HEAD never does), only while the tracker is on. No address, User-Agent or token is logged or stored: the
+// User-Agent is reduced to the mail program's family inside hit(). The per-address count uses the intake's rule
+// (an address Pocket can place), and there is a cap across the instance.
+const TRACK_GIF = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
+const TRACK_GIF_HEADERS = { 'Content-Type': 'image/gif', 'Content-Length': String(TRACK_GIF.length), 'Cache-Control': 'no-store, no-cache, must-revalidate, private, max-age=0', Pragma: 'no-cache', Expires: '0', 'X-Robots-Tag': 'noindex' };
+const TRACK_HITS = { perAddress: [60, 600_000], all: [3000, 600_000] };
+const trackHits = new Map(); // address key (or '*') -> { n, resetAt }
+function trackOver(key, [max, windowMs]) {
+  const now = Date.now(); let rec = trackHits.get(key);
+  if (!rec || rec.resetAt <= now) { if (trackHits.size > 5000) for (const [k, v] of trackHits) if (v.resetAt <= now) trackHits.delete(k); rec = { n: 0, resetAt: now + windowMs }; trackHits.set(key, rec); }
+  rec.n += 1; return rec.n > max;
+}
+let trackSettleTimer = null;
+app.get('/o/:name', async (req, res) => {
+  res.status(200).set(TRACK_GIF_HEADERS);
+  const m = /^([A-Za-z0-9_-]{22})\.gif$/.exec(req.params.name);
+  if (req.method === 'GET' && m && trackOn()) try {
+    const ip = await intakeAddress(req).catch(() => null);
+    const over = trackOver('*', TRACK_HITS.all) || (ip && trackOver('ip:' + ip, TRACK_HITS.perAddress));
+    if (!over && trackStore.hit(m[1], { ua: req.get('user-agent') }) && !trackSettleTimer) {
+      // the open becomes real (and an event) once nothing has taken it back in its first few seconds
+      trackSettleTimer = setTimeout(trackSettle, 4100); trackSettleTimer.unref?.();
+    }
+  } catch (e) { log(`track: an open could not be recorded: ${e.code || e.message}`); } // the picture is answered all the same
+  res.end(req.method === 'HEAD' ? undefined : TRACK_GIF);
+});
+// Pending opens that are due become real; when that made an event, every waiting poll is answered so the browsers read
+// the new `track` number at once. Run from the timer and before the tracker's routes read the store.
+function trackSettleNow() {
+  try { if (trackStore.settle().length && bridgeOn()) tabHub.nudge(); } catch (e) { log(`track: settle failed: ${e.message}`); }
+}
+function trackSettle() {
+  trackSettleTimer = null;
+  trackSettleNow();
+  if (trackStore.pending.size) { trackSettleTimer = setTimeout(trackSettle, 1000); trackSettleTimer.unref?.(); }
+}
 // ---------- 1.110: the intake page (unauthenticated) ----------
 // One page per link, for someone outside to type a credential into. The token is the authority: only its hash is stored, it
 // is looked up in constant time, it works once (a GET never uses it up, so a mail scanner opening the link changes nothing),
@@ -10767,6 +10843,81 @@ app.post('/api/bridge/gmail-mute', bridgeCaller, (req, res) => {
     res.status(made.waiting ? 200 : 201).json({ ok: true, state: made.waiting ? 'waiting' : 'requested', from, ...(now - last > WATCHER_QUIET_MS ? { quiet: true } : {}) });
   } catch (e) { if (!e.status) throw e; refuse(e.status, e.code || 'refused', e.message); }
 });
+// Track emails I send (track.mjs). The extension registers the tracking picture it put into an email (subject and
+// recipients, never the body), says when the owner's own Gmail shows pictures (so those loads are not opens), and reads
+// which conversations were opened and the open events it turns into notifications. Each needs the tracker on.
+const TRACK_OFF = { error: 'Tracking sent email is off on this Pocket. Turn it on in Settings → Features.', code: 'track_off' };
+const BRIDGE_TRACK = { windowMs: 10 * 60_000, max: 200 }, bridgeTrackSent = new Map();
+const trackAccount = v => typeof v === 'string' ? v.trim().toLowerCase().slice(0, 254) : '';
+app.post('/api/bridge/track', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice, b = req.body;
+  if (!trackOn()) return res.status(404).json(TRACK_OFF);
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Expected JSON.', code: 'not_json' });
+  const keys = ['token', 'account', 'subject', 'to', 'thread', 'state'];
+  if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !keys.includes(k)) || typeof b.token !== 'string' || !TRACK_TOKEN_RE.test(b.token)
+    || !['sent', 'draft', 'unsent'].includes(b.state) || (b.account !== undefined && (typeof b.account !== 'string' || b.account.length > 254))
+    || (b.subject !== undefined && typeof b.subject !== 'string') || (b.to !== undefined && (!Array.isArray(b.to) || b.to.length > 100))
+    || (b.thread !== undefined && b.thread !== null && b.thread !== '' && (typeof b.thread !== 'string' || !TRACK_THREAD_RE.test(b.thread))))
+    return res.status(400).json({ error: 'Expected { token, account, subject, to, thread, state: sent, draft or unsent }.', code: 'bad_track' });
+  const known = trackStore.byToken(b.token), now = Date.now(), times = (bridgeTrackSent.get(d.id) || []).filter(t => now - t < BRIDGE_TRACK.windowMs);
+  if (!known && times.length >= BRIDGE_TRACK.max) { bridgeAudit('track_refused', d, { reason: 'rate_limited' }); return res.status(429).json({ error: `This browser has tracked ${BRIDGE_TRACK.max} emails in ten minutes. Wait a little.`, code: 'rate_limited' }); }
+  const was = known?.state || null;
+  let entry;
+  try { entry = trackStore.register({ token: b.token, mailbox: trackAccount(b.account), subject: b.subject, to: b.to, thread: b.thread || '', device: d.id, state: b.state }); }
+  catch (e) { if (!e.status) throw e; return res.status(e.status).json({ error: e.message, code: e.code || 'bad_track' }); }
+  if (!known) { times.push(now); bridgeTrackSent.set(d.id, times); }
+  bridgeSeen(d, { sent: !known });
+  if (was !== entry.state) {
+    bridgeAudit('track', d, { state: entry.state }); // no subject, recipient or token
+    log(`bridge track id=${entry.id} ${entry.state} from ${d.id}`);
+  }
+  // a sent email's copy in Sent is cleaned by the watcher at its next tick: Pocket's own watcher is asked to look now
+  if (entry.state === 'sent' && was !== 'sent' && settings.trackClean !== false && settings.inbox) inboxRunner.kick();
+  res.status(201).json({ ok: true, id: entry.id, state: entry.state });
+});
+app.post('/api/bridge/track-seen', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice, b = req.body;
+  if (!trackOn()) return res.status(404).json(TRACK_OFF);
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Expected JSON.', code: 'not_json' });
+  if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['tokens', 'thread', 'account'].includes(k)) || !Array.isArray(b.tokens) || !b.tokens.length || b.tokens.length > 50
+    || b.tokens.some(t => typeof t !== 'string' || !TRACK_TOKEN_RE.test(t)) || (b.account !== undefined && (typeof b.account !== 'string' || b.account.length > 254))
+    || (b.thread !== undefined && b.thread !== null && b.thread !== '' && (typeof b.thread !== 'string' || !TRACK_THREAD_RE.test(b.thread))))
+    return res.status(400).json({ error: 'Expected { tokens: up to 50 tracking tokens, thread, account }.', code: 'bad_seen' });
+  trackSettleNow(); // an open already due is settled first, so only the last few seconds are taken back
+  const seen = trackStore.seen(b.tokens, { thread: b.thread || '', mailbox: trackAccount(b.account) });
+  bridgeSeen(d);
+  res.json({ ok: true, seen });
+});
+app.get('/api/bridge/track-status', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice;
+  if (!trackOn()) return res.json({ ok: true, on: false, why: 'off' });
+  const base = trackBase();
+  if (!base) return res.json({ ok: true, on: false, why: 'no_address' });
+  trackSettleNow();
+  bridgeSeen(d);
+  res.json({ ok: true, on: true, base, seq: trackStore.seq, threads: trackStore.threads(trackAccount(req.query.account)) });
+});
+app.get('/api/bridge/track-events', bridgeCaller, (req, res) => {
+  const d = req.bridgeDevice;
+  if (!trackOn()) return res.status(404).json(TRACK_OFF);
+  const after = Math.max(0, Math.floor(Number(req.query.after)) || 0);
+  trackSettleNow();
+  bridgeSeen(d);
+  res.json({ ok: true, ...trackStore.events(after) });
+});
+// The owner's list of tracked emails (#/tracked): kept and shown while the tracker is off too, so the history stays readable.
+app.get('/api/tracked', requireBoardAuth, (req, res) => {
+  const filter = TRACK_FILTERS.includes(req.query.filter) ? req.query.filter : 'all';
+  trackSettleNow();
+  sendIfChanged(req, res, { on: trackOn(), base: trackBase(), clean: settings.trackClean !== false, ...trackStore.list({ filter }) });
+});
+app.post('/api/tracked/:id/delete', requireAuth, sameOrigin, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const id = String(req.params.id);
+  if (!/^[0-9a-f]{12}$/.test(id) || !trackStore.remove(id)) return res.status(404).json({ error: 'That tracked email is not on the list.', code: 'not_found' });
+  log(`track: removed id=${id} by the owner`);
+  res.json({ ok: true });
+});
 // 1.137: "Add to open conversation". The extension reads which conversation a Pocket tab has open from that tab's address,
 // asks for its title to show the owner, and hands over the page. The files wait in bridgeIncoming; the Pocket window that
 // has the conversation open takes them into its message box, unsent. A token still sends no message and starts no reply.
@@ -10971,10 +11122,13 @@ setInterval(() => { try { endTabs(tabHub.sweepIdle(chromeBusy, idleMinutes()), '
 // -- the extension's side (device token) --
 
 // The long poll. Answers the messages waiting for this browser (or none after up to 20 s), the attaches Pocket still
-// keeps for it (the extension drops any other), and whether Pocket is paused.
+// keeps for it (the extension drops any other), and whether Pocket is paused. `track` (optional): the open tracker's event
+// number the browser has; a newer one answers at once, so an open between two polls is not held for a whole wait.
 app.get('/api/bridge/poll', bridgeCaller, async (req, res) => {
   const d = req.bridgeDevice;
-  const wait = Math.min(TABS.pollWaitMs, Math.max(0, Number(req.query.wait) * 1000 || 0));
+  const known = req.query.track === undefined ? null : Number(req.query.track);
+  const behind = known !== null && Number.isFinite(known) && trackOn() && (trackSettleNow(), trackStore.seq > known);
+  const wait = behind ? 0 : Math.min(TABS.pollWaitMs, Math.max(0, Number(req.query.wait) * 1000 || 0));
   tabHub.noteExt(d.id, req.query.v, req.query.inc, req.get('host'));
   const { promise, cancel } = tabHub.poll(d.id, wait);
   if (cliUpdates.pocketEnabled) void chromeUpdates.check();
@@ -10985,7 +11139,8 @@ app.get('/api/bridge/poll', bridgeCaller, async (req, res) => {
   // held (1.143): which of `live` still wait for a new conversation's first message. A browser whose record says waiting
   // for one that is not listed here learns it has started, even when the bound message never reached it.
   const mine = tabHub.attachesOf(d.id);
-  res.json({ ok: true, msgs, live: mine.map(a => a.id), held: mine.filter(a => isDraft(a.session)).map(a => a.id), requests: tabHub.openRequestsOf(d.id).map(r => r.id), paused: Boolean(pausedNow()) });
+  res.json({ ok: true, msgs, live: mine.map(a => a.id), held: mine.filter(a => isDraft(a.session)).map(a => a.id), requests: tabHub.openRequestsOf(d.id).map(r => r.id), paused: Boolean(pausedNow()),
+    track: trackOn() ? (trackSettleNow(), trackStore.seq) : 0 }); // the open tracker's newest event: a waiting poll is answered early when it grows (trackSettleNow)
 });
 
 app.post('/api/bridge/reply', bridgeCaller, (req, res) => {
@@ -11438,7 +11593,7 @@ app.use((err, req, res, _next) => {
     const status = [400,403,409,413].includes(err?.status) ? err.status : 503;
     return res.status(status).set('Cache-Control','private, no-store').json({error:err?.type ? 'Invalid sign-in request. Refresh its status before trying again.' : status === 503 ? 'Sign-in request failed. Refresh its status before trying again.' : err.message});
   }
-  log(`request failed ${req.method} ${req.path.replace(/^\/(intake|share)\/[^/]+/, '/$1/…')}: ${err?.stack || err}`); // 1.110: a link's token is not logged
+  log(`request failed ${req.method} ${req.path.replace(/^\/(intake|share|o)\/[^/]+/, '/$1/…')}: ${err?.stack || err}`); // 1.110: a link's token is not logged (nor a tracking picture's)
   if (res.headersSent) { try { res.end(); } catch { } return; }
   res.status(err?.status || 503).json({ error: err?.status ? err.message : 'Request failed. Please retry.' });
 });

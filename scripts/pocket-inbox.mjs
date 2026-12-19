@@ -198,7 +198,7 @@ switch (cmd) {
     }
     if (rest[0]) die(`Unknown watch command ${rest[0]}. Use watch, watch set or watch reset.`);
     const r = await call('/api/inbox/watch' + q);
-    if (opts.json) { console.log(JSON.stringify({ source: r.source, settings: r.settings, revision: r.revision, updatedAt: r.updatedAt, checkRequestedAt: r.checkRequestedAt, labelRequests: r.labelRequests || [], muteRequests: r.muteRequests || [], profile: r.profile }, null, 1)); break; }
+    if (opts.json) { console.log(JSON.stringify({ source: r.source, settings: r.settings, revision: r.revision, updatedAt: r.updatedAt, checkRequestedAt: r.checkRequestedAt, labelRequests: r.labelRequests || [], muteRequests: r.muteRequests || [], trackBase: r.trackBase || '', trackRequests: r.trackRequests || [], trackThreads: r.trackThreads || [], profile: r.profile }, null, 1)); break; }
     const s = r.settings || r.profile?.defaults, st = r.profile?.status, days = r.profile?.usage?.days || [];
     const lines = [`Source: ${r.source}${r.settings ? ` · your settings (revision ${r.revision})` : " · the watcher's config file"}`];
     if (s) {
