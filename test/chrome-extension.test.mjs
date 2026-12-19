@@ -256,7 +256,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.9.0');
+  assert.equal(m.version, '0.9.1');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   // 0.9.0: declarativeNetRequest stops a tracking picture in Gmail before Chrome asks for it. Chrome does not let it be
   // optional. Its rules are made only for Gmail tabs, after the owner turns the blocker on and allows Gmail's site; it
@@ -917,7 +917,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.9.0');
+  assert.equal(m.version, '0.9.1');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));

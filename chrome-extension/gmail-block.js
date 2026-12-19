@@ -38,7 +38,8 @@
   const known = new Map();
   const waiting = new Set();
   let on = false, pausedUntil = 0, dead = false, forcing = false;
-  let asking = false, dirtyT = 0, waitT = 0, waitLate = 0, popOpen = false;
+  let asking = false, dirtyT = 0, waitT = 0, waitLate = 0, settleT = 0, popOpen = false;
+  const SETTLE = 700, firstSeen = new WeakMap(); // how long a conversation is on the page before "No trackers found" is said of it
   const want = new Map(); // proxied address -> what to do once Chrome may ask for it
   const linkSeen = new Map(); // a link's address as written -> what linkOf() said of it
   const freed = new Set();    // links the owner unblocked one at a time, as the email wrote them
@@ -242,7 +243,7 @@
   function stop({ letGo = false } = {}) {
     if (dead) return;
     dead = true;
-    clearTimeout(dirtyT); clearTimeout(waitT); clearTimeout(waitLate);
+    clearTimeout(dirtyT); clearTimeout(waitT); clearTimeout(waitLate); clearTimeout(settleT);
     watch.disconnect();
     document.removeEventListener('error', onError, true);
     document.removeEventListener('load', onLoad, true);
@@ -383,10 +384,20 @@
     if (!alive()) return stop();
     const h = on ? openSubject() : null, now = h ? tally(h) : null, off = paused(), free = Boolean(h) && openMail.has(mailId(h));
     if (off && askFor) closeAsk();
-    if (!h || (!off && !free && !now.held.length && !now.links.length)) { closePop(); chipHost.remove(); return; }
-    const words = T.wordsFor(now.held), text = off ? 'Tracker blocking paused' : free ? 'Trackers unblocked' : T.noteWords(words.count, now.links.length);
+    if (!h) { closePop(); chipHost.remove(); return; }
+    // Nothing to block: said too, so that no note never has to be read as "nothing found". Gmail draws a conversation
+    // in pieces, so it is said only once the conversation has been on the page for a moment.
+    const clean = !off && !free && !now.held.length && !now.links.length;
+    if (clean) {
+      if (!firstSeen.has(h)) firstSeen.set(h, Date.now());
+      const left = SETTLE - (Date.now() - firstSeen.get(h));
+      if (left > 0) { closePop(); chipHost.remove(); if (!settleT) settleT = setTimeout(guardFn(() => { settleT = 0; paint(); }), left + 20); return; }
+    }
+    const words = T.wordsFor(now.held);
+    const text = off ? 'Tracker blocking paused' : free ? 'Trackers unblocked' : clean ? (now.tiny ? 'No trackers blocked' : 'No trackers found') : T.noteWords(words.count, now.links.length);
     if (chipWord.textContent !== text) chipWord.textContent = text;
-    chip.title = off ? `Pictures load and links work as they come until ${timeOf(pausedUntil)}.` : free ? 'This email is unblocked until Gmail is next loaded.' : 'What Pocket blocked in this email.';
+    chip.title = off ? `Pictures load and links work as they come until ${timeOf(pausedUntil)}.` : free ? 'This email is unblocked until Gmail is next loaded.'
+      : clean ? 'Pocket found nothing to block in this email.' : 'What Pocket blocked in this email.';
     const status = h.nextElementSibling?.id === STATUS_ID ? h.nextElementSibling : null, after = status || h;
     const margin = status ? '0 8px 0 0' : '0 8px 0 10px';
     if (chipHost.style.margin !== margin) chipHost.style.margin = margin;
@@ -398,19 +409,21 @@
   function dirty() { if (!dirtyT) dirtyT = setTimeout(guardFn(() => { dirtyT = 0; paint(); }), 100); }
   function fill(now, words, dark, free) {
     const off = paused(), many = n => `${n} ${n === 1 ? 'picture' : 'pictures'}`, lw = T.linkWords(now.links);
-    const pics = !off && !free && words.count > 0, links = !off && !free && lw.count > 0;
+    const pics = !off && !free && words.count > 0, links = !off && !free && lw.count > 0, clean = !off && !free && !pics && !links;
     topT.toggleAttribute('data-dark', dark);
-    popTitle.textContent = off ? 'Tracker blocking is paused' : free ? 'This email is unblocked' : words.count === 1 ? 'Stopped in this conversation' : `Stopped in this conversation (${words.count})`;
-    popTitle.hidden = !(off || free || pics);
+    popTitle.textContent = off ? 'Tracker blocking is paused' : free ? 'This email is unblocked' : clean ? (now.tiny ? 'No trackers blocked' : 'No trackers found')
+      : words.count === 1 ? 'Stopped in this conversation' : `Stopped in this conversation (${words.count})`;
+    popTitle.hidden = !(off || free || pics || clean);
     popList.replaceChildren(...(pics ? words.lines.slice(0, LINES).map(line => make('li', '', line)) : []));
     popList.hidden = !pics || !words.lines.length;
     popMore.textContent = words.lines.length > LINES ? `And ${words.lines.length - LINES} more.` : '';
     popMore.hidden = !pics || words.lines.length <= LINES;
+    const pixel = now.tiny ? ` ${now.tiny === 1 ? 'One of those turned out to be a single pixel' : `${now.tiny} of those turned out to be a single pixel`}: the email gave no size for it, so it could not be told apart first.` : '';
     popNote.textContent = off ? `Every picture loads as it comes, in all your Gmail tabs, until ${timeOf(pausedUntil)}. Links work as they were sent.`
       : free ? 'Its pictures load and its links work as they were sent, so the sender can tell that you opened it and what you click. This lasts until Gmail is next loaded.'
-        : `The sender is not told you opened it. ${now.passed ? `${many(now.passed)} loaded as usual.` : 'There were no other pictures.'}`
-          + (now.tiny ? ` ${now.tiny === 1 ? 'One of those turned out to be a single pixel' : `${now.tiny} of those turned out to be a single pixel`}: the email gave no size for it, so it could not be told apart first.` : '');
-    popNote.hidden = !(off || free || pics);
+        : clean ? `${now.tiny ? 'Nothing in this email was blocked.' : 'Pocket found no tracking pictures and no tracking links in this email.'}${now.passed ? ` ${many(now.passed)} loaded as usual.` : ''}${pixel}`
+          : `The sender is not told you opened it. ${now.passed ? `${many(now.passed)} loaded as usual.` : 'There were no other pictures.'}${pixel}`;
+    popNote.hidden = !(off || free || pics || clean);
     linkTitle.textContent = lw.count === 1 ? 'Tracking link blocked' : `Tracking links blocked (${lw.count})`;
     linkTitle.className = pics ? 'next' : '';
     linkList.replaceChildren(...(links ? lw.lines.slice(0, LINES).map(line => make('li', '', line)) : []));

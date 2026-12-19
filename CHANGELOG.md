@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.167.1] — 2026-12-18 · build 303
+
+- **The blocker's note now shows on every open email.** With Pocket for Chrome 0.9.0, an email with nothing to block showed no note, which looked the same as the blocker not running. With 0.9.1 the note is always there while the blocker is on: it reads **No trackers found** when the email is clean, and counts what was blocked when it is not. It appears a moment after the email opens.
+- Press **No trackers found** for a short box: no tracking pictures and no tracking links were found, how many pictures loaded, and **Pause for 10 minutes**.
+- Nothing else changed in what is blocked or how you unblock it.
+- Update Pocket for Chrome to 0.9.1 from **Updates** to get it.
+
 ## [1.167.0] — 2026-12-18 · build 302
 
 - **Block email trackers in Gmail.** Pocket for Chrome 0.9.0 can stop the hidden pictures some senders put in an email to learn that you opened it, and when. A picture from a known open tracker (Mailchimp, SendGrid, HubSpot, Mailtrack, cloudHQ and about forty more), or one the email sizes at nothing, is never asked for. Every other picture loads as usual.
