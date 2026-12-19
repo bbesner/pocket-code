@@ -3015,6 +3015,41 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    assert.equal(css,js,'.split-pane min-width follows SPLIT_MIN');
   });
 
+  await check('Compact chat rail keeps the shortcuts, search and reset reachable',async()=>{
+   const ctx=await browser.createBrowserContext(),p=await ctx.newPage();
+   const settings=settingsState(),before={projects:settings.projects,documents:settings.documents,tasks:settings.tasks,vault:settings.vault,inbox:settings.inbox};
+   Object.assign(settings,{projects:true,documents:true,tasks:true,vault:true,inbox:true});
+   p.setDefaultTimeout(8000);
+   try {
+    await p.setViewport({width:1422,height:737});
+    await p.goto(base+'/#/chat/'+idle);await p.waitForSelector('.rail-actions [data-session-search]',{timeout:8000});
+    await p.waitForSelector('#rail [data-id]');
+    assert.equal(await p.$$eval('.rail-switch button',xs=>xs.length),6);
+    assert.equal(await p.$eval('#rail-filter-controls',e=>e.hidden),true);
+    assert.ok(await p.$eval('#rail [data-session-results]',e=>e.getBoundingClientRect().top<180));
+    assert.deepEqual(await p.$$eval('.rail-shortcuts button',xs=>xs.map(x=>x.dataset.filter)),['all','active','attention','pinned']);
+    await p.evaluate(()=>{
+     allSessions=allSessions.map(s=>({...s,state:{kind:'idle',label:'Recent'}}));
+     document.querySelector('#rail [data-filter=attention]').click();
+    });
+    assert.equal(await p.$eval('#rail-filter-summary',e=>e.hidden),true);
+    await p.click('#rail .rail-show-all');
+    assert.equal(await p.$eval('#rail [data-filter=all]',b=>b.getAttribute('aria-pressed')),'true');
+    await p.click('#rail-filter-toggle');
+    await p.click('#rail [data-filter=hidden]');
+    await p.click('#rail-filter-toggle');
+    assert.match(await p.$eval('#rail-filter-summary',el=>el.innerText),/Hidden/);
+    await p.click('#clear-rail-filters');
+    await p.type('.rail [data-session-search]','ab');
+    await p.click('[data-rail-view=tasks]');
+    await p.waitForSelector('#rail .rail-tasks');
+    assert.equal(await p.$('.rail-actions [data-session-search]'),null);
+    await p.click('[data-rail-view=sessions]');
+    await p.waitForSelector('#rail .session-panel');
+    assert.deepEqual(await p.$$eval('.rail [data-session-search]',es=>es.map(e=>e.value)),['ab']);
+   } finally {Object.assign(settings,before);await ctx.close();}
+  });
+
   await check('1.69 Inbox: the rail fits six libraries, the list opens with New / All / Dismissed, X dismisses, the row menu resolves, Settings and the push kind are there',async()=>{
    const settings=settingsState(),before={projects:settings.projects,documents:settings.documents,tasks:settings.tasks,vault:settings.vault,inbox:settings.inbox},vp=page.viewport();
    Object.assign(settings,{projects:true,documents:true,tasks:true,vault:true,inbox:true});

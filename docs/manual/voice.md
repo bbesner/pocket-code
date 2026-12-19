@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.173.0
+checked: 1.173.1
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js
 -->
 # Voice mode (beta)
@@ -39,7 +39,7 @@ The bars below the mic show sound reaching your browser. They do not confirm tra
 
 Use the numbered tabs, tap the destination name or say “switch to tab two” or “session two.” In Cue words mode, say “Pocket, tab two, send it.” Wait for the new title before asking for work. Tab numbers follow the current order, including pinned tabs and other views. Voice can select conversation tabs. “Open conversation monthly warehouse summary” uses a unique title match. “New Claude session” starts a new conversation.
 
-One call follows the main conversation within the same Pocket window. Each tab keeps its own agent history. The desktop transcript shows recent voice exchanges for the selected conversation during this call. Expand it using the arrow. Switching clears unsent speech and stops playback and video. The conversation picker temporarily pauses the mic. Other dialogs, approvals or questions can require a tap to resume. Hiding the browser tab, leaving the page, opening the Vault or signing out ends the call.
+One call follows the main conversation within the same Pocket window. Each tab keeps its own agent history. The desktop transcript shows recent voice exchanges for the selected conversation during this call. Expand it using the arrow. On desktop the controls show sound status, **Mute** or **Resume**, and **End** when space allows. Switching clears unsent speech and stops playback and video. The conversation picker temporarily pauses the mic. Other dialogs, approvals or questions can require a tap to resume. Hiding the browser tab, leaving the page, opening the Vault or signing out ends the call.
 
 ## Video test
 

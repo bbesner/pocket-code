@@ -171,8 +171,9 @@ The conversation list is the home screen on a phone and the rail on a desktop. C
   inside conversations. Each result shows the matching passage and who wrote it; tapping one opens the
   conversation with Find on the match. See [How search works](#how-search-works).
 - **All**, **Active** and **Attention** stay visible. **Filters** holds **Workspace**, **Agent** and
-  **New**, **Pinned** and **Hidden**; the summary line names the filters applied, and **Clear filters**
-  resets them. Filters are saved on this browser.
+  **New** and **Hidden**. On desktop **Pinned** stays beside **Attention** and the sliders open the extra
+  filters. An empty shortcut offers **Show all chats** when no other filters or searches apply.
+  The summary line names the extra filters applied. **Clear filters** resets them.
 - **Attention** collects questions, approvals, failed replies and finished replies you have not opened.
   A final decision reads **Needs your answer** until you reply or dismiss it. Opening the conversation on
   another device or using **Mark all reviewed** preserves that decision. Mark all reviewed clears unread

@@ -46,12 +46,12 @@
   .rail:has(#oa-voice) #rail { flex:1; min-height:0; overflow-y:auto; }
   #oa-rail:not(:empty) { border-top:1px solid var(--line); flex:none; }
   #oa-rail #oa-voice { align-items:stretch; padding:4px; color:var(--text); }
-  #oa-rail #oa-voice.in-call { height:clamp(180px,25dvh,360px); }
-  #oa-rail #oa-voice.in-call.expanded { height:clamp(230px,33dvh,540px); }
+  #oa-rail #oa-voice.in-call { height:clamp(180px,28dvh,360px); }
+  #oa-rail #oa-voice.in-call.expanded { height:clamp(230px,42dvh,540px); }
   #oa-rail #oa-voice.in-call:has(#oa-video:not([hidden])) { min-height:230px; }
   #oa-rail #oa-controls { flex-wrap:wrap; justify-content:space-between; gap:0; }
   #oa-rail #oa-voice:not(.in-call) #oa-toggle { width:100%; display:flex; align-items:center; gap:10px; color:var(--clay); }
-  #oa-rail #oa-toggle span { display:inline; }
+  #oa-rail #oa-toggle span:not(.oa-action) { display:inline; }
   #oa-rail .in-call #oa-transcript { display:flex; flex:1; min-height:0; padding:6px 0 6px 10px; }
   #oa-rail #oa-lines { overflow:auto; overflow-wrap:anywhere; flex:1; min-width:0; font-size:14px; line-height:1.45; }
   #oa-lines p { margin:0 0 8px; }
@@ -72,4 +72,13 @@
 #oa-voice.paused #oa-meter { display:none; }
 @media (max-width:899px) {
   body:has(#oa-video:not([hidden])) #toast.high { bottom:calc(315px + var(--sab)); width:max-content; max-width:85vw; }
+}
+
+/* Keep action names on the desktop call without crowding narrow rails or phones. */
+#oa-voice .oa-action { display:none; }
+@container (min-width: 288px) {
+  #oa-rail #oa-controls:not(:has(#oa-skip:not([hidden]))) .oa-action { display:inline; }
+  #oa-rail #oa-controls button:not([hidden]):has(.oa-action) { display:flex; align-items:center; gap:5px; font-size:13px; padding-inline:6px; }
+  #oa-rail #oa-controls #oa-mic { padding-bottom:0; }
+  #oa-rail #oa-meter { left:8px; bottom:2px; }
 }

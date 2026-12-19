@@ -814,9 +814,12 @@ try{
  await p.setViewport({width:1440,height:800,isMobile:false,hasTouch:false});
  await p.goto(base+'/#/chat/'+idle.id);await p.waitForSelector('#box');
  await p.waitForSelector('#rail [data-workspace-filter]');
+ assert.equal(await p.$eval('#rail-filter-controls',e=>e.hidden),true,'chat options start closed');
+ assert.equal(await p.$eval('.rail-shortcuts',e=>!!e.offsetHeight),true);
+ await clickControl(p,'#rail-filter-toggle');
  await p.select('#rail [data-workspace-filter]','/workspaces/warehouse');
  await p.select('#rail [data-provider-filter]','claude');
- await p.type('#rail [data-session-search]','warehouse');
+ await p.type('.rail [data-session-search]','warehouse');
  await p.$eval('#box',e=>{e.value='Keep my draft while making room.';e.dispatchEvent(new Event('input',{bubbles:true}));});
  const expanded=await p.evaluate(()=>({chat:document.querySelector('#msgs').closest('main').clientHeight,rows:document.querySelector('#rail [data-session-results]').getBoundingClientRect().top}));
  await p.evaluate(()=>{window.densityComposer=document.querySelector('#box');document.querySelector('#msgs').closest('main').scrollTop=180;});
@@ -840,9 +843,9 @@ try{
  assert.equal(await p.$eval('#rail-filter-toggle',e=>e.getAttribute('aria-expanded')),'false');
  assert.equal(await p.$eval('#box',e=>e.value),'Keep my draft while making room.');
  await clickControl(p,'#clear-rail-filters');assert.equal(await p.$eval('#rail-filter-summary',e=>e.hidden),true);
- await p.type('#rail [data-session-search]','warehouse');await clickControl(p,'#rail-filter-toggle');await clickControl(p,'#rail-filter-toggle');
- assert.equal(await p.$eval('#rail [data-session-search]',e=>e.value),'warehouse');
- await p.$eval('#rail [data-session-search]',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});
+ await p.type('.rail [data-session-search]','warehouse');await clickControl(p,'#rail-filter-toggle');await clickControl(p,'#rail-filter-toggle');
+ assert.equal(await p.$eval('.rail [data-session-search]',e=>e.value),'warehouse');
+ await p.$eval('.rail [data-session-search]',e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));});
  await clickControl(p,'#header-toggle');await clickControl(p,'#results-open');await p.waitForSelector('.workspace-dock');
  await p.evaluate(()=>{window.densityDock=document.querySelector('.workspace-dock');});
  await clickControl(p,'#header-toggle');await clickControl(p,'#header-toggle');

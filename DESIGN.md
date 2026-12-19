@@ -1046,7 +1046,7 @@ OS push delivery, or assistive-technology behavior outside Chromium.
 
 ## Live voice (1.173)
 
-Operate, variance 3, motion 2, density 6. Keep Settings at the top left. The open call occupies the bottom quarter of the conversation rail, expandable to a third. The list scrolls separately. The small transcript belongs to the numbered destination. Number tabs in their displayed order. On a phone or with the rail closed, keep the waveform beside Send and dock active controls above the composer. The level meter tracks real microphone input without decorative motion. Use the existing accent and type.
+Operate, variance 3, motion 2, density 6. Keep Settings at the top left. The open call occupies about 28% of the conversation rail, expandable to 42%. Keep search beside the toolbar where the workspace switch fills its own row. Show the four common shortcuts and fold the extra filters. The list scrolls separately. The small transcript belongs to the numbered destination. Number tabs in their displayed order. On a phone or with the rail closed, keep the waveform beside Send and dock active controls above the composer. The level meter tracks real microphone input without decorative motion. Use the existing accent and type.
 
 ## Contributed reading aids
 

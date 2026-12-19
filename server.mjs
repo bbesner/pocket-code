@@ -7804,9 +7804,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "One GPT-Live 1.2 call follows you between numbered conversation tabs. Talk to Pocket sits at the bottom of the desktop sidebar. On phones, start with the waveform beside Send.",
-  "Use Open conversation with a pause or say “Pocket” and “send it” in Cue words. Watch the mic level, skip one spoken answer or turn off replies without muting the mic.",
-  "The optional video test shares a camera or supported screen with OpenAI. Say “Look now” to upload one frame for your active agent. Continuous visual understanding is unverified. The local mic, headset and local speech service have been removed."
+  "The desktop sidebar puts search beside the toolbar when the workspace icons have their own row. All, Active, Attention and Pinned stay in view. Use the sliders for workspace, agent, new and hidden chats.",
+  "An empty Attention list offers Show all chats. Search and filters are independent of Tasks and Vault.",
+  "The desktop voice panel gives the transcript more room and labels the speaker, microphone and end controls where space allows."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
