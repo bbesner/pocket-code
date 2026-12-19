@@ -4,6 +4,9 @@ owner labelled, taken off when an entry finished in Pocket archives its thread) 
 And one kind of filter (Pocket 1.166, "Stop showing me these"): for a sender the owner chose in Gmail, a filter that keeps
 that sender's mail out of the inbox, marked read and under a label of its own, with the gmail.settings.basic scope; the
 sender's mail already in the inbox is filed the same way. No filter is ever changed or deleted, and no mail is deleted.
+And one kind of copy (Pocket's open tracker, "Track emails I send"): for an email the owner sent with Pocket's tracking
+picture in it, a copy without the picture goes into the same conversation with the same labels, and only once it checks
+out does the original move to Trash (gmail.modify, the label's scope). Only the owner's own Sent mail is touched this way.
 
 Two ways in:
   auth = "service_account": a Google Workspace service account with domain-wide delegation impersonates the owner
@@ -328,6 +331,53 @@ class Gmail:
             self._labels().messages().batchModify(userId="me", body={"ids": ids[i:i + 500], "removeLabelIds": ["INBOX", "UNREAD"],
                                                                   **({"addLabelIds": [label_id]} if label_id else {})}).execute()
         return len(ids)
+
+    # ---- the open tracker's clean Sent copy (Pocket "Track emails I send"): reads with the reader, writes with the label's writer
+    RAW_INLINE_MAX = 3_000_000  # above this the copy goes up as a media upload: a JSON body is capped near 5 MB once base64 grows it
+
+    def sent_since(self, after_epoch: int, cap: int = 50) -> list[str]:
+        """Ids of the owner's sent messages after a moment (Unix seconds), newest first."""
+        return self.search_ids(f"in:sent after:{int(after_epoch)}", cap)
+
+    def raw_message(self, message_id: str) -> tuple[bytes, dict]:
+        """(the stored email as bytes, {id, threadId, labelIds, sizeEstimate, internalDate})."""
+        import base64
+        m = self.u.messages().get(userId="me", id=message_id, format="raw").execute()
+        raw = base64.urlsafe_b64decode(m.get("raw", "") + "=" * (-len(m.get("raw", "")) % 4))
+        return raw, {k: m.get(k) for k in ("id", "threadId", "labelIds", "sizeEstimate", "internalDate")}
+
+    def message_labels(self, message_id: str) -> set[str]:
+        m = self.u.messages().get(userId="me", id=message_id, format="minimal", fields="labelIds").execute()
+        return set(m.get("labelIds") or [])
+
+    def thread_headers(self, thread_id: str, names: list[str]) -> list[dict]:
+        """[{id, labels, date (ms), headers {lower name: value}}] for every message of the thread, oldest first."""
+        t = self.u.threads().get(userId="me", id=thread_id, format="metadata", metadataHeaders=list(names),
+                                 fields="messages(id,labelIds,internalDate,payload/headers)").execute()
+        out = []
+        for m in t.get("messages", []):
+            heads = {h.get("name", "").lower(): h.get("value", "") for h in (m.get("payload") or {}).get("headers") or []}
+            out.append({"id": m.get("id"), "labels": set(m.get("labelIds") or []), "date": int(m.get("internalDate") or 0), "headers": heads})
+        return out
+
+    def insert_copy(self, raw: bytes, label_ids: list[str], thread_id: str) -> dict:
+        """Put an email into the mailbox as it is (nothing is sent), in thread_id with label_ids, dated by its Date header so
+        it keeps its place in the conversation and in Sent. Returns {id, threadId}."""
+        import base64
+        body = {"labelIds": list(label_ids), "threadId": thread_id}
+        ins = self._labels().messages().insert
+        if len(raw) <= self.RAW_INLINE_MAX:
+            r = ins(userId="me", internalDateSource="dateHeader", body={**body, "raw": base64.urlsafe_b64encode(raw).decode()}).execute()
+        else:
+            import io
+            from googleapiclient.http import MediaIoBaseUpload
+            media = MediaIoBaseUpload(io.BytesIO(raw), mimetype="message/rfc822", resumable=True)
+            r = ins(userId="me", internalDateSource="dateHeader", body=body, media_body=media).execute()
+        return {"id": r.get("id"), "threadId": r.get("threadId")}
+
+    def trash_message(self, message_id: str) -> None:
+        """Move one message to Trash (Gmail empties Trash after 30 days; the owner can take it back until then). Never a delete."""
+        self._labels().messages().trash(userId="me", id=message_id).execute()
 
     def baseline_threads(self, query: str | None = None, cap: int = 60) -> set[str]:
         threads: set[str] = set()

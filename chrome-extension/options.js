@@ -164,6 +164,10 @@ async function showGmail() {
   now('#block-now', !st ? 'Unknown' : b?.on ? (until ? `Paused until ${until}` : 'On') : st.blocked ? 'On your blocked sites' : 'Off', Boolean(b?.on) && !until);
   $('#block-on').hidden = !st || Boolean(b?.on) || st.blocked;
   $('#block-off').hidden = !b?.on;
+  const t = st?.track, away = t?.on && (t.pocket === 'off' || t.pocket === 'no_address');
+  now('#track-now', !st ? 'Unknown' : t?.on ? (away ? 'Off in Pocket' : 'On') : st.blocked ? 'On your blocked sites' : 'Off', Boolean(t?.on) && !away);
+  $('#track-on').hidden = !st || Boolean(t?.on) || st.blocked;
+  $('#track-off').hidden = !t?.on;
   return st;
 }
 // The request must be the first thing the click does.
@@ -177,6 +181,21 @@ $('#gmail-on').addEventListener('click', () => {
 });
 $('#gmail-off').addEventListener('click', () => {
   gmailAsk('gmailOff').then(async () => { await showGmail(); gmailSay('Turned off. Pocket is gone from Gmail.', 'ok'); },
+    async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
+});
+// 0.10.0: Track emails I send: Gmail's site and Chrome's notifications are asked for in the click.
+const TRACK_AWAY = { off: 'On here. Tracking is turned off in Pocket: turn on Track emails I send in Pocket\u2019s Settings, under Features.', no_address: 'On here. Pocket has no address for the tracking pictures yet: set one in Pocket\u2019s Settings, under Features.' };
+$('#track-on').addEventListener('click', () => {
+  chrome.permissions.request({ origins: [GMAIL_PATTERN], permissions: ['notifications'] }).then(async ok => {
+    if (!ok) { await showGmail(); return gmailSay('Chrome did not allow it, so nothing changed.', 'err'); }
+    const st = await gmailAsk('gmailTrackOn');
+    await showGmail();
+    const away = TRACK_AWAY[st?.track?.pocket];
+    gmailSay(away || (st?.connected ? 'On. Emails you send from Gmail in this browser are tracked from now on.' : 'On. Connect this browser to your Pocket above, and emails you send from Gmail will be tracked.'), away ? '' : 'ok');
+  }).catch(async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
+});
+$('#track-off').addEventListener('click', () => {
+  gmailAsk('gmailTrackOff').then(async () => { await showGmail(); gmailSay('Turned off. Emails you send from now on carry no tracking picture. Ones you already sent are still counted in Pocket.', 'ok'); },
     async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
 });
 // 0.9.0: Block email trackers, the same way: Gmail's site is asked for in the click.

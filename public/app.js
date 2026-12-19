@@ -2334,7 +2334,7 @@ function paintAssistantHome() {
   if (recent) {
     const beside = isWide() && railOpen() && !SOLO;
     const latest = rows.slice().sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0)).slice(0, 5);
-    const links = [specialistsOn() ? '<a class="chip" href="#/agents">Agents</a>' : '', documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : '', tasksOn() ? '<a class="chip" href="#/tasks">Tasks</a>' : '', projectsOn() ? '<a class="chip" href="#/projects">Projects</a>' : '', vaultOn() ? '<a class="chip" href="#/vault">Vault</a>' : '', inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : '', coordOn() ? '<a class="chip" href="#/coordination">Coordination</a>' : ''].join('');
+    const links = [specialistsOn() ? '<a class="chip" href="#/agents">Agents</a>' : '', documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : '', tasksOn() ? '<a class="chip" href="#/tasks">Tasks</a>' : '', projectsOn() ? '<a class="chip" href="#/projects">Projects</a>' : '', vaultOn() ? '<a class="chip" href="#/vault">Vault</a>' : '', inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : '', coordOn() ? '<a class="chip" href="#/coordination">Coordination</a>' : '', trackOn() ? '<a class="chip" href="#/tracked">Tracked emails</a>' : ''].join('');
     recent.innerHTML = (beside || !latest.length ? '' : `<h2 class="home-h" id="home-recent-h">Recent</h2><div class="home-list">${latest.map(homeRowHTML).join('')}</div><a class="home-all" href="#/all">See all conversations</a>`)
       + (links ? `<nav class="home-links" aria-label="Your things">${links}</nav>` : '');
     if (beside || !latest.length) { recent.removeAttribute('aria-labelledby'); recent.setAttribute('aria-label', 'Your things'); recent.hidden = !links; }
@@ -2646,7 +2646,7 @@ async function renderList() {
   app.innerHTML = `<header class="bar">${assistantMode() ? `<button class="icon" id="back" aria-label="Back">${IC.back}</button><h1>Conversations</h1>` : '<h1>Pocket Code</h1>'}
     <button class="icon bell" id="bell" aria-pressed="false" aria-label="Notifications off for this device">${IC.bellOff}</button>
     ${Automation.on() ? `<button class="icon bell" id="listmore" aria-label="More: Pause all and unattended work" aria-haspopup="dialog">${IC.more}</button>` : ''}<button class="icon bell" id="settings" aria-label="Settings and version">${IC.cog}</button></header>
-    <main class="scroll session-home"><div class="session-home-head"><h2>Your conversations</h2><span class="project-head-actions">${specialistsOn() ? '<a class="chip" href="#/agents">Agents</a>' : ''}${projectsOn() ? '<a class="chip" href="#/projects" data-projects-home>Projects</a>' : ''}${documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : ''}${tasksOn() ? '<a class="chip" href="#/tasks" data-tasks-home>Tasks</a>' : ''}${vaultOn() ? '<a class="chip" href="#/vault" data-vault-home>Vault</a>' : ''}${inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : ''}${coordOn() ? '<a class="chip" href="#/coordination" data-coord-home>Coordination</a>' : ''}<button class="chip" id="refresh-sessions">Refresh</button></span></div>
+    <main class="scroll session-home"><div class="session-home-head"><h2>Your conversations</h2><span class="project-head-actions">${specialistsOn() ? '<a class="chip" href="#/agents">Agents</a>' : ''}${projectsOn() ? '<a class="chip" href="#/projects" data-projects-home>Projects</a>' : ''}${documentsOn() ? '<a class="chip" href="#/documents">Files</a>' : ''}${tasksOn() ? '<a class="chip" href="#/tasks" data-tasks-home>Tasks</a>' : ''}${vaultOn() ? '<a class="chip" href="#/vault" data-vault-home>Vault</a>' : ''}${inboxOn() ? '<a class="chip" href="#/inbox" data-inbox-home>Inbox</a>' : ''}${coordOn() ? '<a class="chip" href="#/coordination" data-coord-home>Coordination</a>' : ''}${trackOn() ? '<a class="chip" href="#/tracked" data-tracked-home>Tracked emails</a>' : ''}<button class="chip" id="refresh-sessions">Refresh</button></span></div>
     <div id="resume-last"></div>${sessionPanelHTML()}</main><button class="fab" id="new" aria-label="New conversation">${IC.plus}</button>`;
   $('#new').onclick = () => openFreshNew(assistantMode() ? '#/' : '#/new');
   if (assistantMode()) $('#back').onclick = () => { location.hash = '#/'; };
@@ -5521,6 +5521,7 @@ async function route() {
   if (typeof taskView !== 'undefined') taskView = null; // 1.36: a conversation opened from the task list must not count Tasks as the current view
   if (typeof vaultView !== 'undefined') vaultView = null; // 1.39: the same for the Vault
   if (typeof coordView !== 'undefined') coordView = null; // 1.99: and for Coordination
+  if (typeof trackedView !== 'undefined') trackedView = null; // and for Tracked emails
   if (typeof linkView !== 'undefined') linkView = null; // 1.54: and for a linked page
   if (typeof inboxView !== 'undefined') inboxView = null; // 1.69: and for the inbox
   if (h.startsWith('#/email-review/')) return renderEmailReview(h.slice('#/email-review/'.length));
@@ -5550,8 +5551,9 @@ async function route() {
   if (h.startsWith('#/chat/')) return renderChat(decodeChatId(h.slice(7)), { away: true });
   if (h === '#/projects/scheduled' && tasksOn()) { location.replace('#/tasks'); return; } // 1.50: with Tasks on, reminders are listed there
   if (h === '#/coordination' && !coordOn()) { location.replace('#/'); return; } // 1.99: off, or an Assistant install
+  if (h === '#/tracked' && assistantMode()) { location.replace('#/'); return; } // Tracked emails: off says so in the view itself; Assistant mode has none of it
   if (/^#\/new\/[0-9a-f]{12}$/.test(h)) return renderNew({ slot: h.slice(6) }); // 1.112: a start link's unsent conversation
-  if (isViewId(h.slice(2))) return h === '#/vault' ? renderVault('vault') : h === '#/tasks' ? renderTasks('tasks') : h === '#/coordination' ? renderCoordination('coordination') : h.startsWith('#/inbox') ? renderInbox('inbox') : h.startsWith('#/documents') ? renderDocuments(h.slice(2)) : h.startsWith('#/link/') ? renderLink(h.slice(2)) : renderProjects(h.slice(2)); // 1.29/1.30/1.36/1.54: project, document, task and linked-page views
+  if (isViewId(h.slice(2))) return h === '#/vault' ? renderVault('vault') : h === '#/tasks' ? renderTasks('tasks') : h === '#/coordination' ? renderCoordination('coordination') : h === '#/tracked' ? renderTracked('tracked') : h.startsWith('#/inbox') ? renderInbox('inbox') : h.startsWith('#/documents') ? renderDocuments(h.slice(2)) : h.startsWith('#/link/') ? renderLink(h.slice(2)) : renderProjects(h.slice(2)); // 1.29/1.30/1.36/1.54: project, document, task and linked-page views
   if (h.startsWith('#/start/')) return openStartLink(h.slice(8)); // 1.57: a start link puts its briefing in New session
   if (h === '#/new') return renderNew();
   if (h === '#/all') return renderList();

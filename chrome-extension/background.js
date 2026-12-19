@@ -9,6 +9,7 @@ import { capturePage, missedAfter, shootTab } from './lib/capture.js';
 import { badgeFor, sendFlash, paintBadge, FLASH_KEY, COLORS } from './lib/badge.js';
 import { GMAIL_KEY, GMAIL_PATTERN, GMAIL_SCRIPT, GMAIL_MAX, THREAD_RE, cleanThreads, cleanAccount, cleanSender, cleanStatus, muteSummary, fromGmail, gmailSummary,
   BLOCK_KEY, BLOCK_SCRIPT, BLOCK_FILES, BLOCK_STATE, BLOCK_RESUME, ALLOW_BASE, ANYWAY_BASE, blockRules, cleanProxied, planAllow, cleanPause } from './lib/gmail.js';
+import { TRACK_KEY, TRACK_SCRIPT, TRACK_FILES, TRACK_QUEUE, TRACK_SEQ, TRACK_RULE, TRACK_QUEUE_MAX, TRACK_QUEUE_AGE, TRACK_NOTE_GAP, cleanToken, cleanTokens, cleanSubject, cleanRecipients, cleanTrackBase, cleanTrackStatus, trackRule, openWords, openTarget } from './lib/gmail.js';
 import { NEVER_KEY, HELD_NOTE, ASKS_KEY, MOVED_KEY, ALLOWING_KEY, TAB_NOTE_KEY, GRANTS_KEY, BOOT_KEY, READ_MAX, CONTROLS_MAX, BLOCK_WORDS, EVERY_SITE, LOOK_WORDS, INCOGNITO_WORDS, PRIVATE_OPEN_WORDS, ALL, hostOf, blockedFor, onSiteList, isWide, tabRows, patternInUse, getAttaches, setAttaches, attachOfTab, wideAttaches, getNever, getLook, carryLists, sessionGet, sessionSet, pageRead, pageClick, pageType } from './lib/tabs.js';
 
 const REFRESH = 'pocket-status';   // about once a minute while paired; no alarm while not paired
@@ -186,6 +187,7 @@ async function pollLoop() {
         const cancelled = new Set(msgs.filter(m => m?.type === 'cancel').map(m => m.requestId));
         if (open) await dropClosedAsks(open);
         await applyBound().catch(() => {});
+        trackNews(pocket, res.data.track).catch(() => {}); // 0.10.0: someone opened a tracked email
         for (const msg of msgs) {
           if (msg?.type === 'ask' && (cancelled.has(msg.request?.id) || (open && !open.has(msg.request?.id)))) continue;
           handleMsg(pocket, msg).catch(() => {});
@@ -970,21 +972,38 @@ const registered = async id => ((await chrome.scripting.getRegisteredContentScri
 const gmailRegistered = () => registered(GMAIL_SCRIPT);
 const gmailBlocked = async () => onSiteList('https://mail.google.com/mail/', await getNever());
 async function gmailState() {
-  const [wanted, allowed, here, blocked, block] = await Promise.all([gmailWanted(), gmailAllowed(), gmailRegistered(), gmailBlocked(), blockState()]);
-  return { on: wanted && allowed && here && !blocked, wanted, allowed, blocked, connected: Boolean(await getPocket()), block };
+  const [wanted, allowed, here, blocked, block, track] = await Promise.all([gmailWanted(), gmailAllowed(), gmailRegistered(), gmailBlocked(), blockState(), trackState()]);
+  return { on: wanted && allowed && here && !blocked, wanted, allowed, blocked, connected: Boolean(await getPocket()), block, track };
 }
 // Into the Gmail tabs that are open already: Chrome runs a newly registered script only in pages loaded after it.
+const gmailPut = new Map(); // tab id -> when gmail.js was last put in, so two syncs in a row do not both do it
 async function gmailInject() {
   const tabs = await chrome.tabs.query({ url: GMAIL_PATTERN }).catch(() => []);
-  for (const t of tabs) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gmail.js'] }).catch(() => {});
+  for (const t of tabs) {
+    if (Date.now() - (gmailPut.get(t.id) || 0) < PUT_GAP) continue;
+    gmailPut.set(t.id, Date.now());
+    if (gmailPut.size > 200) gmailPut.delete(gmailPut.keys().next().value);
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gmail.js'] }).catch(() => {});
+  }
 }
 // Off: the copies in Gmail tabs that are open take their button away (while Chrome still lets this reach those tabs).
 async function gmailRetire() {
   const tabs = await chrome.tabs.query({ url: GMAIL_PATTERN }).catch(() => []);
   for (const t of tabs) await chrome.tabs.sendMessage(t.id, { type: 'pocketGmailOff' }, { frameId: 0 }).catch(() => {});
 }
-async function gmailSync({ inject = false, injectBlock = false } = {}) {
+// One at a time. Chrome starts this worker for a click on Turn on in Options, so the sync of every start and the one
+// that click asks for would otherwise run together: both would see the script as not registered, and the second
+// registration fails ("Duplicate script ID"), which the owner would see as an error on a click that worked.
+const PUT_GAP = 5000;
+let gmailLane = Promise.resolve();
+function gmailSync(opts) {
+  const run = gmailLane.then(() => gmailSyncNow(opts), () => gmailSyncNow(opts));
+  gmailLane = run.catch(() => {});
+  return run;
+}
+async function gmailSyncNow({ inject = false, injectBlock = false, injectTrack = false } = {}) {
   await blockSync({ inject: injectBlock });
+  await trackSync({ inject: injectTrack }).catch(() => {});
   const want = await gmailWanted() && await gmailAllowed() && !(await gmailBlocked());
   const have = await gmailRegistered();
   if (want && !have) {
@@ -992,6 +1011,7 @@ async function gmailSync({ inject = false, injectBlock = false } = {}) {
     inject = true;
   }
   if (!want && have) { await chrome.scripting.unregisterContentScripts({ ids: [GMAIL_SCRIPT] }).catch(() => {}); await gmailRetire(); }
+  if (!want) gmailPut.clear();
   if (want && inject) await gmailInject();
   return gmailState();
 }
@@ -1013,7 +1033,7 @@ async function gmailOff() {
 }
 // Gmail's site goes back to Chrome once neither Gmail feature is on and no lent tab uses it.
 async function gmailSiteBack() {
-  if (await gmailWanted() || await blockWanted()) return;
+  if (await gmailWanted() || await blockWanted() || await trackWanted()) return;
   if (!patternInUse(await getAttaches(), GMAIL_PATTERN) && !(await holdsAll())) await chrome.permissions.remove({ origins: [GMAIL_PATTERN] }).catch(() => {});
 }
 // The button in Gmail was pressed (or the shortcut): each conversation's id goes to Pocket, with the mailbox the tab named.
@@ -1089,7 +1109,7 @@ let blockLane = Promise.resolve();
 const blockSerial = fn => { const run = blockLane.then(fn, fn); blockLane = run.catch(() => {}); return run; };
 async function blockGet() {
   const s = (await chrome.storage.session.get(BLOCK_STATE).catch(() => ({})))[BLOCK_STATE] || {};
-  return { tabs: [].concat(s.tabs || []).filter(Number.isInteger), pausedUntil: Number(s.pausedUntil) || 0 };
+  return { tabs: [].concat(s.tabs || []).filter(Number.isInteger), pausedUntil: Number(s.pausedUntil) || 0, failed: [].concat(s.failed || []).filter(Number.isInteger) };
 }
 async function blockState() {
   const [wanted, allowed, here, blocked, st] = await Promise.all([blockWanted(), gmailAllowed(), registered(BLOCK_SCRIPT), gmailBlocked(), blockGet()]);
@@ -1122,8 +1142,13 @@ async function blockSync({ inject = false } = {}) {
     if (have) await chrome.scripting.unregisterContentScripts({ ids: [BLOCK_SCRIPT] }).catch(() => {});
     const was = await blockSerial(blockApply);
     if (have || was.had) await blockTell({ type: 'pocketGmailBlockOff' }); // the copies in open Gmail tabs load what they held, and stop
+    blockPut.clear();
   }
-  if (want && inject) for (const t of await gmailTabs()) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: BLOCK_FILES }).catch(() => {});
+  if (want && inject) for (const t of await gmailTabs()) {
+    if (Date.now() - (blockPut.get(t.id) || 0) < PUT_GAP) continue;
+    blockPut.set(t.id, Date.now());
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: BLOCK_FILES }).catch(() => {});
+  }
 }
 // The extension was installed or updated: Chrome dropped the registered scripts, and the copies in open tabs are dead.
 // Their tabs leave the rules until the new copies say hello.
@@ -1156,12 +1181,12 @@ function gmailBlockHello(msg, sender) {
     if (!(await blockState()).on) return { on: false, pausedUntil: 0 };
     const st = await blockGet(), tabs = [];
     for (const id of new Set([...st.tabs, tabId])) if (id === tabId || await chrome.tabs.get(id).catch(() => null)) tabs.push(id);
-    await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, tabs } });
+    await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, tabs, failed: st.failed.filter(id => id !== tabId) } });
     const now = await blockApply();
     // A Gmail page was loaded: what the owner loaded anyway before is a tracker again.
     const anyway = (await dnr.getSessionRules()).filter(r => r.id >= ANYWAY_BASE).map(r => r.id);
     if (anyway.length) await dnr.updateSessionRules({ removeRuleIds: anyway });
-    return { on: now.on, pausedUntil: now.pausedUntil };
+    return { on: now.on, pausedUntil: now.pausedUntil, own: await trackOwn() };
   });
 }
 // The tab's script stopped (something on Gmail's page was not what it expects), or the tab is gone: out of the rules.
@@ -1173,7 +1198,40 @@ function blockDrop(tabId) {
     await blockApply();
   });
 }
-async function gmailBlockBye(msg, sender) { if (Number.isInteger(sender?.tab?.id)) await blockDrop(sender.tab.id); }
+async function gmailBlockBye(msg, sender) {
+  const tabId = sender?.tab?.id;
+  if (!Number.isInteger(tabId)) return;
+  await blockDrop(tabId);
+  await blockSerial(async () => { // it stopped itself: blockEnsure leaves this tab alone until it is loaded again
+    const st = await blockGet();
+    if ((await blockState()).on && !st.failed.includes(tabId)) await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, failed: [...st.failed, tabId].slice(-50) } });
+  });
+}
+function blockForget(tabId) {
+  return blockSerial(async () => {
+    const st = await blockGet();
+    if (st.failed.includes(tabId)) await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, failed: st.failed.filter(id => id !== tabId) } });
+  });
+}
+// 0.9.2: a Gmail tab whose script is not running gets it. That happens to a tab that was loading while an update was
+// still putting the script back (Chrome runs a registered script only in pages that start after it was registered), and
+// such a tab showed no note and blocked nothing until it was refreshed. Looked at when a Gmail tab finishes loading,
+// when Chrome starts this worker, on the minute alarm and when a Gmail page talks to the worker. A tab whose script
+// said hello is in the list and is left alone; so is one whose script stopped itself, until that tab is loaded again.
+const blockPut = new Map(); // tab id -> when the script was last put in, so two looks at once do not both do it
+async function blockEnsure(only = null) {
+  if (!(await blockState()).on) return 0;
+  const st = await blockGet();
+  let put = 0;
+  for (const t of await gmailTabs()) {
+    if ((only !== null && t.id !== only) || t.status !== 'complete' || st.tabs.includes(t.id) || st.failed.includes(t.id)) continue;
+    if (Date.now() - (blockPut.get(t.id) || 0) < PUT_GAP) continue;
+    blockPut.set(t.id, Date.now());
+    if (blockPut.size > 200) blockPut.delete(blockPut.keys().next().value);
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: BLOCK_FILES }).then(() => { put++; }, () => {});
+  }
+  return put;
+}
 // A tab opened from a Gmail tab that is in the rules (Gmail's own pop-out and print windows) is in them from its first
 // moment: such a page can hold an email's pictures before its script has had time to say hello. The rules only ever
 // touch what Gmail's site asks for, so a tab that went anywhere else is not affected.
@@ -1221,9 +1279,231 @@ function blockPause(minutes) {
 }
 const gmailBlockPause = msg => blockPause(cleanPause(msg.minutes));
 
+// ---- Track emails I send (0.10.0) ----
+// Off until the owner turns it on in Options (Gmail's site, and Chrome's notifications). On means gmail-track.js is
+// registered to run in Gmail. It puts a tracking picture, addressed to the owner's Pocket, into an email as it is sent,
+// and tells this worker the email's token, subject and recipients, which go to Pocket (never the text of the email).
+// Pocket counts a recipient's opens; this worker hears of them on its long poll and shows a notification.
+const TRACK_BASE = 'pocketGmailTrackBase';   // local: where Pocket's tracking pictures live, as Pocket last said
+const TRACK_TABS = 'pocketGmailTrackTabs';   // session: { tabs: [ids whose script said hello], failed: [ids whose script stopped] }
+const TRACK_NOTES = 'pocketGmailTrackNotes'; // session: { shown: { email id: when }, go: { notification id: address } }
+const trackWanted = async () => (await chrome.storage.local.get(TRACK_KEY).catch(() => ({})))[TRACK_KEY] === true;
+const notifyAllowed = () => chrome.permissions.contains({ permissions: ['notifications'] }).catch(() => false);
+const trackBaseKept = async () => cleanTrackBase((await chrome.storage.local.get(TRACK_BASE).catch(() => ({})))[TRACK_BASE]);
+async function trackState() {
+  const [wanted, allowed, here, blocked, notify] = await Promise.all([trackWanted(), gmailAllowed(), registered(TRACK_SCRIPT), gmailBlocked(), notifyAllowed()]);
+  return { on: wanted && allowed && here && !blocked, wanted, notify, pocket: trackSeen.last };
+}
+// For the blocker: the start of the owner's own tracking pictures' addresses, which it holds without calling them a tracker.
+const trackOwn = async () => { const base = (await trackState()).on ? await trackBaseKept() : ''; return base ? base + '/o/' : ''; };
+// Gmail's own page never asks Pocket for one of these pictures (the email being written, a sent one before Google's
+// proxy has it): the rule follows the address Pocket named, and goes when tracking is off.
+async function trackRuleSync(base) {
+  const have = (await dnr.getDynamicRules().catch(() => [])).find(r => r.id === TRACK_RULE);
+  const want = base ? trackRule(base) : null;
+  if (JSON.stringify(have?.condition || null) === JSON.stringify(want?.condition || null)) return;
+  await dnr.updateDynamicRules({ removeRuleIds: have ? [TRACK_RULE] : [], addRules: want ? [want] : [] }).catch(() => {});
+}
+async function trackTell(msg) {
+  for (const t of await gmailTabs()) await chrome.tabs.sendMessage(t.id, msg, { frameId: 0 }).catch(() => {});
+}
+async function trackSync({ inject = false } = {}) {
+  const want = await trackWanted() && await gmailAllowed() && !(await gmailBlocked());
+  const have = await registered(TRACK_SCRIPT);
+  if (want && !have) {
+    await chrome.scripting.registerContentScripts([{ id: TRACK_SCRIPT, matches: [GMAIL_PATTERN], js: TRACK_FILES, runAt: 'document_idle', persistAcrossSessions: true }]);
+    inject = true;
+  }
+  if (!want) {
+    if (have) { await chrome.scripting.unregisterContentScripts({ ids: [TRACK_SCRIPT] }).catch(() => {}); await trackTell({ type: 'pocketGmailTrackOff' }); }
+    await chrome.storage.session.remove(TRACK_TABS).catch(() => {});
+    trackPut.clear();
+    await trackRuleSync('');
+    return;
+  }
+  await trackRuleSync(await trackBaseKept());
+  if (inject) for (const t of await gmailTabs()) {
+    if (Date.now() - (trackPut.get(t.id) || 0) < PUT_GAP) continue;
+    trackPut.set(t.id, Date.now());
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: TRACK_FILES }).catch(() => {});
+  }
+}
+// What Pocket says of this mailbox's tracked emails. Asked at most every few seconds per mailbox.
+const trackSeen = new Map(); // mailbox -> { at, value }
+trackSeen.last = 'unknown';  // for Options: on, off, no_address or unknown
+async function trackStatus(account, { fresh = false } = {}) {
+  const none = { on: false, why: 'off', base: '', threads: {} };
+  if (!(await trackState()).on) return none;
+  const pocket = await getPocket();
+  if (!pocket || !(await hasAccess(pocket))) return { ...none, why: 'not_connected' };
+  const had = trackSeen.get(account), now = Date.now();
+  if (!fresh && had && now - had.at < GMAIL_STATUS_MS) return had.value;
+  const res = await call(pocket, '/api/bridge/track-status' + (account ? '?account=' + encodeURIComponent(account) : '')).catch(() => null);
+  if (!res?.ok || !res.data) return had?.value || { ...none, why: 'unknown' };
+  const value = cleanTrackStatus(res.data);
+  trackSeen.last = value.on ? 'on' : value.why;
+  if (trackSeen.size > 8) trackSeen.clear();
+  trackSeen.set(account, { at: now, value });
+  if (value.on && value.base !== await trackBaseKept()) { await chrome.storage.local.set({ [TRACK_BASE]: value.base }); await trackRuleSync(value.base); }
+  // The first look after tracking was turned on: opens counted before now are not news to this browser.
+  const seq = Number.isInteger(res.data.seq) && res.data.seq >= 0 ? res.data.seq : null;
+  if (seq !== null && !Number.isInteger((await chrome.storage.local.get(TRACK_SEQ).catch(() => ({})))[TRACK_SEQ])) await chrome.storage.local.set({ [TRACK_SEQ]: seq });
+  return value;
+}
+async function trackTabsGet() {
+  const s = (await chrome.storage.session.get(TRACK_TABS).catch(() => ({})))[TRACK_TABS] || {};
+  return { tabs: [].concat(s.tabs || []).filter(Number.isInteger), failed: [].concat(s.failed || []).filter(Number.isInteger) };
+}
+let trackLane = Promise.resolve();
+const trackSerial = fn => { const run = trackLane.then(fn, fn); trackLane = run.catch(() => {}); return run; };
+const trackMark = (tabId, how) => trackSerial(async () => {
+  const st = await trackTabsGet(), drop = l => l.filter(id => id !== tabId);
+  const next = { tabs: how === 'hello' ? [...drop(st.tabs), tabId].slice(-200) : drop(st.tabs), failed: how === 'bye' ? [...drop(st.failed), tabId].slice(-50) : drop(st.failed) };
+  await chrome.storage.session.set({ [TRACK_TABS]: next });
+});
+// A Gmail tab's script is running: is tracking on, and where do the pictures live?
+async function gmailTrackHello(msg, sender) {
+  const value = await trackStatus(cleanAccount(msg.account), { fresh: msg.fresh === true });
+  if (Number.isInteger(sender?.tab?.id) && msg.first === true) await trackMark(sender.tab.id, 'hello');
+  return { ...value, ready: (await trackState()).on };
+}
+async function gmailTrackBye(msg, sender) {
+  if (Number.isInteger(sender?.tab?.id)) await trackMark(sender.tab.id, 'bye');
+}
+// As the blocker does: a Gmail tab the script is not running in (a tab open across an update) gets it put in.
+const trackPut = new Map();
+async function trackEnsure(only = null) {
+  if (!(await trackState()).on) return 0;
+  const st = await trackTabsGet();
+  let put = 0;
+  for (const t of await gmailTabs()) {
+    if ((only !== null && t.id !== only) || t.status !== 'complete' || st.tabs.includes(t.id) || st.failed.includes(t.id)) continue;
+    if (Date.now() - (trackPut.get(t.id) || 0) < PUT_GAP) continue;
+    trackPut.set(t.id, Date.now());
+    if (trackPut.size > 200) trackPut.delete(trackPut.keys().next().value);
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: TRACK_FILES }).then(() => { put++; }, () => {});
+  }
+  return put;
+}
+// An email was sent with a tracking picture in it (or its send was undone). Kept until Pocket has been told: a send must
+// not go untold because Pocket was restarting at that moment.
+async function gmailTrack(msg) {
+  const token = cleanToken(msg.token), state = ['sent', 'unsent', 'draft'].includes(msg.state) ? msg.state : '';
+  if (!token || !state || !(await trackState()).on) return { ok: false };
+  const thread = typeof msg.thread === 'string' && THREAD_RE.test(msg.thread) ? msg.thread : '', account = cleanAccount(msg.account);
+  const item = { token, state, subject: cleanSubject(msg.subject), to: cleanRecipients(msg.to), ...(thread ? { thread } : {}), ...(account ? { account } : {}), at: Date.now() };
+  await trackSerial(async () => {
+    const q = await trackQueue();
+    await chrome.storage.local.set({ [TRACK_QUEUE]: [...q.filter(i => i.token !== token), item].slice(-TRACK_QUEUE_MAX) });
+  });
+  trackFlush().catch(() => {});
+  return { ok: true };
+}
+async function trackQueue() {
+  const q = (await chrome.storage.local.get(TRACK_QUEUE).catch(() => ({})))[TRACK_QUEUE];
+  return (Array.isArray(q) ? q : []).filter(i => i && cleanToken(i.token) && Date.now() - Number(i.at) < TRACK_QUEUE_AGE);
+}
+let trackFlushing = false;
+async function trackFlush() {
+  if (trackFlushing) return;
+  trackFlushing = true;
+  try {
+    const pocket = await getPocket();
+    if (!pocket || !(await hasAccess(pocket))) return;
+    // The queue is read again after each one: a send that was undone while its "sent" was on the way is told next.
+    for (let i = 0; i < TRACK_QUEUE_MAX * 2; i++) {
+      const item = (await trackQueue())[0];
+      if (!item) break;
+      const { at, ...body } = item;
+      const res = await call(pocket, '/api/bridge/track', { method: 'POST', body });
+      // Told, or refused for good (tracking is off in Pocket, the email is not one it will take): no longer kept.
+      if (!res.ok && !['refused', 'too_big'].includes(res.reason)) break;
+      await trackSerial(async () => {
+        const q = await trackQueue();
+        await chrome.storage.local.set({ [TRACK_QUEUE]: q.filter(i => !(i.token === item.token && i.at === at)) });
+      });
+      if (res.ok) for (const k of trackSeen.keys()) trackSeen.delete(k);
+    }
+  } finally { trackFlushing = false; }
+}
+// The owner's own Gmail is showing these tracking pictures: an open Pocket counted in the last moments was the owner's.
+async function gmailTrackSeen(msg) {
+  const tokens = cleanTokens(msg.tokens);
+  if (!tokens.length || !(await trackState()).on) return { ok: false };
+  const pocket = await getPocket();
+  if (!pocket || !(await hasAccess(pocket))) return { ok: false };
+  const thread = typeof msg.thread === 'string' && THREAD_RE.test(msg.thread) ? msg.thread : '', account = cleanAccount(msg.account);
+  const res = await call(pocket, '/api/bridge/track-seen', { method: 'POST', body: { tokens, ...(thread ? { thread } : {}), ...(account ? { account } : {}) } });
+  return { ok: res.ok === true };
+}
+// Pocket's poll answer carries the number of the newest open it counted. Past this browser's own number: read what is
+// new, show a notification for each (the same email at most once in ten minutes), and tell the open Gmail tabs.
+let trackReading = false;
+async function trackNews(pocket, seq) {
+  if (!Number.isInteger(seq) || seq < 0 || trackReading || !(await trackState()).on) return;
+  trackReading = true;
+  try {
+    const had = (await chrome.storage.local.get(TRACK_SEQ).catch(() => ({})))[TRACK_SEQ];
+    if (!Number.isInteger(had) || had > seq) { await chrome.storage.local.set({ [TRACK_SEQ]: seq }); return; } // the first look, or Pocket's count began again
+    if (had === seq) return;
+    const res = await call(pocket, '/api/bridge/track-events?after=' + had);
+    if (!res.ok || !Array.isArray(res.data?.events)) return;
+    const events = res.data.events.filter(e => e && Number.isInteger(e.seq) && e.seq > had).slice(0, 50);
+    const upTo = events.length ? Math.max(...events.map(e => e.seq)) : (Number.isInteger(res.data.seq) ? res.data.seq : seq);
+    await chrome.storage.local.set({ [TRACK_SEQ]: upTo });
+    for (const e of events) await trackNotify(e).catch(() => {});
+    if (events.length) { trackSeen.clear(); await trackTell({ type: 'pocketGmailTrackNews' }); }
+  } finally { trackReading = false; }
+}
+async function trackNotify(e) {
+  if (!chrome.notifications || !(await notifyAllowed())) return;
+  const kept = (await chrome.storage.session.get(TRACK_NOTES).catch(() => ({})))[TRACK_NOTES] || {}, now = Date.now();
+  const shown = Object.fromEntries(Object.entries(kept.shown || {}).filter(([, at]) => now - at < TRACK_NOTE_GAP));
+  const key = String(e.id || '').slice(0, 64);
+  if (key && shown[key]) return;
+  const id = 'pocket-open-' + e.seq, words = openWords(e);
+  const go = Object.fromEntries(Object.entries({ ...(kept.go || {}), [id]: openTarget(e) }).slice(-30));
+  if (key) shown[key] = now;
+  await chrome.storage.session.set({ [TRACK_NOTES]: { shown, go } });
+  await chrome.notifications.create(id, { type: 'basic', iconUrl: chrome.runtime.getURL('icons/128.png'), title: words.title, message: words.message, contextMessage: words.context, priority: 1 });
+}
+// A click on a notification opens that email in Gmail. Chrome gives this worker its notifications only once the owner
+// allowed them, so the listener is put in at every start and again when that is allowed.
+let trackListening = false;
+function trackListen() {
+  if (trackListening || !chrome.notifications?.onClicked) return;
+  trackListening = true;
+  chrome.notifications.onClicked.addListener(async id => {
+    if (!String(id).startsWith('pocket-open-')) return;
+    const kept = (await chrome.storage.session.get(TRACK_NOTES).catch(() => ({})))[TRACK_NOTES] || {}, url = kept.go?.[id];
+    chrome.notifications.clear(id);
+    if (typeof url === 'string' && url.startsWith('https://mail.google.com/')) {
+      const tab = await chrome.tabs.create({ url }).catch(() => null);
+      if (tab?.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    }
+  });
+}
+async function gmailTrackOn() {
+  if (await gmailBlocked()) throw new Error('mail.google.com is on your blocked sites. Take it off that list first.');
+  if (!(await gmailAllowed())) throw new Error('Chrome did not allow Gmail\'s site.');
+  await chrome.storage.local.set({ [TRACK_KEY]: true });
+  await chrome.storage.local.remove(TRACK_SEQ).catch(() => {}); // opens counted before now are not news
+  await forgetGrant(GMAIL_PATTERN).catch(() => {});
+  trackListen();
+  const st = await gmailSync({ injectTrack: true });
+  await trackStatus('', { fresh: true }).catch(() => {});
+  return { ...st, track: await trackState() };
+}
+async function gmailTrackOff() {
+  await chrome.storage.local.set({ [TRACK_KEY]: false });
+  await gmailSync();
+  await gmailSiteBack();
+  return gmailState();
+}
+
 // What Gmail's page may ask of this worker, and nothing else: a web page's content script is not one of the extension's
 // own pages, and takes back no control, allows nothing and reads no status.
-const fromPage = { gmailSend, gmailOpen, gmailStatus, gmailMute, gmailBlockHello, gmailBlockBye, gmailBlockAllow, gmailBlockPause };
+const fromPage = { gmailSend, gmailOpen, gmailStatus, gmailMute, gmailBlockHello, gmailBlockBye, gmailBlockAllow, gmailBlockPause, gmailTrackHello, gmailTrackBye, gmailTrack, gmailTrackSeen };
 
 // ---- messages from the extension's own pages ----
 const handlers = {
@@ -1232,6 +1512,8 @@ const handlers = {
   gmailOff: () => gmailOff(),
   gmailBlockOn: () => gmailBlockOn(),
   gmailBlockOff: () => gmailBlockOff(),
+  gmailTrackOn: () => gmailTrackOn(),
+  gmailTrackOff: () => gmailTrackOff(),
   refresh: () => refresh(),
   // 0.3.0, the popup's "this tab" block. allowing: sent before the popup asks Chrome (the popup may close under the prompt).
   allowing: msg => noteAllowing(msg),
@@ -1254,13 +1536,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
   const act = ownPage(sender) ? handlers[msg?.type] : fromGmail(sender) ? fromPage[msg?.type] : null;
   if (!act) return false;
+  if (msg.type === 'gmailStatus' && Number.isInteger(sender?.tab?.id)) { blockEnsure(sender.tab.id).catch(() => {}); trackEnsure(sender.tab.id).catch(() => {}); } // Pocket in Gmail's script is running there: the blocker's should be too
   Promise.resolve().then(() => act(msg, sender)).then(v => sendResponse({ ok: true, value: v ?? null }), e => sendResponse({ ok: false, error: String(e?.message || e) }));
   return true;
 });
 
 // ---- events ----
 
-chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); blockReset().then(() => gmailSync({ inject: true, injectBlock: true })).catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); gmailPut.clear(); blockPut.clear(); trackPut.clear(); Promise.all([blockReset(), chrome.storage.session.remove(TRACK_TABS).catch(() => {})]).then(() => gmailSync({ inject: true, injectBlock: true, injectTrack: true })).catch(() => {}); });
 chrome.commands?.onCommand?.addListener((cmd, tab) => {
   if (cmd === 'take-back') takeAllBack().catch(() => {});
   if (cmd === 'attach-screenshot') attachShot(tab).catch(() => {});
@@ -1279,6 +1562,7 @@ chrome.runtime.onStartup.addListener(async () => {
 // nothing is waiting for any more (the click expired, the browser was disconnected meanwhile) goes back in the sweep.
 chrome.permissions.onAdded.addListener(perms => {
   for (const pattern of perms.origins || []) fresh.set(pattern, Date.now());
+  trackListen();
   pollLoop(); // this Pocket's site may be back (Options: all sites turned off, then reconnected)
   finishAllowing(async p => (p.pattern === ALL ? holdsAll() : p.pattern && (perms.origins || []).includes(p.pattern)) || (p.kind === 'list' && (perms.permissions || []).includes('tabs')))
     .catch(() => {}).then(() => serial(sweepGrants)).catch(() => {});
@@ -1308,8 +1592,16 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   const m = await sessionGet(MOVED_KEY); if (m[tabId]) { delete m[tabId]; await sessionSet(MOVED_KEY, m); }
   await unmarkTab(tabId);
   await blockDrop(tabId).catch(() => {});
+  await blockForget(tabId).catch(() => {});
+  blockPut.delete(tabId);
+  await trackMark(tabId, 'gone').catch(() => {});
+  trackPut.delete(tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => { if (info.url || info.status === 'loading') checkTab(tabId); });
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === 'loading') { blockForget(tabId).catch(() => {}); trackMark(tabId, 'gone').catch(() => {}); }
+  if (info.status === 'complete') { blockEnsure(tabId).catch(() => {}); trackEnsure(tabId).catch(() => {}); }
+});
 // Opening another conversation in Pocket ends the choice made in the popup: Attach and Give control follow the one you
 // are looking at. (Pocket's own tabs are the only ones whose address Chrome reports here without the tab list.)
 chrome.tabs.onUpdated.addListener(async (tabId, info) => {
@@ -1320,6 +1612,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
 });
 chrome.alarms.onAlarm.addListener(async alarm => {
   pollLoop();
+  blockEnsure().catch(() => {});
+  trackEnsure().catch(() => {});
+  trackFlush().catch(() => {});
   if (alarm.name === REFRESH) await refresh();
   if (alarm.name === FLASH_END) { await chrome.storage.session.remove(FLASH_KEY).catch(() => {}); await paint(); }
   if (alarm.name === BLOCK_RESUME) await blockPause(0).catch(() => {}); // the pause is over
@@ -1334,4 +1629,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Every time Chrome starts this worker: back on the long poll while paired, and Gmail's script registered if it should be.
 pollLoop();
-gmailSync().catch(() => {});
+trackListen();
+gmailSync().catch(() => {}).then(() => blockEnsure()).catch(() => {}).then(() => trackEnsure()).catch(() => {});
+trackFlush().catch(() => {});

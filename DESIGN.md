@@ -184,6 +184,31 @@ button per sender, **Cancel**). The notice is Gmail's own shape: bottom centre, 
 text action (**Open Pocket**: `#efa081` on the dark notice, `#9a3f22` on the light one). Nothing animates but the
 notice's 150ms rise and the hover wash, and neither does under reduced motion.
 
+### Track emails I send (Pocket for Chrome 0.10.0, 1.171)
+
+Variance 2, motion 2, density 8, the same read as Pocket in Gmail: Gmail's guest, in Gmail's font, on the page's own
+surfaces, light and dark. Clay marks one thing only, an email that was opened.
+
+- **The switch beside Send** is a 36px round icon button with Gmail's hover wash and an eye: plain when on, struck
+  through when off (`#444746` light, `#c4c7c5` dark). Its name says the state (**Track this email: on**). No clay, no
+  label: it is a setting for one email, not news.
+- **The note after the subject** is a 28px pill like the blocker's: the eye and **Not opened yet** in Gmail's grey on a
+  10% tint, or **Opened once · last 2:14 PM** in clay (`#b3512f` light, `#f0a488` dark). It says the fact and does
+  nothing else.
+- **The notification** is Chrome's own: title **<who> opened your email**, the subject, **First open** or **Opened N
+  times**. No image, no buttons.
+- **Tracked emails in Pocket** reuses the library's list: filter chips with counts (**All**, **Opened**, **Not
+  opened**), rows under sentence-case day headings, a 16px eye mark that fills in clay when opened, the recipient on
+  the first line and the subject under it in `--dim`, tabular times. A row opens in place to the opens (time, then the
+  kind of mail program), one line about the Sent copy when there is something to say, and **Open in Gmail** and
+  **Remove** as chips (44px, 36px with a fine pointer). Off, no address and nothing yet each say what to do next.
+  Nothing animates but the chevron's turn.
+- **In Settings → Features → Connected browsers**, the group **Email tracking** holds the switch, the address field
+  with its one line of help, and the Sent-copy switch, in the existing `.opt` and field styles.
+
+Detector: the Gmail preview with the switch, the note and a compose window, and the Tracked emails view at 1440 and
+390, light and dark.
+
 ## The / picker (1.83)
 
 Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 7; existing tokens, no new colour.

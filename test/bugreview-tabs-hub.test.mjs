@@ -983,7 +983,7 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
     // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
     assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
-    assert.equal(MANIFEST_VERSION, '0.9.1');
+    assert.equal(MANIFEST_VERSION, '0.10.0');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');
@@ -2017,7 +2017,7 @@ describe('worker 0.7.0, 0.8.0: Pocket in Gmail', () => {
   it('off until the owner turns it on: nothing is registered, and Gmail\'s page is told so', async () => {
     await boot({ tabs: [TAB5(), GTAB()] }); await nextPoll(); await sleep(60);
     assert.deepEqual(H.registered, []);
-    assert.deepEqual((await sendMsg({ type: 'gmailState' })).value, { on: false, wanted: false, allowed: false, blocked: false, connected: true, block: { on: false, wanted: false, pausedUntil: 0 } });
+    assert.deepEqual((await sendMsg({ type: 'gmailState' })).value, { on: false, wanted: false, allowed: false, blocked: false, connected: true, block: { on: false, wanted: false, pausedUntil: 0 }, track: { on: false, wanted: false, notify: false, pocket: 'unknown' } });
     const r = await sendMsg({ type: 'gmailSend', threads: [T1], account: 'owner@example.com' }, gmailPage());
     assert.equal(r.ok, true); assert.equal(r.value.tone, 'err'); assert.match(r.value.text, /turned off in Pocket for Chrome's options/);
     assert.equal(sends().length, 0);
@@ -2030,14 +2030,14 @@ describe('worker 0.7.0, 0.8.0: Pocket in Gmail', () => {
     assert.equal(r.ok, false); assert.match(r.error, /Chrome did not allow Gmail's site/); assert.deepEqual(H.registered, []);
     grant([GM]);
     r = await sendMsg({ type: 'gmailOn' });
-    assert.deepEqual(r.value, { on: true, wanted: true, allowed: true, blocked: false, connected: true, block: { on: false, wanted: false, pausedUntil: 0 } });
+    assert.deepEqual(r.value, { on: true, wanted: true, allowed: true, blocked: false, connected: true, block: { on: false, wanted: false, pausedUntil: 0 }, track: { on: false, wanted: false, notify: false, pocket: 'unknown' } });
     assert.deepEqual(H.registered, [{ id: 'pocket-gmail', matches: [GM], js: ['gmail.js'], runAt: 'document_idle', persistAcrossSessions: true }]);
     assert.deepEqual(H.scripts.filter(s => s.files), [{ target: { tabId: 7 }, files: ['gmail.js'] }], 'only the Gmail tab, and only the extension\'s own file');
     assert.equal(chrome.storage.local._data().pocketGmail, true);
     const told = []; chrome.tabs.sendMessage = async (...a) => { told.push(a); };
     r = await sendMsg({ type: 'gmailOff' });
     chrome.tabs.sendMessage = async () => undefined;
-    assert.deepEqual(r.value, { on: false, wanted: false, allowed: false, blocked: false, connected: true, block: { on: false, wanted: false, pausedUntil: 0 } });
+    assert.deepEqual(r.value, { on: false, wanted: false, allowed: false, blocked: false, connected: true, block: { on: false, wanted: false, pausedUntil: 0 }, track: { on: false, wanted: false, notify: false, pocket: 'unknown' } });
     assert.deepEqual(told, [[7, { type: 'pocketGmailOff' }, { frameId: 0 }]], 'the open Gmail tab is told to take its button away');
     assert.deepEqual(H.registered, []); assert.ok(!perms.origins.has(GM), 'Gmail\'s site went back to Chrome');
   });
@@ -2231,17 +2231,17 @@ describe('worker 0.9.0: Block email trackers', () => {
     assert.equal(r.ok, false); assert.match(r.error, /Chrome did not allow Gmail's site/); assert.deepEqual(H.registered, []);
     grant([GM]);
     r = await sendMsg({ type: 'gmailBlockOn' });
-    assert.deepEqual(r.value, { on: false, wanted: false, allowed: true, blocked: false, connected: true, block: { on: true, wanted: true, pausedUntil: 0 } });
+    assert.deepEqual(r.value, { on: false, wanted: false, allowed: true, blocked: false, connected: true, block: { on: true, wanted: true, pausedUntil: 0 }, track: { on: false, wanted: false, notify: false, pocket: 'unknown' } });
     assert.deepEqual(H.registered, [{ id: 'pocket-gmail-block', matches: [GM], js: FILES, runAt: 'document_start', persistAcrossSessions: true }]);
     assert.deepEqual(H.scripts.filter(s => s.files), [{ target: { tabId: 7 }, files: FILES }], 'only the Gmail tab, and only the extension\'s own files');
     assert.equal(chrome.storage.local._data().pocketGmailBlock, true);
     assert.deepEqual(H.rules, [], 'no tab said hello: every picture loads as it always did');
-    assert.deepEqual((await hello()).value, { on: true, pausedUntil: 0 });
+    assert.deepEqual((await hello()).value, { on: true, pausedUntil: 0, own: '' });  // 0.10.0: own is where the owner's own tracking pictures live ('' while Track emails I send is off)
     // Two rules, and only these: pictures, asked for by Gmail's site, in that tab, from Google's proxy.
     assert.deepEqual(H.rules, [
       { id: 1, priority: 1, action: { type: 'block' }, condition: { regexFilter: '^https://ci[0-9]+\\.googleusercontent\\.com/(meips|proxy)/', isUrlFilterCaseSensitive: false, resourceTypes: ['image'], initiatorDomains: ['mail.google.com'], tabIds: [7] } },
       { id: 2, priority: 1, action: { type: 'block' }, condition: { regexFilter: '^https://[a-z0-9.-]+\\.googleusercontent\\.com/[^#]*#https?:', isUrlFilterCaseSensitive: false, resourceTypes: ['image'], initiatorDomains: ['mail.google.com'], tabIds: [7] } }]);
-    assert.deepEqual(chrome.storage.session._data().pocketGmailBlockState, { tabs: [7], pausedUntil: 0 });
+    assert.deepEqual(chrome.storage.session._data().pocketGmailBlockState, { tabs: [7], pausedUntil: 0, failed: [] }); // failed (0.10.0): tabs whose script stopped itself
     // Off: the tab is told (its script loads what it held), and nothing is left behind. Gmail's site goes back too.
     const told = []; chrome.tabs.sendMessage = async (...a) => { told.push(a); };
     r = await sendMsg({ type: 'gmailBlockOff' });
@@ -2301,7 +2301,7 @@ describe('worker 0.9.0: Block email trackers', () => {
     await allow([PIC('b')], { anyway: 'yes' });
     assert.deepEqual(lets().map(x => x.id), [1000, 1001, 1_000_000_000, 1_000_000_001]);
     // The page is loaded again (or another Gmail tab starts): what was a tracker is one again.
-    assert.deepEqual((await hello()).value, { on: true, pausedUntil: 0 });
+    assert.deepEqual((await hello()).value, { on: true, pausedUntil: 0, own: '' });
     assert.deepEqual(lets().map(x => x.id), [1000, 1001]);
     assert.deepEqual(stopped(), [[7], [7]]);
   });
@@ -2342,7 +2342,7 @@ describe('worker 0.9.0: Block email trackers', () => {
     assert.deepEqual(await chrome.alarms.get(RESUME), { name: RESUME, when: until });
     assert.deepEqual((await state()).block, { on: true, wanted: true, pausedUntil: until });
     // A page loaded while it is paused is told so, and is not stopped.
-    assert.deepEqual((await hello()).value, { on: true, pausedUntil: until });
+    assert.deepEqual((await hello()).value, { on: true, pausedUntil: until, own: '' });
     assert.deepEqual(stops(), []);
     // The alarm: back on, and the tabs are told.
     told.length = 0;

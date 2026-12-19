@@ -182,6 +182,14 @@ export class TabHub {
     return { promise, cancel };
   }
 
+  // Ends every waiting poll now, with no messages, so each browser reads the poll's other fields at once (the open
+  // tracker's event number). No new message type: an older extension just polls again.
+  nudge() {
+    let n = 0;
+    for (const d of this.devices.values()) if (d.waiter) { const w = d.waiter; d.waiter = null; clearTimeout(w.timer); w.resolve([]); n++; }
+    return n;
+  }
+
   reachable(deviceId) {
     const d = this.devices.get(deviceId);
     return Boolean(d && (d.waiter || this.now() - d.seenAt < this.limits.reachableMs));

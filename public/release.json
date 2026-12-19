@@ -1,7 +1,9 @@
 {
-  "version": "1.170.0",
-  "assetV": 307,
+  "version": "1.171.0",
+  "assetV": 308,
   "notes": [
-    "OpenAI handles speech. Your selected agent answers in this conversation with the same history, tools, skills and permissions you use when typing. Review the draft and say “Send it” or tap Send when prompted."
+    "Pocket for Chrome 0.10.0 can tell you when an email you sent from Gmail is opened: a notification on your computer, a note on the email in Gmail, and the new Tracked emails list in Pocket. Turn it on in Settings → Features → Connected browsers, then in the extension's Options.",
+    "Opening your own sent email is not counted: Pocket replaces the copy in your Sent folder with one that has no tracking picture.",
+    "The tracker blocker now starts in a Gmail tab that was already open, without a refresh."
   ]
 }
