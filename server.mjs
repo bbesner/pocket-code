@@ -702,7 +702,9 @@ const bridgeOn = () => settings.bridge === true;
 const TRACK_TEST_MS = msSetting('POCKET_TEST_TRACK_MS', -1);
 const trackStore = new TrackStore(path.join(DATA_DIR, 'track.json'), { log, ...(TRACK_TEST_MS >= 0 && TRACK_TEST_MS < 10_000 ? { limits: { draftGraceMs: TRACK_TEST_MS, sentGraceMs: TRACK_TEST_MS } } : {}) });
 const trackOn = () => bridgeOn() && settings.track === true;
-const trackBase = () => (settings.trackBase || publicBase() || '').replace(/\/+$/, '');
+// Trailing slashes off, without a regular expression (a long run of slashes must not cost time).
+const dropSlashes = s => { let n = s.length; while (n && s.charCodeAt(n - 1) === 47) n--; return s.slice(0, n); };
+const trackBase = () => dropSlashes(String(settings.trackBase || publicBase() || '').slice(0, 300));
 // 1.137: pages a paired browser added to a conversation, until a Pocket window with that conversation open takes them
 // into its message box (POST /api/bridge/incoming). Kept in memory: a restart forgets what was waiting (the files stay).
 const BRIDGE_IN = { files: 10, conversations: 50, keepMs: 60 * 60_000 };
@@ -5558,7 +5560,7 @@ app.post('/api/settings', requireAuth, (req, res) => {
   }
   for (const k of ['titleSync', 'autoTitles', 'awaySummaries', 'liveTitles', 'projects', 'documents', 'tasks', 'inbox', 'coordination', 'bridge', 'secretGuard', 'markAllReviewed', 'track', 'trackClean']) if (typeof b[k] === 'boolean') next[k] = b[k]; // inbox 1.69, secretGuard 1.42
   if ('trackBase' in b) { // the open tracker: '' = Pocket's public address, else an https origin with no path
-    const v = typeof b.trackBase === 'string' ? b.trackBase.trim().replace(/\/+$/, '') : null;
+    const v = typeof b.trackBase === 'string' && b.trackBase.length <= 300 ? dropSlashes(b.trackBase.trim()) : null;
     let u = null; try { u = v ? new URL(v) : null; } catch { }
     if (v === null || (v && (!u || u.protocol !== 'https:' || u.username || u.password || u.pathname !== '/' || u.search || u.hash || u.origin !== v.toLowerCase())))
       return res.status(400).json({ error: 'Tracking address: an https address with no path, like https://track.example.com, or empty to use Pocket\'s address.', code: 'bad_track_base' });
