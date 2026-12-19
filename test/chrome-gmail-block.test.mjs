@@ -1,4 +1,4 @@
-// Pocket for Chrome 0.9.0: Block email trackers, with the real extension in a real Chromium.
+// Pocket for Chrome 0.9.0 (the note on a clean email: 0.9.1): Block email trackers, with the real extension in a real Chromium.
 // A local server stands in for Gmail (the preview's stand-in page, at https://mail.google.com/mail/u/0/) and for
 // Google's image proxy (https://ci3.googleusercontent.com/meips/<name>): Chromium is started so that those two names
 // lead to that server and nowhere else (--host-resolver-rules), so nothing here leaves this machine and the extension
@@ -160,7 +160,7 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     await switchTo(true);
     hits = [];
     page = await open();
-    await until(async () => (await note(page)).length, 'the note in the open email');
+    await until(async () => (await note(page))[0] === '3 trackers, 3 links blocked', 'the note in the open email');
     await until(() => ORDINARY.every(n => asked().includes(n)), 'the ordinary pictures being asked for');
     await sleep(400);
     assert.deepEqual(asked(), ORDINARY, 'the open tracker, the one-pixel picture, the tracker background, the spacer, the phone picture and the folded part were not asked for');
@@ -321,6 +321,26 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     assert.deepEqual(asked(), ['late3']);
   });
 
+  await t.test('an email with nothing to block: the note says No trackers found, and no rule is made for it', async () => {
+    const before = (await rules()).length;
+    hits = [];
+    const p = await open(MAIL.replace('&mail=newsletter', ''));
+    await until(async () => (await note(p))[0] === 'No trackers found', 'the note of a clean email');
+    assert.deepEqual(await note(p), ['No trackers found']);
+    await press(p, 'note');
+    const text = await until(async () => { const x = await said(p); return /Pocket found no tracking pictures/.test(x) && x; }, 'the box');
+    assert.match(text, /No trackers found/);
+    assert.match(text, /Pocket found no tracking pictures and no tracking links in this email\./);
+    assert.doesNotMatch(text, /Stopped in this conversation|Tracking links? blocked|The sender is not told/);
+    const names = (await heard(p)).filter(n => n.role === 'button').map(n => n.name);
+    assert.ok(names.includes('Pause for 10 minutes'), 'pausing is still offered');
+    assert.ok(!names.includes('Unblock this email'), 'there is nothing to unblock');
+    assert.deepEqual(asked(), [], 'the email has no pictures to ask for');
+    assert.equal((await rules()).length, before, 'no rule was added');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+  });
+
   await t.test('turned off in Options: what was held loads, the note goes, and no rule is left', async () => {
     hits = [];
     await switchTo(false);
@@ -412,6 +432,41 @@ test('Block email trackers: the note in Gmail, on the preview\'s stand-in', { ti
     await until(async () => (await note(p))[0]?.expanded === true, 'the box again');
     await p.mouse.click(700, 700);
     await until(async () => (await note(p))[0]?.expanded === false, 'the box closing on a click outside');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+  });
+
+  await t.test('nothing to block: the note is there all the same, a moment after the email, and says No trackers found', async () => {
+    const p = await browser.newPage(); p.errors = [];
+    p.on('pageerror', e => p.errors.push(e.message));
+    await p.setViewport({ width: 1360, height: 900 });
+    await p.goto(`http://127.0.0.1:${port}/__gmail?view=open&block=on`, { waitUntil: 'load' });
+    await until(async () => (await note(p))[0]?.name === 'No trackers found', 'the note of a clean email');
+    assert.equal((await note(p)).length, 1);
+    const at = await box(p, CHIP), subject = await p.evaluate(() => { const r = document.querySelector('.conv h2').getBoundingClientRect(); return { mid: r.y + r.height / 2 }; });
+    assert.ok(at.h <= 28 && at.w < 240, `the note is a small one: ${JSON.stringify(at)}`);
+    assert.ok(Math.abs(at.mid - subject.mid) <= 6, `on the subject's line: ${at.mid} against ${subject.mid}`);
+    await p.click('#' + CHIP);
+    await until(async () => /Pocket found no tracking pictures/.test(await words(p)), 'the box');
+    assert.match(await words(p), /No trackers found \| Pocket found no tracking pictures and no tracking links in this email\./);
+    assert.deepEqual((await buttons(p)).filter(b => /Unblock|Pause|Turn/.test(b)), ['Pause for 10 minutes']);
+    assert.deepEqual((await heard(p)).filter(n => n.role === 'dialog').map(n => n.name), ['No trackers found']);
+    await p.keyboard.press('Escape');
+    assert.deepEqual((await blockAsked(p)).filter(x => x.startsWith('gmailBlockAllow')), [], 'nothing to ask the worker for');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+  });
+
+  await t.test('trackers that arrive late: the note stops saying No trackers found and counts them', async () => {
+    const p = await open('&block=on&mail-after=1800');
+    await until(async () => (await note(p))[0]?.name === 'No trackers found', 'the note before the newsletter is there');
+    await p.click('#' + CHIP);
+    await until(async () => /Pocket found no tracking pictures/.test(await words(p)), 'the box of a clean email');
+    await until(async () => (await note(p))[0]?.name === '3 trackers, 3 links blocked', 'the note counting them');
+    // The box that was open says the same as the note now.
+    await until(async () => /Stopped in this conversation \(3\)/.test(await words(p)), 'the open box following');
+    assert.doesNotMatch(await words(p), /Pocket found no tracking pictures/);
+    assert.ok((await buttons(p)).includes('Unblock this email'));
     assert.deepEqual(p.errors, []);
     await p.close();
   });

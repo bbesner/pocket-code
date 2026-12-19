@@ -1,6 +1,6 @@
 {
   "version": "1.168.0",
-  "assetV": 303,
+  "assetV": 304,
   "notes": [
     "OpenAI voice (beta) can follow you across Pocket. Turn it on in Voice settings, then review spoken messages before sending them to the selected agent."
   ]
