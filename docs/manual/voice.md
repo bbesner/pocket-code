@@ -1,12 +1,16 @@
 <!-- manual
-checked: 1.173.1
-sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js
+checked: 1.174.0
+sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-sidebar.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js, public/split.js
 -->
 # Voice mode (beta)
 
 ## Set it up
 
-Open Pocket directly over HTTPS. Under **Settings → Voice (beta)** turn on **Show GPT-Live 1.2 on this device**. Open a conversation. Choose **Talk to Pocket** below the desktop conversation list, or the waveform beside Send on a phone or with the sidebar closed. Allow microphone access.
+Open Pocket directly over HTTPS. Under **Settings → Voice (beta)** turn on **Show GPT-Live 1.2 on this device**. Choose where to start and allow microphone access.
+
+- **Waveform beside Send** in New, an existing conversation or a split pane starts voice there. Your first message in New creates the conversation using its selected agent, workspace and permissions. Its call stays with it. The sidebar does not repeat the exchange.
+- **Pocket Assistant** below the conversation list starts an independent saved Codex chat in Review actions. On a phone or with the list closed, choose the waveform, then **Pocket Assistant**. The assistant is shared across your Pocket devices. Changing tabs never redirects its messages to the tab you are reading. Tap the assistant name during a call to end voice and open its full history, including questions and approvals. The history starts with the first message to Codex.
+
 
 Voice requires WebRTC and a compatible Codex installation signed in with ChatGPT with GPT-Live 1.2 access. Subscription limits apply. No separate API key is needed. The old local speech service, headset and dictation button have been removed.
 
@@ -37,9 +41,20 @@ The bars below the mic show sound reaching your browser. They do not confirm tra
 
 ## Changing conversations
 
-Use the numbered tabs, tap the destination name or say “switch to tab two” or “session two.” In Cue words mode, say “Pocket, tab two, send it.” Wait for the new title before asking for work. Tab numbers follow the current order, including pinned tabs and other views. Voice can select conversation tabs. “Open conversation monthly warehouse summary” uses a unique title match. “New Claude session” starts a new conversation.
+Starting another call in the same Pocket window ends the previous call, including in a split pane. An agent already working continues. Switching to a different conversation ends a local call. To keep talking while you browse, start in **Pocket Assistant**. Say “switch to tab two” or, in Cue words mode, “Pocket, tab two, send it.” Numbers follow the current tab order. Changing tabs clears unfinished speech. In a local call, “New Claude session” opens a new destination explicitly.
 
-One call follows the main conversation within the same Pocket window. Each tab keeps its own agent history. The desktop transcript shows recent voice exchanges for the selected conversation during this call. Expand it using the arrow. On desktop the controls show sound status, **Mute** or **Resume**, and **End** when space allows. Switching clears unsent speech and stops playback and video. The conversation picker temporarily pauses the mic. Other dialogs, approvals or questions can require a tap to resume. Hiding the browser tab, leaving the page, opening the Vault or signing out ends the call.
+In **Pocket Assistant**, try these requests.
+
+- “How many sessions are running?” checks the conversation list.
+- “Read tab two” reads the last available answer. “Check status of tab two” checks progress. Neither posts to that tab.
+- “Ask tab two to run the tests” shows the destination and message. Tap **Send this message** to forward only the instruction. You can also use a unique conversation name. Running conversations queue the message where supported. Requests use Review actions. If the destination changes during review, nothing is sent.
+- Type in the assistant’s own field to keep your main draft intact. **Review each message** in the sidebar requires the Send button. If the assistant requests a decision, open its chat to review it there.
+
+The sidebar shows recent exchanges. Status checks and handoff confirmations are temporary. A confirmed handoff appears in the target conversation. Other questions and replies are saved in the Pocket Assistant conversation. An assistant call ends if you open that same chat.
+
+The clock shows elapsed connected time, including waiting. It does not measure subscription usage. See **Settings → Usage** for the plan estimate. Voice disconnects after two quiet minutes by default. The agent keeps working. Start voice again when you return. Turn off **Disconnect after two quiet minutes** under Voice to keep the connection open longer. Active playback and video sharing keep the call awake.
+
+The conversation picker temporarily pauses input. Other dialogs, approvals or questions may require a tap to resume. Hiding the browser tab, leaving the page, opening the Vault or signing out ends the call.
 
 ## Video test
 

@@ -52,6 +52,8 @@ function sizeMainForSplit(){
   // Hide in place: moving or recreating an iframe would lose its input and stream.
   const hide=i>=count;
   if(hide&&section.contains(document.activeElement))document.querySelector('#splitb,#box,#first')?.focus({preventScroll:true});
+  // A hidden iframe can still record even when the page itself is visible.
+  if(hide && !section.hidden)section.querySelector('iframe')?.contentWindow?.OpenAIVoice?.end();
   if(section.hidden!==hide)section.hidden=hide;if(section.previousElementSibling.hidden!==hide)section.previousElementSibling.hidden=hide; // 1.117: a pass that changes nothing writes nothing
  });
  if(host.hidden!==(count===0))host.hidden=count===0;

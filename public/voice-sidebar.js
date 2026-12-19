@@ -1,0 +1,163 @@
+/* One real Pocket conversation, independent of the open composer. Only
+   explicit, reviewed handoffs write to a different conversation. */
+'use strict';
+function voiceSidebar(ui) {
+  let id, busy=false, pending='', poll, last='', loaded=false;
+  const valid=()=>ui.alive() && !document.hidden;
+  const blocked=s=>s?.kind==='input' && (s.card?.t!=='choices'||s.questions||s.approvals);
+  const get=path=>api(path,{signal:AbortSignal.timeout(20000)});
+  const session=key=>get('/session/'+encodeURIComponent(key));
+  const post=(path,body)=>api(path,{method:'POST',body:JSON.stringify({
+    ...body, approvalMode:'review',clientMessageId:crypto.randomUUID()
+  }),signal:AbortSignal.timeout(45000)});
+  const answer=m=>m?.role==='assistant' ? (m.blocks||[]).filter(b=>b.t==='text').map(b=>b.text).join('\n').trim() : '';
+  function show(text,speak=true) {
+    if(!valid())return;
+    ui.line('Pocket',text);
+    if(speak)ui.say(text);
+  }
+  function open() {
+    if(!valid() || !id)return;
+    ui.end();
+    location.hash=tabHref(id);
+  }
+  function review() {
+    pending='';
+    ui.pause();
+    ui.status('Review in Pocket Assistant');
+    ui.line('Pocket','Open Pocket Assistant to review the request.');
+  }
+  async function sync() {
+    clearTimeout(poll);
+    try {
+      const d=await get('/voice/assistant');
+      if(!valid())return;
+      if(id && d.id!==id) return ui.end('Pocket Assistant changed. Start voice again.');
+      id=d.id;
+      ui.history(id);
+      if(id && ui.visible(id))return ui.end('Pocket Assistant is already open. Use its waveform.');
+      if(blocked(d.state))return review();
+      if(id && (!loaded || !d.active)) {
+        const s=await session(id);
+        if(!valid())return;
+        if(s.id!==id)throw Error();
+        if(blocked(s.state))return review();
+        const rows=s.messages||[];
+        if(!loaded) {
+          for(const m of rows.slice(-8)){
+            if(m.role==='user')ui.line('You',m.text);
+            else if(answer(m))ui.line('Pocket',VoiceText.full(answer(m),1150));
+          }
+          last=answer(rows.at(-1));
+        }
+        if(!s.active && pending){
+          const sent=pending;
+          pending='';
+          const i=rows.findLastIndex(m=>m.role==='user');
+          const response=rows.slice(i+1).map(answer).filter(Boolean).at(-1);
+          if(response && rows[i]?.text?.trim()===sent){
+            last=response;
+            ui.line('Pocket',VoiceText.full(response,1150));
+            ui.status('Listening');
+            ui.say(response);
+          }else show('Open Pocket Assistant to check the reply.');
+        }
+        d.active=s.active;
+      }
+      loaded=true;
+      busy=!!d.active;
+      if(busy) {
+        ui.status('Waiting for Pocket Assistant');
+        poll=setTimeout(sync,1800);
+      }else {
+        ui.status('Listening');
+      }
+    }catch{
+      if(valid())ui.end('Could not load Pocket Assistant. Check the conversation list.');
+    }
+  }
+  function find(label) {
+    const words=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+    const n=label.match(/^(?:tab|session)(?: number)? (\w+)$/i);
+    if(n){
+      const pos=Number(n[1])||words.indexOf(n[1].toLowerCase());
+      if(pos>0){
+        const row=orderedOpenSessions()[pos-1];
+        return row&&!isViewId(row.id)?row:null;
+      }
+    }
+    const q=ui.normal(label.replace(/^(?:conversation|session) (?:about )?/i,''));
+    if(!q)return null;
+    const rows=allSessions.filter(r=>r.title && ui.normal(r.title).includes(q));
+    return rows.length===1 ? rows[0] : null;
+  }
+  async function inspect(row,read) {
+    const s=await session(row.id);
+    if(!valid()||s.id!==row.id)return;
+    const reply=read && (s.messages||[]).map(answer).filter(Boolean).at(-1);
+    show(row.title+'. '+(read ? (reply ? VoiceText.full(reply,1150) : 'No reply yet.') : s.state?.label || (s.active?'Working.':'Idle.')));
+  }
+  function forward(row,text,label) {
+    if(ui.privateText(text)||ui.decision(text)||/^\//.test(text))return show('Open the conversation to send that yourself.');
+    // A human click, never a transcription or a generated tool result, confirms the exact target.
+    ui.pause();
+    let done=false;
+    sheet('Send to '+row.title+'?',[
+      ['send','Send this message','Review actions. A running conversation queues it if supported.'],
+      ['cancel','Cancel','Keep it out of the conversation.']
+    ],'',async choice=>{
+      if(!valid() || done)return;
+      done=true;
+      if(choice!=='send')return ui.resume();
+      if(find(label)?.id!==row.id)return show('The destination changed. Nothing sent. Resume the mic to try again.',false);
+      try {
+        const r=await post('/session/'+encodeURIComponent(row.id)+'/message',{text,voiceRelay:true});
+        if(!valid())return;
+        ui.resume();
+        show((r.paused?'Saved in the paused queue for ':r.queued||r.afterJobs?'Queued for ':'Sent to ')+row.title+'.');
+      } catch(e) {
+        if(valid())show('Check '+row.title+' before trying again. '+(e.status?e.message:''),false);
+      }
+    },{note:text});
+  }
+  async function send(text) {
+    if(!valid()||!text||!ui.ready())return;
+    if(ui.decision(text)||ui.privateText(text)||/^\//.test(text))return show('Use the controls in the conversation for that.');
+    if(!loaded)return show('Still opening Pocket Assistant. Please repeat that in a moment.');
+    if(id && ui.visible(id))return ui.end('Use the waveform in Pocket Assistant.');
+    ui.line('You',text);
+    const request=text.replace(/^(?:(?:could|would|can) you )?(?:please )?/i,'').trim();
+    const switchTo=request.match(/^(?:open (?:conversation|session) |switch (?:over )?to )(.+?)[.?!]*$/i);
+    if(switchTo){
+      const match=find(switchTo[1].replace(/^about /i,''));
+      if(!match||match.id===id)return show('Choose a unique conversation from the list.');
+      location.hash=tabHref(match.id);
+      return;
+    }
+    const relay=request.match(/^(?:ask|tell|message|send to) (?!me\b)((?:tab|session)(?: number)? \w+|.+?)(?:[,.:] +| to |: )(.+)$/i);
+    const inspectCmd=request.match(/^(?:read(?: the last reply (?:in|from)|(?= (?:tab|session) )) |(?:check |what(?: is|’s|'s) )?(?:the )?status (?:of |for )?)(.+?)[.?!]*$/i);
+    if(relay||inspectCmd){
+      const row=find((relay||inspectCmd)[1].trim());
+      if(!row||row.id===id)return show('Use one open tab number or a unique conversation name.');
+      if(relay)return forward(row,relay[2].trim(),relay[1].trim());
+      try {await inspect(row,/^read/i.test(request));}catch{show('Could not read that conversation.');}
+      return;
+    }
+    if(busy||pending)return show('Pocket Assistant is working. You can still check or message a tab.');
+    busy=true;
+    ui.status('Waiting for Pocket Assistant');
+    try {
+      const r=await post(id?'/session/'+encodeURIComponent(id)+'/message':'/new',
+        {text,voiceSidebar:true,...(!id?{provider:'codex'}:{})});
+      if(!valid())return;
+      if(!id)id=r.id;
+      if(!id)throw Error();
+      ui.history(id);
+      pending=text;
+      poll=setTimeout(sync,650);
+    } catch(e) {
+      if(valid())ui.end(e.status?e.message:'Delivery uncertain. Check Pocket Assistant before repeating.');
+    }
+  }
+  return {sync,send,open,read:()=>last,close:()=>clearTimeout(poll)};
+}

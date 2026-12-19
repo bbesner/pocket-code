@@ -236,7 +236,7 @@ export async function checkOpenAIVoice(browser,base) {
     await speak('End voice');
     await p.waitForFunction(()=>!OpenAIVoice.active());
     assert.equal(await p.evaluate(()=>asks.length),0);
-    // One call, multiple destinations. Exercise the real mic analyser with
+    // Each call stays in its own conversation. Exercise the real mic analyser with
     // a synthetic sound, and use a canvas for both consented video sources.
     await p.setViewport({width:1380,height:900});
     await p.evaluate(()=>{
@@ -257,7 +257,7 @@ export async function checkOpenAIVoice(browser,base) {
         return stream;
       };
       navigator.mediaDevices.getUserMedia=async opts=>{
-        if (opts.audio) {opens++;await ctx.resume();return out.stream;}
+        if (opts.audio) {opens++;await ctx.resume();const stream=out.stream.clone();window.track=stream.getAudioTracks()[0];return stream;}
         const s=picture();pic.getSettings=()=>({facingMode:opts.video.facingMode.ideal});return s;
       };
       navigator.mediaDevices.getDisplayMedia=async()=>picture();
@@ -281,7 +281,8 @@ export async function checkOpenAIVoice(browser,base) {
       rememberTab(chatId,'Current chat');
       paintOpenSessions();
     });
-    await p.waitForSelector('#oa-rail #oa-toggle');
+    await p.waitForSelector('#oa-rail #oa-assistant');
+    await p.waitForSelector('.composer-entry #oa-toggle');
     await p.click('#oa-toggle');
     await p.click('[data-v=video]');
     await p.waitForSelector('#oa-voice.hearing');
@@ -292,7 +293,7 @@ export async function checkOpenAIVoice(browser,base) {
     await speak('Send it.');
     assert.equal(await p.evaluate(()=>writes.length),count);
     await speak('Pocket, the first half.');
-    await p.waitForFunction(()=>document.querySelector('#oa-lines').textContent.includes('first half'));
+    await p.waitForFunction(()=>document.querySelector('#oa-status').title.includes('first half'));
     assert.equal(await p.evaluate(()=>writes.length),count);
     await p.click('#oa-mic');
     assert.equal(await p.evaluate(()=>track.enabled),false);
@@ -304,6 +305,11 @@ export async function checkOpenAIVoice(browser,base) {
     await p.evaluate(id=>clearDraft(id),id);
     await speak('Pocket, session one. Send it.');
     await p.waitForFunction(id=>chatId===id && !!document.querySelector('#box') && track.enabled,{},id);
+    await p.waitForFunction(()=>!OpenAIVoice.active());
+    assert.equal(await p.evaluate(()=>track.readyState),'ended');
+    await p.click('#oa-toggle');
+    await p.click('[data-v=video]');
+    await p.waitForSelector('#oa-voice.hearing');
     await p.waitForFunction(()=>document.querySelector('#oa-name').textContent.startsWith('1 ·'));
     assert.deepEqual(await p.$$eval('.open-session .tab-number',els=>els.map(e=>e.dataset.number)),['1','2']);
     await p.click('#oa-destination');
@@ -329,7 +335,7 @@ export async function checkOpenAIVoice(browser,base) {
     assert.equal(await p.evaluate(()=>Voice.speakLive()),false);
     assert.equal(await p.evaluate(()=>track.enabled),true);
     await p.click('#oa-sound');
-    await p.click('#oa-expand');
+    assert.equal(await p.$eval('#oa-lines',el=>el.childElementCount),0,'no transcript mirror');
     await p.click('#oa-camera');
     await p.waitForFunction(()=>document.querySelector('#oa-video video').readyState>=2);
     assert.equal(await p.evaluate(()=>shared===pic && !frameUploads),true);
@@ -350,11 +356,129 @@ export async function checkOpenAIVoice(browser,base) {
     if (process.env.POCKET_SCREENSHOTS) await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/live-phone.png'});
     await speak("Pocket, we're working on tab two. Send it.");
     await p.waitForFunction(id=>chatId!==id && chatId && track.enabled && pic.readyState==='ended',{},id);
-    assert.equal(await p.evaluate(()=>opens),1);
+    assert.equal(await p.evaluate(()=>opens),2);
     assert.doesNotMatch(await p.$eval('#oa-lines',e=>e.textContent),/twelve cameras/);
-    await speak('End voice');
     await p.waitForFunction(()=>!OpenAIVoice.active());
     assert.equal(await p.evaluate(()=>track.readyState),'ended');
+    // The independent assistant uses a real, different thread. No draft,
+    // provider or readback from the foreground conversation can leak across.
+    await p.setViewport({width:1440,height:900});
+    await p.evaluate(()=>{
+      localStorage.setItem('pc-voice',JSON.stringify({replyLength:'brief'}));
+      const first=window.fetch;
+      window.assistantId='cx:99999999-9999-4999-8999-999999999999';
+      window.assistantMessages=[];
+      window.fetch=async(url,opt)=>{
+        if(url==='/api/voice/assistant')return Response.json({id:assistantMessages.length?assistantId:null,active:false});
+        if(url==='/api/session/'+encodeURIComponent(assistantId))
+          return Response.json({id:assistantId,messages:assistantMessages,active:false});
+        if(url==='/api/new'||String(url).endsWith('/message')){
+          const b=JSON.parse(opt.body);
+          if(b.voiceSidebar){
+            writes.push([url,b]);
+            assistantMessages.push({role:'user',text:b.text},{role:'assistant',blocks:[{t:'text',text:'Sidebar answer only.'}]});
+            return Response.json({id:assistantId,ok:true},{status:202});
+          }
+        }
+        return first(url,opt);
+      };
+    });
+    await p.waitForSelector('#oa-assistant',{visible:true});
+    await p.type('#box','Preserve this draft');
+    const baseline=await p.evaluate(()=>writes.length);
+    await p.click('#oa-assistant');
+    await p.click('[data-v=talk]');
+    await p.waitForSelector('#oa-rail #oa-voice.connected');
+    await p.waitForFunction(()=>document.querySelector('#oa-status').textContent==='Hands-free');
+    await speak('What did we decide about the truck?');
+    await p.waitForFunction(()=>said.includes('Sidebar answer only.'));
+    assert.equal(await p.$eval('#box',b=>b.value),'Preserve this draft');
+    assert.equal(await p.evaluate(()=>writes.length),baseline+1);
+    assert.equal(await p.evaluate(()=>writes.at(-1)[0]),'/api/new');
+    assert.equal(await p.evaluate(()=>writes.at(-1)[1].approvalMode),'review');
+    assert.ok(await p.$('.composer-entry #oa-here'));
+    assert.doesNotMatch(await p.$eval('#msgs',e=>e.textContent),/the truck|Sidebar answer/);
+    await p.click('#oa-expand');
+    await p.click('#oa-skip');
+    if(process.env.POCKET_SCREENSHOTS)await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/voice-sidebar.png'});
+    if(process.env.POCKET_VOICE_SCAN){
+      const {spawnSync}=await import('node:child_process');
+      const result=spawnSync(process.env.POCKET_VOICE_SCAN,['detect','--cdp',new URL(browser.wsEndpoint()).port,'--target',base,'--no-advisory'],{encoding:'utf8', timeout:120000});
+      console.log('Voice sidebar scan',result.status,result.stdout,result.stderr);
+    }
+    await speak('Read tab one.');
+    await p.waitForFunction(()=>document.querySelector('#oa-lines').innerText.includes('Monthly warehouse'));
+    assert.equal(await p.evaluate(()=>writes.length),baseline+1);
+    await p.evaluate(id=>{location.hash='#/chat/'+id},id);
+    await p.waitForFunction(id=>chatId===id && !!document.querySelector('#box') && track.enabled,{},id);
+    await p.waitForSelector('#oa-rail #oa-voice.connected');
+    await speak('Please check our last decision.');
+    await p.waitForFunction(n=>writes.length===n+2,{},baseline);
+    assert.equal(await p.evaluate(()=>writes.at(-1)[0]==='/api/session/'+encodeURIComponent(assistantId)+'/message'),true);
+    await p.waitForFunction(()=>document.querySelector('#oa-status').textContent!=='Working');
+    await speak('Ask tab one to run only the tests.');
+    await p.waitForSelector('[data-v=send]');
+    assert.equal(await p.evaluate(()=>writes.length),baseline+2);
+    assert.match(await p.$eval('.sheet',el=>el.textContent),/run only the tests/);
+    await p.click('[data-v=send]');
+    await p.waitForFunction(n=>writes.length===n+3 && track.enabled,{},baseline);
+    const handoff=await p.evaluate(()=>writes.at(-1));
+    assert.equal(handoff[0],'/api/session/'+id+'/message');
+    assert.equal(handoff[1].text,'run only the tests.');
+    assert.equal(handoff[1].voiceRelay,true);
+    await speak('Tell tab two to check the inventory.');
+    await p.waitForSelector('[data-v=send]');
+    await p.evaluate(()=>{window.oldOpen=openSessions;openSessions=[];});
+    await p.click('[data-v=send]');
+    await p.waitForFunction(()=>document.querySelector('#oa-lines').innerText.includes('destination changed'));
+    assert.equal(await p.evaluate(()=>writes.length),baseline+3);
+    await p.evaluate(()=>{openSessions=oldOpen;});
+    await p.evaluate(()=>openBeside('cx:22222222-2222-4222-8222-222222222222'));
+    const pane=await (await p.waitForSelector('#panes iframe')).contentFrame();
+    await pane.waitForSelector('.composer-entry #oa-toggle',{visible:true,timeout:5000});
+    assert.equal(await pane.$('#oa-assistant'),null);
+    await pane.click('#oa-toggle');
+    await pane.click('[data-v=talk]');
+    await pane.waitForSelector('#oa-slot #oa-voice.connected',{timeout:5000});
+    assert.equal(await p.evaluate(()=>OpenAIVoice.active()),false);
+    assert.equal(await p.evaluate(()=>track.readyState),'ended');
+    await pane.waitForSelector('#box');
+    assert.equal(await pane.$eval('#box',el=>el.value),'Preserve this draft');
+    await pane.evaluate(()=>ev.push({seq:++seq,text:'Do not overwrite that.'}));
+    await pane.waitForFunction(()=>said.includes('Finish your draft or attachments first.'),{timeout:5000});
+    assert.equal(await pane.evaluate(()=>writes.length),0);
+    await pane.evaluate(()=>{
+      const box=document.querySelector('#box');
+      box.value=''; box.dispatchEvent(new Event('input',{bubbles:true}));
+      ev.push({seq:++seq,text:'Only in the split.'});
+    });
+    await pane.waitForFunction(()=>writes.length===1,{timeout:5000});
+    assert.equal(await pane.evaluate(()=>writes[0][0]),'/api/session/cx:22222222-2222-4222-8222-222222222222/message');
+    assert.equal(await p.evaluate(()=>writes.length),baseline+3);
+    await pane.evaluate(()=>{const now=Date.now();Date.now=()=>now+121000;});
+    await pane.waitForFunction(()=>!OpenAIVoice.active(),{timeout:5000});
+    assert.equal(await pane.evaluate(()=>track.stopped),true);
+    await p.evaluate(()=>closePane(splitPanes[0].key));
+    // On mobile the same composer menu offers a distinct assistant call.
+    await p.setViewport({width:360,height:800});
+    await p.waitForSelector('.composer-entry #oa-toggle',{visible:true});
+    await p.click('#oa-toggle');
+    await p.click('[data-v=sidebar]');
+    await p.waitForSelector('[data-v=review]');
+    await p.click('[data-v=review]');
+    await p.waitForSelector('.sidebar-call.connected');
+    await p.waitForFunction(()=>document.querySelector('#oa-lines').innerText.includes('Sidebar answer only.'));
+    await speak('Review before posting.');
+    await p.waitForFunction(()=>document.querySelector('#oa-compose input').value==='Review before posting.');
+    await speak('Send it');
+    assert.equal(await p.evaluate(()=>writes.length),baseline+3);
+    assert.equal(await p.$eval('#box',el=>el.value),'');
+    assert.ok(await p.$eval('#oa-voice',el=>el.scrollWidth<=el.clientWidth));
+    if(process.env.POCKET_SCREENSHOTS)await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/voice-assistant-phone.png'});
+    await p.click('#oa-compose button');
+    await p.waitForFunction(n=>writes.length===n+4,{},baseline);
+    assert.equal(await p.evaluate(()=>writes.at(-1)[1].voiceSidebar),true);
+    await p.click('#oa-toggle');
     await p.evaluate(()=>settingsSheet({category:'voice'}));
     await p.waitForSelector('#s-voice-mode',{visible:true});
     assert.equal(await p.$('#s-voice-voice,#hfb,#micb,#s-voice-vocab'),null);

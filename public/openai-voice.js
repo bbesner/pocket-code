@@ -1,5 +1,5 @@
-/* OpenAI provides speech. The selected Pocket conversation handles
-   every work request, including questions and follow-ups. */
+/* Only the owner of this call receives speech. A sidebar call has its own
+   conversation; local calls use the exact same submission path as typing. */
 'use strict';
 window.OpenAIVoice = (() => {
   const pref = 'pc-openai-voice-context';
@@ -9,12 +9,15 @@ window.OpenAIVoice = (() => {
   }
   const endpoint = data => api('/openai-voice', {method:'POST',body:JSON.stringify(data),signal:AbortSignal.timeout(40000)});
   const closeRemote = id => {
-    if (id) fetch('/api/openai-voice', {method:'POST',headers:{'Content-Type':'application/json'},
+    if (id) return fetch('/api/openai-voice', {method:'POST',headers:{'Content-Type':'application/json'},
       keepalive:true, body:JSON.stringify({op:'end',id})}).catch(() => {});
   };
   let bar, call, pending, waiting, incoming, message = '', login = false;
-  const target = () => $id('first') ? NEW_KEY : $id('box') ? chatId : null;
-  const name = () => ENGINE_LABELS[tb?.provider] || tb?.provider || 'Pocket';
+  const SIDE='voice-sidebar';
+  let assistantButton, localButton;
+  const localTarget = () => $id('first') ? NEW_KEY : $id('box') ? chatId : null;
+  const target = () => call?.global ? SIDE : localTarget();
+  const name = () => call?.global ? 'Pocket Assistant' : ENGINE_LABELS[tb?.provider] || tb?.provider || 'Pocket';
   const box = () => $id('first') || $id('box');
   const locked = () => document.querySelector('.login, .login-over, [role="dialog"][aria-modal="true"], body > .scrim');
   // Finished replies with suggested buttons also use kind=input. Allow
@@ -26,21 +29,38 @@ window.OpenAIVoice = (() => {
   const sensitive = () => /^#\/vault(?:\/|$)/.test(location.hash) ||
     document.querySelector('#approvals-open:not([hidden]), #questions-open:not([hidden])') ||
     ($id('msgs')?.replyState?.kind === 'input' && !suggested());
-  const destination = () => JSON.stringify([tb?.provider,tb?.prefs?.model,nextApprovalMode(),$id('cpath')?.value]);
+  const destination = (global=call?.global) => global ? SIDE : JSON.stringify([tb?.provider,tb?.prefs?.model,nextApprovalMode(),$id('cpath')?.value]);
   const confirmSpeech = text => /^(?:pocket[, ]+)?send (?:it|this message)\s*[.:!?]*$/i.test(text.trim());
   const privateText = text => /\{\{vault:|\b(?:authorization|bearer)\s*[: ]/i.test(text) || PocketSecrets.scan(text,{mode:'message'}).length > 0;
   const micIcon = '<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4"/></svg>';
   function status(text) { message = text; paint(); }
+  function launchButton(id,title,html,sidebar) {
+    const b=document.createElement('button');
+    b.id=id; b.type='button'; b.title=title; b.setAttribute('aria-label',title);
+    b.className='icon oa-start';
+    b.innerHTML=html;
+    b.onclick=()=>start(sidebar);
+    return b;
+  }
   function dock() {
     if (!bar) return;
     const entry=box()?.closest('.composer-entry');
     const slot=entry && $id('oa-slot');
     const rail=$id('oa-rail');
     const sidebar=rail?.parentElement.getClientRects().length && !/^#\/vault/.test(location.hash) ? rail : null;
-    const parent=sidebar || (call && slot) || entry || document.body;
+    const global=call?.global;
+    const parent=global ? sidebar||slot||document.body : (call && slot) || entry || document.body;
     if (bar.parentNode !== parent) parent.insertBefore(bar,parent===entry ? entry.querySelector('.send') : null);
-    bar.classList.toggle('floating',!sidebar && !entry);
-    bar.hidden = !sidebar && !entry && (!call || sensitive());
+    bar.classList.toggle('floating',parent===document.body);
+    bar.classList.toggle('sidebar-call',!!global);
+    bar.classList.toggle('compact-assistant',!!global && !sidebar);
+    bar.hidden = parent===document.body && (!call || !!sensitive());
+    if (sidebar && !global) {
+      if (assistantButton.parentNode!==sidebar) sidebar.append(assistantButton);
+    } else assistantButton.remove();
+    if (global && sidebar && entry) {
+      if(localButton.parentNode!==entry)entry.insertBefore(localButton,entry.querySelector('.send'));
+    } else localButton.remove();
   }
   const icon = path => '<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>';
   function control(id,title,body,visible) {
@@ -51,20 +71,25 @@ window.OpenAIVoice = (() => {
     b.setAttribute('aria-label',title);
     b.innerHTML=body;
   }
-  // A small, in-memory transcript per destination. No stored copies of
-  // incidental speech, screen pixels or history from other conversations.
-  function logLine(id,who,text) {
-    if (!call || !text || privateText(text)) return;
-    const rows=call.lines.get(id)||[];
-    rows.push({who,text:text.slice(0,1200)});
-    call.lines.set(id,rows.slice(-8));
-    if (call.lines.size>16) call.lines.delete(call.lines.keys().next().value);
+  // Only the sidebar has its own log. Session speech is displayed once,
+  // by the same renderer that shows typed messages and agent replies.
+  function logLine(who,text) {
+    if (!call?.global || !text || privateText(text)) return;
+    call.lines.push({who,text:text.slice(0,1200)});
+    if(call.lines.length>8)call.lines.shift();
+    transcript();
   }
   function transcript() {
-    const list=$id('oa-lines'), rows=[...(call?.lines.get(target())||[])];
+    const list=$id('oa-lines');
+    if(!call?.global) {
+      if(list.childElementCount)list.replaceChildren();
+      list.contentKey=null;
+      return;
+    }
+    const rows=[...call.lines];
     if (call?.cue?.parts.length) rows.push({who:'Unsent',text:call.cue.parts.join(' ')});
-    if (pending?.box && pending.id===target() && !privateText(pending.text)) rows.push({who:'Draft',text:pending.text});
-    if (call && !rows.length) rows.push({who:'Pocket',text:call.cues?'Say “Pocket,” your request, then “send it.”':'Say “Switch to tab two” or ask a question.'});
+
+    if (call && !rows.length) rows.push({who:'Pocket',text:call.cues?'Say “Pocket,” your request, then “send it.”':'Ask me here, or say “Read tab two”.'});
     const key=JSON.stringify(rows);
     if (list.contentKey===key) return;
     list.contentKey=key;
@@ -83,6 +108,13 @@ window.OpenAIVoice = (() => {
     const connected=!!call?.id, muted=call?.muted || call?.paused;
     bar.classList.toggle('in-call',!!call);
     transcript();
+    $id('oa-compose').hidden=!call?.global;
+    if(!call?.global)$id('oa-compose').querySelector('input').value='';
+    $id('oa-duration').hidden=!connected;
+    if(connected)paintDuration(call);
+    const duration=$id('oa-duration'), destBar=$id('oa-destination');
+    if(call?.global && duration.parentElement!==destBar)destBar.append(duration);
+    if(!call?.global && duration.parentElement===destBar)destBar.after(duration);
     bar.classList.toggle('talk',!!call?.talk);
     bar.classList.toggle('connected',connected);
     bar.classList.toggle('paused',!!muted);
@@ -91,16 +123,16 @@ window.OpenAIVoice = (() => {
       bar.style.setProperty('--signal','0');
     }
     const index=call?orderedOpenSessions().findIndex(s=>s.id===target()):-1;
-    const title=!call?'':target()===NEW_KEY?'New conversation':allSessions.find(row=>row.id===target())?.title || $id('ctitle')?.textContent || 'Choose conversation';
+    const title=!call?'':call.global?'Pocket Assistant':target()===NEW_KEY?'New conversation':allSessions.find(row=>row.id===target())?.title || $id('ctitle')?.textContent || 'Choose conversation';
     const dest=$id('oa-destination');
     dest.hidden=!call;
-    dest.title='Switch conversation · '+title;
+    dest.title=call?.global?'Open Pocket Assistant history':'Switch conversation · '+title;
     $id('oa-name').textContent=(index<0?'':(index+1)+' · ')+title;
     const state=call?.paused ? 'Paused' : muted ? 'Mic off' : call?.rearm || call?.reset ? 'Switching…' : call?.reading ? 'Speaking' :
       message.startsWith('Waiting for ') ? 'Working' : message || (connected ? 'Listening' : call ? 'Connecting…' : 'Start OpenAI voice');
     $id('oa-status').textContent=call?.talk && /^Listening/.test(state) ? (call.cues?(call.cue?'Say “send it”':'Say “Pocket”'):'Hands-free') : state;
-    $id('oa-status').title=message || state;
-    control('oa-toggle',call?'End OpenAI voice':'Start OpenAI voice',call?icon('M6 6h12v12H6Z')+'<span class="oa-action">End</span>':micIcon+'<span>Talk to Pocket</span>',true);
+    $id('oa-status').title=call?.cue?.parts.join(' ') || message || state;
+    control('oa-toggle',call?'End OpenAI voice':'Talk in this conversation',call?icon('M6 6h12v12H6Z')+'<span class="oa-action">End</span>':micIcon+'<span>Talk to Pocket</span>',true);
     $id('oa-toggle').setAttribute('aria-pressed',String(!!call));
     control('oa-mic',muted?'Resume microphone':'Mute microphone',
       icon('M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6'+(muted?'M3 3l18 18':''))+'<span id="oa-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="oa-action">'+(muted?'Resume':'Mute')+'</span>',connected);
@@ -112,7 +144,10 @@ window.OpenAIVoice = (() => {
     paintVideo();
   }
   function mount() {
-    if(window.top!==window || !login || !enabled() || bar) return;
+    if(!login || !enabled() || bar) return;
+    if(window.top!==window && (!PANE || !window.frameElement?.matches('#panes .split-pane iframe'))) return;
+    assistantButton=launchButton('oa-assistant','Talk to Pocket Assistant',micIcon+'<span>Pocket Assistant</span>',true);
+    localButton=launchButton('oa-here','Talk in this conversation',micIcon,false);
     bar=document.createElement('div');
     bar.id='oa-voice';
     bar.setAttribute('role','group');
@@ -120,7 +155,10 @@ window.OpenAIVoice = (() => {
     bar.innerHTML=`<div id="oa-transcript">
       <div id="oa-lines" role="log" tabindex="0" aria-label="Voice exchange in this conversation"></div>
       <button type="button" aria-expanded="false" aria-label="Expand voice transcript" title="Expand voice transcript" id="oa-expand">${icon('M6 14l6-6 6 6')}</button>
-    </div><div id="oa-video"  hidden>
+    </div><form id="oa-compose" hidden>
+      <input aria-label="Message Pocket Assistant" autocomplete="off" placeholder="Ask Pocket Assistant" maxlength="8000">
+      <button type="submit" aria-label="Send to Pocket Assistant">Send</button>
+    </form><div id="oa-video"  hidden>
       <video muted autoplay playsinline hidden aria-label="Shared preview"></video>
       <span id="oa-source" role="status"></span>
       <button type="button" id="oa-camera">Camera</button>
@@ -129,20 +167,31 @@ window.OpenAIVoice = (() => {
       <button type="button" id="oa-unshare">Stop sharing</button>
     </div><div id="oa-controls">
       <button type="button" id="oa-destination" hidden><span id="oa-name"></span><span role="status" id="oa-status"></span></button>
+      <span id="oa-duration" title="Call duration including waiting time" hidden></span>
       <button type="button" id="oa-skip" hidden></button>
       <button type="button" id="oa-sound" hidden></button>
       <button type="button" id="oa-mic" hidden></button>
       <button type="button" id="oa-toggle" aria-describedby="oa-status"></button>
     </div>`;
     const click=(id,fn)=>{bar.querySelector('#oa-'+id).onclick=fn;};
-    click('toggle',()=>call ? end() : target()?start():openSessionSwitcher());
+    click('toggle',()=>call ? end() : start(false));
+    bar.querySelector('#oa-compose').onsubmit=e=>{
+      e.preventDefault();
+      const input=e.currentTarget.querySelector('input');
+      if(!call?.global || !input.value.trim() || call.paused || locked() || sensitive())return;
+      if(privateText(input.value)||decision(input.value.trim()))return toast('Keep approvals and sensitive information out of voice.');
+      const text=input.value.trim();
+      input.value='';
+      pending=null;
+      sidebarRequest(text);
+    };
     click('expand',()=>{
       const on=bar.classList.toggle('expanded'), b=$id('oa-expand');
       b.setAttribute('aria-expanded',String(on));
       b.title=on?'Shrink voice transcript':'Expand voice transcript';
       b.setAttribute('aria-label',b.title);
     });
-    click('destination',()=>openSessionSwitcher());
+    click('destination',()=>call?.global ? call.side.open() : openSessionSwitcher());
     click('mic',()=>call?.paused ? pause(false) : muteMic(!call?.muted));
     click('skip',()=>{quiet();status('Listening');});
     click('sound',()=>Voice.setSpeak(!Voice.speakLive()));
@@ -288,6 +337,8 @@ window.OpenAIVoice = (() => {
     const old = call;
     call = pending = waiting = incoming = null;
     if (old) {
+      old.side?.close();
+      clearInterval(old.clock);
       clearCue(old);
       clearInterval(old.levelTimer);
       old.context?.close().catch(()=>{});
@@ -300,13 +351,14 @@ window.OpenAIVoice = (() => {
       old.stream?.getTracks().forEach(track => track.stop());
       old.audio.pause(); old.audio.srcObject = null;
       old.pc?.close();
-      closeRemote(old.id);
+      old.closing=closeRemote(old.id);
     }
     status(reason);
     if (reason) toast(reason);
+    return old?.closing;
   }
   function unmount() {
-    end(); bar?.remove(); bar = null;
+    end(); bar?.remove(); assistantButton?.remove(); localButton?.remove(); bar = null;
   }
   // Do not deliver speech across a pause or a conversation change. The
   // relay also drops a sentence that began before the switch.
@@ -342,7 +394,7 @@ window.OpenAIVoice = (() => {
     call.talking = false;
     if (on) call.pauseEpoch = (call.pauseEpoch || 0) + 1;
     if (on) stopVideo(call);
-    if (!on) {call.muted=false;resetSpeech(call);}
+    if (!on) {call.lastActive=Date.now();call.muted=false;resetSpeech(call);}
     else call.stream.getAudioTracks().forEach(t => t.enabled = !on);
     quiet();
     pending = null;
@@ -365,6 +417,7 @@ window.OpenAIVoice = (() => {
     if (privateText(text)) return status('Sensitive text kept on screen');
     const c = call;
     quiet();
+    c.lastActive=Date.now();
     c.reading=true;
     paint();
     // A spoken confirmation can have its own automatic response. Wait for
@@ -398,24 +451,67 @@ window.OpenAIVoice = (() => {
     endpoint({op:'say',id:c.id,text:text.slice(0,1150)}).catch(e => { if (call === c) end(e.message); });
   }
   function inform(text) { if (privateText(text)) return status('Sensitive text kept on screen'); status(text); say(text); }
-  async function start() {
-    if (call || locked()) return;
+  function paintDuration(c) {
+    const seconds=Math.floor((Date.now()-c.started)/1000);
+    $id('oa-duration').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  }
+  function tick(c) {
+    if(call!==c)return;
+    paintDuration(c);
+    if(!paneVisible() || (c.global && c.history && showingAssistant(c.history)))return end();
+    if(c.reading || c.capture || c.opening || c.cue)c.lastActive=Date.now();
+    if(c.idle && Date.now()-c.lastActive>=120000)
+      end('Voice disconnected after two quiet minutes. Work continues.');
+  }
+  function paneVisible() {
+    return window===top || Boolean(window.frameElement?.closest('#panes .split-pane:not([hidden])')?.getClientRects().length);
+  }
+  const showingAssistant=id=>chatId===id || (typeof splitPanes!=='undefined' && splitPanes.some(p=>p.id===id));
+  function start(global) {
+    if (locked() || !paneVisible())return;
     if (sensitive()) return toast('Finish the on-screen review or leave the Vault first.');
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return toast('Open Pocket over HTTPS in a WebRTC browser.');
     const how=Voice.cues()?'Cue words. Start with “Pocket” and end with “send it.”':'Open conversation. Send automatically after a pause.';
-    const full=nextApprovalMode()==='full', id=target(), dest=destination();
-    sheet('Talk to '+name(),[
+    const full=!global && nextApprovalMode()==='full', id=localTarget(), hash=location.hash;
+    const dest=destination(global);
+    const options=[
       ['talk','Start hands-free',how+' Say “Stop talking” to skip audio.'],
-      ['review','Review each message','Check your words before sending.'],
-      ['video','Hands-free with video test',how+' Choose a camera or screen to stream to OpenAI. Live may miss details. Say “Look now” to upload and send one image to your agent.']
-    ],'',mode=>{
-      if (!enabled() || !login || !id || id!==target() || dest!==destination()) return;
-      connect(mode!=='review',full,mode==='video');
-    },{note:(full?'Full access is on. Nearby speech could run commands.':'Review actions is on. Nearby speech can send requests.')+' OpenAI receives audio and spoken replies. Approvals stay on screen.'});
+      ['review','Review each message','Check your words before sending.']
+    ];
+    if(!global) {
+      options.push(['video','Hands-free with video test',how+' Choose a camera or screen to stream to OpenAI. Live may miss details. Say “Look now” to upload and send one image to your agent.']);
+      if(!PANE && !assistantButton.isConnected)options.push(['sidebar','Pocket Assistant','Start a separate conversation that can work across tabs.']);
+    }
+    const title=global?'Pocket Assistant':id===NEW_KEY?'New conversation':allSessions.find(row=>row.id===id)?.title || 'this conversation';
+    sheet('Talk to '+title,options,'',async mode=>{
+      if(mode==='sidebar')return start(true);
+      if (!enabled() || !login || location.hash!==hash || !paneVisible())return;
+      if(!global && (!id||id!==localTarget()||dest!==destination(global)))return;
+      // Same-window split panes share one microphone. Never take a call from another device.
+      const windows=[top,...[...top.document.querySelectorAll('#panes .split-pane iframe')].map(f=>f.contentWindow)];
+      const closing=windows.map(w=>w?.OpenAIVoice).filter(v=>v?.active()).map(v=>v.end());
+      if(closing.length)await Promise.allSettled(closing);
+      if(location.hash!==hash || !login || !enabled() || !paneVisible() || dest!==destination(global))return;
+      connect(mode!=='review',full,mode==='video',global);
+    },{note:(global?'Separate saved Codex chat. Use “Read tab two” or “Ask tab two to …”. ':'Only this conversation receives your speech. ')+
+      (full?'Full access is on. Nearby speech could run commands.':'Review actions is on. Nearby speech can send requests.')+' OpenAI receives audio and spoken replies. Starting here ends any other call in this window.'});
   }
-  async function connect(talk,full,video) {
+  async function connect(talk,full,video,global) {
     if (call || locked() || sensitive() || document.hidden) return;
-    const c = call = {lines:new Map(),audio:new Audio(), seq:0, talk, full, cues:talk && Voice.cues()};
+    const c = call = {global,origin:global?SIDE:localTarget(),lines:[],audio:new Audio(),seq:0,talk,full,cues:talk && Voice.cues(),idle:Voice.autoEnd()};
+    if(global)c.side=voiceSidebar({
+      alive:()=>call===c,ready:()=>call===c && !c.paused && !sensitive() && !locked(),
+      visible:showingAssistant,
+      line:logLine,
+      history:id=>{c.history=id;$id('oa-destination').disabled=!id;},
+      status,normal,privateText,decision,end,
+      pause:()=>pause(true),
+      resume:()=>{ if(!c.muted)pause(false); },
+      say:text=>say(VoiceText.reply(text,Voice.liveLength()))
+    });
+    $id('oa-destination').disabled=global;
+    c.startHash=location.hash;
+    c.initial=c.origin;
     c.audio.autoplay = true;
     status('');
     try {
@@ -454,7 +550,8 @@ window.OpenAIVoice = (() => {
           }
         }
         if (!['input_transcript.added','input_audio_buffer.speech_started','input_audio.speech_started'].includes(d?.type)) return;
-        if (c.muted) return;
+        if (c.muted || c.paused) return;
+        c.lastActive=Date.now();
         quiet();
         status('Listening…');
       };
@@ -476,10 +573,13 @@ window.OpenAIVoice = (() => {
       const result = await endpoint({op:'start',video,wait:talk&&!c.cues?Voice.wait():0,sdp:pc.localDescription.sdp});
       if (call !== c) { closeRemote(result.id); return; }
       c.id = result.id;
+      c.started=c.lastActive=Date.now();
+      c.clock=setInterval(()=>tick(c),1000);
       c.timer = setTimeout(() => { if (call === c) end('Voice connection timed out.'); },15000);
       await pc.setRemoteDescription({type:'answer',sdp:result.sdp});
       if (call!==c) return;
       c.ready=true;
+      if(global)c.side.sync();
       if (video && !pc.getTransceivers().some(t=>t.sender===c.sender && ['sendonly','sendrecv'].includes(t.currentDirection))) {
         c.sender=null;
         toast('Video was declined. Audio is still connected.');
@@ -502,6 +602,9 @@ window.OpenAIVoice = (() => {
           if (c.muted || c.paused || locked() || sensitive() || c.pauseEpoch !== epoch) continue;
           if (document.hidden || c.reset || hash!==location.hash || dest!==destination() || !target()) continue;
           if (events.length > 1 && confirmSpeech(event.text)) continue;
+          if(!paneVisible() || (c.global && c.history && showingAssistant(c.history)))return end();
+          if(!c.global && c.origin!==target())continue;
+          c.lastActive=Date.now();
           await hear(event.text);
         }
       }
@@ -511,6 +614,21 @@ window.OpenAIVoice = (() => {
     }
   }
 
+  const decision=text=>/^(?:always allow|allow|approve|deny|don['’]t allow|do not allow)\b/i.test(text);
+  function sidebarRequest(text) {
+    const c=call;
+    if(!c?.global || privateText(text) || decision(text))return;
+    c.lastActive=Date.now();
+    quiet();
+    if(/^(?:what(?:'s| is) running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) (?:do i have running|are running)(?: (?:in pocket code|right now))*)[.!?]*$/i.test(text)){
+      const rows=allSessions.filter(s=>s.state?.kind==='running' && s.id!==c.history);
+      const response=rows.length?rows.length+' running. '+rows.slice(0,5).map(s=>s.title).join('. '):'No other running conversations in the list.';
+      logLine('You',text);logLine('Pocket',response);return inform(response);
+    }
+    if(/^read (?:the |your )?last reply[.!?]*$/i.test(text))return say(VoiceText.reply(c.side.read(),Voice.liveLength())||'No reply yet.');
+    if(tabCommand(text))return;
+    return c.side.send(text);
+  }
   function prepare(text) {
     if (/^(?:always allow|allow|approve|deny|don['’]t allow|do not allow)\b/i.test(text)) return inform('Use the approval on screen.');
     const id = target();
@@ -557,7 +675,6 @@ window.OpenAIVoice = (() => {
     // During a send the previous turn can still finish. Wait for the receipt
     // before reading anything in a busy chat. A queued turn has no reply yet.
     const c=call;
-    logLine(id,'You',text);
     const send=c.latestSend=Symbol();
     c.queued=null;
     waiting=busy ? null : id;
@@ -633,6 +750,7 @@ window.OpenAIVoice = (() => {
     const n=/^\d+$/.test(m[1]) ? Number(m[1]) : words.indexOf(m[1]);
     if (n<0) return false;
     const tab=orderedOpenSessions()[n-1];
+    if (m[2] && call.global)return false;
     if (m[2]) inform('Switch tabs first. Then say your request.');
     else if (!tab || isViewId(tab.id) || tabDrag) inform('Choose an open conversation tab.');
     else if (tab.id===target()) inform('Already on tab '+n+'.');
@@ -665,15 +783,22 @@ window.OpenAIVoice = (() => {
     if (look && call.sender) {quiet();return lookNow((look[1]||'').trim());}
     if (call.talk && /^(hold on|stop)$/.test(cmd)) { quiet(); return status('Listening'); }
     if (cmd==='pause voice') return pause(true);
+    if (call.global && /^(?:stop work|stop (?:the |this )?(?:agent|reply|task))$/.test(cmd))
+      return inform('Open Pocket Assistant to stop its work.');
     if (call.talk && /^(?:stop work|stop (?:the |this )?(?:agent|reply|task))$/.test(cmd)) {
       const stop=$id('stopb');
       if (!stop || !composerWorking) return inform('No running reply here.');
       quiet(); stop.click(); return;
     }
+    if (call.global && confirmSpeech(text)) return status(pending?'Tap Send':'Listening');
     if (confirmSpeech(text)) return pending && !call.talk ? confirm() : status('Listening');
     if (/^(cancel|discard|never mind|edit)$/.test(cmd)) {
       const p=pending;
       pending=null;
+      if(call.global && p?.box){
+        if(cmd==='edit')p.box.focus();else p.box.value='';
+        return status('Listening');
+      }
       if (p && p.box===box() && p.box.value===p.text) {
         if(cmd==='edit') p.box.focus();
         else { p.box.value=''; p.box.dispatchEvent(new Event('input',{bubbles:true})); }
@@ -682,11 +807,21 @@ window.OpenAIVoice = (() => {
     }
     if (!text || /^(sand it|sent it)$/.test(cmd)) return;
     quiet();
-    if (call.talk && /^(?:yes|ok(?:ay)?|sure|confirm(?:ed)?|do it|go ahead)[.!?]*$/i.test(cmd) && suggested())
+    if (call.talk && /^(?:yes|ok(?:ay)?|sure|confirm(?:ed)?|do it|go ahead)[.!?]*$/i.test(cmd) && (call.global || suggested()))
       return inform('Please say the specific request.');
     if (privateText(text)) { toast('Keep sensitive text in the Vault.'); return status('Listening'); }
     if (/^(?:always allow|allow|approve|deny|don['’]t allow|do not allow)\b/i.test(text))
       return inform('Use the approval on screen.');
+    if(call.global){
+      const input=$id('oa-compose').querySelector('input');
+      if(input.value.trim())return inform('Finish your sidebar draft first.');
+      if(!call.talk){
+        input.value=text;
+        pending={id:SIDE,box:input,text};
+        return status('Tap Send');
+      }
+      return sidebarRequest(text);
+    }
     if (/^(?:(?:hey|hello)[ ,]+)?(?:can you hear me|are you there|are you listening|hello|hi)$/.test(cmd)) {
       toast('Yes, I can hear you.');
       if (call.talk || Voice.speakLive()) say('Yes, I can hear you.');
@@ -750,13 +885,23 @@ window.OpenAIVoice = (() => {
   }
   function view() {
     dock();
+    if(call?.global && call.history && chatId===call.history)return end();
     if (call?.stream) pauseForReview();
     if (call?.pick && $id('first') && !call.paused && !sensitive() && !locked()) { const {provider,task}=call.pick; delete call.pick; pick(provider,task); }
     paint();
   }
+  function matchesOrigin(c) {
+    const hash=location.hash.split('?')[0];
+    if(hash.startsWith('#/chat/'))return [c.origin,encodeURIComponent(c.origin)].includes(hash.slice(7));
+    return hash===c.startHash && c.origin===c.initial;
+  }
   function navigate() {
     pending = null;
     if (call) {
+      if(!call.global){
+        if(call.pick && location.hash==='#/new')call.origin=NEW_BASE;
+        else if(!matchesOrigin(call))return end();
+      }
       clearCue(call);
       quiet();
       stopVideo(call);
@@ -771,7 +916,6 @@ window.OpenAIVoice = (() => {
     if (!call || waiting !== id) return;
     waiting = null;
     if (id !== target() || call.paused) return;
-    if (ok && incoming && !sensitive()) logLine(id,name(),VoiceText.full(incoming,1150));
     status('Listening');
     if (!Voice.speakLive() || sensitive()) return;
     if (!ok) say('Check the conversation. The reply did not finish.');
@@ -811,7 +955,7 @@ window.OpenAIVoice = (() => {
   new MutationObserver(pauseForReview).observe(document.body,{childList:true});
   addEventListener('storage',e => { if (e.key === pref) enabled() ? mount() : unmount(); });
   addEventListener('hashchange',()=>{ navigate(); pauseForReview(); });
-  addEventListener('resize',()=>{if(bar)paint();});
+  addEventListener('resize',()=>{if(call && !paneVisible())end();if(bar)paint();});
   addEventListener('pagehide',()=>end());
   document.addEventListener('visibilitychange',()=>{if(document.hidden && call)end();});
   function outputChanged() { if (!Voice.speakLive()) quiet(); paint(); }
@@ -829,7 +973,7 @@ window.OpenAIVoice = (() => {
     },
     assistant(id,text){if(waiting===id && text)incoming=text;},
     carry(from,to){
+      if(call && !call.global && call.origin===from)call.origin=to;
       if(waiting===from) waiting=to;
-      if (call?.lines.has(from)) {call.lines.set(to,call.lines.get(from));call.lines.delete(from);}
     },result};
 })();

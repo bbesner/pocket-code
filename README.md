@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.173.1 / build 313**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.174.0 / build 314**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -777,7 +777,7 @@ state inventory, health checks, upgrade steps and rollback requirements.
 
 ## Voice mode (beta)
 
-Sign into Codex with ChatGPT on a plan with GPT-Live 1.2 access. In **Settings → Voice (beta)** enable voice on this device. Use **Talk to Pocket** below the desktop conversation list or the waveform beside Send on phones. The optional video test streams a selected camera or display to OpenAI. Only “Look now” sends a saved frame to the active agent. See [Voice](docs/manual/voice.md) and [operations](docs/operations.md#voice-engine).
+Sign into Codex with ChatGPT on a plan with GPT-Live 1.2 access. In **Settings → Voice (beta)** enable voice on this device. Start **Pocket Assistant** below the conversation list for its own chat or use the waveform beside Send in any new, existing or split conversation. On a phone the waveform also offers Pocket Assistant. The optional video test streams a selected camera or display to OpenAI. Only “Look now” sends a saved frame to the active agent. See [Voice](docs/manual/voice.md) and [operations](docs/operations.md#voice-engine).
 
 ## Optional MemStem integration
 

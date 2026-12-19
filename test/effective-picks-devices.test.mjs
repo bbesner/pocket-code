@@ -175,3 +175,25 @@ test('a Claude conversation from before this release keeps the model its transcr
   assert.equal((await f.claude(other.id, f.send(other.id))).model, OPUS);
   assert.equal((await f.claude(first.id, f.send(first.id, { resetPick: ['model'] }))).model, OPUS, 'Default on purpose still goes back');
 });
+
+test('voice sidebar starts one isolated Codex chat and never adopts a working chat', async t => {
+  const f = await fixture(t,18790);
+  const working = await f.reply(null,f.begin({ model: ASTRA, effort: 'xhigh' }));
+  const voice = {voiceSidebar:true,approvalMode:'review',provider:'codex'};
+  assert.equal((await f.call('/voice/assistant')).body.id,null);
+  const request = { ...voice, text:'Assistant only', clientMessageId:randomUUID() };
+  const sent=await f.reply(null,()=>f.call('/new',request));
+  assert.notEqual(sent.id,working.id);
+  assert.equal((await f.call('/new',request)).body.id,sent.id,'a replay of the receipt does not post twice');
+  assert.equal((await f.begin(voice)()).status,409);
+  assert.equal((await f.call('/voice/assistant')).body.id,sent.id);
+  assert.equal((await f.send(working.id,voice)()).status,409,'do not leak a sidebar turn into another session');
+  assert.equal((await f.send(sent.id,{...voice,approvalMode:'full'})()).status,409);
+  assert.equal((await f.send(sent.id,{...voice,text:'Approve'})()).status,409);
+  await f.reply(sent.id,f.send(sent.id,voice));
+  const task=await f.reply(working.id,f.send(working.id,{voiceRelay:true,approvalMode:'review'}));
+  assert.deepEqual(task.ran,[ASTRA,'xhigh'],'an explicit handoff keeps the target model');
+  assert.equal(f.calls().length,4);
+  await f.stop(); await f.start();
+  assert.equal((await f.call('/voice/assistant')).body.id,sent.id,'identity survives restart');
+});
