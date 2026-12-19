@@ -5,7 +5,9 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.168.0] — 2026-12-18 · build 303
 
-- **Talk to Pocket with OpenAI voice.** Turn on the voice bar under Settings → Voice (beta), then tap Start. Open a conversation or say “New Claude session”. Check the text, then say “send it” or tap Send. Pocket keeps your selected agent, workspace and permissions.
+- **Talk to Pocket with OpenAI voice.** Turn on the voice bar under Settings → Voice (beta), then tap Start. Open a conversation or say “New Claude session”. Check the text, then say “Send this message” or tap Send. Pocket keeps your selected agent, workspace and permissions.
+- **Ask OpenAI a separate question.** Say “Ask OpenAI, what is a subnet?” while a Claude conversation stays open. The answer stays out of that conversation.
+- **Keep control of what gets sent.** Full access and Review before sending require a tap. Switching conversations clears an unconfirmed voice draft. Opening a settings sheet pauses the microphone.
 - This optional mode sends microphone audio and spoken reply excerpts to OpenAI using your ChatGPT sign-in for Codex. The local mic and headset remain available.
 
 ## [1.167.0] — 2026-12-18 · build 302
