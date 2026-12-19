@@ -30,6 +30,10 @@ export async function checkOpenAIVoice(browser,base) {
         if(url!=='/api/openai-voice')return raw(url,opt);
         const x=JSON.parse(opt.body);
         if(x.op==='listen'){await new Promise(r=>setTimeout(r,40));return Response.json({events:ev.splice(0)})}
+        if(x.op==='reset' && window.holdNextReset){
+          window.holdNextReset=false;
+          await new Promise(resolve=>{window.finishReset=resolve});
+        }
         if(x.op==='say')said.push(x.text);
         if(x.op==='ask')asks.push(x);
         return Response.json({id:'fake',sdp:'test'});
@@ -110,8 +114,14 @@ export async function checkOpenAIVoice(browser,base) {
     await speak('Send it');
     await p.click('#oa-mic');
     await p.waitForFunction(()=>track.enabled);
+    // A new composer can render before the old microphone poll is retired.
+    // Hold the reset to exercise that interval without relying on network timing.
+    await p.evaluate(()=>{window.holdNextReset=true});
     await speak('New Codex session');
-    await p.waitForFunction(()=>document.querySelector('#first') && tb.provider==='codex');
+    await p.waitForFunction(()=>document.querySelector('#first') && tb.provider==='codex' && !!window.finishReset);
+    assert.equal(await p.evaluate(()=>track.enabled),false,'keep the mic off during the switch');
+    await p.evaluate(()=>window.finishReset());
+    await p.waitForFunction(()=>track.enabled);
     await p.evaluate(()=>localStorage.setItem('pc-voice',JSON.stringify({review:true})));
     await speak('Which cameras are online?');
     await p.waitForFunction(()=>document.querySelector('#first').value==='Which cameras are online?');
