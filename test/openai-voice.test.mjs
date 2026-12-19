@@ -19,8 +19,8 @@ function fixture(t, type='chatgpt', options) {
       if (method==='thread/start') return {thread:{id:'t'+(++thread)}};
       if (method==='thread/realtime/start') this.onNotify('thread/realtime/sdp',{threadId:params.threadId,sdp:'answer'});
       if (method==='turn/start') {
-        this.onNotify('item/completed',{threadId:'t2',item:{type:'agentMessage',text:'Eleven.'}});
-        this.onNotify('turn/completed',{threadId:'t2',turn:{status:'completed'}});
+        this.onNotify('item/completed',{threadId:params.threadId,item:{type:'agentMessage',text:'Eleven.'}});
+        this.onNotify('turn/completed',{threadId:params.threadId,turn:{status:'completed'}});
       }
       return {};
     }
@@ -64,7 +64,7 @@ test('only user finals reach the browser and only the speech relay gets interrup
   assert.equal(calls.at(-1)[1].threadId,'t1');
   assert.match(calls.at(-1)[1].text,/Hi$/);
   assert.deepEqual(await service.handle({op:'ask',id,text:'7+4?'}),{answer:'Eleven.'});
-  assert.equal(calls.at(-1)[1].threadId,'t2');
+  assert.equal(calls.find(([m])=>m==='turn/start')[1].threadId,'t2');
   const final=listen(1);
   await service.handle({op:'end',id});
   await assert.rejects(final,{status:410});
@@ -76,4 +76,37 @@ test('an abandoned call closes and frees the voice slot',async t=>{
   await sleep(50);
   assert.equal(client().closed,true);
   assert.notEqual((await service.start(sdp)).id,id);
+});
+
+test('questions use only the selected conversation, fresh threads and bounded follow-ups', async t=>{
+  const reads=[];
+  const {service,calls}=fixture(t,'chatgpt',{context:async session=>{
+    reads.push(session);
+    return {current:{running:true},memory:{state:'found'}};
+  }});
+  const {id}=await service.start(sdp);
+  const a='44444444-4444-4444-8444-444444444444', b='cx:'+a;
+  const ask=(session,text='Which cameras?',draft)=>service.handle({op:'ask',id,session,text,draft});
+  await assert.rejects(ask('../other'),{status:400});
+  await assert.rejects(ask(a,'{{vault:test}}'),{status:400});
+  assert.deepEqual(reads,[]);
+  assert.equal((await ask(a)).memory,'found');
+  await ask(b);
+  await ask(null,'New draft',a);
+  await ask(null,'Different draft',a.replace('4','3'));
+  for(let i=0;i<10;i++) await ask(a,'What about '+i+'?');
+  const turns=calls.filter(([method])=>method==='turn/start').map(([,params])=>params);
+  assert.equal(new Set(turns.map(p=>p.threadId)).size,turns.length);
+  const data=turns.map(p=>JSON.parse(p.input[0].text));
+  assert.deepEqual(data.slice(0,4).map(d=>d.previousVoiceTurns.length),[0,0,0,0]);
+  assert.deepEqual(data[4].previousVoiceTurns,[{question:'Which cameras?',answer:'Eleven.'}]);
+  assert.equal(data.at(-1).previousVoiceTurns.length,8);
+  assert.equal(data.at(-1).background.current.running,true);
+  assert.deepEqual(reads.slice(0,5),[a,b,null,null,a]);
+  for(const [,cfg] of calls.filter(([method])=>method==='thread/start')) {
+    assert.equal(cfg.ephemeral,true);
+    assert.equal(cfg.sandbox,'read-only');
+    assert.equal(cfg.config['features.shell_tool'],false);
+    assert.equal(cfg.config.mcp_servers.test.enabled,false);
+  }
 });

@@ -1,22 +1,25 @@
-/* Occupy real space above the workspace. Leave the chat composer, drafts,
-   modal approvals and the Pause all banner in their normal stacking order. */
-body:has(> #oa-voice) { display:flex; flex-direction:column; }
-body:has(> #oa-voice) .frame { flex:1; height:auto; min-height:0; }
-#oa-voice {
-  background:var(--surface); color:var(--text); border-bottom:1px solid var(--line);
-  flex:none; padding: max(4px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 4px max(14px, env(safe-area-inset-left));
+/* The voice controls share the composer's action row. */
+#oa-voice { display: inline-flex; flex: none; align-items: center; color: var(--clay); border-radius: 24px; }
+#oa-voice[hidden], #oa-voice button[hidden] { display: none; }
+#oa-voice button {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: none; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
 }
-#oa-voice .oa-row { display:flex; gap:10px; align-items:center; max-width:860px; margin:auto; }
-#oa-voice .oa-copy { min-width:0; flex:1; line-height:1.35; }
-#oa-voice strong,#oa-status { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
-#oa-voice strong { font-size:14px; }
-#oa-status { color:var(--dim); font-size:13px; }
-#oa-voice svg { color:var(--dim); flex:none; }
-#oa-voice.connected svg { color:var(--clay); }
-#oa-voice button { min-height:44px; min-width:52px; justify-content:center; font-size:14px; }
-#oa-review { max-width:860px; margin:4px auto 0; padding-top:6px; border-top:1px solid var(--line); }
-#oa-draft { font-size:16px; line-height:1.4; overflow-wrap:anywhere; max-height:20dvh; overflow:auto; }
-#oa-review .oa-row { justify-content:end; margin-top:6px; }
-#oa-voice #oa-send { background:var(--clay); color:var(--on-accent); }
-@media (pointer:fine) { #oa-voice button { min-height:36px; } }
-#oa-voice.connected #oa-status { white-space:normal; overflow-wrap:anywhere; max-height:12dvh; overflow:auto; }
+#oa-voice button:hover { background: var(--raised); }
+#oa-voice button:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
+#oa-voice .i { width: 22px; height: 22px; }
+#oa-voice.connected { background: var(--clay-deep); color: var(--bubble-text); }
+#oa-voice.connected #oa-mic { color: var(--on-accent); background: var(--clay); }
+#oa-voice.paused #oa-mic { color: var(--text); background: var(--raised); }
+#oa-voice.floating { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); right: 16px; z-index: 11; }
+.composer-entry:has(#oa-voice.connected) :is(#micb,#hfb) { display: none; }
+#oa-status { padding-left: 8px; font-size: 13px; max-width: 15ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#oa-voice:not(.connected) #oa-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+@media (max-width: 980px) {
+  .composer-entry #oa-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+.oa-exchange { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.oa-question, .oa-answer { white-space: pre-wrap; font-size: var(--chat-text-size, 17px); line-height: 1.5; }
+.oa-question { align-self: flex-end; max-width: 86%; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--clay-deep); color: var(--bubble-text); }
+.oa-source { margin-top: 6px; font-size: 13px; color: var(--dim); }
+.task-pane > .oa-exchange { margin-top: 16px; }

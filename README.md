@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.168.0 / build 304**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.169.0 / build 305**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -533,7 +533,7 @@ Workspace service account for mailboxes an administrator controls.
 ### Voice (beta, optional)
 
 Tap the mic beside Send and speak; a short summary of the reply is read back, and
-hands-free mode keeps listening. The composer mic and headset process speech on your own server. The optional OpenAI bar sends audio to OpenAI. See
+hands-free mode keeps listening. The composer mic and headset process speech on your own server. Optional OpenAI voice shares audio and relevant Pocket context with OpenAI. See
 [Voice mode](#voice-mode-beta).
 
 ### Subagent activity
@@ -742,7 +742,7 @@ Variables that have a matching control in Settings (Assistant mode, automatic mo
 | `POCKET_VOICE_COMMAND` | no | A JSON array that replaces the command starting the voice engine. For tests and custom engines. |
 | `POCKET_FRAME_ANCESTORS` | no | Origins allowed to embed Pocket Code in a frame (for example an internal dashboard), space-separated. Default: only Pocket's own origin. |
 | `POCKET_VOICE` | no | Set to `off` to disable voice mode even when it is installed. |
-| `POCKET_OPENAI_VOICE` | no | Set to `off` to disable the OpenAI voice bar while keeping local voice. |
+| `POCKET_OPENAI_VOICE` | no | Set to `off` to disable OpenAI voice while keeping local voice. |
 | `POCKET_VOICE_HOME` | no | Where `scripts/voice-setup.sh` installed the voice engine. Default `~/.local/share/pocket-code/voice`. |
 | `POCKET_VOICE_IDLE_MS` | no | How long the voice engine stays loaded after its last use, in milliseconds. Default `900000` (15 minutes). |
 | `POCKET_ENV_FILE` | no | Read settings from this file instead of `.env` next to the server; empty means read none (the test suite sets it). |
@@ -782,7 +782,7 @@ state inventory, health checks, upgrade steps and rollback requirements.
 
 ## Voice mode (beta)
 
-The optional **OpenAI voice** bar uses GPT-Live 1.2 through Codex signed in with ChatGPT. Turn it on in Settings → Voice, then tap Start. Live audio and spoken text go to OpenAI. The working conversation keeps its selected provider. See [Voice](docs/manual/voice.md) for subscription requirements, privacy and confirmation rules.
+The optional **OpenAI voice** mode uses GPT-Live 1.2 through Codex signed in with ChatGPT. Turn it on in Settings → Voice, then tap the waveform beside Send. Live audio, spoken text, conversation excerpts and relevant MemStem, project and task details go to OpenAI. The working conversation keeps its selected provider. See [Voice](docs/manual/voice.md) for subscription requirements, privacy and confirmation rules.
 
 **Local voice** uses the mic and headset in the composer.
 It lets you speak to a session and hear its reply read aloud, as briefly or fully as you choose.

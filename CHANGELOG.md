@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.169.0] — 2026-12-19 · build 305
+
+- **Talk from the message box.** Tap the waveform beside Send. The top bar is gone. Questions and answers appear in the conversation while you keep the page open.
+- **Ask about your work.** Voice can use the current conversation, MemStem, projects and open tasks while your agent works. Turn it on again in Settings → Voice (beta) to share this context with OpenAI.
+- **Give your agent a task.** Say “Have Claude investigate that” to see an editable message with the relevant voice exchange. You can keep asking questions before sending. Full access still requires a tap.
+
 ## [1.168.0] — 2026-12-19 · build 304
 
 - **Talk to Pocket with OpenAI voice.** Turn on the voice bar under Settings → Voice (beta), then tap Start. Open a conversation or say “New Claude session”. Check the text, then say “Send this message” or tap Send. Pocket keeps your selected agent, workspace and permissions.

@@ -18,7 +18,7 @@ export async function checkOpenAIVoice(browser,base) {
       };
       window.track={enabled:true,stop(){this.stopped=true}};
       navigator.mediaDevices.getUserMedia=async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]});
-      window.ev=[];window.said=[];window.seq=0;window.writes=[];
+      window.asks=[];window.ev=[];window.said=[];window.seq=0;window.writes=[];
       const raw=window.fetch;
       window.fetch=async(url,opt)=>{
         if(url==='/api/voice/status')return Response.json({openai:true,available:false});
@@ -30,7 +30,8 @@ export async function checkOpenAIVoice(browser,base) {
         const x=JSON.parse(opt.body);
         if(x.op==='listen'){await new Promise(r=>setTimeout(r,40));return Response.json({events:ev.splice(0)})}
         if(x.op==='say')said.push(x.text);
-        return Response.json({id:'fake',sdp:'test',answer:'Eleven.'});
+        if(x.op==='ask')asks.push(x);
+        return Response.json({id:'fake',sdp:'test',answer:'Eleven.',memory:'found'});
       };
     });
     const id='44444444-4444-4444-8444-444444444444';
@@ -38,19 +39,33 @@ export async function checkOpenAIVoice(browser,base) {
     await p.waitForSelector('#box');
     assert.equal(await p.$('#oa-toggle'),null);
     await p.evaluate(()=>{localStorage.setItem('pc-openai-voice','on');OpenAIVoice.login(true)});
+    assert.equal(await p.$('#oa-toggle'),null,'the audio-only opt-in cannot share Pocket context');
+    await p.evaluate(()=>{localStorage.setItem('pc-openai-voice-context','on');OpenAIVoice.login(true)});
     await p.click('#oa-toggle');
     await p.waitForSelector('#oa-voice.connected');
     const speak=async(...texts)=>{
       await p.evaluate(texts=>texts.forEach(text=>ev.push({seq:++seq,text})),texts);
       await p.waitForFunction(()=>!ev.length);
     };
-    await speak('Ask OpenAI, what is seven plus four?');
+    assert.ok(await p.$('.composer-entry #oa-voice.connected'));
+    await speak('Can you hear me?');
+    await p.waitForFunction(()=>document.querySelector('.oa-answer')?.textContent==='Yes, I can hear you.');
+    assert.equal(await p.$eval('#box',el=>el.value),'');
+    await speak('What do you remember about our camera plan?');
     await p.waitForFunction(()=>said.includes('Eleven.'));
-    await speak('Review the report','Send it');
-    await p.waitForSelector('#oa-send',{visible:true});
+    assert.equal(await p.evaluate(()=>asks[0].session),id);
+    assert.match(await p.$eval('.oa-exchange:last-child .oa-source',el=>el.textContent),/MemStem/);
+    await speak('Have Claude investigate that.');
+    await p.waitForFunction(()=>document.querySelector('#box').value.includes('Eleven.'));
+    await speak('Discard');
+    await p.waitForFunction(()=>!document.querySelector('#box').value);
+    await speak('Could you have Claude review the report','Send it');
+    await p.waitForFunction(()=>document.querySelector('#box').value==='review the report');
     assert.equal(await p.evaluate(()=>writes.length),0);
     await speak('Sand it.');
-    assert.equal(await p.$eval('#oa-draft',el=>el.textContent),'Review the report');
+    await speak('How many are offline?', 'And yesterday?');
+    await p.waitForFunction(()=>asks.length===3);
+    assert.equal(await p.$eval('#box',el=>el.value),'review the report');
     await speak('Send this message:');
     await p.waitForFunction(()=>writes.length===1);
     await p.evaluate(()=>{
@@ -67,8 +82,13 @@ export async function checkOpenAIVoice(browser,base) {
     });
     assert.equal(await p.evaluate(()=>window.localReplyTest),'Claude says, Only this reply.');
     await speak('Send it.');
+    await p.evaluate(()=>setComposer(true));
+    await speak('How many are offline now?');
+    await p.waitForFunction(()=>asks.length===4);
+    assert.equal(await p.evaluate(()=>writes.length),1);
+    await p.evaluate(()=>setComposer(false));
     await speak('Draft to discard');
-    await p.waitForSelector('#oa-send',{visible:true});
+    await p.waitForFunction(()=>document.querySelector('#box').value==='Draft to discard');
     await p.evaluate(()=>{const el=document.createElement('div');el.className='scrim';document.body.append(el)});
     await p.waitForFunction(()=>!track.enabled);
     await p.evaluate(()=>document.querySelector('.scrim').remove());
@@ -78,14 +98,14 @@ export async function checkOpenAIVoice(browser,base) {
     await p.waitForFunction(()=>document.querySelector('#first') && tb.provider==='codex');
     await p.evaluate(()=>localStorage.setItem('pc-voice',JSON.stringify({review:true})));
     await speak('Read the camera inventory');
-    await p.waitForSelector('#oa-send',{visible:true});
+    await p.waitForFunction(()=>document.querySelector('#first').value==='Read the camera inventory');
     await speak('Send it');
     assert.equal(await p.evaluate(()=>writes.length),1);
-    await p.click('#oa-send');
+    await p.click('#start');
     await p.waitForFunction(()=>writes.length===2);
     sent.push(...await p.evaluate(()=>writes));
     assert.equal(sent[0][0],'/api/session/'+id+'/message');
-    assert.equal(sent[0][1].text,'Review the report');
+    assert.equal(sent[0][1].text,'review the report');
     assert.equal(sent[1][0],'/api/new');
     assert.equal(sent[1][1].provider,'codex');
     assert.equal(sent[1][1].text,'Read the camera inventory');

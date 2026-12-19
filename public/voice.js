@@ -550,7 +550,7 @@ const Voice = (() => {
     const toggle = (id, on, title, sub) => `<button class="opt" id="${id}" aria-pressed="${on}"><span class="dot ${on ? 'on' : ''}"></span><span>${title}<span class="sub">${sub}</span></span></button>`;
     return `<details class="settings-details" id="s-voice"><summary>Voice (beta)</summary>
       <div class="voice-settings">
-        ${toggle('s-openai-voice', globalThis.OpenAIVoice?.enabled(), 'Show OpenAI voice on this device', 'Start from any screen. Audio, spoken drafts and reply excerpts go to OpenAI through your Codex sign-in. Plan limits apply. Say “new Claude session” or open a conversation and dictate. Say “Ask OpenAI” before a separate question.')}
+        ${toggle('s-openai-voice', globalThis.OpenAIVoice?.enabled(), 'Show OpenAI voice on this device', 'Tap the waveform beside Send. Ask a question or say “Tell Claude” to draft work. Audio, conversation excerpts and relevant MemStem, project and task details go to OpenAI through Codex. Plan limits apply.')}
         <p class="sub">The mic and headset in the message box use local voice.</p>
         <p id="s-voice-state" role="status">Checking voice on the server…</p>
         ${toggle('s-voice-mute', p.mute, 'Mute voice on this device', 'Nothing is spoken here: no replies, announcements or approval questions. Your choices below are kept. You can also say “mute” or tap the speaker in the message box.')}

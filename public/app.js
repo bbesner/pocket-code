@@ -3960,6 +3960,7 @@ function paintTranscript(id, s, msgs) {
   fmarks = []; fidx = -1;
   msgs.classList.toggle('times-off', !showTimes());
   msgs.innerHTML = withDays(s.messages) + steeredHTML(id, s.messages);
+  window.OpenAIVoice?.restore();
   mergeToolFolds(msgs);
   paintFileCards(msgs, true);
   openLastTodo();
@@ -4696,6 +4697,7 @@ async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt} 
     files: composerWorking ? [] : [...(tb?.attachments || [])], createdAt: Date.now() };
   try { saveDraft(id, text); saveOutbox(id, pending); }
   catch { toast('Could not save this message on the device. Copy it before trying again.'); return; }
+  window.OpenAIVoice?.submitted(id,text);
   await submitPending(id);
 }
 async function submitPending(id) {
@@ -5356,6 +5358,7 @@ async function renderNew({ home = false, slot = '' } = {}) {
       const chromeDraft = typeof ChromeTabs !== 'undefined' ? ChromeTabs.draftKey() : null;
       newPending = saved || { payload, clientMessageId: crypto.randomUUID(), ...(allowSecrets ? { allowSecrets: true } : {}), ...(chromeDraft ? { chromeDraft } : {}) };
       saveOutbox(NK, newPending);
+      window.OpenAIVoice?.submitted(NK,text);
       const { id, modelFallback, projectLinkError, chrome } = await api('/new', { method: 'POST', body: JSON.stringify({ ...newPending.payload, clientMessageId: newPending.clientMessageId, ...(newPending.allowSecrets ? { allowSecrets: true } : {}), ...(newPending.chromeDraft ? { chromeDraft: newPending.chromeDraft } : {}) }) });
       if (typeof ChromeTabs !== 'undefined') ChromeTabs.forget(NK); // the key is the conversation's now
       setPrefs(id,{model:modelFallback?'default':payload.model||'default',effort:payload.effort||'default',executionMode:payload.executionMode||'work',approvalMode:payload.approvalMode||approvalPolicy.defaultMode});
