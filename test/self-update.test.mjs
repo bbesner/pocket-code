@@ -228,6 +228,13 @@ test('1.172.2: the backup leaves out the agent programs in the data folder (cli-
   const got=listed(job);
   assert.ok(!got.some(n=>n.startsWith('cli-runtimes/')),got.join(' '));
   for(const want of ['data/cli-runtimes/state.json','data/cli-runtimes/claude-2.0.0-abc/node_modules/.bin/claude','data/keep.json','data/other/cli-runtimes/deep.txt','secret.json'])assert.ok(got.includes(want),want+' in '+got.join(' '));
+  // a data folder with a line break in its name: nothing is left out, where the two halves would each have been a pattern
+  const c=await setup(t,{port:await freePort()}),odd=path.join(c.dir,'data','we\nird');for(const f of ['data/wefoo.txt','data/we\nird/cli-runtimes/state.json','data/we\nird/keep.json'])put(c.dir,f);
+  const st=path.join(odd,'pocket-self-update.json');fs.writeFileSync(st,JSON.stringify({id:'t',from:'1.0.0',to:'1.1.0',phase:'queued'}));
+  const out2=spawnSync('bash',[path.join(repo,'scripts','pocket-self-update.sh'),c.dir,'1.1.0',sh(c.dir,'rev-parse','HEAD'),'0',c.env.FAKE_PM2_PORT,st,process.execPath,'test/pocket','1.0.0'],{env:c.env,encoding:'utf8',timeout:120000});
+  const job2=JSON.parse(fs.readFileSync(st,'utf8'));assert.equal(job2.phase,'complete',out2.stdout+out2.stderr);
+  const got2=execFileSync('tar',['-tzf',path.join(job2.backup,'private-state.tar.gz')],{encoding:'utf8'});
+  assert.match(got2,/^data\/wefoo\.txt$/m);assert.match(got2,/ird\/cli-runtimes\/state\.json$/m);assert.match(got2,/ird\/keep\.json$/m);
 });
 
 test('1.123: a release that does not start is rolled back to the version that was running',{timeout:120000},async t=>{

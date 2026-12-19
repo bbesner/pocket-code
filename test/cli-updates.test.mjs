@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {CliUpdates,localSlot,newer,version,cleanEnv,probe,runChild} from '../cli-updates.mjs';
+import {CliUpdates,localSlot,newer,version,cleanEnv,probe,runChild,runningPaths} from '../cli-updates.mjs';
+import {spawn} from 'node:child_process';
 // github.com/<repo>/releases/latest answers with a redirect to the latest release's tag page.
 const moved=(location,status=302)=>({ok:false,status,headers:{get:k=>k==='location'?location:null}});
 function fixture(t,extra={}){
@@ -149,4 +150,44 @@ test('1.172.2: an upgrade tidies up when it finishes; POCKET_CLI_PRUNE=0 (prune:
   if(extra.enabled===false)u.tidy();else{await u.check();u.begin([{key:'claude',version:'2.0.0'}]);await u.task;assert.equal(u.snapshot().job.phase,'complete');}
   assert.equal(fs.existsSync(d),stays,JSON.stringify(extra));
  }
+});
+// 1.172.2 review: what else names an installation, and the real listing of what runs.
+test('1.172.2: prune keeps a CLI pinned by CLAUDE_BIN, one a saved path names (Inbox Watch, an open conversation), one a process sits in; nothing goes while a job is recorded or the saved paths cannot be read',async t=>{
+ let live='',named='';const {u,dir}=fixture(t,{running:()=>live,pinned:()=>named});
+ const root=path.join(dir,'cli-runtimes'),old=new Date(u.now()-2*24*3600*1000);
+ const make=name=>{const d=path.join(root,name);fs.mkdirSync(path.join(d,'node_modules','.bin'),{recursive:true});fs.writeFileSync(path.join(d,'node_modules','.bin','claude'),'x');fs.utimesSync(d,old,old);return d;};
+ const pin=make('claude-1.1.0-pinn'),inbox=make('claude-1.2.0-inbx'),sat=make('claude-1.3.0-cwdd'),near=make('claude-1.3.0-cwd'),arg=make('codex-1.4.0-argg'),gone=make('claude-1.5.0-gone');
+ // CLAUDE_BIN names an installation in here: Pocket runs it, and the record of selected installations does not hold it
+ const pinned=new CliUpdates({dir,bins:{claude:path.join(pin,'node_modules','.bin','claude'),codex:u.bins.codex},overrides:{claude:true},running:()=>live,pinned:()=>named,now:u.now});
+ named=`[mail]\nbin = ${JSON.stringify(path.join(inbox,'node_modules','.bin','claude'))}\nmodel = "haiku"`;
+ // a working folder reads back as the folder itself, with nothing after it; a folder whose name only starts the same is not it
+ live=`/usr/bin/node\n${sat}\nnpm install --prefix ${arg} --no-audit`;
+ pinned.state.job={running:true};assert.deepEqual(pinned.prune(),{removed:[],kept:[],skipped:'an upgrade is running'});pinned.state.job=null;
+ const was=pinned.pinned;pinned.pinned=()=>{throw Error('unreadable');};assert.match(pinned.prune().skipped,/saved CLI paths could not be read/);
+ pinned.pinned=()=>null;assert.match(pinned.prune().skipped,/saved CLI paths could not be read/);pinned.pinned=was;
+ for(const d of [pin,inbox,sat,near,arg,gone])assert.ok(fs.existsSync(d),d);
+ const r=pinned.prune();
+ assert.deepEqual(r.removed.sort(),['claude-1.3.0-cwd','claude-1.5.0-gone']);assert.deepEqual(r.kept.sort(),['claude-1.2.0-inbx','claude-1.3.0-cwdd','codex-1.4.0-argg']);
+ for(const d of [pin,inbox,sat,arg])assert.ok(fs.existsSync(d),d);
+ assert.equal(fs.existsSync(pinned.binary('claude')),true);
+ // reached through a symlinked data folder, a process shows the real path: still in use
+ const link=path.join(os.tmpdir(),'cli-updates-link-'+path.basename(dir));fs.symlinkSync(dir,link);t.after(()=>fs.rmSync(link,{force:true}));
+ const real=fs.realpathSync(dir),viaLink=new CliUpdates({dir:link,bins:u.bins,running:()=>path.join(real,'cli-runtimes','claude-1.2.0-inbx','node_modules','.bin','claude'),now:u.now});
+ assert.deepEqual(viaLink.prune().kept.includes('claude-1.2.0-inbx'),true);assert.ok(fs.existsSync(inbox));
+});
+test('1.172.2: runningPaths lists a real process by its program, its folder and its command line',{skip:!fs.existsSync('/proc/self/exe')},async t=>{
+ const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cli-running-test-')));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const cwd=path.join(dir,'claude-9.9.9-cwdd'),arg=path.join(dir,'codex-9.9.9-argg','bin','codex.js');fs.mkdirSync(cwd);
+ const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)',arg],{cwd,stdio:['ignore','ignore','ignore']});t.after(()=>child.kill('SIGKILL'));
+ await new Promise((ok,no)=>{child.once('spawn',ok);child.once('error',no);});
+ const text=runningPaths();
+ assert.equal(typeof text,'string');
+ assert.ok(text.split('\n').includes(cwd),'the working folder');assert.ok(text.includes(arg),'the command line');assert.ok(text.split('\n').includes(fs.realpathSync(process.execPath)),'the program');
+ // and prune reads it: a process sitting in an installation, and one started with a path inside another, keep both
+ const data=path.join(dir,'data'),root=path.join(data,'cli-runtimes');fs.mkdirSync(root,{recursive:true});
+ const old=new Date(Date.now()-2*24*3600*1000),free=path.join(root,'claude-9.9.8-free');fs.mkdirSync(free);fs.utimesSync(free,old,old);
+ const u=new CliUpdates({dir:data,bins:{claude:path.join(dir,'none'),codex:path.join(dir,'none')}});
+ fs.renameSync(cwd,path.join(root,'claude-9.9.9-cwdd'));fs.utimesSync(path.join(root,'claude-9.9.9-cwdd'),old,old);
+ const r=u.prune();
+ assert.deepEqual(r.removed,['claude-9.9.8-free']);assert.deepEqual(r.kept,['claude-9.9.9-cwdd']);
 });

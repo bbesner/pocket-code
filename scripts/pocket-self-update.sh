@@ -139,6 +139,7 @@ mkdir -m 700 -p "$backup" || fail 'Could not make the backup folder. Nothing was
 runtimes='^$'
 if here=$(pwd -P) && data=$(cd "$(dirname "$status")" 2>/dev/null && pwd -P); then
   case "$data/" in
+    *$'\n'*) ;; # a line break in the path would make two patterns of one, and the second could leave out other files
     "$here/") runtimes='^cli-runtimes/' ;;
     "$here"/*) runtimes="^$(printf '%s' "${data#"$here"/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')/cli-runtimes/" ;;
   esac

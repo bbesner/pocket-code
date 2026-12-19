@@ -181,8 +181,10 @@ replays an interrupted job. An unreadable state record or missing selected insta
 with an explicit error: restore the record/installation rather than silently selecting another CLI.
 Old installations are removed (1.172.2): after an upgrade and with the daily check, Pocket deletes the folders in
 `cli-runtimes/` that nothing can return to. It keeps each provider's selected installation and the previous one (the
-restore target), any a process on the machine still runs from (its program, folder or command line names the folder),
-and any made in the last day. Nothing is removed while an upgrade runs or when the processes cannot be listed. Only
+restore target), the one Pocket runs now (`CLAUDE_BIN`, `CODEX_BIN` or `POCKET_AGY_CMD` may name one in there), any a
+process on the machine still runs from (its program, folder or command line names the folder), any named by a path saved
+elsewhere (Inbox Watch's `config.toml`, which keeps the CLI it was set up with; an open conversation's CLI), and any made
+in the last day. Nothing is removed while an upgrade runs or when the processes or those saved paths cannot be read. Only
 folders named `<provider>-<version>-<id>` directly in `cli-runtimes/` are touched, never a symlink.
 `POCKET_CLI_PRUNE=0` keeps every one. `cli-runtimes/` holds downloads and the record of which is selected, so it can be
 left out of backups: without `state.json` Pocket starts on the CLIs installed on the server and offers the upgrades

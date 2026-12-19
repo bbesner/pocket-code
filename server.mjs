@@ -156,6 +156,12 @@ const cliUpdates = new CliUpdates({dir:DATA_DIR,bins:{antigravity:AGY_CFG?.cmd,c
   pocketVersion:JSON.parse(fs.readFileSync(path.join(import.meta.dirname,'package.json'),'utf8')).version,
   pocketEnabled:process.env.POCKET_UPDATE_CHECK!=='0',pocketRepo:process.env.POCKET_RELEASES_REPO||undefined,
   prune:process.env.POCKET_CLI_PRUNE!=='0',log:m=>log(m),
+  // 1.172.2: CLI paths saved outside the updater's own record, which prune() must not remove: Inbox Watch's config names
+  // the CLI it was set up with and is not rewritten at an upgrade, and each open conversation runs on the CLI it started on.
+  pinned:()=>{
+    let text='';try{text=fs.readFileSync(path.join(DATA_DIR,'inbox-watch-data','config.toml'),'utf8');}catch(e){if(e.code!=='ENOENT')throw e;}
+    return [text,...[...runners.values(),...codex.codexSessions.values(),...acp.acpSessions.values()].map(r=>typeof r?.cliBin==='string'?r.cliBin:'')].join('\n');
+  },
   onActivate:(key,bin)=>{
     if(key==='claude'){CLAUDE_BIN=bin;sideChats.bin=bin;claudeLogin.bin=bin;claudeLogin.env.DISABLE_AUTOUPDATER='1';claudeLogin.env.DISABLE_UPDATES='1';inboxRunner.claudeBin=bin;}
     else if(key==='antigravity'){agyMenuCache.at=0;}
