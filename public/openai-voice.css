@@ -82,3 +82,48 @@
   #oa-rail #oa-controls #oa-mic { padding-bottom:0; }
   #oa-rail #oa-meter { left:8px; bottom:2px; }
 }
+
+/* The rail and each composer have distinct start controls. Only the
+   assistant owns a second transcript, never the selected conversation. */
+.oa-start { color:var(--clay); min-height:44px; min-width:44px; }
+.oa-start .i { width:21px; height:21px; }
+#oa-rail #oa-assistant {
+  display:flex; width:100%; gap:10px; align-items:center; justify-content:flex-start;
+  padding-inline:12px; font:inherit; font-size:14px; border-radius:0;
+}
+#oa-rail #oa-assistant:hover { background:var(--raised); }
+#oa-duration { font-size:13px; color:var(--dim); font-variant-numeric:tabular-nums; }
+#oa-compose { display:flex; align-items:center; gap:4px; margin:2px 4px; }
+#oa-compose input {
+  min-width:0; flex:1; border:1px solid var(--line); background:var(--bg); color:var(--text);
+  font:inherit; font-size:16px; padding:6px 8px; border-radius:10px; min-height:44px;
+}
+#oa-compose button { color:var(--clay); }
+#oa-voice #oa-destination:disabled { opacity:1; cursor:default; }
+#oa-voice.sidebar-call { align-items:stretch; }
+#oa-voice.compact-assistant.floating { width:min(360px, calc(100vw - 32px)); }
+#oa-slot:has(.compact-assistant) ~ .composer { display:none; }
+#oa-slot .compact-assistant { width:100%; }
+#oa-voice.compact-assistant #oa-controls { justify-content:space-between; }
+#oa-voice.compact-assistant #oa-lines p { margin:0 0 6px; }
+#oa-voice.compact-assistant #oa-lines strong { color:var(--dim); }
+#oa-voice.compact-assistant #oa-transcript { display:flex; padding:8px; }
+#oa-voice.compact-assistant #oa-lines { flex:1; font-size:14px; overflow:auto; overflow-wrap:anywhere; max-height:21dvh; }
+#oa-voice.compact-assistant.expanded #oa-lines { max-height:42dvh; }
+#oa-voice.compact-assistant #oa-controls { flex-wrap:wrap; }
+#oa-voice.compact-assistant #oa-destination { flex-basis:100%; flex-direction:row; justify-content:space-between; align-items:center; }
+#oa-rail #oa-voice.sidebar-call { height:clamp(230px,32dvh,380px); }
+#oa-rail #oa-voice.sidebar-call.expanded { height:clamp(280px,50dvh,550px); }
+#oa-slot #oa-controls { flex-wrap:wrap; }
+#oa-slot #oa-destination { min-width:72px; }
+@media (min-width:900px) {
+  .rail:has(#oa-assistant) { display:flex; flex-direction:column; }
+  .rail:has(#oa-assistant) #rail { flex:1; min-height:0; overflow-y:auto; }
+}
+@media (pointer:fine) {
+  .oa-start, #oa-compose input { min-height:36px; min-width:36px; }
+  #oa-compose input { font-size:14px; }
+}
+#oa-rail #oa-name { min-width:0; flex:1; text-align:left; }
+#oa-rail #oa-status { max-width:39%; }
+#oa-compose input::placeholder { color:var(--dim); opacity:1; }

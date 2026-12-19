@@ -97,8 +97,9 @@ Assistant mode.
 - Light, dark and system appearance for daytime, evening and on-the-go use. Preserve
   the familiar dark workbench for existing browsers; new browsers follow the device.
 
-**Optional voice:** speak to a session and hear short spoken replies. Speech runs on the
-Pocket server; voice is an input and output method, not a separate assistant.
+**Optional voice:** start beside Send to work in a specific conversation, or choose Pocket
+Assistant for one saved conversation that stays in the sidebar while you browse.
+A spoken request has one destination. OpenAI handles speech and Pocket runs the work.
 
 **Out of scope:** general file browsing/editing, a terminal and multi-user accounts. Files is
 a curated library of outputs someone chose to keep, not a browser for the server's file system. Native questions and action approvals are

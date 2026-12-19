@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.172.2
+checked: 1.174.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -161,12 +161,13 @@ Use a ChatGPT sign-in for Codex. See [Voice](voice.md) for controls, privacy and
 
 | Setting | What it does | Default |
 |---|---|---|
-| Show GPT-Live 1.2 on this device | Show Talk to Pocket or the waveform | Off |
+| Show GPT-Live 1.2 on this device | Show Pocket Assistant and the conversation waveform | Off |
 | Speak replies | Turn spoken answers on or off | On |
 | Spoken reply length | Brief, Normal or Detailed. The written answer stays complete. | Normal |
 | How you talk hands-free | Open conversation or Cue words | Open conversation |
 | Pause before sending | Immediate, 1.5 seconds or 3 seconds in Open conversation | 1.5 seconds |
-| Require a tap in review mode | Always tap Send in review mode | Off |
+| Require a tap in review mode | Always tap Send in a local review call. Sidebar review always requires a tap. | Off |
+| Disconnect after two quiet minutes | End the call while agent work continues | On |
 
 ## Accounts & sign-in
 

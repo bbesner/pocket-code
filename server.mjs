@@ -4864,11 +4864,24 @@ const deliverMessage = withDeliveryReceipt(deliveryReceipts, async (req, res) =>
   if(!anyId(id))return res.status(400).json({error:'Invalid conversation'});
   const text = String(req.body?.text || '').trim();
   if (!text) return res.status(400).json({ error: 'empty message' });
+  if (req.body.voiceSidebar === true || req.body.voiceRelay === true) {
+    const target = stateFor({id});
+    const own = req.body.voiceSidebar === true;
+    if (!liveVoiceOn || req.body.approvalMode !== 'review' || own !== (id === sidebarThread()))
+      return res.status(409).json({error:'Check the voice destination and start again.'});
+    if ((target.kind === 'input' && (target.card?.t !== 'choices' || target.questions || target.approvals)) ||
+        (own && (ownedTurn(id) || target.queued)))
+      return res.status(409).json({error:'Open the conversation to review the pending reply.'});
+    // Never steer into an ongoing full-access turn or dismiss its questions.
+    if (ownedTurn(id)) req.body.mode = 'queue';
+    if (/^(?:always allow|allow|approve|deny|don['’]t allow|do not allow)\b/i.test(text))
+      return res.status(409).json({error:'Use the approval on screen.'});
+  }
   const decisionAt = req.body.decisionAt;
   const stillWaiting = () => decisionCurrent(id, decisionAt);
   const changed = () => res.status(409).json({ error: 'This decision has changed. Open the latest reply.' });
   if (!stillWaiting()) return changed();
-  if (!req.voiceWrite) vaultAnswerFromMessage(id, text); // 1.41: "Allow zeta-books for this command" answers that session's pending Vault request
+  if (!req.voiceWrite && !req.body.voiceSidebar && !req.body.voiceRelay) vaultAnswerFromMessage(id, text); // 1.41: "Allow zeta-books for this command" answers that session's pending Vault request
   const mode=req.body.mode || 'auto';
   if(!['auto','steer','queue'].includes(mode))return res.status(400).json({error:'Invalid delivery mode'});
   if (req.route?.path === '/api/session/:id/message') {
@@ -5060,7 +5073,22 @@ function linkProjectStart(ps, id) {
   linkStartedSession(ps.project, id);
   if (ps.project && settings.projects && board.projects.some(p => p.id === ps.project && p.mode === 'conductor')) setSmeta(id, { projectMode: { project: ps.project, start: ps.start } });
 }
+// The sidebar owns a normal, resumable Pocket thread. The browser never
+// supplies its initial workspace, a project, or a candidate thread to adopt.
+const sidebarThread = () => Object.keys(smeta).find(id => isCx(id) && smeta[id]?.voiceSidebar === true);
+let startingSidebar = false;
 async function newConversation(req, res) {
+  if (req.body?.voiceSidebar !== true) return startConversation(req, res);
+  if (!liveVoiceOn || req.voiceWrite || req.body.provider !== 'codex' || req.body.approvalMode !== 'review')
+    return res.status(403).json({error:'Start Pocket Assistant with Codex in Review actions.'});
+  if (startingSidebar || sidebarThread()) return res.status(409).json({error:'Pocket Assistant already exists. Reopen voice to reconnect.'});
+  startingSidebar = true;
+  try {
+    req.body = {text:req.body.text, provider:'codex', cwd:DEFAULT_CWD || HOME, approvalMode:'review', voiceSidebar:true};
+    return await startConversation(req, res);
+  } finally { startingSidebar = false; }
+}
+async function startConversation(req, res) {
   let cwd = String(req.body?.cwd || '').trim();
   if (LOCK_CWD && cwd !== DEFAULT_CWD) { if (cwd) log(`new session asked for ${cwd}; this Pocket starts every session in ${DEFAULT_CWD}`); cwd = DEFAULT_CWD; } // 1.55
   const text = String(req.body?.text || '').trim();
@@ -5079,6 +5107,7 @@ async function newConversation(req, res) {
     if (!CODEX_ON) return res.status(400).json({ error: 'codex not available on this box' });
     try { // Codex mints the thread id, so the client learns it from the response
       const turn = await startCodexFromApi({ threadId: null, cwd, text, body: req.body, projectMode: ps.project ? { project: { id: ps.project }, start: ps.start } : null, from });
+      if (req.body.voiceSidebar === true) setSmeta(codex.CX + turn.threadId, { voiceSidebar:true, name:'Pocket Assistant' });
       if (from) voiceAgentStarted(codex.CX + turn.threadId, from.originRef); // Codex mints the id, so the record follows the start
       const chrome = bindChromeDraft(req, codex.CX + turn.threadId, text); // first: the turn is already running, and its first command may be pocket-chrome
       if (!req.body?.project) try { promptStore.recordRecent({ text, cwd, provider: 'codex' }); } catch (e) { log(`recent prompt not saved: ${e.message}`); }
@@ -7804,9 +7833,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "The desktop sidebar puts search beside the toolbar when the workspace icons have their own row. All, Active, Attention and Pinned stay in view. Use the sliders for workspace, agent, new and hidden chats.",
-  "An empty Attention list offers Show all chats. Search and filters are independent of Tasks and Vault.",
-  "The desktop voice panel gives the transcript more room and labels the speaker, microphone and end controls where space allows."
+  "Start voice beside Send in a new conversation, an existing chat or a split pane. Messages stay there. Changing tabs ends that local call without stopping work.",
+  "Pocket Assistant below the desktop conversation list has its own saved chat. Check another tab or review a message before sending it there.",
+  "Voice shows connected time and disconnects after two quiet minutes by default. Change this in Settings → Voice (beta)."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -11402,6 +11431,11 @@ app.post('/api/openai-voice', ownPageJson, requireAuth, vaultNoStore, voiceStart
   catch (e) { res.status(e.status || 503).json({error:e.status ? e.message : 'Voice could not connect.'}); }
 });
 process.on('exit', () => liveVoice.close(undefined, true));
+app.get('/api/voice/assistant', requireAuth, vaultNoStore, (_req, res) => {
+  if (!liveVoiceOn) return res.status(403).json({error:'Voice is unavailable.'});
+  const id = sidebarThread();
+  res.json(id ? {id, active:Boolean(ownedTurn(id)), state:stateFor({id})} : {id:null});
+});
 app.get('/api/voice/status', requireAuth, (_req, res) => res.json({openai:liveVoiceOn}));
 
 // Last: whatever a route threw or rejected with ends here, as a 503 for this request only.

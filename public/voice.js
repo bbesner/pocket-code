@@ -7,7 +7,7 @@ const Voice = (() => {
   function prefs() {
     let p;
     try { p = JSON.parse(localStorage.getItem(PREF_KEY)); } catch {}
-    return {cues:p?.cues===true,wait:[0,1500,3000].includes(p?.wait)?p.wait:1500,review:p?.review===true, speak:p?.speak!==false && !p?.mute,
+    return {autoEnd:p?.autoEnd!==false,cues:p?.cues===true,wait:[0,1500,3000].includes(p?.wait)?p.wait:1500,review:p?.review===true, speak:p?.speak!==false && !p?.mute,
       replyLength:Object.hasOwn(lengths,p?.replyLength) ? p.replyLength : 'normal'};
   }
   function setPref(k,v) {
@@ -37,7 +37,7 @@ const Voice = (() => {
     const toggle = (id,on,title,sub) => `<button class="opt" id="${id}" aria-pressed="${on}"><span class="dot ${on?'on':''}"></span><span>${title}<span class="sub">${sub}</span></span></button>`;
     return `<details class="settings-details" id="s-voice"><summary>Voice (beta)</summary>
       <div class="voice-settings">
-        ${toggle('s-openai-voice',OpenAIVoice.enabled(),'Show GPT-Live 1.2 on this device','Choose Talk to Pocket in the sidebar or tap the waveform beside Send. OpenAI receives your audio and text for speech.')}
+        ${toggle('s-openai-voice',OpenAIVoice.enabled(),'Show GPT-Live 1.2 on this device','Use Pocket Assistant for a separate chat, or the waveform beside Send to talk only in that conversation. OpenAI receives your audio and text for speech.')}
         <p id="s-voice-state" role="status"></p>
         ${toggle('s-voice-speak',p.speak,'Speak replies','Read answers aloud in both call modes. Turn this off to listen for requests and keep answers on screen.')}
         <label class="voice-field">Spoken reply length<select id="s-voice-length">${Object.entries(lengths).map(([v,l])=>`<option value="${v}"${p.replyLength===v?' selected':''}>${l}</option>`).join('')}</select></label>
@@ -47,13 +47,15 @@ const Voice = (() => {
         <label class="voice-field" id="s-wait-row"${p.cues?' hidden':''}>Pause before sending<select id="s-voice-wait">${[[0,'Send immediately'],[1500,'1.5 seconds'],[3000,'3 seconds']].map(([v,l])=>`<option value="${v}"${p.wait===v?' selected':''}>${l}</option>`).join('')}</select></label>
         <p class="sub">Mode and pause changes apply on the next call.</p>
         ${toggle('s-voice-review',p.review,'Require a tap in review mode','In Review each message, always tap Send to confirm. Hands-free still sends automatically.')}
+        ${toggle('s-voice-autoEnd',p.autoEnd,'Disconnect after two quiet minutes','Work continues. Turn off to stay connected until you end the call or reach its time limit.')}
+        <p>Connected time includes waiting. Check Usage for your plan allowance. Settings apply to the next call.</p>
         <p>Say “Stop talking” to skip the current audio or “Stop work” to cancel the task. Tap the mic to mute yourself and tap again to resume.</p>
         <p>Video test sends live images to OpenAI only after you choose a source. Say “Look now” to save and send one frame to your agent.</p>
       </div></details>`;
   }
   function bindSettings(root) {
     OpenAIVoice.bindSettings(root);
-    for (const key of ['speak','review']) {
+    for (const key of ['speak','review','autoEnd']) {
       const el=root.querySelector('#s-voice-'+key);
       el.onclick=()=>{
         const on=!prefs()[key];
@@ -77,7 +79,7 @@ const Voice = (() => {
       root.querySelector('#s-openai-voice').disabled=!openai&&!OpenAIVoice.enabled();
     }).catch(()=>{status.textContent='Could not check voice availability.';});
   }
-  return {cues:()=>prefs().cues, wait:()=>prefs().wait, setSpeak(on){setPref('speak',on);OpenAIVoice.outputChanged();}, settingsHTML, bindSettings, onAssistant,
+  return {autoEnd:()=>prefs().autoEnd,cues:()=>prefs().cues, wait:()=>prefs().wait, setSpeak(on){setPref('speak',on);OpenAIVoice.outputChanged();}, settingsHTML, bindSettings, onAssistant,
     onTurnEnd:(id,ok)=>OpenAIVoice.result(id,ok!==false),
     speakLive:()=>prefs().speak, reviewLive:()=>prefs().review, liveLength:replyLength,
     liveRead:(all=false)=>VoiceText.reply(replyText(chatId),all?'detailed':replyLength()) || 'No reply yet.',

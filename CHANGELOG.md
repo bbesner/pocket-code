@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.174.0] — 2026-12-19 · build 314
+
+- Start voice beside Send in a new conversation, an existing chat or a split pane. Messages stay there. Changing tabs ends that local call without stopping work.
+- Pocket Assistant below the desktop conversation list has its own saved chat. Check another tab or review a message before sending it there.
+- Voice shows connected time and disconnects after two quiet minutes by default. Change this in Settings → Voice (beta).
+
 ## [1.173.1] — 2026-12-19 · build 313
 
 - The desktop sidebar puts search beside the toolbar when the workspace icons have their own row. All, Active, Attention and Pinned stay in view. Use the sliders for workspace, agent, new and hidden chats.
