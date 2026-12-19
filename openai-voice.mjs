@@ -40,7 +40,7 @@ export class OpenAIVoice {
         || !/^m=audio /m.test(sdp) || !/^m=application /m.test(sdp) || /^m=video /m.test(sdp))
       throw problem(400, 'Expected a voice connection with audio and data only.');
     if (this.call) throw problem(409, 'OpenAI voice is already open. End it on the other screen or try again in 35 seconds.');
-    const call = this.call = {id:randomUUID(), events:[], seq:0};
+    const call = this.call = {id:randomUUID(), events:[], seq:0, seen:new Set(), partial:new Set()};
     this.touch(call);
     call.deadline = timeout(() => this.close(call), this.maxMs);
     const rpc = async (method, params) => {
@@ -71,6 +71,7 @@ export class OpenAIVoice {
           // delegation reply. A neutral acknowledgement releases it. Never
           // use an interim word (or a model delegation) as a command.
           if (method === 'thread/realtime/transcript/delta') {
+            if (p.itemId) call.partial.add(p.itemId);
             clearTimeout(call.finishSpeech);
             call.finishSpeech = timeout(() => {
               rpc('thread/realtime/appendSpeech', {threadId:call.threadId,text:'Waiting for Pocket.'}).catch(stop);
@@ -79,8 +80,11 @@ export class OpenAIVoice {
           }
           if (method !== 'thread/realtime/transcript/done') return;
           clearTimeout(call.finishSpeech);
-          if (p.itemId && call.lastItem === p.itemId) return;
-          call.lastItem = p.itemId;
+          if (p.itemId) {
+            call.partial.delete(p.itemId);
+            if (call.seen.has(p.itemId)) return;
+            call.seen.add(p.itemId);
+          }
           const text = (p.transcript || p.text || '').trim();
           if (!text) return;
           if (text.length > 8000 || call.events.length >= 20) return stop();
@@ -120,10 +124,20 @@ export class OpenAIVoice {
     const call = this.call;
     if (!call || call.id !== id) throw noCall();
     if (op === 'end') { this.close(call); return {ok:true}; }
+    // A pause or destination change retires the previous utterance, including
+    // delayed finals. Wake the old long poll before opening the mic again.
+    if (op === 'reset') {
+      clearTimeout(call.finishSpeech);
+      for (const item of call.partial) call.seen.add(item);
+      call.partial.clear();
+      call.events=[];
+      call.wake?.();
+      return {after:call.seq};
+    }
     if (op === 'say' && typeof text === 'string' && text.trim() && text.length <= 1200) {
       try {
         await call.app.request('thread/realtime/appendSpeech', {threadId:call.threadId,
-          text:'Read this new reply aloud now, including all numbers, even if repeated. '+text}, 8000);
+          text:'Forget any earlier or interrupted reply. Speak only the following NEW text exactly once. Preserve every number. End at its last word.\n'+text}, 8000);
         return {ok:true};
       } catch { this.close(call); throw unavailable(); }
     }

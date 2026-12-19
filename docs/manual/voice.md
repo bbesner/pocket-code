@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.170.0
+checked: 1.172.0
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/openai-voice.css, voice.mjs, voice/, public/voice.js, public/voice-text.js, public/voice-worklet.js, scripts/voice-setup.sh
 -->
 # Voice mode (beta)
@@ -12,21 +12,29 @@ Turn on **Show OpenAI voice on this device** under **Settings → Voice (beta)**
 
 This requires HTTPS, WebRTC and compatible Codex signed in with ChatGPT with GPT-Live 1.2 access. Subscription limits apply. No OpenAI API key or local voice installation is needed.
 
-**Speak as you would type.** OpenAI handles speech. Your words appear in the message box. Check the destination and confirm. Your selected agent gets a normal message with the same history, workspace, tools, skills and permissions as usual. In a Claude conversation, Claude answers even though OpenAI handles the audio. The answer stays in the conversation. Enable **Speak replies** to hear it.
+Choose how to talk at the start of each call.
+
+- **Start hands-free** sends each finished request automatically and speaks the answer, even if you normally review drafts or turn off spoken replies. Ask another question whenever you like. Talking during playback interrupts the audio. You can still speak while the agent works. The conversation uses the same Steer or Queue rules as typing.
+- **Review each message** puts speech in the message box. Check the destination and confirm. Enable **Speak replies** to hear answers in this mode.
+
+OpenAI handles speech. Your selected agent gets the same history, workspace, tools, skills and permissions as usual. In a Claude conversation, Claude answers. Requests and answers stay in your normal history.
+
+**Anyone near the microphone can send requests in hands-free mode.** Full access lets the agent run commands with the same authority as typed requests. Use review mode in shared spaces. If you started with Review actions, start a new call to use Full access. An approval or required question pauses the mic. Resolve it on screen and tap Resume.
 
 | Say | What happens |
 |---|---|
-| “What did we decide about the camera plan?” | After you confirm, your current agent can search MemStem if it has access. You can also ask for a specific tool or skill. |
-| “And what would that cost?” | A follow-up continues the same conversation. During a reply, Pocket uses the same Steer or Queue behavior as typing. |
-| “Have Claude investigate that” | If you switch agents, check the new workspace and any excerpt from the previous reply in the draft. The new conversation has its own history. |
+| “What did we decide about the camera plan?” | Your agent can search MemStem if it has access. You can also name a specific tool or skill. |
+| “And what would that cost?” | Continues the same conversation. |
+| “Stop talking” or “Stop work” | The first interrupts playback. The second stops the running reply in hands-free mode. |
+| “Have Claude investigate that” | Switches agents when needed. The request can include an excerpt of the previous reply. The new conversation has its own history. |
 | “New Codex session” | Opens New and selects Codex. Say your task next. Claude, OpenRouter and Antigravity also work when available. |
 | “Open conversation monthly warehouse summary” | Opens a unique title match. Choose on screen if several match. |
-| “Send it” or “Send this message” | Say this separately for a short, unchanged voice draft. Tap Send for Full access, Review before sending, suggested choices, edited messages, drafts over 240 characters or after 45 seconds. |
-| “Edit” or “Discard” | Focuses or clears the pending voice draft. Switching conversations or pausing cancels spoken confirmation. The text stays in the normal draft. |
 | “What's running?” or “Read the last reply” | Summarizes running conversations or reads the current reply. |
-| “Pause voice” or “End voice” | Pauses the microphone until you tap Resume, or ends the call. |
+| “Pause voice” or “End voice” | Pauses the mic until you tap Resume, or ends the call. |
 
-Finish any existing draft or attachments first. Check numbers and names in the text. Choose suggested replies on screen. Permission prompts and required questions pause voice. Check delivery and approvals in the conversation.
+In review mode, say “Send it” separately for an unchanged short draft. Tap Send for Full access, Review before sending, suggested choices, edits, drafts over 240 characters or after 45 seconds. Say “Edit” to focus the draft or “Discard” to clear it.
+
+Finish any existing draft or attachments first. Speak a specific request alongside a suggested choice. Voice cannot click approval buttons. Check names, numbers and delivery in the conversation.
 
 Audio streams to OpenAI while listening, including nearby voices. Text for spoken replies can include details your agent found in MemStem or other tools. Keep secrets out of earshot. Opening a sheet pauses the microphone. Hiding the tab, entering the Vault, leaving the page or signing out ends the call. Only one call can be active per server. Start again after one hour or a disconnect. Administrators can disable OpenAI voice with `POCKET_OPENAI_VOICE=off` or all voice with `POCKET_VOICE=off` and a restart.
 

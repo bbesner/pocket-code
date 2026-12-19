@@ -7865,9 +7865,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Pocket for Chrome 0.10.0 can tell you when an email you sent from Gmail is opened: a notification on your computer, a note on the email in Gmail, and the new Tracked emails list in Pocket. Turn it on in Settings → Features → Connected browsers, then in the extension's Options.",
-  "Opening your own sent email is not counted: Pocket replaces the copy in your Sent folder with one that has no tracking picture.",
-  "The tracker blocker now starts in a Gmail tab that was already open, without a refresh."
+  "Tap the waveform and choose Start hands-free. Speak naturally and hear your selected agent answer. Talk again to interrupt playback or ask a follow-up.",
+  "Each spoken request uses the current conversation, tools and permissions, including Full access. In shared spaces choose Review each message."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

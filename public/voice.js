@@ -550,14 +550,14 @@ const Voice = (() => {
     const toggle = (id, on, title, sub) => `<button class="opt" id="${id}" aria-pressed="${on}"><span class="dot ${on ? 'on' : ''}"></span><span>${title}<span class="sub">${sub}</span></span></button>`;
     return `<details class="settings-details" id="s-voice"><summary>Voice (beta)</summary>
       <div class="voice-settings">
-        ${toggle('s-openai-voice', globalThis.OpenAIVoice?.enabled(), 'Show OpenAI voice on this device', 'Tap the waveform beside Send. OpenAI handles audio and spoken replies. Confirm your words to send them to the selected agent with its usual history, tools, skills and permissions. Plan limits apply.')}
+        ${toggle('s-openai-voice', globalThis.OpenAIVoice?.enabled(), 'Show OpenAI voice on this device', 'Tap the waveform beside Send. Choose hands-free or review for each call. OpenAI receives audio and spoken replies. Your agent keeps its usual history, tools, skills and permissions.')}
         <p class="sub">The mic and headset in the message box use local voice.</p>
         <p id="s-voice-state" role="status">Checking voice on the server…</p>
         ${toggle('s-voice-mute', p.mute, 'Mute voice on this device', 'Nothing is spoken here: no replies, announcements or approval questions. Your choices below are kept. You can also say “mute” or tap the speaker in the message box.')}
         ${toggle('s-voice-speak', p.speak, 'Speak replies', 'When you ask something by voice, the reply is read aloud.')}
         <label class="voice-field">Spoken reply length<select id="s-voice-length">${LENGTH_CHOICES.map(([v, l]) => `<option value="${v}"${replyLength() === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
         <p class="sub">How much of a reply is read aloud: one sentence, about two, or all of it. The full reply is always on screen. Detailed skips code, tables and links, and stops after about three minutes; say “read it all” for the whole reply at any length.</p>
-        ${toggle('s-voice-review', p.review, 'Review before sending', 'What you say goes into the message box for you to check, instead of being sent straight away.')}
+        ${toggle('s-voice-review', p.review, 'Review before sending', 'Check local dictation and require a tap in OpenAI review mode. Starting a hands-free OpenAI call sends automatically.')}
         <label class="voice-field">Announce conversations<select id="s-voice-alerts">${ALERT_CHOICES.map(([v, l]) => `<option value="${v}"${p.alerts === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
         <p class="sub">Speaks up when another conversation finishes or needs you, with its name or its name and a one-line summary. Replaces the chime while Pocket is open. Muted conversations stay quiet.</p>
         <label class="voice-field">Hands-free: wait for my reply<select id="s-voice-wait">${WAIT_CHOICES.map(([v, l]) => `<option value="${v}"${Number(p.replyWait) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -599,7 +599,7 @@ const Voice = (() => {
   }
 
   return { localAvailable: () => !!status?.available, speakLive: () => prefs().speak, reviewLive: () => prefs().review, localActive: () => !!(starting || handsFree || state !== 'idle'), sendLive: send,
-    liveRead: () => VoiceText.summary(replyText(chatId)) || 'No reply yet.',
+    liveLength: replyLength, liveRead: () => VoiceText.summary(replyText(chatId)) || 'No reply yet.',
     liveStatus: () => composerWorking ? latestStep() || 'Working on the reply.' : 'Idle. '+replySummary(chatId),
     micHTML, muteButtonHTML, bindComposer, carryTo, paint, onAssistant, onTurnEnd, onIdle, onSessions, replacesChime, onAttention, onLeave, settingsHTML, bindSettings, speak: speakOut, stopSpeaking, isMuted, setMuted, _test: { toPcm16, handsFree: () => handsFree, setHandsFree: id => { handsFree = id; paint(); }, arm: id => armed.add(id), state: () => state, handle: t => handle(t), pending: () => pendingSend } };
 })();

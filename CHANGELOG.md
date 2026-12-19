@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.172.0] — 2026-12-19 · build 309
+
+- **Talk hands-free.** Tap the waveform beside Send and choose Start hands-free. Finish speaking to send your request. Hear the reply and ask a follow-up without touching the screen.
+- **Keep working with your agent.** Speak to interrupt playback, steer running work, open a conversation or start another agent. Say “Stop work” to stop the running reply.
+- **Choose for each call.** Hands-free uses the conversation’s current permissions, including Full access. In shared spaces choose Review each message. Approvals and required questions stay on screen.
+
 ## [1.171.0] — 2026-12-19 · build 308
 
 - **Know when an email you sent is opened.** With Pocket for Chrome 0.10.0, an email you send from Gmail can carry a tiny invisible picture addressed to your Pocket. When the recipient's mail program loads it, you get a notification on your computer (who opened it, and the subject), a note beside the subject in Gmail (**Opened once · last 2:14 PM**), and a row in the new **Tracked emails** list in Pocket.

@@ -76,3 +76,21 @@ test('an abandoned call closes and frees the voice slot',async t=>{
   assert.equal(client().closed,true);
   assert.notEqual((await service.start(sdp)).id,id);
 });
+
+test('hands-free resets discard partial speech and late duplicate finals across destinations',async t=>{
+  const {service,client}=fixture(t);
+  const {id}=await service.start(sdp);
+  const notify=(phase,itemId,transcript)=>client().onNotify('thread/realtime/transcript/'+phase,
+    {threadId:'t1',role:'user',itemId,transcript});
+  notify('done','one','first');
+  notify('delta','two','pending');
+  assert.deepEqual(await service.handle({op:'reset',id}),{after:1});
+  const listen=service.handle({op:'listen',after:1,id});
+  notify('done','two','late');
+  notify('done','one','duplicate');
+  notify('done','three','new question');
+  assert.deepEqual(await listen,{events:[{seq:2,text:'new question'}]});
+  const pending=service.handle({op:'listen',after:2,id});
+  await service.handle({op:'reset',id});
+  assert.deepEqual(await pending,{events:[]});
+});
