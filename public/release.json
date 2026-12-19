@@ -1,7 +1,7 @@
 {
-  "version": "1.168.0",
-  "assetV": 304,
+  "version": "1.169.0",
+  "assetV": 305,
   "notes": [
-    "OpenAI voice (beta) can follow you across Pocket. Turn it on in Voice settings, then review spoken messages before sending them to the selected agent."
+    "OpenAI voice now sits beside Send. Ask about your conversation, MemStem, projects or tasks while an agent works. Turn it on again in Voice settings to share this context."
   ]
 }

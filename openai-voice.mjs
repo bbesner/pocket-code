@@ -1,6 +1,8 @@
 // One ephemeral Codex voice thread per owner installation. No worker thread IDs,
 // tools, session keys or arbitrary RPC methods cross this boundary.
 import fs from 'node:fs';
+import {validConversationId} from './engines.mjs';
+import {voiceInstructions,safeText} from './voice-context.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -11,8 +13,9 @@ const noCall = () => problem(410, 'The voice session ended. Tap Start to reconne
 const timeout = (fn, ms) => setTimeout(fn, ms).unref();
 
 export class OpenAIVoice {
-  constructor(AppServer, {idleMs = 35000, maxMs = 60 * 60 * 1000} = {}) {
+  constructor(AppServer, {context, idleMs = 35000, maxMs = 60 * 60 * 1000} = {}) {
     this.AppServer = AppServer;
+    this.context = context;
     this.idleMs = idleMs;
     this.maxMs = maxMs;
   }
@@ -59,7 +62,7 @@ export class OpenAIVoice {
       call.app = new this.AppServer({name:'openai-voice', cwd:call.cwd, env, quiet:true,
         onNotify:(method, p) => {
           if (this.call !== call || !call.threadId) return;
-          if (call.ask && p.threadId === call.aside) {
+          if (call.ask?.thread && p.threadId === call.ask.thread) {
             if (method === 'item/completed' && p.item?.type === 'agentMessage') call.ask.answer = p.item.text;
             if (method === 'turn/completed') {
               if (p.turn?.status === 'completed' && call.ask.answer) call.ask.resolve(call.ask.answer);
@@ -124,37 +127,49 @@ export class OpenAIVoice {
       throw unavailable();
     }
   }
-  // Explicit “Ask OpenAI” questions share only this call's side conversation.
-  // No conversation ID, app tools, transcript or workspace comes from the browser.
-  async ask(call, text) {
-    if (call.ask) throw problem(409, 'Still answering your last question.');
-    const ask = call.ask = {};
-    const result = new Promise((resolve,reject) => Object.assign(ask,{resolve,reject}));
-    result.catch(() => {});
-    const timer = timeout(() => ask.reject(unavailable()), 24000);
+  // One throwaway read-only turn per question. Keep only a bounded dialogue
+  // for each destination in this call. Never reuse a worker thread or tools.
+  async ask(call, text, session, draft) {
+    if (call.ask) throw problem(409,'Still answering your last question.');
+    if (session !== null && (typeof session !== 'string' || !validConversationId(session)))
+      throw problem(400,'Invalid conversation.');
+    if (!safeText(text)) throw problem(400,'Keep sensitive text in the Vault.');
+    const ask=call.ask={};
+    const result=new Promise((resolve,reject)=>Object.assign(ask,{resolve,reject}));
+    result.catch(()=>{});
+    const timer=timeout(()=>ask.reject(unavailable()),30000);
+    const history=call.history ??= new Map();
+    const scope=session || (typeof draft==='string' && /^[a-f0-9-]{36}$/.test(draft) ? 'draft:'+draft : null);
+    const previous=history.get(scope)||[];
     try {
-      if (!call.aside) {
-        const {thread} = await call.app.request('thread/start', {...call.isolation,
-          baseInstructions:'Answer informal spoken questions in one or two sentences. You have no access to Pocket conversations or tools. Never perform actions or claim to have done so.'}, 10000);
-        call.aside = thread.id;
-      }
-      if (call !== this.call) throw noCall();
-      await call.app.request('turn/start', {threadId:call.aside, effort:'low',
-        input:[{type:'text',text,text_elements:[]}]}, 10000);
-      return {answer:(await result).slice(0,1000)};
+      const background=this.context ? await Promise.race([this.context(session,text),result]) : {};
+      if(call!==this.call) throw noCall();
+      const {thread}=await call.app.request('thread/start',{...call.isolation,baseInstructions:voiceInstructions},10000);
+      ask.thread=thread.id;
+      if(call!==this.call) throw noCall();
+      const input=JSON.stringify({background,previousVoiceTurns:previous,question:text});
+      await call.app.request('turn/start',{threadId:ask.thread,effort:'low',
+        input:[{type:'text',text:input,text_elements:[]}]},10000);
+      const answer=safeText(await result,1100);
+      if(!answer || call!==this.call) throw unavailable();
+      history.delete(scope);
+      history.set(scope,[...previous,{question:text,answer}].slice(-8));
+      if(history.size>16) history.delete(history.keys().next().value);
+      return {answer,...(background.memory ? {memory:background.memory.state} : {})};
     } catch {
-      // A late completion must never become the answer to the next question.
-      if (call.aside) call.app.request('thread/unsubscribe',{threadId:call.aside},3000).catch(()=>{});
-      call.aside = null;
-      throw problem(503, 'OpenAI could not answer. Try again.');
-    } finally { clearTimeout(timer); call.ask = null; }
+      throw problem(503,'Could not answer from Pocket. Please try again.');
+    } finally {
+      clearTimeout(timer);
+      call.ask=null;
+      if (ask.thread) call.app.request('thread/unsubscribe',{threadId:ask.thread},3000).catch(()=>{});
+    }
   }
-  async handle({op, id, sdp, after, text} = {}) {
+  async handle({op, id, sdp, after, text, session=null, draft} = {}) {
     if (op === 'start') return this.start(sdp);
     const call = this.call;
     if (!call || call.id !== id) throw noCall();
     if (op === 'end') { this.close(call); return {ok:true}; }
-    if (op === 'ask' && typeof text === 'string' && text.trim() && text.length <= 2000) return this.ask(call,text);
+    if (op === 'ask' && typeof text === 'string' && text.trim() && text.length <= 2000) return this.ask(call,text,session,draft);
     if (op === 'say' && typeof text === 'string' && text.trim() && text.length <= 1200) {
       try {
         await call.app.request('thread/realtime/appendSpeech', {threadId:call.threadId,
