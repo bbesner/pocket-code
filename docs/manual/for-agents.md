@@ -34,7 +34,7 @@ The pages:
 | [Inbox Watch](inbox-watch.md) | Mail alerts and `pocket-inbox` |
 | [Gmail, Calendar and Drive](google.md) | Google through each agent's connectors |
 | [Vault](vault.md) | Credentials used by name, and `pocket-vault` |
-| [Voice](voice.md) | Dictation and hands-free voice mode |
+| [Voice](voice.md) | GPT-Live calls, numbered tabs and video tests |
 
 ## How Pocket runs you
 

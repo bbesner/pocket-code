@@ -65,7 +65,7 @@ Beside the box:
   one inserts an editable line (`Use the /name skill.` for Claude Code, a `$name` line for Codex); it
   does not start anything.
 - The bookmark (**Save as prompt**) keeps the task as a saved prompt.
-- The mic and hands-free voice work as they do in a conversation (see [Voice](voice.md)).
+- The Live voice controls work as they do in a conversation (see [Voice](voice.md)).
 
 In Assistant mode, this message box is the home screen and the setup card is hidden once a workspace is
 set.

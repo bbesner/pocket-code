@@ -56,7 +56,6 @@ import { proposeAgentChange, findAgentChange, markAgentChange, collectSessionApp
 import {CHOICE_INSTRUCTIONS} from './choices.mjs';
 import {AgentActivity,ClaudeAgentFiles,SubagentIndex,subagentDir} from './subagents.mjs';
 import {OpenAIVoice} from './openai-voice.mjs';
-import {VoiceService} from './voice.mjs';
 import {automation,createTitler,cleanTitle,generateTitle,generateCodexTitle,TITLE_VERSION,summarizeAway,awayDigest,awayWorthSummary,createRetitler,retitle,summarizeForTask,explainAsk,explainDigest,explainHowWeGotHere} from './titles.mjs';
 import zlib from 'node:zlib';
 import { staticGzip } from './static-gzip.mjs';
@@ -7805,8 +7804,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Update from Pocket is much faster. Its safety copy no longer includes the agent programs Pocket downloaded (Claude Code, Codex, Antigravity CLI), which had grown to most of the copy: on one install the backup went from about 15 minutes to 15 seconds.",
-  "Pocket now removes old copies of those agent programs. It keeps the one in use and the one before it for each agent, and any copy a conversation is still running on."
+  "One GPT-Live 1.2 call follows you between numbered conversation tabs. Talk to Pocket sits at the bottom of the desktop sidebar. On phones, start with the waveform beside Send.",
+  "Use Open conversation with a pause or say “Pocket” and “send it” in Cue words. Watch the mic level, skip one spoken answer or turn off replies without muting the mic.",
+  "The optional video test shares a camera or supported screen with OpenAI. Say “Look now” to upload one frame for your active agent. Continuous visual understanding is unverified. The local mic, headset and local speech service have been removed."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -11391,9 +11391,7 @@ app.get('/api/changelog', requireAuth, (req, res) => {
   });
 });
 
-// Optional voice mode (voice.mjs): local speech-to-text and text-to-speech. Audio and text stay on this machine.
-// OpenAI handles audio only. Confirmed speech goes through the same
-// /new and /session/:id/message routes as keyboard input.
+// Live media goes to OpenAI. Work stays in the selected Pocket session.
 const liveVoice = new OpenAIVoice(codex.AppServer);
 const liveVoiceOn = CODEX_ON && process.env.POCKET_VOICE !== 'off' && process.env.POCKET_OPENAI_VOICE !== 'off';
 const voiceStarts = rateLimit({ windowMs:60000, limit:8, keyGenerator:() => 'operator',
@@ -11404,28 +11402,7 @@ app.post('/api/openai-voice', ownPageJson, requireAuth, vaultNoStore, voiceStart
   catch (e) { res.status(e.status || 503).json({error:e.status ? e.message : 'Voice could not connect.'}); }
 });
 process.on('exit', () => liveVoice.close(undefined, true));
-const voice = new VoiceService({ log });
-process.on('exit', () => voice.stop());
-const voiceError = (res, e) => res.status(e.status || 503).json({ error: e.message, code: e.code || 'voice_error' });
-app.get('/api/voice/status', requireAuth, (_req, res) => res.json({...voice.status(), openai:liveVoiceOn}));
-// Body: 16-bit little-endian mono PCM at 16 kHz (the browser resamples). 90 s cap ≈ 2.9 MB.
-app.post('/api/voice/transcribe', requireAuth, express.raw({ type: () => true, limit: '3mb' }), async (req, res) => {
-  if (!req.body?.length) return res.status(400).json({ error: 'No audio received.', code: 'audio_missing' });
-  try {
-    const out = await voice.transcribe(req.body, String(req.headers['x-vocabulary'] || ''));
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ text: out.text || '', seconds: out.seconds, ms: out.ms });
-  } catch (e) { voiceError(res, e); }
-});
-app.post('/api/voice/speak', requireAuth, async (req, res) => {
-  const text = String(req.body?.text || '').trim();
-  if (!text) return res.status(400).json({ error: 'Nothing to say.', code: 'text_required' });
-  try {
-    const wav = await voice.speak(text, req.body?.voice, Number(req.body?.speed) || 1);
-    res.setHeader('Content-Type', 'audio/wav'); res.setHeader('Cache-Control', 'private, no-store');
-    res.end(wav);
-  } catch (e) { voiceError(res, e); }
-});
+app.get('/api/voice/status', requireAuth, (_req, res) => res.json({openai:liveVoiceOn}));
 
 // Last: whatever a route threw or rejected with ends here, as a 503 for this request only.
 app.use((err, req, res, _next) => {

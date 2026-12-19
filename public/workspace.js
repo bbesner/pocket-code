@@ -358,6 +358,9 @@ function tabAgent(s){
  const ag=live?.agent||s.agent||null;
  return ag?{id:ag.id,name:ag.name,view:false}:null;
 }
+function tabNumberHTML(n) {
+ return '<span class="tab-number" role="img" aria-label="Tab '+n+'" data-number="'+n+'"></span>';
+}
 function paintOpenSessions(){
  const el=document.getElementById('open-sessions');if(!el)return;
  if(tabDrag)return; // a list refresh must not rebuild the strip under the pointer; the drop repaints it
@@ -368,7 +371,8 @@ function paintOpenSessions(){
  const current=id=>id===chatId||(!chatId&&id===currentView());
  const key=JSON.stringify([chatId,currentView(),list.map((s,i)=>[s.id,s.title,Boolean(pinnedSession(s.id)),states[i]?.kind,states[i]?.label,caches[i]?.label,agents[i]?.id,agents[i]?.name])]);
  if(el.dataset.key===key)return;el.dataset.key=key;
- el.innerHTML=list.map((s,i)=>{const pinned=Boolean(pinnedSession(s.id)),st=states[i],ca=caches[i],ag=agents[i],agLabel=ag?(ag.id==='agents'?'Agents':'Agent: '+ag.name):'';return `<span class="open-session ${current(s.id)?'current':''} ${pinned?'pinned':''}${ag?' agent-tab':''}" data-tab="${esc(s.id)}"><a href="${tabHref(s.id)}" draggable="false" ${current(s.id)?'aria-current="page"':''} title="${esc(s.title)}${agLabel?' · '+esc(agLabel):''}${pinned?' · Pinned':''}${st?' · '+esc(st.label):''}${ca?' · '+esc(ca.label):''}">${st?`<span class="tab-state ${st.kind==='running'?'ember':st.kind==='background'?'ember dim':'tab-'+st.kind}" role="img" aria-label="${esc(st.label)}"></span>`:''}${ag?`<span class="tab-agent" role="img" aria-label="${esc(agLabel)}">${IC.agents}</span>`:''}${pinned?`<span class="pinmark">${IC.pin}</span><span class="vh">Pinned: </span>`:''}${ca?`<span class="tab-cache tab-cache-${ca.kind}" role="img" aria-label="${esc(ca.label)}">${ca.kind==='cold'?IC.snow:IC.hourglass}</span>`:''}${esc(s.title)}</a><button data-close-session="${esc(s.id)}" aria-label="Close tab for ${esc(s.title)}">${IC.x}</button></span>`;}).join('');
+ el.innerHTML=list.map((s,i)=>{const pinned=Boolean(pinnedSession(s.id)),st=states[i],ca=caches[i],ag=agents[i],agLabel=ag?(ag.id==='agents'?'Agents':'Agent: '+ag.name):'';return `<span class="open-session ${current(s.id)?'current':''} ${pinned?'pinned':''}${ag?' agent-tab':''}" data-tab="${esc(s.id)}"><a href="${tabHref(s.id)}" draggable="false" ${current(s.id)?'aria-current="page"':''} title="${esc(s.title)}${agLabel?' · '+esc(agLabel):''}${pinned?' · Pinned':''}${st?' · '+esc(st.label):''}${ca?' · '+esc(ca.label):''}">${st?`<span class="tab-state ${st.kind==='running'?'ember':st.kind==='background'?'ember dim':'tab-'+st.kind}" role="img" aria-label="${esc(st.label)}"></span>`:''}${ag?`<span class="tab-agent" role="img" aria-label="${esc(agLabel)}">${IC.agents}</span>`:''}${pinned?`<span class="pinmark">${IC.pin}</span><span class="vh">Pinned: </span>`:''}${ca?`<span class="tab-cache tab-cache-${ca.kind}" role="img" aria-label="${esc(ca.label)}">${ca.kind==='cold'?IC.snow:IC.hourglass}</span>`:''}${tabNumberHTML(i+1)}${esc(s.title)}</a><button data-close-session="${esc(s.id)}" aria-label="Close tab for ${esc(s.title)}">${IC.x}</button></span>`;}).join('');
+ window.OpenAIVoice?.tabsChanged();
  el.querySelectorAll('[data-close-session]').forEach(b=>b.onclick=()=>{
   const id=b.dataset.closeSession;
   openSessions=openSessions.filter(s=>s.id!==id);writeLocal('pc-open-sessions',openSessions);
@@ -864,7 +868,7 @@ function organizeSettings(sh, {category='',scrollTop=0}={}) {
   ['display','Display','Colour mode, text size and highlight colour',[[DEVICE,['.chat-text-settings']]]],
   ['conversations','Conversations','How conversations read and how they get their names',[[DEVICE,['#s-tools','!#s-plain','#s-times']],[ALL,['!#s-titles','!#s-live','!#s-away','!^#s-title-model','!#s-sync','!#s-sync-retry','!#s-review-all']]]],
   ['notifications','Notifications','What reaches this device, and reminders by email',[[DEVICE,['#s-chime','#s-push','#s-push-kinds','#s-allow-device','#s-badge']],[ALL,['#s-ahead','#s-email-wrap']]]],
-  ['voice','Voice (beta)','Spoken replies and dictation on this device',[[DEVICE,['#s-voice']]]],
+  ['voice','Voice (beta)','GPT-Live 1.2, hands-free calls and spoken replies',[[DEVICE,['#s-voice']]]],
   ['accounts','Accounts & sign-in','Claude and Codex accounts, Gmail, Calendar and Drive, signing in and out',[['',['#s-environment','#s-connectors','!#s-access','#s-signout']]]],
   ['agents','Agents','Models offered, long conversations and helpers, actions that run without asking',[[DEVICE,['^#s-agents-open']],[ALL,['!#s-models','!#s-context','!#s-trusted','#s-voice-agents']]]],
   ['features','Features',locked?'Which parts of Pocket are on':'Turn parts of Pocket on or off, each with its own settings',[[ALL,['#s-features-list']]]],

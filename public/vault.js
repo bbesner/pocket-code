@@ -285,7 +285,6 @@ async function vaultAct(body,done){
 
 /* ---------- the list view ---------- */
 async function renderVault(view){
- Voice.onLeave?.();
  vaultView=view;vaultPainted='';vaultNotice='';vaultFilter={who:new Set(),kind:new Set()}; // 1.125: the Filter lasts while the Vault is open
 if(typeof boardView!=='undefined')boardView=null;if(typeof docView!=='undefined')docView=null;if(typeof taskView!=='undefined')taskView=null;
  const col=`<header class="bar">

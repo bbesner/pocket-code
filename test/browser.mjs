@@ -39,12 +39,11 @@ const idle=rows.at(-1);let dispatches=0,failNext=false,stale=false;const receipt
 const uploads=[];let uploadDelay=0;
 const boardHistoryReads=[],boardHistoryFails={n:0,old:false,slow:0}; // 1.127.2: each read of a card's history, by project. n above 0: a read fails; old: the list ignores history=0, as a server before 1.127.2 does; slow: a read waits that many ms
 const listTags={on:false,full:0,same:0}; // 1.127.1: when on, the Tasks list answers with a tag and 304, as the server does
-const uiModes={aboutFailed:false,workerFailed:false,voice:true,voiceText:'Please review the incoming quantities again.'};
+const uiModes={aboutFailed:false,workerFailed:false};
 let loginState={status:'idle'},loginSequence=0;const loginCodes=[];
-const voiceLog={transcribe:[],speak:[]};const pinOrders=[];
+const pinOrders=[];
 const pinKey=s=>s.pinned?(Number.isFinite(s.pinOrder)?s.pinOrder:1e9):1e10; // the live server lists pins first, in their chosen order
 // 0.2 s of silence at 24 kHz: a valid reply for the speak fixture.
-const silentWav=(()=>{const n=4800,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(24000,24);b.writeUInt32LE(48000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;})();
 // 1.67: what Settings shows for automatic model choice and one sign-in (static: the server tests cover the logic).
 const fixtureRouter=()=>{const sonnet='claude-sonnet-5-5',opus='claude-opus-5-5[1m]';const lv=[['quick','Quick',sonnet,'low'],['standard','Standard',sonnet,'medium'],['careful','Careful',sonnet,'high'],['deep','Deep',opus,'high']];
  return {enabled:true,enabledSource:'settings',provider:'jev',providers:['jev','openai'],keySource:'settings',active:true,maxEffort:'high',last:{at:Date.now()-120000,tier:'deep',confidence:.93,ms:142,used:{model:opus,effort:'high',tier:'deep'}},
@@ -250,9 +249,7 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/sw.js'&&uiModes.workerFailed){res.writeHead(503);res.end('Worker unavailable');return;}
  if(url.pathname==='/api/usage')return json({claude:{windows:{five_hour:{utilization:.17,resetsAt:Date.now()+3600000},seven_day:{utilization:.24,resetsAt:Date.now()+86400000}},observedAt:Date.now()},codex:null});
  if(/^\/api\/session\/[^/]+\/context$/.test(url.pathname))return json({context:uiModes.noContext?null:{used:435000,window:1000000,pct:.435,estimated:false,model:'claude-opus-5-5[1m]',lastAt:Date.now()},cache:uiModes.cache||null,serverNow:Date.now()});
- if(url.pathname==='/api/voice/status')return json(uiModes.voice?{available:true,voices:[{id:'af_heart',label:'American female'},{id:'bm_george',label:'British male (George)'}],defaultVoice:'af_heart'}:{available:false,reason:'Voice is not installed on this server. Run scripts/voice-setup.sh, then restart Pocket Code.'});
- if(url.pathname==='/api/voice/transcribe'){const chunks=[];for await(const c of req)chunks.push(c);voiceLog.transcribe.push({bytes:Buffer.concat(chunks).length,vocabulary:req.headers['x-vocabulary']||''});return json({text:uiModes.voiceText});}
- if(url.pathname==='/api/voice/speak'){let raw='';for await(const c of req)raw+=c;voiceLog.speak.push(JSON.parse(raw));res.writeHead(200,{'content-type':'audio/wav'});res.end(silentWav);return;}
+ if(url.pathname==='/api/voice/status')return json({openai:true});
  // 1.139: the X on a row in Attention. Like the server: refused when the reply is not the one the page saw; otherwise the
  // decision card is dismissed (kept for Undo), the row reviewed and its process released (counted with releases).
  if(/^\/api\/session\/[^/]+\/close$/.test(url.pathname)){let raw='';for await(const c of req)raw+=c;const at=JSON.parse(raw||'{}').at,r=rows.find(x=>url.pathname.includes(encodeURIComponent(x.id))||url.pathname.includes(x.id));
@@ -575,7 +572,7 @@ try{
  if(process.env.POCKET_CLI_UPDATES_ONLY){const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');await runCliUpdateRegressions({browser,base,out});throw Object.assign(Error('CLI updates only'),{docsOnly:true});}
  if(process.env.POCKET_AUTOMATION_ONLY){await runAutomationRegressions({p,base,out,repo,rows,settings:fixtureSettings,scan});assert.deepEqual(errors,[]);if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,automationOnly:true,screenshots:out}));throw Object.assign(Error('automation only'),{docsOnly:true});}
  if(process.env.POCKET_UIFIX_ONLY){ /* the 1.124.5 UI test's fixes only; POCKET_CHECK=<part of a name> for one */const {runUiTestFixes}=await import('./ui-test-fixes-browser.mjs');await runUiTestFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});await (await import('./ui-flows-b-browser.mjs')).runFlowsBFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});const {runFlowsAFixes}=await import('./ui-flows-a-browser.mjs');await runFlowsAFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});throw Object.assign(Error('UI test fixes only'),{docsOnly:true});}
- if(process.env.POCKET_UI_ONLY){ /* POCKET_UI_ONLY=1: the checks in ui-regressions.mjs only; with POCKET_CHECK=<part of a name>, one of them */await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,voiceLog,conversations,pinOrders});console.log(JSON.stringify({ok:true,uiOnly:true,screenshots:out}));throw Object.assign(Error('ui only'),{docsOnly:true});}
+ if(process.env.POCKET_UI_ONLY){ /* POCKET_UI_ONLY=1: the checks in ui-regressions.mjs only; with POCKET_CHECK=<part of a name>, one of them */await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,conversations,pinOrders});console.log(JSON.stringify({ok:true,uiOnly:true,screenshots:out}));throw Object.assign(Error('ui only'),{docsOnly:true});}
  if(process.env.POCKET_CHECKBACK_ONLY){await runCheckbackRegressions({p,base,out,repo,rows,conversations,settings:fixtureSettings,scan});assert.deepEqual(errors,[]);if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,checkbackOnly:true,screenshots:out}));throw Object.assign(Error('checkback only'),{docsOnly:true});}
  if(process.env.POCKET_JOBKEYS_ONLY){await runJobKeysRegressions({p,base,out,repo,scan,settings:fixtureSettings});assert.deepEqual(errors,[]);if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,jobKeysOnly:true,screenshots:out}));throw Object.assign(Error('job keys only'),{docsOnly:true});}
  if(process.env.POCKET_COORD_ONLY){await runCoordinationRegressions({p,base,out,repo,rows,settings:fixtureSettings,coord:coordFixture,scan});if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));console.log(JSON.stringify({ok:true,coordinationOnly:true,screenshots:out}));throw Object.assign(Error('coordination only'),{docsOnly:true});}
@@ -1063,15 +1060,7 @@ try{
   // Voice mode inside the wrapper: the dashboard must delegate the microphone and screen wake lock to the frame.
   assert.equal(await f.evaluate(()=>document.featurePolicy.allowsFeature('microphone')),true,'the dashboard grants Pocket the microphone');
   assert.equal(await f.evaluate(()=>document.featurePolicy.allowsFeature('screen-wake-lock')),true,'the dashboard grants screen wake lock');
-  {
-   await f.waitForSelector('#micb:not([hidden])');const heard=voiceLog.transcribe.length;
-   const b=await (await f.$('#micb')).boundingBox();await p.mouse.move(b.x+b.width/2,b.y+b.height/2);await p.mouse.down();
-   await f.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='true');
-   await new Promise(r=>setTimeout(r,900));await p.mouse.up();
-   await f.waitForFunction(()=>/Added to your draft/.test(document.querySelector('#voice-strip').textContent));
-   assert.equal(voiceLog.transcribe.length,heard+1,'speech recorded inside the dashboard reached the server');
-   await f.evaluate(()=>{document.querySelector('#box').value='Fold regression draft';saveDraft(chatId,'Fold regression draft');});
-  }
+  assert.equal(await f.$('#micb,#hfb,#oa-toggle'),null,'Live calls only run in the top-level window');
   for(const [width,height] of [[390,844],[691,650],[840,650],[1000,700],[390,844]]){
    await p.setViewport({width,height,isMobile:true,hasTouch:true});await new Promise(r=>setTimeout(r,120));
    assert.equal(await f.evaluate(()=>document.querySelector('#box')===window.originalComposer),true,'fold must not remount composer');
@@ -1137,7 +1126,7 @@ try{
  }
  const {runModelSelectionRegressions} = await import('./model-selection-browser.mjs');
  await runModelSelectionRegressions({browser,base,rows,out,received});
- await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,voiceLog,conversations,pinOrders});
+ await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,conversations,pinOrders});
  await startingFixture(async()=>{ // the 1.124.5 UI test's fixes: the layout sweep's, then the flow tests' (lanes b and a)
   const {runUiTestFixes}=await import('./ui-test-fixes-browser.mjs');await runUiTestFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});
   await (await import('./ui-flows-b-browser.mjs')).runFlowsBFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});

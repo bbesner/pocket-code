@@ -122,7 +122,7 @@ modes, with **Check-backs**, **Job keys** and **Automatic model choice** beside 
 | **Vault** | API keys, tokens and logins, encrypted on the server, that agents use by name, kept out of the conversation in normal use. Turning it on creates the key and shows a recovery key to save once | [Vault](vault.md) |
 | **Connected browsers (Pocket for Chrome)** | Connects desktop Chrome so its toolbar badge shows what is waiting, attaches pages or screenshots (`Alt+Shift+S`) to any conversation unsent, and lets you give a conversation control of a tab, all of Chrome or a private agent browser. Developer mode only | [Connected browsers](browser-bridge.md) |
 | **Pocket Agents** | Named specialists with their own instructions, model, workspace and independent scheduled, email, Inbox Watch, webhook or chained assignments. Enabled with `POCKET_SPECIALISTS=1` in `.env` | [Agents](agents.md) |
-| **Voice** (beta) | Speak to a conversation and hear a short reply. Not a switch: install the speech engine with `bash scripts/voice-setup.sh` from the Pocket Code directory, then restart Pocket; the mic appears beside Send | [Voice](voice.md) |
+| **Voice** (beta) | Enable GPT-Live 1.2 on this device in Settings → Voice (beta). Sign in to Codex with ChatGPT. | [Voice](voice.md) |
 
 While a feature is on, Pocket installs its agent skill for Claude Code and Codex, so agents on the
 server know how to use it. Conversations already running pick it up from their next reply.
@@ -206,7 +206,7 @@ When a user asks you to set up or explain Pocket Code:
 | The **Agents** page, or a row you used to see, is missing from Settings | You are in Assistant mode, which hides the developer settings | Switch to Developer mode with **Layout** at the top of Settings, or use **Search settings** |
 | **Features** shows a line in place of most switches | `POCKET_ASSISTANT_MODE=locked` on the server | Ask the person who runs the install |
 | The **Layout** options are disabled | `POCKET_ASSISTANT_MODE=locked` on the server | Change it in `.env` and restart to allow Developer mode |
-| No mic beside Send | The voice engine is not installed, or `POCKET_VOICE=off` | See [Voice](voice.md) |
+| No voice button | Check Settings → Voice (beta) and open Pocket directly over HTTPS | See [Voice](voice.md) |
 | **You're offline.** or **The server didn't answer** | The phone has no connection, or the daemon or tunnel is down | **Try again**; on the server check `pm2 status` and `curl -s http://127.0.0.1:3610/api/health` |
 
 On an installation with [Pocket Agents](agents.md) enabled, open **Agents** to create a specialist or start a chat. Pocket provisions the workspace.

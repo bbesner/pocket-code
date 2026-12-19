@@ -30,7 +30,7 @@ export async function runCleanupRegressions({browser,base,rows,out}) {
    await page.click('.sheet-back');await page.waitForSelector('[data-settings-panel=usage]:not([hidden])');
    assert.match(await page.$eval('.settings-sheet h2',e=>e.textContent),/Usage/);
    await page.click('#settings-back');await page.click('[data-settings-category=voice]');
-   await page.waitForSelector('#s-voice-vocab',{visible:true});await scan('voice-'+width); // 1.124.9: Voice is its own page, open
+   await page.waitForSelector('#s-voice-length',{visible:true});await scan('voice-'+width); // 1.124.9: Voice is its own page, open
    await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'settings');
   });
   await fresh('#/new','#first');

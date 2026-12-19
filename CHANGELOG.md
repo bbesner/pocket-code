@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.173.0] — 2026-12-19 · build 312
+
+- One GPT-Live 1.2 call follows you between numbered conversation tabs. Talk to Pocket sits at the bottom of the desktop sidebar. On phones, start with the waveform beside Send.
+- Use Open conversation with a pause or say “Pocket” and “send it” in Cue words. Watch the mic level, skip one spoken answer or turn off replies without muting the mic.
+- The optional video test shares a camera or supported screen with OpenAI. Say “Look now” to upload one frame for your active agent. Continuous visual understanding is unverified. The local mic, headset and local speech service have been removed.
+
 ## [1.172.2] — 2026-12-19 · build 311
 
 - **Update from Pocket is much faster.** Before it changes anything, Pocket makes a safety copy of its private files. That copy also held every agent program Pocket had downloaded (Claude Code, Codex, Antigravity CLI), which had grown to most of it. They are left out now: they are downloads, not your data. On one install the copy went from 7 GB and about 15 minutes to 200 MB and 15 seconds.

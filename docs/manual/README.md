@@ -33,7 +33,7 @@ conversation.
 | [Inbox Watch](inbox-watch.md) | Alerts, digests and look-aheads from your mailbox, setup, and the `pocket-inbox` command |
 | [Gmail, Calendar and Drive](google.md) | Using Google through each agent's connectors, and the drafts-first rule |
 | [Vault](vault.md) | Credentials agents use by name, approvals, what the Vault does not stop, and the `pocket-vault` command |
-| [Voice](voice.md) | Dictation and hands-free voice mode (beta) |
+| [Voice](voice.md) | GPT-Live calls, numbered tabs and video tests (beta) |
 | [For agents](for-agents.md) | How Pocket runs agents, the instructions and skills it gives them, and the commands they can use |
 
 Running a server rather than using one: [Install](../install.md) takes a machine to a running Pocket

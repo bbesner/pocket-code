@@ -17,7 +17,7 @@ const require=createRequire(import.meta.url);
 const axePath=require.resolve('axe-core/axe.min.js');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
-export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()=>({}),settingsState=()=>({}),vaultFixture={},received=[],voiceLog={transcribe:[],speak:[]},conversations=new Map(),pinOrders=[]}) {
+export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()=>({}),settingsState=()=>({}),vaultFixture={},received=[],conversations=new Map(),pinOrders=[]}) {
  const context=await browser.createBrowserContext(),page=await context.newPage();
  // Preserve the established dark-mode colour assertions. theme-browser covers
  // every palette and live switching independently, including fresh System users.
@@ -387,6 +387,10 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
   });
   await page.setViewport({width:390,height:844});await chat();
   await check('Toolbar overflow offers working controls and preserves draft',async()=>{
+   // Without the retired voice chip the stock row can fit. Exercise a
+   // longer model name so this test still covers scrolling on a phone.
+   await page.waitForSelector('#c-model');
+   await page.$eval('#c-model',el=>el.append(' · Extended reasoning workspace'));
    await page.waitForSelector('.toolbar-next:not([hidden])');
    const before=await page.$eval('#box',e=>e.value);
    await clickControl(page,'.toolbar-next');
@@ -399,62 +403,9 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    await page.screenshot({path:path.join(out,'fixed-toolbar-mobile.png')});
    await page.setViewport({width:1440,height:900});await page.waitForFunction(()=>document.querySelector('.toolbar-next').hidden);
   });
-  await check('Voice: global OpenAI sends only confirmed drafts to the selected agent',async()=>{
+  await check('Voice: GPT-Live controls, review and hands-free delivery',async()=>{
    const {checkOpenAIVoice}=await import('./openai-voice-browser.mjs');await checkOpenAIVoice(browser,base);
   });
-  await check('Voice: hold to talk records, transcribes and sends to the session',async()=>{
-   setMode({voice:true,voiceText:'Please review the incoming quantities again.'});
-   await page.setViewport({width:390,height:844});await chat();await page.waitForSelector('#micb:not([hidden])');
-   const talk=async ms=>{const b=await (await page.$('#micb')).boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
-    await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='true');await pause(ms);await page.mouse.up();};
-   const draft=await page.$eval('#box',e=>e.value.trim());assert.ok(draft,'fixture has a typed draft');
-   let sentBefore=received.length;await talk(900);
-   await page.waitForFunction(()=>/Added to your draft/.test(document.querySelector('#voice-strip').textContent));
-   assert.equal(await page.$eval('#box',e=>e.value),draft+' Please review the incoming quantities again.');
-   assert.equal(received.length,sentBefore,'a typed draft is never sent on the user\'s behalf');
-   await page.$eval('#box',e=>{e.value='';e.dispatchEvent(new Event('input'));});
-   const sent=received.length,heard=voiceLog.transcribe.length;
-   const mic=await page.$('#micb'),box=await mic.boundingBox();
-   assert.ok(box.width>=44&&box.height>=44,'mic target '+JSON.stringify(box));
-   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
-   await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='true');
-   assert.match(await page.$eval('#voice-strip',e=>e.textContent),/Release to send/);
-   await pause(1400);await page.mouse.up();
-   await page.waitForFunction(()=>/Sent:/.test(document.querySelector('#voice-strip').textContent));
-   assert.equal(voiceLog.transcribe.length,heard+1);
-   assert.ok(voiceLog.transcribe.at(-1).bytes>16000*2*.8,'about a second of 16 kHz PCM: '+voiceLog.transcribe.at(-1).bytes);
-   assert.match(voiceLog.transcribe.at(-1).vocabulary,/Pocket Code/);
-   for(let i=0;i<40&&received.length===sent;i++)await pause(100);
-   assert.equal(received.at(-1).text,'Please review the incoming quantities again.');
-   await page.screenshot({path:path.join(out,'voice-sent-mobile.png')});
-  });
-  await check('Voice: a quick command is answered on the device and nothing is sent',async()=>{
-   setMode({voiceText:'Read it.'});const sent=received.length,spoken=voiceLog.speak.length;
-   const box=await (await page.$('#micb')).boundingBox();
-   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
-   await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='true');
-   await pause(900);await page.mouse.up();
-   for(let i=0;i<40&&voiceLog.speak.length===spoken;i++)await pause(100);
-   assert.ok(voiceLog.speak.length>spoken,'reply spoken');
-   const expected=await page.evaluate(()=>{const all=document.querySelectorAll('#msgs .m-asst');const c=all[all.length-1].cloneNode(true);
-    c.querySelectorAll('.copybtn,.ledgerwrap,pre,table').forEach(n=>n.remove());return VoiceText.chunks(VoiceText.summary(c.innerText))[0];});
-   assert.ok(expected,'latest reply has speakable text');
-   assert.equal(voiceLog.speak[spoken].text,expected,'speaks the start of the latest reply');
-   assert.equal(received.length,sent,'nothing sent to the session');
-  });
-  await check('Voice: tap starts listening, Cancel stops without sending',async()=>{
-   const heard=voiceLog.transcribe.length;
-   await clickControl(page,'#micb');
-   await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='true');
-   assert.match(await page.$eval('#voice-strip',e=>e.textContent),/Listening/);
-   await scan('voice-listening-mobile');
-   await clickControl(page,'#voice-cancel');
-   await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='false');
-   assert.equal(voiceLog.transcribe.length,heard);
-  });
-  // 1.124.2: the first view used to be drawn as soon as the server answered, even when the script files after app.js
-  // (split.js is one) had not arrived yet. The conversation view then threw half-way through its wiring ("chooseBeside is
-  // not defined"), which left Back, the conversation switcher and the message box dead until a reload.
   await check('First load: a script file that arrives after the server has answered still gets a fully wired conversation',async()=>{
    const ctx=await browser.createBrowserContext(),pl=await ctx.newPage(),thrown=[];
    pl.on('pageerror',e=>thrown.push(e.message));
@@ -467,26 +418,6 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     assert.equal(await pl.evaluate(()=>chatId),idle,'the conversation opened');
     assert.deepEqual(await pl.evaluate(()=>['#back','#splitb','#session-switch'].map(s=>typeof document.querySelector(s)?.onclick)),['function','function','function'],'the header controls are wired');
    }finally{setMode({slowScript:''});await ctx.close();}
-  });
-  // 1.124.2: the microphone takes a moment to start (the permission prompt, a slow phone), and a second tap in that time
-  // used to open a second microphone that nothing ever closed. getUserMedia is stubbed with a slow synthetic stream.
-  await check('Voice: a second tap while the microphone is starting opens no second microphone, and Cancel turns it off',async()=>{
-   setMode({voice:true});
-   await page.setViewport({width:390,height:844});await chat();await page.waitForSelector('#micb:not([hidden])');
-   await page.evaluate(()=>{
-    const ac=new AudioContext();window.__mic={asked:0,given:[]};
-    navigator.mediaDevices.getUserMedia=async()=>{__mic.asked++;const osc=ac.createOscillator(),dest=ac.createMediaStreamDestination();osc.connect(dest);osc.start();
-     await new Promise(r=>setTimeout(r,900));__mic.given.push(dest.stream);return dest.stream;};
-   });
-   try{
-    await clickControl(page,'#micb');await pause(150);await clickControl(page,'#micb');
-    await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='true');
-    await page.waitForFunction(()=>__mic.given.length===__mic.asked,{timeout:4000});await pause(300); // every start that was asked for has its stream
-    await clickControl(page,'#voice-cancel');
-    await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='false');
-    const mic=await page.evaluate(()=>({asked:__mic.asked,live:__mic.given.filter(s=>s.getTracks().some(t=>t.readyState==='live')).length}));
-    assert.deepEqual(mic,{asked:1,live:0},'one microphone was opened, and Cancel closed it');
-   }finally{await page.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;});} // the prototype's own again
   });
   await check('Tool calls: consecutive calls across messages fold into one summary that names the latest call',async()=>{
    const r=await page.evaluate(()=>{const c=document.createElement('div');
@@ -504,83 +435,18 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     const out={folds:f.length,summary:f[0]?.querySelector('summary').textContent};c.remove();return out;});
    assert.equal(r.folds,1,'one fold for the run');assert.match(r.summary,/2 steps/);assert.match(r.summary,/Ran a command/,'shows the latest step');
   });
-  await check('Voice: the headset starts a hands-free conversation; the mic stays a single message',async()=>{
-   const heard=voiceLog.transcribe.length;
-   await page.$eval('#box',e=>{e.value='A typed draft';e.dispatchEvent(new Event('input'));});
-   assert.equal(await page.$eval('#hfb',e=>getComputedStyle(e).display),'none','a typed draft hides the headset');
-   assert.notEqual(await page.$eval('#micb',e=>getComputedStyle(e).display),'none','the mic still adds to a draft');
-   await page.$eval('#box',e=>{e.value='';e.dispatchEvent(new Event('input'));});
-   const hf=await page.$('#hfb'),box=await hf.boundingBox();
-   assert.ok(box.width>=44&&box.height>=44,'headset target '+JSON.stringify(box));
-   assert.match(await page.$eval('#hfb',e=>e.getAttribute('aria-label')),/Hands-free conversation/);
-   await clickControl(page,'#hfb');
-   await page.waitForFunction(()=>document.querySelector('#hfb').getAttribute('aria-pressed')==='true');
-   assert.equal(await page.$eval('#micb',e=>e.getAttribute('aria-pressed')),'false','the plain mic is not the active control');
-   await page.waitForFunction(()=>/Hands-free\. Listening/.test(document.querySelector('#voice-strip').textContent));
-   await scan('voice-hands-free-mobile');await page.screenshot({path:path.join(out,'voice-hands-free-mobile.png')});
-   await clickControl(page,'#voice-cancel');
-   await page.waitForFunction(()=>document.querySelector('#hfb').getAttribute('aria-pressed')==='false');
-   assert.equal(await page.evaluate(()=>Voice._test.handsFree()),null,'Cancel ends the conversation');
-   assert.equal(voiceLog.transcribe.length,heard);
-  });
-  await check('Voice: only a hands-free reply listens again; replies and alerts outside it never open the mic',async()=>{
-   const id=await page.evaluate(()=>chatId);
-   const settle=async n=>{for(let i=0;i<60&&voiceLog.speak.length<n;i++)await pause(100);for(let i=0;i<60&&await page.evaluate(()=>Voice._test.state()==='speaking');i++)await pause(100);await pause(600);};
-   // An old "Keep listening" preference must not reopen the mic any more.
-   await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('pc-voice')||'{}');p.keepListening=true;p.speak=true;localStorage.setItem('pc-voice',JSON.stringify(p));});
-   let n=voiceLog.speak.length;
-   await page.evaluate(id=>{Voice._test.arm(id);Voice.onTurnEnd(id,true);},id);await settle(n+1);
-   assert.ok(voiceLog.speak.length>n,'the reply to a plain-mic message is spoken');
-   assert.equal(await page.evaluate(()=>Voice._test.state()),'idle','…and the mic stays off');
-   // A notification never listens, even while a hands-free conversation is on.
-   await page.evaluate(id=>Voice._test.setHandsFree(id),id);
-   assert.match(await page.$eval('#voice-strip',e=>e.textContent),/Hands-free is on/);
-   n=voiceLog.speak.length;await page.evaluate(()=>Voice.speak('Pocket Code. A session finished.'));await settle(n+1);
-   assert.equal(await page.evaluate(()=>Voice._test.state()),'idle','an announcement does not open the mic');
-   // The reply inside the hands-free conversation does listen for the answer.
-   n=voiceLog.speak.length;await page.evaluate(id=>{Voice._test.arm(id);Voice.onTurnEnd(id,true);},id);
-   await page.waitForFunction(()=>Voice._test.state()==='listening',{timeout:8000});
-   assert.match(await page.$eval('#voice-strip',e=>e.textContent),/Hands-free\. Listening for your reply/);
-   await clickControl(page,'#hfb');
-   await page.waitForFunction(()=>Voice._test.state()==='idle'&&Voice._test.handsFree()===null);
-   await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('pc-voice'));delete p.keepListening;localStorage.setItem('pc-voice',JSON.stringify(p));});
-  });
-  await check('New session: the conversation composer, and a hands-free start carries into the new session',async()=>{
+  await check('New session: the conversation composer fits on a phone',async()=>{
    const back=await page.evaluate(()=>chatId); // the checks after this one continue in that conversation
-   await page.setViewport({width:390,height:844});await page.goto(base+'/#/new');await page.waitForSelector('#plist .row.sel');await page.waitForSelector('#micb:not([hidden])');
+   await page.setViewport({width:390,height:844});await page.goto(base+'/#/new');await page.waitForSelector('#plist .row.sel');
    await page.evaluate(()=>{clearDraft(NEW_KEY);const f=document.querySelector('#first');f.value='';f.dispatchEvent(new Event('input'));const p=JSON.parse(localStorage.getItem('pc-voice')||'{}');p.review=false;p.speak=true;localStorage.setItem('pc-voice',JSON.stringify(p));});
-   // 1.58: the same controls as a conversation's composer, in the composer (an empty box shows the headset).
-   for(const sel of ['#composer-actions #c-att','#composer-actions #composer-toggle','#composer-actions #choose-skill','#composer-actions #save-prompt','#comp .toolbar-scroll #tbar #c-model','#comp #c-approval','#comp #hfb','#comp #micb','#comp #first','#comp #start.send']){
+   // 1.58: the same controls as a conversation's composer, in the composer.
+   for(const sel of ['#composer-actions #c-att','#composer-actions #composer-toggle','#composer-actions #choose-skill','#composer-actions #save-prompt','#comp .toolbar-scroll #tbar #c-model','#comp #c-approval','#comp #first','#comp #start.send']){
     const r=await page.$eval(sel,e=>{const b=e.getBoundingClientRect();return {w:b.width,h:b.height,in:b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight};});
     assert.ok(r.in&&r.h>=44||sel.endsWith('#first')&&r.in,sel+' '+JSON.stringify(r));
    }
    assert.equal(await page.$eval('#start',b=>b.getAttribute('aria-label')),'Start conversation');
    await scan('new-session-composer-mobile');await page.screenshot({path:path.join(out,'new-session-composer-mobile.png')});
-   const sent=received.length;
-   await page.evaluate(()=>{Voice._test.setHandsFree(NEW_KEY);Voice._test.handle('Count the incoming camera stock.');});
-   assert.deepEqual(await page.evaluate(()=>Voice._test.pending()),{id:'new',text:'Count the incoming camera stock.'});assert.equal(received.length,sent,'hands-free never starts a session without a yes');
-   await page.evaluate(()=>Voice._test.handle('Yes, send it'));
-   await page.waitForFunction(()=>location.hash.startsWith('#/chat/')&&chatId&&document.querySelector('#box'));
-   assert.equal(received.at(-1).text,'Count the incoming camera stock.');
-   assert.equal(await page.evaluate(()=>Voice._test.handsFree()===chatId),true,'the hands-free conversation follows the session it started');
-   await page.evaluate(()=>Voice._test.setHandsFree(null));await openChat(back);
-  });
-  await check('Voice: the spoken reply follows the chosen length',async()=>{
-   const id=await page.evaluate(()=>chatId);
-   const said=async length=>{
-    await page.evaluate(l=>{const p=JSON.parse(localStorage.getItem('pc-voice')||'{}');p.replyLength=l;p.speak=true;localStorage.setItem('pc-voice',JSON.stringify(p));},length);
-    const n=voiceLog.speak.length;
-    const expected=await page.evaluate((id,l)=>{const all=document.querySelectorAll('#msgs .m-asst:not(.live)');const c=all[all.length-1].cloneNode(true);
-     c.querySelectorAll('.copybtn,.ledgerwrap,.choices,pre,table,.todo,.todos').forEach(n=>n.remove());
-     const parts=VoiceText.chunks(VoiceText.reply((c.innerText||c.textContent).trim(),l));Voice._test.arm(id);Voice.onTurnEnd(id,true);return parts;},id,length);
-    for(let i=0;i<80&&voiceLog.speak.length<n+expected.length;i++)await pause(100);
-    for(let i=0;i<60&&await page.evaluate(()=>Voice._test.state()==='speaking');i++)await pause(100);
-    return {expected,spoken:voiceLog.speak.slice(n).map(x=>x.text)};
-   };
-   const brief=await said('brief');assert.deepEqual(brief.spoken,brief.expected,'brief speaks one line');
-   const detailed=await said('detailed');assert.deepEqual(detailed.spoken,detailed.expected,'detailed speaks the whole reply');
-   assert.ok(detailed.expected.join(' ').length>=brief.expected.join(' ').length);
-   await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('pc-voice'));delete p.replyLength;localStorage.setItem('pc-voice',JSON.stringify(p));});
+   await openChat(back);
   });
   await check('Reply suggestions: cards under the last reply send on tap; typing or X hides them',async()=>{
    const conv=conversations.get(idle),saved=conv.slice();await chat();
@@ -642,85 +508,6 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    await page.setViewport({width:390,height:844});await chat();await page.waitForSelector('.composer-actions #ctx-ring');
    assert.ok(await page.$eval('#ctx-ring',e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.right<=innerWidth;}),'44px target on a phone');
   });
-  await check('Hands-free: an instruction is read back and sent only after a yes or a tap on Send',async()=>{
-   const id=await page.evaluate(()=>chatId);let sent=received.length;
-   const spoken=()=>voiceLog.speak.map(x=>x.text).join(' | ');
-   const tap=()=>page.evaluate(()=>document.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})));  // browsers allow sound after a tap
-   await tap();
-   await page.evaluate(id=>Voice._test.setHandsFree(id),id);
-   await page.evaluate(()=>Voice._test.handle('Deploy the new build'));
-   for(let i=0;i<40&&!/Ready to send: Deploy the new build/.test(spoken());i++)await pause(100);
-   assert.match(spoken(),/Ready to send: Deploy the new build\./);
-   for(let i=0;i<30&&!/Say send it, or cancel/.test(spoken());i++)await pause(100);
-   assert.match(spoken(),/Say send it, or cancel\./);
-   assert.equal(received.length,sent,'nothing sent before a yes');
-   assert.deepEqual(await page.evaluate(()=>Voice._test.pending()),{id,text:'Deploy the new build'});
-   await page.evaluate(()=>Voice._test.handle('Cancel'));
-   assert.equal(await page.evaluate(()=>Voice._test.pending()),null);assert.equal(received.length,sent,'cancel sends nothing');
-   await page.evaluate(()=>Voice._test.handle('Check the error logs'));
-   await page.evaluate(()=>Voice._test.handle('Actually check the access logs'));
-   assert.equal(await page.evaluate(()=>Voice._test.pending().text),'Actually check the access logs','a new instruction replaces the pending one');
-   assert.equal(received.length,sent);
-   await page.evaluate(()=>Voice._test.handle('Yes, send it'));
-   for(let i=0;i<40&&received.length===sent;i++)await pause(100);
-   assert.equal(received.at(-1).text,'Actually check the access logs','a yes sends it');
-   sent=received.length;
-   await page.evaluate(id=>{Voice.onLeave();Voice._test.setHandsFree(id);},id);await page.reload();await page.waitForSelector('#box');
-   await tap();await page.evaluate(id=>Voice._test.setHandsFree(id),id);
-   await page.evaluate(()=>Voice._test.handle('Summarize the queue'));
-   await page.waitForFunction(()=>Voice._test.state()==='listening',{timeout:8000});
-   await clickControl(page,'#voice-cancel');                                  // stop listening: the instruction waits with buttons
-   await page.waitForSelector('#voice-send');
-   assert.match(await page.$eval('#voice-strip',e=>e.textContent),/Send this\? “Summarize the queue”/);
-   await scan('voice-confirm-mobile');await page.screenshot({path:path.join(out,'voice-confirm-mobile.png')});
-   await clickControl(page,'#voice-send');
-   for(let i=0;i<40&&received.length===sent;i++)await pause(100);
-   assert.equal(received.at(-1).text,'Summarize the queue','tapping Send sends it');
-   await page.evaluate(()=>Voice.onLeave());await page.reload();await page.waitForSelector('#box');
-  });
-  await check('Voice: Settings saves preferences and lists voices',async()=>{
-   await page.evaluate(()=>settingsSheet({category:'voice'}));await page.waitForSelector('#s-voice-voice',{visible:true}); // 1.124.9: its own page
-   await page.waitForFunction(()=>document.querySelector('#s-voice-state').textContent.includes('available'));
-   assert.deepEqual(await page.$$eval('#s-voice-voice option',o=>o.map(x=>x.value)),['af_heart','bm_george']);
-   await clickControl(page,'#s-voice-review');
-   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('pc-voice')).review),true);
-   assert.equal(await page.$eval('#s-voice-wait',e=>e.value),'120','waits 2 minutes for a reply by default');
-   assert.equal(await page.$eval('#s-voice-length',e=>e.value),'normal','spoken replies stay about two sentences by default');
-   await page.select('#s-voice-length','detailed');
-   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('pc-voice')).replyLength),'detailed');
-   await page.select('#s-voice-length','normal');
-   await page.select('#s-voice-wait','300');
-   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('pc-voice')).replyWait),300);
-   await page.select('#s-voice-voice','bm_george');
-   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('pc-voice')).voice),'bm_george');
-   await scan('settings-voice-mobile');
-   await page.screenshot({path:path.join(out,'voice-settings-mobile.png')});
-   await clickControl(page,'#s-voice-review');await page.keyboard.press('Escape');
-  });
-  await check('Voice: sessions that finish or need you are announced once; muted sessions stay quiet',async()=>{
-   const saved=rows.map(r=>({state:r.state,muted:r.muted}));
-   await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('pc-voice')||'{}');p.alerts='summary';localStorage.setItem('pc-voice',JSON.stringify(p));});
-   await page.goto(base+'/#/');await page.waitForSelector('#settings');await page.mouse.click(5,5); // one tap unlocks audio
-   await page.evaluate(()=>refreshSessions());await pause(300);await page.evaluate(()=>refreshSessions()); // status, then baseline
-   const spoken=voiceLog.speak.length,at=Date.now();
-   rows[1].state={kind:'finished',label:'Response ready',at};
-   rows[2].state={kind:'input',label:'Needs approval',confirmed:true,approvals:1};
-   rows[3].state={kind:'finished',label:'Response ready',at:at+1};rows[3].muted=true;
-   await page.evaluate(()=>refreshSessions());
-   const text=()=>voiceLog.speak.slice(spoken).map(x=>x.text).join(' | ');
-   for(let i=0;i<120&&!(/finished\./.test(text())&&/needs your approval/.test(text()));i++)await pause(100);
-   await pause(1500); // a summary is spoken as a second chunk
-   const said=text(),settled=voiceLog.speak.length;
-   assert.match(said,/finished\./,said);assert.match(said,/needs your approval\./,said);
-   const short=t=>t.split(/\s+/).slice(0,3).join(' ');
-   assert.ok(said.includes(short(rows[1].title)),said);assert.ok(!said.includes(short(rows[3].title)),'muted session stays quiet: '+said);
-   await page.evaluate(()=>refreshSessions());await pause(1500);
-   assert.equal(voiceLog.speak.length,settled,'each event is announced once: '+text());
-   assert.equal((said.match(/finished\./g)||[]).length,1);assert.equal((said.match(/needs your approval/g)||[]).length,1);
-   rows.forEach((r,i)=>{r.state=saved[i].state;if(saved[i].muted===undefined)delete r.muted;else r.muted=saved[i].muted;});
-   await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('pc-voice'));p.alerts='off';localStorage.setItem('pc-voice',JSON.stringify(p));});
-   await chat();
-  });
   await check('Phone composer: the message box keeps a full row, idle and while a turn runs',async()=>{
    await page.setViewport({width:390,height:844});
    const run=rows.find(r=>r.state.kind==='running');
@@ -728,11 +515,11 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await page.goto(base+'/#/chat/'+id);await page.waitForSelector('#box');await pause(200);
     const w=await page.$eval('#box',e=>e.getBoundingClientRect().width);
     assert.ok(w>=390*0.8,'box width '+w+' for '+id);
-    const bad=await page.$$eval('.composer > .composer-actions button, .composer > .voice-mic:not([hidden]), .composer > .send, .composer > .send-mode button',b=>b.filter(x=>x.getClientRects().length).map(x=>{const r=x.getBoundingClientRect();return {id:x.id||x.className||x.textContent.trim().slice(0,20),right:Math.round(r.right),h:Math.round(r.height),w:Math.round(r.width)};}).filter(r=>r.right>innerWidth+1||r.h<40));
+    const bad=await page.$$eval('.composer > .composer-actions button, .composer > .send, .composer > .send-mode button',b=>b.filter(x=>x.getClientRects().length).map(x=>{const r=x.getBoundingClientRect();return {id:x.id||x.className||x.textContent.trim().slice(0,20),right:Math.round(r.right),h:Math.round(r.height),w:Math.round(r.width)};}).filter(r=>r.right>innerWidth+1||r.h<40));
     assert.deepEqual(bad,[],'buttons on screen '+id);
    }
    // one row = every control's vertical centre within a few px of the others
-   const spread=()=>page.$$eval('.composer > .voice-mic:not([hidden]), .composer > .send, .composer > .send-mode',els=>{const c=els.map(e=>{const r=e.getBoundingClientRect();return r.top+r.height/2;});return Math.max(...c)-Math.min(...c);});
+   const spread=()=>page.$$eval('.composer > .send, .composer > .send-mode',els=>{const c=els.map(e=>{const r=e.getBoundingClientRect();return r.top+r.height/2;});return Math.max(...c)-Math.min(...c);});
    await page.screenshot({path:path.join(out,'composer-working-mobile.png')});
    assert.ok(await spread()<8,'steer choices, voice and Send share one row at 390px');
    await page.setViewport({width:360,height:800});await pause(200);
@@ -1174,37 +961,6 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await scan('cache-tabs-desktop');await page.screenshot({path:path.join(out,'cache-tabs-desktop.png'),clip:{x:0,y:0,width:1440,height:160}});
    }finally{setMode({cache:null});delete rows[3].cache;delete rows[4].cache;}
   });
-  await check('Voice: one tap mutes replies and announcements on this device; settings mirror it; hands-free turns it back on',async()=>{
-   await page.setViewport({width:390,height:844});await chat();await page.waitForSelector('#micb:not([hidden])');
-   await page.waitForSelector('[data-voice-mute]:not([hidden])');
-   assert.equal(await page.$eval('[data-voice-mute]',e=>e.getAttribute('aria-pressed')),'false');
-   assert.match(await page.$eval('[data-voice-mute]',e=>e.textContent),/^Voice$/);
-   await clickControl(page,'[data-voice-mute]');
-   assert.equal(await page.evaluate(()=>Voice.isMuted()),true);
-   assert.match(await page.$eval('[data-voice-mute]',e=>e.textContent),/Voice off/);
-   assert.equal(await page.$eval('[data-voice-mute]',e=>e.getAttribute('aria-pressed')),'true');
-   const spoken=voiceLog.speak.length;
-   await page.evaluate(()=>Voice._test.handle('Read it.'));await pause(400);
-   assert.equal(voiceLog.speak.length,spoken,'a quick command is answered on screen, not spoken');
-   const strip=await page.$eval('#voice-strip',e=>e.textContent);assert.ok(strip.length>12&&!/^Heard:/.test(strip),'the strip shows the answer: '+strip);
-   await page.evaluate(id=>{Voice._test.arm(id);Voice.onTurnEnd(id,true);},idle);await pause(400);
-   assert.equal(voiceLog.speak.length,spoken,'a finished turn is not read aloud while muted');
-   assert.equal(await page.evaluate(()=>Voice.replacesChime()),false,'the chime preference applies while muted');
-   await page.evaluate(()=>settingsSheet());await page.waitForSelector('#s-voice-mute');
-   assert.equal(await page.$eval('#s-voice-mute',e=>e.getAttribute('aria-pressed')),'true','Settings shows the same switch');
-   await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.scrim'));
-   await scan('voice-muted-mobile');await page.screenshot({path:path.join(out,'voice-muted-mobile.png')});
-   await page.$eval('#box',e=>{e.value='';e.dispatchEvent(new Event('input'));});                                      // a saved draft would hide the headset
-   await clickControl(page,'#hfb');await page.waitForFunction(()=>!Voice.isMuted());                                            // starting hands-free is asking to hear it
-   await page.waitForSelector('#voice-cancel');await clickControl(page,'#voice-cancel');
-   assert.equal(await page.$eval('[data-voice-mute]',e=>e.getAttribute('aria-pressed')),'false');
-  });
-  await check('Voice: the mic is hidden when the server has no voice engine',async()=>{
-   setMode({voice:false});await page.reload();await page.waitForSelector('#box');await pause(300);
-   assert.equal(await page.$eval('#micb',e=>e.hidden),true);assert.equal(await page.$eval('#hfb',e=>e.hidden),true);
-   setMode({voice:true});await page.reload();await page.waitForSelector('#micb:not([hidden])');
-  });
-  // ---------- 1.19: fixes from the 2026-10-08 UI/UX audit ----------
   await check('1.19 Reading measure: prose stops near 68 characters on wide screens; tables keep the full width',async()=>{
    const target=rows[3].id,prose='Stock on hand covers the next three weeks for most products, but the outdoor camera line will run short before the incoming order lands, so we should move part of the recorder budget to cameras this month.';
    conversations.set(target,[{role:'user',text:'How does stock look?'},{role:'assistant',blocks:[{t:'text',text:prose+'\n\n- '+prose+'\n\n| Product | On hand | Incoming | Supplier reference | Notes |\n|---|---:|---:|---|---|\n| Outdoor camera | 24 | 12 | WAREHOUSE-LONG-REFERENCE-001 | '+prose+' |'}]}]);

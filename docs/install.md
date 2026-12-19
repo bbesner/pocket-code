@@ -225,7 +225,7 @@ Pocket Code runs on macOS since 1.47. The differences from Linux:
 - Tailscale Serve is the simplest HTTPS path on a Mac at home, since home routers rarely allow a
   public hostname.
 
-Not yet covered on macOS: voice mode (`scripts/voice-setup.sh` is untested there) and the
+Not yet covered on macOS: voice mode and the
 browser test suite. Report what you find in [issue #87](https://github.com/bbesner/pocket-code/issues/87).
 
 ## After installing
@@ -240,8 +240,7 @@ browser test suite. Report what you find in [issue #87](https://github.com/bbesn
    Features**. With Inbox
    Watch on, Pocket runs the watcher itself every minute with `python3`, reading Gmail through the
    Gmail connector Claude Code or Codex already has (**Settings → Accounts & sign-in → Connectors**); see the
-   [README](../README.md#inbox-watch-your-mailbox-read-for-you). Voice is a separate optional install
-   (`scripts/voice-setup.sh`, see the [README](../README.md#voice-mode-beta)).
+   [README](../README.md#inbox-watch-your-mailbox-read-for-you). For optional voice, see [GPT-Live 1.2](../README.md#voice-mode-beta).
 
 ### Limiting the Claude models
 

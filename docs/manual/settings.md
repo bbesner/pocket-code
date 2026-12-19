@@ -41,7 +41,7 @@ A search with no match says **No setting matches** and what you typed.
 | [Display](#display) | How Pocket looks on this device | Everything | Everything |
 | [Conversations](#conversations) | How conversations read and how they get their names | Reading, names and summaries | **Collapse steps** and **Show message times** |
 | [Notifications](#notifications) | What reaches this device, and reminders by email | Everything | Everything |
-| [Voice (beta)](#voice-beta) | Spoken replies and dictation on this device | Everything | Everything |
+| [Voice (beta)](#voice-beta) | Live calls and spoken replies on this device | Everything | Everything |
 | [Accounts & sign-in](#accounts--sign-in) | Claude and Codex accounts, Gmail, Calendar and Drive, signing in and out | Everything | **Claude and Codex accounts**, **Connectors** and **Sign out** |
 | [Agents](#agents) | Agent chat opening, models offered, long conversations and helpers, actions that run without asking | Everything | Agent chat opening when Pocket Agents is enabled |
 | [Features](#features) | Turn parts of Pocket on or off; each opens its own page | Everything | The same switches, fewer settings behind them |
@@ -124,7 +124,7 @@ Code policy blocks the title model, Pocket uses the cheapest offered model the p
 
 | Control | What it does | Default | Stored |
 |---|---|---|---|
-| **Completion chime** | A short two-note sound when a reply finishes while Pocket is open on screen. Spoken announcements replace it when **Announce conversations** is on in Voice | On | This browser |
+| **Completion chime** | Two notes when a reply finishes in the foreground. Silent during a Live call. | On | This browser |
 | **Push to this device** | Sends notifications to this phone or computer even when Pocket is closed. Turn it on separately on each device, then choose the kinds below. Off, its note names all five kinds. The bell on the conversation list does the same. **Sign out** turns it off on this browser, **Sign out everywhere** on every device | Off until you turn it on | Server, per device (`push-subs.json`) |
 | **Finished replies** | A conversation finished a reply. Muted conversations never push, and neither does one open in a browser or one you stopped. Also covers question notifications, and approval notifications while **Answer approvals from notifications** is off | On when push is turned on | Server, per device |
 | **Due tasks and reminders** | A task or reminder came due. **Done** and **Tomorrow** on the notification answer it without opening Pocket | On when push is turned on | Server, per device |
@@ -157,22 +157,16 @@ address. Pocket sends one short message per due item and nothing else.
 
 ## Voice (beta)
 
-These settings apply to this device. The composer mic and headset require the local speech engine. OpenAI voice uses your ChatGPT sign-in for Codex. See [Voice](voice.md) for commands and privacy details.
+Use a ChatGPT sign-in for Codex. See [Voice](voice.md) for controls, privacy and test steps. Settings apply to this browser.
 
-| Control | What it does | Default |
+| Setting | What it does | Default |
 |---|---|---|
-| **Show OpenAI voice on this device** | Adds a waveform beside Send. OpenAI receives audio and text for spoken replies. Choose **Start hands-free** for automatic sending and spoken answers, or **Review each message** to check first. | Off |
-| **Mute voice on this device** | Nothing is spoken here: no replies, announcements or approval questions. Your choices below are kept. You can also say "mute" or tap the speaker in the message box | Off |
-| **Speak replies** | When you ask something by voice, the reply is read aloud | On |
-| **Spoken reply length** | How much of a reply is read aloud: **Brief** (one sentence), **Normal** (about two) or **Detailed** (all of it). The full reply is always on screen | **Normal** |
-| **Review before sending** | Check local dictation and require a tap in OpenAI review mode. Choosing Start hands-free for an OpenAI call overrides review and turns on spoken answers for that call. | Off |
-| **Announce conversations** | Speaks up when another conversation finishes or needs you: **Off**, **Conversation name only** or **Name and a one-line summary**. Replaces the chime while Pocket is open. Muted conversations stay quiet | **Off** |
-| **Hands-free: wait for my reply** | In hands-free mode, how long Pocket keeps listening for your answer before it stops: 30 seconds, 1 minute, 2 minutes or 5 minutes | 2 minutes |
-| **Voice** | The voice that reads replies aloud | American female |
-| **Names and terms to recognize** | Names, products and jargon the speech recognizer should expect, like customer names, separated by commas. Up to 300 characters | Empty |
-| **Play a sample** | Speaks a short line in the chosen voice | |
-
-All of these are stored in this browser (`pc-voice`).
+| Show GPT-Live 1.2 on this device | Show Talk to Pocket or the waveform | Off |
+| Speak replies | Turn spoken answers on or off | On |
+| Spoken reply length | Brief, Normal or Detailed. The written answer stays complete. | Normal |
+| How you talk hands-free | Open conversation or Cue words | Open conversation |
+| Pause before sending | Immediate, 1.5 seconds or 3 seconds in Open conversation | 1.5 seconds |
+| Require a tap in review mode | Always tap Send in review mode | Off |
 
 ## Accounts & sign-in
 
@@ -619,7 +613,7 @@ them.
 | Collapse steps, plain-word steps, message times | `pc-tools-collapsed`, `pc-plain-steps`, `pc-times` |
 | Completion chime, icon count | `pc-chime`, `pc-icon-badge` |
 | Open projects, Files button, Open files and links | `pc-projects-open`, `pc-files-button`, `pc-documents-open` |
-| Voice preferences and mute | `pc-voice` |
+| Voice preferences | `pc-voice`, `pc-openai-voice-context` |
 | Each agent's last model and effort, and the **Recent** list in the [model panel](sessions.md#choose-agent-model-effort-permissions-and-mode) | `pc-engine-pick-<agent>`, `pc-recent-picks` |
 
 Drafts, open tabs, split layout, filters, hidden conversations and per-conversation composer

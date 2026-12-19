@@ -80,7 +80,6 @@ async function coordRelease(btn){
  if(typeof refreshSessions==='function')refreshSessions().catch(()=>{});
 }
 async function renderCoordination(view){
- Voice.onLeave?.();
  coordView=view;coordPainted='';if(typeof boardView!=='undefined')boardView=null;if(typeof docView!=='undefined')docView=null;
  const col=`<header class="bar">
    ${PANE?`<button class="icon" id="pane-main" aria-label="Make this the main view">${IC.swap}</button>`:SOLO?'':`<button class="icon" id="back" aria-label="Back">${IC.back}</button><button class="icon desk" id="railtog" aria-label="Show or hide the conversation list">${IC.panel}</button>`}

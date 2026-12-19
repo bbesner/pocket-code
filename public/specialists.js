@@ -414,7 +414,6 @@ function agentDraftKey(id, source) {
   return source ? panel : first;
 }
 async function renderSpecialists(id = '', view = 'dashboard', { proposal = false, source = null } = {}) {
-  Voice.onLeave?.();
   const back = id ? agentsHome : '#/';
   const paneButtons = PANE ? `<button class="icon" id="pane-main" aria-label="Make this the main view">${IC.swap}</button>` : '';
   const paneClose = PANE ? `<button class="icon" id="pane-close" aria-label="Close this pane">${IC.x}</button>` : '';

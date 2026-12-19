@@ -527,7 +527,7 @@ function renderToolbar() {
     <button class="chip ${tb.prefs.model !== 'default' || tb.prefs.effort !== 'default' ? 'set' : ''}" id="c-model" aria-label="${esc((tb.pickAgent ? 'Agent, model and effort: ' : 'Model and effort: ') + pickSummary().join(', ') + '. Change')}">${IC.model}<span>${esc(pickSummary().join(' · '))}</span></button>
     <button class="chip" id="c-approval" title="Permissions for the next reply" aria-label="Permissions for the next reply: ${permissionLabel(nextApprovalMode())}"><span class="label-full">${permissionLabel(nextApprovalMode())}</span><span class="label-short" aria-hidden="true">${nextApprovalMode() === 'full' ? 'Full' : 'Review'}</span></button>
     ${engineHas(tb.provider,'planMode')?`<button class="chip ${tb.prefs.executionMode==='plan'?'set':''}" id="c-mode">${tb.prefs.executionMode==='plan'?'Plan first':'Work normally'}</button>`:''}
-    ${tb.allowMute ? `<button class="chip ${chatMuted ? 'set' : ''}" id="c-mute" aria-label="Toggle notifications for this conversation">${chatMuted ? IC.bellOff : IC.bell}${chatMuted ? 'Muted' : 'Alerts'}</button>` : ''}${Voice.muteButtonHTML('chip')}${tb.allowMute ? '<button class="chip conversation-side" id="side-open" hidden>Side chat</button><button class="chip conversation-branch" id="branch-open" hidden>Branch</button><button class="chip conversation-handoff" id="handoff-open" hidden>Handoff</button><button class="chip conversation-project" id="project-open" hidden>Project</button><button class="chip conversation-mode" id="mode-open" hidden></button><button class="chip conversation-task" id="task-open" hidden>Add task</button>' : ''}`;
+    ${tb.allowMute ? `<button class="chip ${chatMuted ? 'set' : ''}" id="c-mute" aria-label="Toggle notifications for this conversation">${chatMuted ? IC.bellOff : IC.bell}${chatMuted ? 'Muted' : 'Alerts'}</button>` : ''}${tb.allowMute ? '<button class="chip conversation-side" id="side-open" hidden>Side chat</button><button class="chip conversation-branch" id="branch-open" hidden>Branch</button><button class="chip conversation-handoff" id="handoff-open" hidden>Handoff</button><button class="chip conversation-project" id="project-open" hidden>Project</button><button class="chip conversation-mode" id="mode-open" hidden></button><button class="chip conversation-task" id="task-open" hidden>Add task</button>' : ''}`;
   const ar = $('#attrow');
   if (ar) {
     ar.innerHTML = tb.attachments.map((a, i) => `
@@ -548,7 +548,7 @@ function renderToolbar() {
   };
   $('#c-model').onclick = () => modelPanel();
   if (loadOutbox(tb.key)) {
-    bar.querySelectorAll('button:not(#c-mute):not([data-voice-mute]):not(#project-open):not(#mode-open):not(#task-open):not(#side-open):not(#branch-open):not(#handoff-open)').forEach(b => { b.disabled = true; });
+    bar.querySelectorAll('button:not(#c-mute):not(#project-open):not(#mode-open):not(#task-open):not(#side-open):not(#branch-open):not(#handoff-open)').forEach(b => { b.disabled = true; });
     if(att)att.disabled=true;
     ar?.querySelectorAll('button').forEach(b => { b.disabled = true; });
   }
@@ -558,7 +558,6 @@ function renderToolbar() {
   paintUploadStatus();
   const mu = $('#c-mute');
   if (mu) mu.onclick = () => toggleMute();
-  Voice.paint();                                              // the voice-mute chip reads its state from Voice
   if (typeof paintChatProject === 'function') paintChatProject(); // 1.35: Add project sits with the session's chips, not in a header row
   paintChatMode(); // 1.106: Conductor or Solo, beside it
   if (typeof paintChatTask === 'function') paintChatTask(); // 1.36: Add task beside it
@@ -1183,7 +1182,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       <p class="vault-field-error" id="s-signout-error" role="alert"></p>
       <span class="vault-set-actions"><button class="chip" type="button" id="s-signout-here">Sign out</button><button class="chip" type="button" id="s-signout-all">Sign out everywhere</button></span></div>
     <button class="opt" id="s-keys">${IC.term}<span>Keyboard shortcuts<span class="sub">Every shortcut, and what your tabs and filters remember on this device</span></span></button>
-    <button class="opt" id="s-chime" aria-pressed="${chimeOn}"><span class="dot ${chimeOn ? 'on' : ''}"></span><span>Completion chime<span class="sub">A short two-note sound when a reply finishes while Pocket is open on screen. Spoken announcements replace it when Voice announces conversations</span></span></button>
+    <button class="opt" id="s-chime" aria-pressed="${chimeOn}"><span class="dot ${chimeOn ? 'on' : ''}"></span><span>Completion chime<span class="sub">A short two-note sound when a reply finishes while Pocket is open on screen. Silent during a Live call</span></span></button>
     <button class="opt" id="s-tools" aria-pressed="${toolsCollapsed()}"><span class="dot ${toolsCollapsed() ? 'on' : ''}"></span><span>Collapse steps<span class="sub">Folds the steps an agent takes, like reading files or running commands, behind one summary line so the reply comes first. Tap the line to see them</span></span></button>
     <button class="opt" id="s-plain" aria-pressed="${plainSteps()}"><span class="dot ${plainSteps() ? 'on' : ''}"></span><span>Describe steps in plain words<span class="sub">Writes each step as a sentence, like “Saved Proposal.pdf”, with the command beside it. Off shows the raw tool name and detail</span></span></button>
     <button class="opt" id="s-times" aria-pressed="${showTimes()}"><span class="dot ${showTimes() ? 'on' : ''}"></span><span>Show message times<span class="sub">Puts the time on each message and a date line between days</span></span></button>
@@ -2164,10 +2163,11 @@ function sessionRowHTML(s) {
     : state.kind === 'waiting' && state.retryAt && !state.held ? `Retry at ${new Date(state.retryAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}` // 1.117: a retry Pause all holds has no time to run at
     : state.kind === 'news' && state.summary ? state.summary // 1.115: what came in on its Inbox story
     : state.kind === 'input' && state.card?.question ? state.card.question : complete && state.summary ? state.summary : `Updated ${rel(s.mtimeMs)}`; // 1.111: the agent's outcome line, until you have seen it
+  const pos = openSessions.findIndex(tab=>tab.id===s.id);
   const metaCwd = s.cwd && s.cwd !== sessionsHome && !(s.agent && projName(s.cwd) === s.agent.id) ? projName(s.cwd) : '';
   return `<div class="session-item ${s.id === chatId ? 'cur' : ''} ${s.pinned ? 'pinned' : ''}${s.agent || voiceAgentOf(s) ? ' agent-session' : ''}" data-item="${esc(s.id)}">
     <button class="row" data-id="${esc(s.id)}">
-      <span class="body"><span class="title">${esc(s.title)}</span>
+      <span class="body"><span class="title">${pos<0?'':tabNumberHTML(orderedOpenSessions().findIndex(t=>t.id===s.id)+1)}${esc(s.title)}</span>
       ${s.agent ? `<span class="session-agent" title="Managed by agent ${esc(s.agent.name)}">${IC.agents}<span>Agent · ${esc(s.agent.name)}</span></span>` : voiceAgentOf(s) ? `<span class="session-agent" title="Started by ${esc(voiceAgentOf(s))}, which can keep working here until you take it back">${IC.agents}<span>Agent · ${esc(voiceAgentOf(s))}</span></span>` : ''}
       ${project ? `<span class="session-project" title="Project: ${esc(project.name)}">${IC.railProjects}<span>Project · ${esc(project.name)}</span></span>` : ''}
       <span class="meta">${metaCwd ? esc(metaCwd) + ' · ' : ''}${ENGINE_LABELS[s.provider] || 'Claude'}${s.branchOf ? ' · Branch' : ''}</span>${Automation.originOf(s) ? `<span class="origin-label">${esc(Automation.originOf(s))}</span>` : ''}${s.jobKeyRequest?.name ? `<span class="origin-label job-request-label">Waiting for you: job key ${esc(s.jobKeyRequest.name)}</span>` : s.pendingApprovals ? `<span class="origin-label job-request-label">Waiting for your approval (${s.pendingApprovals})</span>` : ''}
@@ -2478,7 +2478,7 @@ async function refreshSessions() {
   sessionFetch = (async () => {
     try { const d = await fetchSessionList(); allSessions = d.sessions; coordHeld = d.held || []; sessionsHome = d.home || ''; sessionWarnings = d.warnings || []; sessionsPause = d.pause || null; if(!Number.isFinite(d.checkedAt)||d.checkedAt<=0||d.checkedAt<=sessionCheckedAt)throw new Error('No fresh server confirmation');sessionCheckedAt = d.checkedAt;serverSkew = d.checkedAt - Date.now();sessionProofReceivedAt=performance.now();sessionProofReceivedWallAt=Date.now(); sessionsStale = false; syncSeen(askedAt); const current = allSessions.find(s => s.id === chatId); if (current) markRead(chatId, current.state); }
     catch { sessionsStale = true; }
-    finally { sessionFetch = null; paintSessionPanels(); followChatTitle(); takeBridgeIn(); if (!sessionsStale) { Voice.onSessions(allSessions); ConversationNotesUI.refresh(chatId); } if (!sessionsStale && sessionsPause) Automation.fromList(sessionsPause, askedAt); else Automation.poll(); } // 1.117: a second device sees Pause all too, from the list itself
+    finally { sessionFetch = null; paintSessionPanels(); followChatTitle(); takeBridgeIn(); if (!sessionsStale) { ConversationNotesUI.refresh(chatId); } if (!sessionsStale && sessionsPause) Automation.fromList(sessionsPause, askedAt); else Automation.poll(); } // 1.117: a second device sees Pause all too, from the list itself
   })();
   return sessionFetch;
 }
@@ -2642,7 +2642,6 @@ function bindSessionPanel(container) {
   paintSessionPanels();
 }
 async function renderList() {
-  Voice.onLeave();
   app.innerHTML = `<header class="bar">${assistantMode() ? `<button class="icon" id="back" aria-label="Back">${IC.back}</button><h1>Conversations</h1>` : '<h1>Pocket Code</h1>'}
     <button class="icon bell" id="bell" aria-pressed="false" aria-label="Notifications off for this device">${IC.bellOff}</button>
     ${Automation.on() ? `<button class="icon bell" id="listmore" aria-label="More: Pause all and unattended work" aria-haspopup="dialog">${IC.more}</button>` : ''}<button class="icon bell" id="settings" aria-label="Settings and version">${IC.cog}</button></header>
@@ -3728,7 +3727,7 @@ function withShell(colHtml) { // desktop: session rail + resize grip beside the 
   return `<div class="split">
     <aside class="rail" style="width:${railW()}px"><a class="skip-chat" href="#${inputId}">${inputId==='first'?'Skip to task':inputId==='projects-main'?'Skip to projects':inputId==='specialists-main'?'Skip to agents':inputId==='documents-main'?'Skip to files':inputId==='tasks-main'?'Skip to tasks':inputId==='vault-main'?'Skip to the vault':inputId==='inbox-main'?'Skip to the inbox':'Skip to message'}</a>
       <div class="railhead">${railSwitchHTML()}<div class="rail-actions"><button id="rail-filter-toggle" class="density-toggle" aria-expanded="true" aria-controls="rail-filter-controls" title="Collapse conversation filters">Filters ${IC.up1}</button>${Automation.on() ? `<button class="icon" id="railmore" aria-label="More: Pause all and unattended work" aria-haspopup="dialog">${IC.more}</button>` : ''}<button class="icon" id="railsettings" aria-label="App settings">${IC.cog}</button><button class="icon" id="railnew" aria-label="New conversation">${IC.plus}</button></div></div>
-      <div id="rail"></div>
+      <div id="rail"></div><div id="oa-rail"></div>
     </aside>
     <div class="rail-resize-region" role="region" aria-label="Conversation list layout"><div class="railgrip" id="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="480" aria-valuenow="${railW()}" aria-label="Resize conversation list"></div></div>
     <div class="chatcol"><nav id="open-sessions" class="open-sessions" aria-label="Open conversations"></nav>${colHtml}</div>
@@ -3813,7 +3812,6 @@ async function renderChat(id, { away = false } = {}) {
   const renderVersion = ++chatRenderVersion;
   const awaySince = away && !pendingFind ? Math.max(seenAt(id), Number(viewedAt[id]) || 0) : 0; // a search result opens at its match instead
   stashAttachments();rememberReading();keepView();
-  if (chatId !== id) Voice.onLeave(id);
   chatId = id; closeES();
   fmarks = []; fidx = -1; // marks from the previous render are gone with the DOM
   awayFollow = false;
@@ -3849,7 +3847,7 @@ async function renderChat(id, { away = false } = {}) {
     </div>
     <div class="fmore" id="fmore" hidden></div></section>
     <main class="scroll">${specialistsOn()?'<div data-specialist-source></div>':''}<div class="msgs" id="msgs"></div></main>
-    <section class="composerwrap" aria-label="Message composer"><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div class="voice-strip" id="voice-strip" role="status" aria-live="polite" hidden></div><div class="composer" id="comp"></div></section>`;
+    <section class="composerwrap" aria-label="Message composer"><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div id="oa-slot"></div><div class="composer" id="comp"></div></section>`;
   app.innerHTML = withShell(chatCol) + '<input type="file" id="fpick" multiple hidden>';
   wireShell();
   if (PANE) { $('#pane-main').onclick = () => paneSay('main'); $('#pane-close').onclick = () => paneSay('close'); }
@@ -4541,14 +4539,14 @@ function setComposer(working) {
   c.innerHTML = `
     ${working ? `
       <div class="workrow"><span class="ember"></span><span id="work-label">Working</span>
-        ${ctxRingHTML()}<button class="icon wbell ${chatMuted ? 'on' : ''}" id="muteb" aria-label="Toggle notifications for this conversation">${chatMuted ? IC.bellOff : IC.bell}</button>${Voice.muteButtonHTML('icon')}<button class="icon wbell conversation-side" id="side-open" hidden></button><button class="icon wbell conversation-branch" id="branch-open" hidden></button><button class="icon wbell conversation-handoff" id="handoff-open" hidden></button><button class="icon wbell conversation-project" id="project-open" hidden></button><button class="icon wbell conversation-task" id="task-open" hidden></button>
+        ${ctxRingHTML()}<button class="icon wbell ${chatMuted ? 'on' : ''}" id="muteb" aria-label="Toggle notifications for this conversation">${chatMuted ? IC.bellOff : IC.bell}</button><button class="icon wbell conversation-side" id="side-open" hidden></button><button class="icon wbell conversation-branch" id="branch-open" hidden></button><button class="icon wbell conversation-handoff" id="handoff-open" hidden></button><button class="icon wbell conversation-project" id="project-open" hidden></button><button class="icon wbell conversation-task" id="task-open" hidden></button>
         <button class="chip stopchip" id="stopb" aria-label="Stop">${IC.stop}Stop</button></div><div class="attachrow" id="tabrow"></div>`
       : `<div class="toolbar" id="tbar"></div><div class="attachrow" id="attrow"></div>`}
     <div class="composer-entry">
     ${working && canSteer() && canQueue() ? '<div class="send-mode" role="group" aria-label="When to send"><button data-mode="steer" title="Steer now" aria-label="Steer now">Steer<span class="sm-x"> now</span></button><button data-mode="queue" title="After this reply" aria-label="After this reply">After <span class="sm-x">this </span>reply</button></div>' : ''}
     ${!working ? `<div class="composer-actions" id="composer-actions"><button class="icon" id="composer-toggle" aria-label="Hide message settings" aria-expanded="true" aria-controls="tbar">${IC.sliders}</button>${ctxRingHTML()}</div>` : ''}
     <textarea id="box" rows="1" placeholder="${working ? (defaultSendMode() === 'queue' ? 'Send this after the current reply…' : "Add to what it's doing…") : (assistantMode() ? 'Reply…' : 'Reply, or / for commands')}" enterkeyhint="send"></textarea>
-    ${Voice.micHTML()}<button class="send" id="send" aria-label="Send">${IC.up}</button></div>`;
+    <button class="send" id="send" aria-label="Send">${IC.up}</button></div>`;
   if (typeof paintChatProject === 'function') paintChatProject(); // the toolbar's chip, or the working row's folder button
   if (typeof paintChatTask === 'function') paintChatTask();
   SideChat.paintButton();
@@ -4582,7 +4580,6 @@ function setComposer(working) {
     if (e.key === 'Enter' && !e.shiftKey && isWide()) { e.preventDefault(); sendMsg(box.value); }
   };
   $('#send').onclick = () => sendMsg(box.value);
-  Voice.bindComposer();
   window.OpenAIVoice?.view();
   paintDelivery(chatId);
   paintChoices();
@@ -4672,7 +4669,7 @@ function heldForJobsText(jobs = []) {
   const n = jobs.length, named = jobs.slice(0, 2).map(j => j.description).join('; ') + (n > 2 ? `; and ${n - 2} more` : '');
   return `Held until ${n === 1 ? 'a background job finishes' : `${n || 'its'} background jobs finish`}${named ? ` (${named})` : ''}. It sends by itself then, on your current Claude account.`;
 }
-async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt} = {}) {
+async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt, voiceFrame} = {}) {
   text = text.trim(); const id = chatId;
   if(uploadsInFlight.get(id)){toast('Wait for the attachment upload to finish.');return;}
   // 1.78: /btw asks in the side chat instead, like the desktop app
@@ -4693,8 +4690,9 @@ async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt} 
   if (decisionAt) opts.decisionAt = decisionAt;
   if (allowSecrets) opts.allowSecrets = true; // the owner chose Send as is; a retry of this message carries it too
   if (tb && !assistantMode()) rememberPick(tb.provider, tb.prefs.model, tb.prefs.effort); // 1.124.9: Recent in the model panel
+  if (voiceFrame && !composerWorking) opts.attachments=[voiceFrame.path];
   const pending = { text, opts, clientMessageId: crypto.randomUUID(),
-    files: composerWorking ? [] : [...(tb?.attachments || [])], createdAt: Date.now() };
+    files: composerWorking ? [] : voiceFrame ? [voiceFrame] : [...(tb?.attachments || [])], createdAt: Date.now() };
   try { saveDraft(id, text); saveOutbox(id, pending); }
   catch { toast('Could not save this message on the device. Copy it before trying again.'); return; }
   await submitPending(id);
@@ -4816,8 +4814,8 @@ function openES() {
     if (d.type === 'attach') { if (chatAttachKey && chatAttachKey !== d.key) { chatAttachKey = null; closeES(); renderChat(streamId); } else chatAttachKey = d.key; return; }
     if (d.offset) chatOffset = d.offset; // watch mode: where a reopen should continue from
     if (d.itemId) chatLastItem = d.itemId;
-    if(d.type==='questions'){refreshQuestions(streamId);refreshSessions();Voice.onAttention(streamId,'questions');return;}
-    if(d.type==='approvals'){refreshApprovals(streamId);if(typeof SessionApprovals!=='undefined')SessionApprovals.refresh(streamId,true);refreshSessions();Voice.onAttention(streamId,'approvals');return;}
+    if(d.type==='questions'){refreshQuestions(streamId);refreshSessions();window.OpenAIVoice?.attention(streamId);return;}
+    if(d.type==='approvals'){refreshApprovals(streamId);if(typeof SessionApprovals!=='undefined')SessionApprovals.refresh(streamId,true);refreshSessions();window.OpenAIVoice?.attention(streamId);return;}
     if(d.type==='usage'){paintContextMeter(streamId);return;}
     if (d.type === 'watch') { watching = true; if (composerWorking) setComposer(false); }
     else if (d.type === 'user') { // mirror: a message sent from another surface
@@ -4850,7 +4848,7 @@ function openES() {
     }
     else if (d.type === 'result') {
       awaitingEngagement.add(streamId); // finished on screen: stays Response ready / New until you engage
-      if (document.visibilityState === 'visible' && !Voice.replacesChime()) chime(); // not watching → push already notified; spoken alerts replace the chime
+      if (document.visibilityState === 'visible' && !window.OpenAIVoice?.active()) chime(); // not watching → push already notified; spoken alerts replace the chime
       Voice.onTurnEnd(streamId, d.ok, d.error);
       announceListsStale(); // the agent may have added a project, file or task during the turn
       setTimeout(() => paintFileCards($('#msgs'), true), 600); // 1.61: the reply's files, and any it kept in Files
@@ -4884,7 +4882,7 @@ function openES() {
       // No reply is running. If this screen still showed one, it ended between the read and this stream, and its
       // end was never seen: read the conversation again so the reply shows.
       const missed = composerWorking;
-      dropLive(); closeES(); setComposer(false); Voice.onIdle(streamId);
+      dropLive(); closeES(); setComposer(false);
       if (missed) resyncChat(streamId);
     }
   };
@@ -4970,7 +4968,6 @@ async function renderNew({ home = false, slot = '' } = {}) {
   const NK = NEW_KEY, SK = newStartKeyOf(NK), BK = 'pc-new-briefing-' + NK;
   home = home && assistantMode() && !PANE;
   const pendingNew = loadOutbox(NK);
-  Voice.onLeave(); // 1.58: the mic below speaks to this New session, not the conversation you left
   // 1.58: the message box is the conversation's own composer (settings chips, attach, skill, save as prompt,
   // mic, hands-free, Send); the task heading, saved prompts and workspace setup sit above it.
   const col = `
@@ -4998,11 +4995,11 @@ async function renderNew({ home = false, slot = '' } = {}) {
       </div></details>
       ${home ? '<section class="home-recent" id="home-recent" aria-labelledby="home-recent-h"></section>' : ''}
     </div></main>
-    <section class="composerwrap" aria-label="New conversation message"><div id="new-delivery" class="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><p class="start-hint" id="start-hint" role="alert" hidden></p><div class="voice-strip" id="voice-strip" role="status" aria-live="polite" hidden></div>
+    <section class="composerwrap" aria-label="New conversation message"><div id="new-delivery" class="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><p class="start-hint" id="start-hint" role="alert" hidden></p><div id="oa-slot"></div>
       <div class="composer" id="comp"><div class="toolbar" id="tbar"></div><div class="attachrow" id="attrow"></div>
         <div class="composer-entry"><div class="composer-actions" id="composer-actions"><button class="icon" id="composer-toggle" aria-label="Hide message settings" aria-expanded="true" aria-controls="tbar">${IC.sliders}</button><button class="icon" id="choose-skill" aria-label="Choose a skill" title="Choose a skill">${IC.spark}</button><button class="icon" id="save-prompt" aria-label="Save as prompt" title="Save as prompt" disabled>${IC.bookmark}</button></div>
         <textarea id="first" rows="1" placeholder="Describe the task, or choose a skill" enterkeyhint="send" aria-describedby="start-hint"></textarea>
-        ${Voice.micHTML()}<button class="send" id="start" aria-label="Start conversation" title="Start conversation">${IC.up}</button></div></div></section>`;
+        <button class="send" id="start" aria-label="Start conversation" title="Start conversation">${IC.up}</button></div></div></section>`;
   app.innerHTML = withShell(col) + '<input type="file" id="fpick" multiple hidden>';
   wireShell();
   if (PANE) $('#pane-close').onclick = () => paneSay('close'); else if (home) { $('#settings').onclick = settingsSheet; bindAssistantIntro(); paintAssistantHome(); refreshSessions(); } else $('#back').onclick = () => { location.hash = '#/'; };
@@ -5370,7 +5367,6 @@ async function renderNew({ home = false, slot = '' } = {}) {
       try { localStorage.setItem('pc-lastproj', cwd); } catch { }
       if (payload.project && typeof loadBoard === 'function') loadBoard(true).catch(() => { }); // the card now lists the session
       window.OpenAIVoice?.carry(NK, id);
-      Voice.carryTo(NK, id); // a spoken start keeps its reply and hands-free conversation in the new session
       if (slot) forgetNewSlot(slot); // 1.112: the conversation's own tab replaces the draft's
       location.hash = '#/chat/' + id;
       if (modelFallback) modelFellBack(null, modelFallback);
@@ -5396,7 +5392,6 @@ async function renderNew({ home = false, slot = '' } = {}) {
     onAsIs: () => { if (viewVersion === chatRenderVersion) startSession({ allowSecrets: true }); },
     onStore: t => { const f = $('#first'); if (viewVersion !== chatRenderVersion || !f) return toast('Stored. The new conversation was not started.'); f.value = t; saveDraft(NK, t); paintSaveButton(); startSession(); } });
   $('#start').onclick = () => startSession();
-  Voice.bindComposer({ key: NK, send: t => { if (viewVersion !== chatRenderVersion) return false; first.value = t; saveDraft(NK, t); paintSaveButton(); return startSession(); } });
   window.OpenAIVoice?.view();
 }
 
