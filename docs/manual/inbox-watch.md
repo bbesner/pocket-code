@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.166.0
+checked: 1.171.0
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -430,7 +430,8 @@ in step, both ways, at every check:
 - An entry the tidy pass took off and you restored stays on your list until you finish it; the tidy leaves it alone.
 
 The first sync only adds labels; threads you labelled before it began are left alone. Only that label, and a thread's
-place in the inbox, are ever changed. This needs Gmail write access. Through Claude Code's connector, the connector
+place in the inbox, are ever changed (the one other change the watcher makes to your mailbox is
+[the Sent copy of a tracked email](#the-sent-copy-of-a-tracked-email), when you turned that on). This needs Gmail write access. Through Claude Code's connector, the connector
 must have been granted more than reading; through the Gmail API, the `gmail.modify` scope. When the watcher can only
 read, the sheet says *Inbox Watch can only read this mailbox, so it can't add the label yet* with the reason, and it
 asks again every 30 minutes. With both connectors, Codex's Gmail app makes the change when Claude's may only read.
@@ -439,6 +440,30 @@ Three config keys under `[gmail_label]` have no Pocket setting: `filtered_name` 
 me these** files mail under (default *Pocket Filtered*), `archive = false` keeps finished threads in the inbox
 (only the label comes off), and `inbox = true` also puts a thread into the inbox, once, when it gets the label (for
 filters that file whole kinds of mail past the inbox). `name` changes the label's name.
+
+### The Sent copy of a tracked email
+
+This applies only when [Track emails I send](browser-bridge.md#know-when-an-email-you-sent-is-opened) is on with
+**Remove the tracking picture from my Sent copy** (1.171.0). An email you track carries a tiny picture, and the copy in
+your Sent folder carries it too, so opening that copy on your phone would count as the recipient opening it. The watcher
+prevents that:
+
+1. Pocket tells it which emails were just sent with a picture, and it checks at once (and again two minutes later if
+   Gmail does not show the email yet).
+2. It finds the email in Sent, makes an identical copy without the picture (same headers, text, attachments, labels and
+   date), and puts the copy into the same conversation.
+3. It reads the copy back. Only when the copy is in the right conversation, with the same labels, and has no picture,
+   does it move the original to Gmail's Trash. Gmail keeps it there for 30 days. Nothing is deleted.
+4. If the copy does not check out, the copy goes to Trash and the original stays as it was.
+
+The email the recipient received is not touched. **Tracked emails** in Pocket shows the result for each email, and the
+reason when the copy was not replaced: the watcher can only read the mailbox, the email was not found in Sent, or it is
+too large to copy (over 30 MB).
+
+It needs the watcher to read your mailbox through the Gmail API with the `gmail.modify` scope. A watcher that reads
+through Claude Code's connector cannot do it; tracking still works, and an open of your own Sent copy from a phone can
+then count. The watcher also notices a reply in a tracked conversation, so Pocket can tell an answered email from an
+unanswered one.
 
 ### Learning from your choices
 

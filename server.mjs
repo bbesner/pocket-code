@@ -7864,7 +7864,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "You can ask OpenAI voice a question while suggested replies are on screen. Tap Send to confirm a draft made while those choices are open."
+  "Pocket for Chrome 0.10.0 can tell you when an email you sent from Gmail is opened: a notification on your computer, a note on the email in Gmail, and the new Tracked emails list in Pocket. Turn it on in Settings → Features → Connected browsers, then in the extension's Options.",
+  "Opening your own sent email is not counted: Pocket replaces the copy in your Sent folder with one that has no tracking picture.",
+  "The tracker blocker now starts in a Gmail tab that was already open, without a refresh."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -10846,7 +10848,7 @@ app.post('/api/bridge/gmail-mute', bridgeCaller, (req, res) => {
 // Track emails I send (track.mjs). The extension registers the tracking picture it put into an email (subject and
 // recipients, never the body), says when the owner's own Gmail shows pictures (so those loads are not opens), and reads
 // which conversations were opened and the open events it turns into notifications. Each needs the tracker on.
-const TRACK_OFF = { error: 'Tracking sent email is off on this Pocket. Turn it on in Settings → Features.', code: 'track_off' };
+const TRACK_OFF = { error: 'Tracking sent email is off on this Pocket. Turn it on in Settings → Features → Connected browsers.', code: 'track_off' };
 const BRIDGE_TRACK = { windowMs: 10 * 60_000, max: 200 }, bridgeTrackSent = new Map();
 const trackAccount = v => typeof v === 'string' ? v.trim().toLowerCase().slice(0, 254) : '';
 app.post('/api/bridge/track', bridgeCaller, (req, res) => {

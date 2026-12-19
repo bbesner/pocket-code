@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.167.1
-sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js, chrome-extension/gmail-block.js, chrome-extension/gmail-trackers.js
+checked: 1.171.0
+sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js, chrome-extension/gmail-block.js, chrome-extension/gmail-trackers.js, chrome-extension/gmail-track.js, track.mjs, public/tracked.js
 -->
 # Connected browsers (Pocket for Chrome)
 
@@ -203,6 +203,66 @@ What it cannot do:
 
 The update to 0.9.0 adds one permission to the extension, which Chrome calls **Block content on any page**. The extension makes rules with it only for Gmail tabs, and only while this option is on.
 
+## Know when an email you sent is opened
+
+Pocket for Chrome 0.10.0 with Pocket Code 1.171.0 can tell you when someone opens an email you sent from Gmail. As you send, the extension puts a tiny invisible picture at the end of your text, addressed to your Pocket. When the recipient's mail program loads the picture, Pocket counts an open. You then get:
+
+- **A notification on your computer**, from Chrome: who opened it and the subject. Click it to go to that conversation in Gmail. The same email notifies you at most once in ten minutes, however often it is opened.
+- **A note on the conversation in Gmail**, after the subject: **Opened once · last 2:14 PM**, **Opened 3 times · last …**, or **Not opened yet**.
+- **Tracked emails in Pocket** (**Tracked emails** on the home page, `#/tracked`): everything you tracked, by the day it was sent, with **All**, **Opened** and **Not opened**. Open a row to see each open and where it came from, **Open in Gmail**, and **Remove**.
+
+### Turn it on
+
+It is off until you turn it on in two places.
+
+1. **In Pocket, once.** **Settings → Features → Connected browsers → Track emails I send**. Leave **Address for tracking pictures** empty to use your Pocket's own address, or see [the address](#the-address-for-tracking-pictures) below when your Pocket sits behind a sign-in page. **Remove the tracking picture from my Sent copy** is on by default; leave it on.
+2. **In each browser you send from.** In the extension's **Options**, under **Gmail**, choose **Turn on** beside **Track emails I send**. Chrome asks for Gmail's site and for permission to show notifications. Gmail tabs that are open get it at once. The row reads **On**, or **Off in Pocket** when step 1 is not done.
+
+### Send an email
+
+Write and send as usual. Beside **Send** there is a round button with an eye: it is on for every new email. Press it to leave the picture out of this one email; it comes back on for the next. If you press Gmail's **Undo** after sending, the email goes back to a draft and is not counted until you send it again.
+
+### Check that your own opens are not counted
+
+Opening your own sent email must not look like the recipient opening it. Pocket handles that in three ways, and you can check them yourself in two minutes:
+
+1. Send a tracked email to an address of your own that you will not open (or to a colleague who agrees not to open it yet).
+2. In Gmail in Chrome, open **Sent** and open the email. The note should say **Not opened yet**, and no notification should come.
+3. Wait about a minute, then open the same email from Sent on your phone. It should still say **Not opened yet**. In Pocket's **Tracked emails**, the row should read *Your Sent copy has no tracking picture, so opening it yourself is not counted.*
+4. Now open it as the recipient. Within a few seconds the notification arrives and the note reads **Opened once**.
+
+How it works: in Chrome, the extension stops Gmail from loading your own picture and tells Pocket when it sees one of your emails on the screen. For your phone and other computers, Pocket's mail watcher replaces the copy in your Sent folder with an identical one without the picture, so there is nothing left to load. The original goes to Gmail's Trash, where Gmail keeps it for 30 days; the email the recipient got is not touched. This needs [Inbox Watch](inbox-watch.md) on, reading your mailbox through the Gmail API with permission to change it (see [The Sent copy of a tracked email](inbox-watch.md#the-sent-copy-of-a-tracked-email)). If the copy could not be replaced, Tracked emails says so on that email, with the reason, and an open from your phone would count for that one.
+
+### What an open means
+
+An open means a mail program loaded the picture. That is a good sign, not proof:
+
+- A recipient whose mail program does not load pictures is never counted, even if they read the email.
+- Apple Mail with its privacy protection loads every picture when the mail arrives. Pocket marks such an open as **Apple Mail (may be automatic)**.
+- Gmail and Outlook load pictures through their own servers, usually when the person opens the email.
+- If you send to several people, the count is for all of them together, and the notification says **Ann or 1 other**.
+- A reply in the same conversation that quotes your email can load the picture again.
+
+### What it does not do
+
+- An email scheduled with **Send later**, or sent from your phone or another mail program, is not tracked.
+- It works only in Gmail in Chrome on a computer where the extension is on.
+- It does not tell you who among several recipients opened it, or where they were.
+- If Gmail changes how its compose window is built, the eye button does not appear and emails are sent as usual, without the picture.
+
+### What goes to your Pocket
+
+For a tracked email only: its subject, who it is to, and the conversation's id. Never the text or the attachments. Pocket keeps each open's time and the kind of mail program, and does not keep the address it came from. A tracked email stays in the list for 400 days, or until you choose **Remove**. With the eye button off, nothing about that email goes to Pocket.
+
+### The address for tracking pictures
+
+The picture's address has to be reachable by anyone, because the recipient's mail program fetches it without signing in. It is `https://<address>/o/<22 random characters>.gif`, and it answers with the same empty picture whatever is asked, so it gives nothing away.
+
+- If your Pocket's address opens without a sign-in page in front, leave **Address for tracking pictures** empty.
+- If it sits behind an access proxy (Cloudflare Access, for example), either add a bypass rule there for the path `/o/*`, or point a second public hostname at Pocket for the path `/o/` only and type that hostname as the address. Nothing else on Pocket is served there without sign-in.
+
+Tracked emails says so when tracking is on and the pictures have no address.
+
 ## Start a new conversation or task with a page
 
 In the popup, under **Attach this page**, the line **Or start with it: New conversation · New task** has two links. Each opens a note box with its own button (**New conversation** or **Add task**) and **Cancel**. **New task** is left out while Tasks is off. On a tab that is not a web page the line reads **Without a page: New task**, a task of your words alone (Pocket for Chrome 0.6.0). On the right-click menu, **Pocket → New conversation with this** and **Pocket → Add as a task** do the same with the page, the text you selected on it, or a link you right-clicked.
@@ -367,6 +427,7 @@ To remove it, open the extension's **Options** and, under **What Chrome lets Poc
 
 - One connected browser can attach pages and make start cards and tasks 30 times in ten minutes, all together. Reading the status and the list of conversations still works past that.
 - One connected browser can add 60 Gmail conversations to your Pocket Inbox in ten minutes, and 50 can wait for the watcher at once.
+- One connected browser can register 200 tracked emails in ten minutes. Pocket keeps 5,000 tracked emails, each for 400 days, and up to 200 opens of each.
 - A conversation can run 240 tab commands in ten minutes. A request for a tab that nobody answers in Chrome ends after five minutes.
 - A page's text can be up to 200,000 characters and a screenshot about 1 MB; the extension shrinks the picture to fit, and sends the page without it if it can't.
 - More than 20 calls with a wrong token in a minute, across the whole server, are refused until the minute is out. A connected browser's own token still works meanwhile.

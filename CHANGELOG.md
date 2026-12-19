@@ -3,6 +3,19 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.171.0] — 2026-12-19 · build 308
+
+- **Know when an email you sent is opened.** With Pocket for Chrome 0.10.0, an email you send from Gmail can carry a tiny invisible picture addressed to your Pocket. When the recipient's mail program loads it, you get a notification on your computer (who opened it, and the subject), a note beside the subject in Gmail (**Opened once · last 2:14 PM**), and a row in the new **Tracked emails** list in Pocket.
+- **One switch per email.** A round eye button beside **Send** is on for every email. Press it to send one email without the picture.
+- **Your own opens are not counted.** Chrome is kept from loading your own picture, and Pocket's mail watcher replaces the copy in your Sent folder with an identical one without the picture, so opening it on your phone counts for nothing. The original goes to Gmail's Trash; the email the recipient got is not touched. This needs Inbox Watch with permission to change your mailbox. The manual has a two-minute check you can run yourself.
+- **Tracked emails** (on the home page): everything you tracked by the day it was sent, **All / Opened / Not opened**, each open with the kind of mail program it came from, **Open in Gmail** and **Remove**.
+- It is off until you turn it on twice: **Settings → Features → Connected browsers → Track emails I send** in Pocket, then **Options → Gmail → Track emails I send → Turn on** in each browser you send from. Chrome asks for permission to show notifications.
+- For a tracked email, Pocket is told the subject and who it is to, never the text. Pocket does not keep the address an open came from.
+- What it cannot do: an email scheduled with Send later, or sent from your phone, is not tracked. An open means a mail program loaded the picture. Apple Mail can load it by itself, and a mail program that shows no pictures never does.
+- The picture's address must be reachable without signing in. When your Pocket is behind a sign-in page, see **Connected browsers** in the manual for the one path to open.
+- **The tracker blocker starts without a refresh.** A Gmail tab that was already open when you turned on **Block email trackers**, or when the extension was updated, now gets the blocker at once.
+- Update Pocket for Chrome to 0.10.0 from **Updates** to get it.
+
 ## [1.169.1] — 2026-12-19 · build 306
 
 - **Talk through your options.** OpenAI voice can now start and answer questions when a conversation ends with suggested replies.
