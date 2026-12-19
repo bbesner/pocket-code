@@ -11,7 +11,7 @@ export async function checkOpenAIVoice(browser,base) {
     await p.setViewport({width:390,height:844});
     await p.evaluateOnNewDocument(()=>{
       window.RTCPeerConnection=class {
-        addTrack(){} createDataChannel(){} createOffer(){return {sdp:'test'}}
+        addTrack(){} createDataChannel(){return window.voiceDC={}} createOffer(){return {sdp:'test'}}
         setLocalDescription(d){this.localDescription=d}
         setRemoteDescription(){this.connectionState='connected';this.onconnectionstatechange()}
         close(){}
@@ -51,13 +51,21 @@ export async function checkOpenAIVoice(browser,base) {
     assert.equal(await p.evaluate(()=>writes.length),0);
     await speak('Sand it.');
     assert.equal(await p.$eval('#oa-draft',el=>el.textContent),'Review the report');
-    await speak('Send this message.');
+    await speak('Send this message:');
     await p.waitForFunction(()=>writes.length===1);
     await p.evaluate(()=>{
       Voice.onAssistant(chatId,{blocks:[{t:'text',text:'Only this reply.'}]});
       Voice.onTurnEnd(chatId,true);
     });
     await p.waitForFunction(()=>said.includes('Claude says, Only this reply.'));
+    await p.evaluate(()=>{
+      Voice.localAvailable=()=>true;
+      Voice.speak=text=>{window.localReplyTest=text};
+      const notify=d=>voiceDC.onmessage({data:JSON.stringify(d)});
+      notify({type:'output_transcript.added',item:{text:'Done.'}});
+      notify({type:'turn.done'});
+    });
+    assert.equal(await p.evaluate(()=>window.localReplyTest),'Claude says, Only this reply.');
     await speak('Send it.');
     await speak('Draft to discard');
     await p.waitForSelector('#oa-send',{visible:true});

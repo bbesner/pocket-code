@@ -4,7 +4,9 @@
 window.OpenAIVoice = (() => {
   const pref = 'pc-openai-voice';
   const $id = id => document.getElementById(id);
-  const enabled = () => localStorage.getItem(pref) === 'on';
+  function enabled() {
+    try { return localStorage.getItem(pref) === 'on'; } catch { return false; }
+  }
   const endpoint = data => api('/openai-voice', {method:'POST',body:JSON.stringify(data),signal:AbortSignal.timeout(40000)});
   const closeRemote = id => {
     if (id) fetch('/api/openai-voice', {method:'POST',headers:{'Content-Type':'application/json'},
@@ -19,7 +21,7 @@ window.OpenAIVoice = (() => {
     document.querySelector('#approvals-open:not([hidden]), #questions-open:not([hidden])') ||
     $id('msgs')?.replyState?.kind === 'input';
   const destination = () => JSON.stringify([tb?.provider,tb?.prefs?.model,nextApprovalMode(),$id('cpath')?.value]);
-  const confirmSpeech = text => /^(?:pocket[, ]+)?send (?:it|this message)[.!?]*$/i.test(text.trim());
+  const confirmSpeech = text => /^(?:pocket[, ]+)?send (?:it|this message)\s*[.:!?]*$/i.test(text.trim());
   const privateText = text => PocketSecrets.scan(text,{mode:'message'}).length > 0;
   const title = () => $id('first') ? 'New · '+name() : target() ? name()+' · '+(chatTitle || 'Conversation') : 'OpenAI voice';
   function status(text) { message = text; paint(); }
@@ -74,6 +76,7 @@ window.OpenAIVoice = (() => {
     if (!call?.stream) return;
     if (!on && (locked() || sensitive())) return toast('Finish the on-screen review first.');
     call.paused = on;
+    call.talking = false;
     if (on) call.pauseEpoch = (call.pauseEpoch || 0) + 1;
     call.epoch++;
     call.stream.getAudioTracks().forEach(t => t.enabled = !on);
@@ -88,6 +91,7 @@ window.OpenAIVoice = (() => {
     clearTimeout(call.playback);
     clearTimeout(call.defer);
     clearTimeout(call.fallback);
+    call.readback = null;
     if (call.localSpeech) { Voice.stopSpeaking(); call.localSpeech = false; }
     if (call.remote) call.remote.enabled = false;
   }
@@ -105,27 +109,25 @@ window.OpenAIVoice = (() => {
         c.defer = setTimeout(deliver,150);
         return;
       }
-      if (c.talking) {
-        if (Voice.localAvailable()) { c.localSpeech = true; Voice.speak(text.slice(0,1150)); }
-        return;
-      }
+      if (c.talking) return localReply(c,text);
       playReply(c,text);
     }
     if (c.events) c.defer = setTimeout(deliver,650);
     else deliver();
   }
+  function localReply(c,text) {
+    if (call !== c || c.paused || locked() || sensitive() || pending || Voice.isMuted()) return;
+    quiet();
+    if (!Voice.localAvailable()) return status(text);
+    c.localSpeech = true;
+    Voice.speak(text.slice(0,1150));
+  }
   function playReply(c,text) {
     if (c.remote) c.remote.enabled = true;
-    // Live can decide it already answered a question during the muted
-    // draft. Read the actual answer locally if no speech comes back.
-    if (c.events && Voice.localAvailable()) {
-      c.fallback = setTimeout(() => {
-        if (call !== c || c.paused || locked() || sensitive() || pending || Voice.isMuted()) return;
-        quiet();
-        c.localSpeech = true;
-        Voice.speak(text.slice(0,1150));
-      },6500);
-    }
+    // Live may say only “Done” if it already answered during the muted
+    // draft. Keep the worker's actual text available for local readback.
+    c.readback = {text,spoken:''};
+    c.fallback = setTimeout(()=>localReply(c,text),6500);
     c.playback = setTimeout(()=>{ if(call===c) quiet(); },Math.min(90000,5500+text.length*82));
     endpoint({op:'say',id:c.id,text:text.slice(0,1150)}).catch(e => { if (call === c) end(e.message); });
   }
@@ -153,10 +155,24 @@ window.OpenAIVoice = (() => {
         if (call !== c || c.paused || locked() || sensitive()) return;
         let d;
         try { d = JSON.parse(event.data); } catch { return; }
-        if (d?.type === 'turn.done') c.talking = false;
+        if (d?.type === 'turn.done') {
+          c.talking = false;
+          const r = c.readback;
+          if (r?.spoken) {
+            const short = /^(?:done|ok(?:ay)?|sent|got it|sure|all set|confirmed)[.! ]*$/i.test(r.spoken.trim());
+            if ((short && r.text.length > 15) || r.spoken.length < r.text.length/5) localReply(c,r.text);
+            else {
+              clearTimeout(c.playback);
+              c.playback = setTimeout(()=>{ if (call===c) quiet(); },350);
+            }
+          }
+        }
         if (d?.type === 'output_transcript.added') {
           c.talking = true;
-          clearTimeout(c.fallback);
+          if (c.readback && typeof d.item?.text === 'string') {
+            c.readback.spoken += d.item.text;
+            clearTimeout(c.fallback);
+          }
         }
         if (d?.type !== 'input_transcript.added') return;
         quiet();

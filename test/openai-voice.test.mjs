@@ -60,7 +60,9 @@ test('only user finals reach the browser and only the speech relay gets interrup
   assert.deepEqual(await listen(0),{events:[{seq:1,text:'Hello'}]});
   await assert.rejects(listen(2),{status:400});
   await service.handle({op:'say',id,text:'Hi',threadId:'worker'});
-  assert.deepEqual(calls.at(-1),['thread/realtime/appendSpeech',{threadId:'t1',text:'Hi'}]);
+  assert.equal(calls.at(-1)[0],'thread/realtime/appendSpeech');
+  assert.equal(calls.at(-1)[1].threadId,'t1');
+  assert.match(calls.at(-1)[1].text,/Hi$/);
   assert.deepEqual(await service.handle({op:'ask',id,text:'7+4?'}),{answer:'Eleven.'});
   assert.equal(calls.at(-1)[1].threadId,'t2');
   const final=listen(1);

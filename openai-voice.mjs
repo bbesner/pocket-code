@@ -157,7 +157,8 @@ export class OpenAIVoice {
     if (op === 'ask' && typeof text === 'string' && text.trim() && text.length <= 2000) return this.ask(call,text);
     if (op === 'say' && typeof text === 'string' && text.trim() && text.length <= 1200) {
       try {
-        await call.app.request('thread/realtime/appendSpeech', {threadId:call.threadId,text}, 8000);
+        await call.app.request('thread/realtime/appendSpeech', {threadId:call.threadId,
+          text:'Read this new reply aloud now, including all numbers, even if repeated. '+text}, 8000);
         return {ok:true};
       } catch { this.close(call); throw unavailable(); }
     }
