@@ -15,6 +15,11 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - The picture's address must be reachable without signing in. When your Pocket is behind a sign-in page, see **Connected browsers** in the manual for the one path to open.
 - **The tracker blocker starts without a refresh.** A Gmail tab that was already open when you turned on **Block email trackers**, or when the extension was updated, now gets the blocker at once.
 - Update Pocket for Chrome to 0.10.0 from **Updates** to get it.
+## [1.170.0] — 2026-12-19 · build 307
+
+- **Talk to the agent you selected.** OpenAI handles speech. Ask a question in Claude, Codex or another conversation and your selected agent answers with its usual tools, skills and MemStem access.
+- **Continue where you left off.** Confirmed voice requests and answers stay in the same history as typed messages. Follow up by voice or keyboard.
+- **Check before sending.** Review the destination and wording. Say “Send it” separately or tap Send when prompted. Full access requires a tap. Approvals stay on screen.
 
 ## [1.169.1] — 2026-12-19 · build 306
 

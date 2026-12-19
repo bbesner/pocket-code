@@ -533,7 +533,7 @@ Workspace service account for mailboxes an administrator controls.
 ### Voice (beta, optional)
 
 Tap the mic beside Send and speak; a short summary of the reply is read back, and
-hands-free mode keeps listening. The composer mic and headset process speech on your own server. Optional OpenAI voice shares audio and relevant Pocket context with OpenAI. See
+hands-free mode keeps listening. The composer mic and headset process speech on your own server. Optional OpenAI voice shares audio and text for spoken replies with OpenAI. See
 [Voice mode](#voice-mode-beta).
 
 ### Subagent activity
@@ -782,7 +782,7 @@ state inventory, health checks, upgrade steps and rollback requirements.
 
 ## Voice mode (beta)
 
-The optional **OpenAI voice** mode uses GPT-Live 1.2 through Codex signed in with ChatGPT. Turn it on in Settings → Voice, then tap the waveform beside Send. Live audio, spoken text, conversation excerpts and relevant MemStem, project and task details go to OpenAI. The working conversation keeps its selected provider. See [Voice](docs/manual/voice.md) for subscription requirements, privacy and confirmation rules.
+The optional **OpenAI voice** mode uses GPT-Live 1.2 through Codex signed in with ChatGPT. Turn it on in Settings → Voice, then tap the waveform beside Send. OpenAI receives live audio and text for spoken replies. Confirm your message to send it to the selected Pocket agent with the same history, tools, skills and permissions as a typed message. See [Voice](docs/manual/voice.md) for subscription requirements, privacy and confirmation rules.
 
 **Local voice** uses the mic and headset in the composer.
 It lets you speak to a session and hear its reply read aloud, as briefly or fully as you choose.

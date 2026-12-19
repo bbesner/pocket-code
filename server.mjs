@@ -56,7 +56,6 @@ import { proposeAgentChange, findAgentChange, markAgentChange, collectSessionApp
 import {CHOICE_INSTRUCTIONS} from './choices.mjs';
 import {AgentActivity,ClaudeAgentFiles,SubagentIndex,subagentDir} from './subagents.mjs';
 import {OpenAIVoice} from './openai-voice.mjs';
-import {voiceContext,conversationText,pocketLists,searchVoiceMemory,safeText} from './voice-context.mjs';
 import {VoiceService} from './voice.mjs';
 import {automation,createTitler,cleanTitle,generateTitle,generateCodexTitle,TITLE_VERSION,summarizeAway,awayDigest,awayWorthSummary,createRetitler,retitle,summarizeForTask,explainAsk,explainDigest,explainHowWeGotHere} from './titles.mjs';
 import zlib from 'node:zlib';
@@ -11533,32 +11532,9 @@ app.get('/api/changelog', requireAuth, (req, res) => {
 });
 
 // Optional voice mode (voice.mjs): local speech-to-text and text-to-speech. Audio and text stay on this machine.
-// Read the selected session through its normal provider. Never resume the
-// working agent, grant the speech process MCP tools or read the Vault.
-const liveVoice = new OpenAIVoice(codex.AppServer, {context:voiceContext({
-  read: async (id,question) => {
-    if (!anyId(id)) throw Error('Invalid conversation');
-    let messages;
-    if (isCx(id)) {
-      if (!CODEX_ON) throw Error('Codex off');
-      const tid=codex.bareId(id);
-      messages=withPendingUser((await codex.readCodexThread(tid,400)).msgs.map(codex.forClient),codex.codexTurns.get(tid));
-    } else if (isAcpId(id)) {
-      if (!acpOn(id)) throw Error('Agent off');
-      const turn=acp.ownedAcpTurn(id);
-      messages=withPendingUser((await acpMessages(id,turn)).map(acp.forClient),turn);
-    } else {
-      const file=await findSessionFile(id);
-      if (!file && !turns.has(id)) throw Error('Unknown session');
-      messages=withPendingUser(file?(await readTranscript(file,400)).msgs:[],turns.get(id));
-    }
-    return {agent:engineForSessionId(id),title:safeText(titleOf(id),150),
-      running:runningConversations().includes(id),messages:conversationText(messages,question)};
-  },
-  search: query=>searchVoiceMemory(query,{url:MEMSTEM_URL,enabled:memstem.on}),
-  lists: (question,id)=>pocketLists(question,id,settings.projects && board.snapshot({history:false}).projects,
-    settings.tasks && (()=>taskStore.snapshot().tasks))
-})});
+// OpenAI handles audio only. Confirmed speech goes through the same
+// /new and /session/:id/message routes as keyboard input.
+const liveVoice = new OpenAIVoice(codex.AppServer);
 const liveVoiceOn = CODEX_ON && process.env.POCKET_VOICE !== 'off' && process.env.POCKET_OPENAI_VOICE !== 'off';
 const voiceStarts = rateLimit({ windowMs:60000, limit:8, keyGenerator:() => 'operator',
   skip:req => req.body?.op !== 'start', message:{error:'Too many voice starts. Try again in a minute.'} });

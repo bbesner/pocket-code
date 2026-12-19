@@ -1,8 +1,7 @@
-/* One optional app-wide voice connection. Questions are read-only. Worker
-   instructions always go through the selected conversation’s composer. */
+/* OpenAI provides speech. The selected Pocket conversation handles
+   every confirmed request, including questions and follow-ups. */
 'use strict';
 window.OpenAIVoice = (() => {
-  // Opt in again after the audio-only beta before sharing any Pocket context.
   const pref = 'pc-openai-voice-context';
   const $id = id => document.getElementById(id);
   function enabled() {
@@ -30,8 +29,6 @@ window.OpenAIVoice = (() => {
   const destination = () => JSON.stringify([tb?.provider,tb?.prefs?.model,nextApprovalMode(),$id('cpath')?.value]);
   const confirmSpeech = text => /^(?:pocket[, ]+)?send (?:it|this message)\s*[.:!?]*$/i.test(text.trim());
   const privateText = text => /\{\{vault:|\b(?:authorization|bearer)\s*[: ]/i.test(text) || PocketSecrets.scan(text,{mode:'message'}).length > 0;
-  const exchanges = new Map();
-  const channel = () => target() || 'home';
   const micIcon = '<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4"/></svg>';
   function status(text) { message = text; paint(); }
   function dock() {
@@ -73,78 +70,6 @@ window.OpenAIVoice = (() => {
     bar.querySelector('#oa-mic').onclick=()=>pause(!call.paused);
     paint();
   }
-  function historyPane() {
-    return $id('msgs') || (box() && document.querySelector('main.scroll .task-pane'));
-  }
-  // These turns live in the page, not the worker transcript. Keep them in
-  // the message flow through rerenders without impersonating provider messages.
-  function showExchange(row) {
-    if (row.key!==channel() || !exchanges.get(row.key)?.includes(row)) return;
-    const pane=historyPane();
-    if (!pane) return;
-    if (!row.node) {
-      const el=row.node=document.createElement('section');
-      el.className='oa-exchange';
-      el.innerHTML='<div class="oa-question"></div><div class="oa-source"></div><div class="oa-answer" role="status"></div>';
-      el.querySelector('.oa-question').textContent=row.text;
-    }
-    const el=row.node;
-    el.querySelector('.oa-source').textContent=row.source || 'Pocket voice';
-    el.querySelector('.oa-answer').textContent=row.answer || 'Thinking…';
-    if (el.parentNode!==pane) pane.append(el);
-  }
-  function restore() {
-    for (const row of exchanges.get(channel())||[]) showExchange(row);
-  }
-  function exchange(text) {
-    const key=channel(), row={key,text};
-    const rows=exchanges.get(key)||[];
-    rows.push(row);
-    if (rows.length>40) rows.shift().node?.remove();
-    exchanges.set(key,rows);
-    if (exchanges.size>24) {
-      const oldest=exchanges.keys().next().value;
-      exchanges.delete(oldest); call?.drafts?.delete(oldest);
-    }
-    showExchange(row); scrollBottom(true);
-    return row;
-  }
-  function respond(row,answer,memory) {
-    row.answer=privateText(answer) ? 'Sensitive text withheld.' : answer;
-    row.source='Pocket voice'+({found:' · MemStem search',unavailable:' · MemStem unavailable',empty:' · No memory matches',off:' · Memory off'}[memory]||'');
-    showExchange(row);
-    if(row.key!==channel()) return;
-    scrollBottom(false);
-    status('Listening');
-    if(!historyPane()) toast(row.answer);
-    if(Voice.speakLive() && exchanges.get(row.key)?.at(-1)===row) say(VoiceText.summary(row.answer));
-  }
-  function discuss(text) {
-    const c=call, epoch=c.epoch, row=exchange(text);
-    const session=$id('box') ? chatId : null;
-    let draft;
-    if (!session) {
-      c.drafts ??= new Map();
-      if (!c.drafts.has(row.key)) c.drafts.set(row.key,crypto.randomUUID());
-      draft=c.drafts.get(row.key);
-    }
-    const same=()=>call===c && c.epoch===epoch && !c.paused && channel()===row.key && !locked() && !sensitive();
-    status('Thinking…');
-    // Never block the audio poll on a slow memory lookup or drop a follow-up.
-    const interrupted=()=>{ row.answer='Interrupted.'; showExchange(row); };
-    const run=async()=>{
-      if(!same()) return interrupted();
-      try {
-        const {answer,memory}=await endpoint({op:'ask',id:c.id,session,draft,text});
-        if(same()) respond(row,answer,memory);
-        else interrupted();
-      } catch(e) {
-        row.answer=e.status===409 ? 'Still answering. Please ask again.' : 'Could not answer. Please try again.';
-        if(same()) { showExchange(row); status('Listening'); } else interrupted();
-      }
-    };
-    c.queue=(c.queue||Promise.resolve()).then(run,run);
-  }
   function end(reason = '') {
     const old = call;
     call = pending = waiting = incoming = null;
@@ -164,8 +89,6 @@ window.OpenAIVoice = (() => {
   }
   function unmount() {
     end(); bar?.remove(); bar = null;
-    for(const rows of exchanges.values()) for(const row of rows) row.node?.remove();
-    exchanges.clear();
   }
   function pause(on) {
     if (!call?.stream) return;
@@ -173,7 +96,6 @@ window.OpenAIVoice = (() => {
     call.paused = on;
     call.talking = false;
     if (on) call.pauseEpoch = (call.pauseEpoch || 0) + 1;
-    call.epoch++;
     call.stream.getAudioTracks().forEach(t => t.enabled = !on);
     quiet();
     pending = null;
@@ -233,7 +155,7 @@ window.OpenAIVoice = (() => {
     if (Voice.isMuted()) return toast('Unmute voice in Pocket first.');
     if (Voice.localActive()) return toast('End local voice first.');
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return toast('Open Pocket over HTTPS in a WebRTC browser.');
-    const c = call = {audio:new Audio(), epoch:0, seq:0};
+    const c = call = {audio:new Audio(), seq:0};
     c.audio.autoplay = true;
     status('');
     try {
@@ -314,25 +236,42 @@ window.OpenAIVoice = (() => {
     if (/^(?:always allow|allow|approve|deny|don['’]t allow|do not allow)\b/i.test(text)) return inform('Use the approval on screen.');
     const id = target();
     if (!id) return inform('Open a conversation or say new Claude session.');
-    if (box().value.trim() || loadOutbox(id) || tb?.attachments?.length || uploadsInFlight.get(id))
+    if (box().readOnly || box().disabled || box().value.trim() || loadOutbox(id) || tb?.attachments?.length || uploadsInFlight.get(id))
       return inform('Finish your draft or attachments first.');
     if (privateText(text)) return status('Sensitive text withheld. Use the Vault.');
-    const input=box();
+    const input=box(), tapOnly=suggested();
     input.value=text;
     input.dispatchEvent(new Event('input',{bubbles:true}));
-    pending = {id,text,box:input,tapOnly:suggested(),destination:destination(),hash:location.hash,at:Date.now()};
+    pending = {id,text,box:input,tapOnly,destination:destination(),hash:location.hash,at:Date.now()};
     input.addEventListener('input',()=>{ if(pending?.box===input) pending=null; },{once:true});
     quiet();
     const tap=pending.tapOnly||nextApprovalMode()==='full'||Voice.reviewLive()||text.length>240;
     status(tap?'Tap Send':'Review');
-    toast(tap?'Check the message and tap Send.':'Check the message. Say “Send it” or tap Send.');
+    const prompt=tap ? 'Tap Send to ask '+name()+'.' : 'Ready for '+name()+'. Say “Send it” or tap Send.';
+    toast(prompt,{high:true});
     chime();
+    if (Voice.speakLive()) say(prompt);
   }
-  function submitted(id,text) {
+  function submitted(id,text,busy=false) {
     if (!call || !pending || pending.id!==id || pending.text!==text) return;
+    quiet();
     pending=null;
-    waiting=id; incoming='';
+    // During a send the previous turn can still finish. Wait for the receipt
+    // before reading anything in a busy chat. A queued turn has no reply yet.
+    const c=call;
+    const send=c.latestSend=Symbol();
+    waiting=busy ? null : id;
+    incoming='';
     status('Waiting for '+name());
+    return receipt=>{
+      if (call!==c || c.latestSend!==send) return;
+      const queued=receipt?.queued || receipt?.afterJobs;
+      if (!receipt || queued) {
+        waiting=null;
+        incoming='';
+        if (target()===id && !c.paused) status(queued?'Queued':'Check delivery');
+      } else if (busy) waiting=id;
+    };
   }
   function confirm() {
     const p=pending;
@@ -343,7 +282,7 @@ window.OpenAIVoice = (() => {
       return status('Check draft');
     }
     if(p.tapOnly||suggested()||nextApprovalMode()==='full'||Voice.reviewLive()||Date.now()-p.at>45000||p.text.length>240) {
-      toast('Review the message and tap Send.'); return status('Tap Send');
+      toast('Review the message and tap Send.',{high:true}); return status('Tap Send');
     }
     ($id('send') || $id('start'))?.click();
   }
@@ -368,19 +307,19 @@ window.OpenAIVoice = (() => {
     if (privateText(text)) { toast('Keep sensitive text in the Vault.'); return status('Listening'); }
     if (/^(?:always allow|allow|approve|deny|don['’]t allow|do not allow)\b/i.test(text))
       return inform('Use the approval on screen.');
-    if (/^(?:(?:hey|hello)[ ,]+)?(?:can you hear me|are you there|are you listening|hello|hi)$/.test(cmd))
-      return respond(exchange(text),'Yes, I can hear you.');
-    const ask = text.match(/^ask open\s?ai[,:.?! ]+(.+)/i);
-    if (ask) return discuss(ask[1]);
+    if (/^(?:(?:hey|hello)[ ,]+)?(?:can you hear me|are you there|are you listening|hello|hi)$/.test(cmd)) {
+      toast('Yes, I can hear you.');
+      if (Voice.speakLive()) say('Yes, I can hear you.');
+      return;
+    }
     const request=text.replace(/^(?:(?:could|would|can) you |I want you to )?(?:please )?/i,'');
-    const delegate=request.match(/^(?:ask|tell|have|get) (claude(?: code)?|codex|open ?router|gemini|antigravity)[, :]+(?:to )?(.+)/i);
+    const delegate=request.match(/^(?:ask|tell|have|get) (claude(?: code)?|codex|open ?ai|open ?router|gemini|antigravity)[, :]+(?:to )?(.+)/i);
     if(delegate) {
       const provider=providerFor(delegate[1]);
-      const task=briefing(delegate[2]);
-      if (target() && tb?.provider===provider) return prepare(task);
-      return choose(provider,task);
+      if (target() && tb?.provider===provider) return prepare(delegate[2]);
+      return choose(provider,briefing(delegate[2]));
     }
-    const create = request.match(/^(?:(?:start |open )(?:a )?(?:new )?|new )(claude(?: code)?|codex|open ?router|gemini|antigravity) (?:session|conversation|chat)(?:[.,: ]+(.+?))?[.!?]*$/i);
+    const create = request.match(/^(?:(?:start |open )(?:a )?(?:new )?|new )(claude(?: code)?|codex|open ?ai|open ?router|gemini|antigravity) (?:session|conversation|chat)(?:[.,: ]+(.+?))?[.!?]*$/i);
     if (create) {
       const task = create[2] || '';
       return choose(providerFor(create[1]),task);
@@ -402,24 +341,18 @@ window.OpenAIVoice = (() => {
       if (kind === 'stop') return inform('Use Stop in the conversation to stop work.');
     }
     const dictate=text.match(/^(?:dictate|message the agent|send to (?:this conversation|the agent))[,. :]+(.+)/i);
-    if(dictate) return prepare(dictate[1]);
-    if(call.expect && $id('first')) {
-      delete call.expect;
-      return prepare(text);
-    }
-    // Only directives become drafts. Questions and natural follow-ups have
-    // no write capabilities and can be answered even with a draft open.
-    if (/^(?:(?:please|go ahead and) )?(?:build|create|implement|run|fix|edit|change|deploy|send|review|draft|test|write|update|research|investigate|install|delete|remove|save|schedule|remind|add|make|start|open|commit|publish|check|generate|launch)\b/i.test(request))
-      return prepare(text);
-    return discuss(text);
+    // No intent classifier or fallback assistant. The agent, tools, skills,
+    // permission mode and history are exactly those of the visible composer.
+    return prepare(dictate ? dictate[1] : text);
   }
   function providerFor(label) {
-    return {claude:'claude',claudecode:'claude',codex:'codex',openrouter:'acp',gemini:'antigravity',antigravity:'antigravity'}[label.toLowerCase().replace(' ','')];
+    return {claude:'claude',claudecode:'claude',codex:'codex',openai:'codex',openrouter:'acp',gemini:'antigravity',antigravity:'antigravity'}[label.toLowerCase().replace(' ','')];
   }
   function briefing(task) {
-    const last=exchanges.get(channel())?.at(-1);
-    if(!last?.source || !/\b(this|that|it|those|them|above|we discussed)\b/i.test(task)) return task;
-    return task+'\n\nFor context only, from my voice conversation\n'+last.text+'\n'+last.answer;
+    if (!$id('box') || !/\b(this|that|it|those|them|above|we discussed)\b/i.test(task)) return task;
+    const last=Voice.liveRead();
+    if (!last || last==='No reply yet.' || privateText(last)) return task;
+    return task+'\n\nFor context only, from the previous conversation\n'+last;
   }
   function choose(provider,task) {
     if ($id('first')) return pick(provider,task);
@@ -430,24 +363,17 @@ window.OpenAIVoice = (() => {
     if (!tb?.agents?.().includes(provider) || assistantMode() || box()?.value.trim() || loadOutbox(target()))
       return inform('Check the draft and select an available agent on screen.');
     tb.pickAgent(provider);
-    delete call.expect;
     if (task) return prepare(task);
-    call.expect=true;
     inform(name()+' selected. Check the workspace, then say your task.');
   }
   function view() {
-    dock(); restore();
+    dock();
     if (call?.pick && $id('first') && !call.paused && !sensitive() && !locked()) { const {provider,task}=call.pick; delete call.pick; pick(provider,task); }
     paint();
   }
   function navigate() {
     pending = null;
-    for(const rows of exchanges.values()) for(const row of rows) {
-      if (!row.node?.isConnected) row.node=null;
-    }
     if (call) {
-      call.epoch++;
-      delete call.expect;
       quiet();
       if (location.hash !== '#/new') delete call.pick;
       if (!call.paused) status('');
@@ -484,13 +410,8 @@ window.OpenAIVoice = (() => {
   addEventListener('hashchange',()=>{ navigate(); pauseForReview(); });
   addEventListener('pagehide',()=>end());
   document.addEventListener('visibilitychange',()=>{if(document.hidden && call)end();});
-  return {enabled,bindSettings,view,restore,submitted,end,active:()=>!!call, login(ok){login=ok;if(ok)mount();else unmount();},
+  return {enabled,bindSettings,view,submitted,end,active:()=>!!call, login(ok){login=ok;if(ok)mount();else unmount();},
     attention(id){if (call && id===target()) setTimeout(pauseForReview,300);},
     assistant(id,text){if(waiting===id && text)incoming=text;},
-    carry(from,to){
-      if(waiting===from) waiting=to;
-      call?.drafts?.delete(from);
-      const rows=exchanges.get(from);
-      if(rows) { exchanges.delete(from); for(const row of rows) row.key=to; exchanges.set(to,rows); }
-    },result};
+    carry(from,to){ if(waiting===from) waiting=to; },result};
 })();
