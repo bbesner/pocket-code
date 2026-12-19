@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.9.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.9.1.
 
 It does ten things:
 
@@ -183,9 +183,12 @@ Nothing happens to a link until you click it. On a click (the left or the middle
 
 A link that tracks nothing is left to Gmail and Chrome.
 
-In an open conversation that had something blocked, a small note sits after the subject (after the Pocket status,
-when there is one): **3 trackers, 12 links blocked**. Press it for what was stopped, how many pictures loaded and
-which kinds of tracking links the email has, and for:
+In an open conversation a small note sits after the subject (after the Pocket status, when there is one):
+**3 trackers, 12 links blocked**. Since 0.9.1 it is there when nothing was blocked too, reading **No trackers
+found**, so that no note is never the answer; it says so only once the conversation has been on the page for a
+moment (0.7 seconds), because Gmail draws a conversation in pieces, and it changes to a count if a tracker arrives
+after that. It reads **No trackers blocked** instead when a picture that loaded turned out to be a single pixel.
+Press it for what was stopped, how many pictures loaded and which kinds of tracking links the email has, and for:
 
 - **Unblock this email**: asks for what was stopped in this conversation, and lets its links work as they were
   sent (for a link that has to carry your details through). It holds until Gmail's page is next loaded; the note

@@ -1,7 +1,7 @@
 {
-  "version": "1.167.0",
-  "assetV": 302,
+  "version": "1.167.1",
+  "assetV": 303,
   "notes": [
-    "Block email trackers: Pocket for Chrome 0.9.0 can stop the hidden pictures that tell a sender you opened their email in Gmail, and block tracking links. You can unblock an email, or pause it, from the open email."
+    "Block email trackers: the note now shows on every open email in Gmail, and says No trackers found when there was nothing to block (Pocket for Chrome 0.9.1)."
   ]
 }

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.167.0
+checked: 1.167.1
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js, chrome-extension/gmail-block.js, chrome-extension/gmail-trackers.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -184,7 +184,7 @@ What it does with links:
 - When a tracking link shows where it leads, a click opens that page in a new tab, without the tracker and without the tags.
 - When it hides where it leads, the click is stopped. A small box at the link says which tracker it is. **Unblock and open** opens the link as it was sent; Esc leaves it blocked.
 
-When something was blocked in the conversation you have open, a small note after the subject says so, for example **3 trackers, 12 links blocked**. Press it to see what was stopped, how many pictures loaded and what kinds of tracking links the email has. The box has two buttons:
+While the blocker is on, the conversation you have open carries a small note after its subject. When something was blocked it says so, for example **3 trackers, 12 links blocked**. When nothing was, it reads **No trackers found** (Pocket for Chrome 0.9.1; before that, a clean email had no note). The note appears a moment after the email opens. Press it to see what was stopped, how many pictures loaded and what kinds of tracking links the email has. When something was blocked the box has two buttons; on a clean email it has only the second:
 
 | Button | What it does |
 |---|---|
