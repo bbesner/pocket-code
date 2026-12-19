@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.169.0
+checked: 1.169.1
 sources: openai-voice.mjs, voice-context.mjs, server.mjs, public/openai-voice.js, public/openai-voice.css, voice.mjs, voice/, public/voice.js, public/voice-text.js, public/voice-worklet.js, scripts/voice-setup.sh
 -->
 # Voice mode (beta)
@@ -25,6 +25,8 @@ This requires HTTPS, WebRTC and compatible Codex signed in with ChatGPT with GPT
 | “Edit” or “Discard” | Focuses or clears the pending voice draft. Switching conversations or pausing cancels spoken confirmation. The text stays in the normal draft. |
 | “What's running?” or “Read the last reply” | Summarizes running conversations or reads the current reply. |
 | “Pause voice” or “End voice” | Pauses the microphone until you tap Resume, or ends the call. |
+
+You can ask voice about suggested replies while the buttons are visible. Choose a reply on screen. Tap Send for a draft made while a choice was open. Permission prompts and required questions still pause voice.
 
 Enable **Speak replies** to hear answers. Speech can paraphrase or mishear numbers. Check the text and delivery status in Pocket. Review questions and approvals on screen. Voice answers stay on this page until you reload or sign out, subject to a limit of 40 per conversation and 24 conversations. The assistant remembers up to eight previous voice exchanges per conversation during the call. Your agent sees only the text you send.
 

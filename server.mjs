@@ -7788,7 +7788,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "OpenAI voice now sits beside Send. Ask about your conversation, MemStem, projects or tasks while an agent works. Turn it on again in Voice settings to share this context."
+  "You can ask OpenAI voice a question while suggested replies are on screen. Tap Send to confirm a draft made while those choices are open."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
