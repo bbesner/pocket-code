@@ -49,13 +49,13 @@ jobs:
           node --test test-pocket-status.mjs
 
   unit:
-    name: tests (${{ matrix.shard }} of 4)
+    name: tests (${{ matrix.shard }} of 8)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -63,10 +63,19 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      # Node deals the test files out by position, so the four shards together run every file exactly once.
-      - run: npm test
+      # test/ci/plan.mjs deals every test file to exactly one shard, by measured time, so the shards finish together.
+      # Each shard runs its files with the same command as `npm test` and records what ran.
+      - run: node test/ci/unit-shard.mjs ${{ matrix.shard }}/8
         env:
-          POCKET_TEST_SHARD: ${{ matrix.shard }}/4
+          POCKET_CI_OUT: ${{ runner.temp }}/pocket-ci
+      - name: What this shard ran
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocket-ci-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pocket-ci
+          if-no-files-found: ignore
+          retention-days: 7
 
   browser:
     name: browser (${{ matrix.part }})
