@@ -3143,36 +3143,3 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
 .email-review footer button { padding-inline: 1rem; width: auto; }
 
 .email-review footer a { color: var(--text); text-underline-offset: .2em; }
-/* Tracked emails: the Inbox's row (a 44px gutter mark, title, a dim line, the facts line) with the opens folded under it.
-   The mark is a dot: filled clay once the email is opened, a --dim ring until then. Clay is used for nothing else here, so
-   the pressed filter takes the raised surface the dock's and Files' layout buttons use. Nothing moves. */
-.tracked-view > .library-error { margin: 16px 18px 0; }
-.tracked-view > .library-error p, .tracked-line, .tracked-foot { text-wrap: pretty; }
-.tracked-filters { padding-top: 14px; }
-.tracked-filters .chip { min-height: 44px; }
-.tracked-filters .chip[aria-pressed="true"] { color: var(--text); border-color: var(--dim); background: var(--raised); }
-.tracked-filters .chip[aria-pressed="true"] span { color: var(--text); }
-.tracked-item { flex-wrap: wrap; }
-.tracked-item .tracked-mark { place-items: start center; padding-top: 13px; cursor: default; }
-.tracked-item .tracked-mark:hover { background: none; color: var(--dim); }
-.tracked-item .tracked-mark .i { width: 16px; height: 16px; stroke-width: 1.6; }
-.tracked-item.opened .tracked-mark, .tracked-item.opened .tracked-mark:hover { color: var(--clay); }
-.tracked-item.opened .tracked-mark .i circle { fill: currentColor; }
-.tracked-item .row { display: flex; align-items: flex-start; gap: 8px; }
-.tracked-item .row .body { flex: 1; min-width: 0; }
-.tracked-subject { display: block; margin-top: 2px; font-size: 14px; line-height: 1.45; color: var(--dim); overflow-wrap: anywhere; }
-.tracked-item .session-status time { font-variant-numeric: tabular-nums; }
-.tracked-seen { color: var(--text); }
-.tracked-chev { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--dim); }
-.tracked-chev .i { width: 18px; height: 18px; }
-.tracked-item .row[aria-expanded="true"] .tracked-chev .i { transform: rotate(180deg); }
-.tracked-more { flex: 1 0 100%; min-width: 0; padding: 0 18px 14px 48px; font-size: 14px; line-height: 1.45; color: var(--dim); }
-.tracked-more[hidden] { display: none; }
-.tracked-opens { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.tracked-opens li { display: flex; flex-wrap: wrap; gap: 0 7px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.tracked-opens li time { color: var(--text); font-variant-numeric: tabular-nums; }
-.tracked-line { margin: 8px 0 0; overflow-wrap: anywhere; }
-.tracked-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.tracked-actions .chip { min-height: 44px; padding-inline: 12px; font-size: 13.5px; color: var(--text); }
-.tracked-foot { padding: 14px 18px 0; }
-@media (pointer: fine) { .tracked-filters .chip, .tracked-actions .chip { min-height: 36px; } }

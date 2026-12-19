@@ -18,8 +18,6 @@
 // in a conversation, or finished), and can ask that mail from one sender stops reaching the inbox (muteRequests: a thread
 // and a sender's address per source, handed to the worker the same way; it checks the address against the thread, makes a
 // Gmail filter and reports the request done in status.muteRequestsDone, with what it did in status.mutes).
-// Track emails I send: the watcher's profile status may also carry its clean-copy results and the replies it saw
-// (status.tracks, status.trackReplies; server.mjs applies them to track.json), so a profile may be 40000 characters (was 24000).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -133,7 +131,7 @@ function checkItems(raw, { strict }) {
 }
 
 // ---- 1.70: Inbox Watch settings. The worker normalizes again; here a bad value is refused with a reason the owner can read.
-export const WATCH = { periods: 12, every: 240, name: 40, model: 80, profileBytes: 40000, reasoning: ['default', 'low', 'medium', 'high', 'xhigh', 'max'], firstPass: ['jev', 'openai', 'both'], tidyEvery: [1, 2, 4, 8, 12, 24], rules: 12000, scope: ['all', 'inbox', 'inbox_labels'], scopeLabels: 20, scopeLabel: 60,
+export const WATCH = { periods: 12, every: 240, name: 40, model: 80, profileBytes: 24000, reasoning: ['default', 'low', 'medium', 'high', 'xhigh', 'max'], firstPass: ['jev', 'openai', 'both'], tidyEvery: [1, 2, 4, 8, 12, 24], rules: 12000, scope: ['all', 'inbox', 'inbox_labels'], scopeLabels: 20, scopeLabel: 60,
   push: { modes: ['urgent', 'all', 'none'], kinds: ['emergency', 'outage', 'money', 'security', 'waiting', 'deadline'], perDay: [3, 5, 8, 12, 20, 0], repeat: ['worse', 'every'] } };
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;

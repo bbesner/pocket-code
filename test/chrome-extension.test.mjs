@@ -256,7 +256,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.10.0');
+  assert.equal(m.version, '0.10.1');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   // 0.9.0: declarativeNetRequest stops a tracking picture in Gmail before Chrome asks for it. Chrome does not let it be
   // optional. Its rules are made only for Gmail tabs, after the owner turns the blocker on and allows Gmail's site; it
@@ -285,7 +285,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   for (const size of ['16', '32', '48', '128']) assert.ok(fs.existsSync(path.join(dir, m.icons[size])), m.icons[size]);
   for (const f of [m.background.service_worker, m.action.default_popup, m.options_ui.page]) assert.ok(fs.existsSync(path.join(dir, f)), f);
   // Nothing in the shipped files reaches anywhere but the paired Pocket: no remote script, style or font.
-  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js', 'gmail-trackers.js', 'gmail-block.js', 'gmail-track.js'];
+  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js', 'gmail-trackers.js', 'gmail-block.js'];
   // Every file that ships is in that list (tools/ never ships).
   const all = fs.readdirSync(dir, { recursive: true }).filter(f => /\.(js|mjs|html|css)$/.test(f) && !f.startsWith('tools')).sort();
   assert.deepEqual(all, [...shipped].sort());
@@ -298,9 +298,10 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
     assert.equal((text.match(/<all_urls>/g) || []).length, f === 'lib/tabs.js' ? 1 : 0, f + ' names every site only through ALL');
   }
   assert.equal(ALL, '<all_urls>');
-  // 0.10.0: Chrome's notifications (someone opened an email you sent) are asked for when the owner turns tracking on.
-  assert.deepEqual(m.optional_permissions, ['tabs', 'notifications'], 'listing tabs and showing notifications are asked for when you allow them, never at install');
+  // 0.10.1: Chrome's notifications were asked for by Track emails I send (0.10.0), which is gone, and so are they.
+  assert.deepEqual(m.optional_permissions, ['tabs'], 'listing tabs is asked for when you allow it, never at install');
   assert.doesNotMatch(JSON.stringify({ ...m, optional_permissions: undefined, optional_host_permissions: undefined }), /debugger|<all_urls>|"tabs"|notifications/);
+  assert.doesNotMatch(JSON.stringify(m), /notifications|gmail-track/);
 });
 
 test('the function that runs in the page reads what the page shows, never a form field', () => {
@@ -313,17 +314,15 @@ test('the function that runs in the page reads what the page shows, never a form
   // (0.4.0), through one call each that runs the read, click and type functions of lib/tabs.js, and (0.4.0, `back`)
   // the page's own history.back(), and nothing else.
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
-  for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js', 'gmail-trackers.js', 'gmail-block.js', 'gmail-track.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
+  for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js', 'gmail-trackers.js', 'gmail-block.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
   const bg = fs.readFileSync(path.join(dir, 'background.js'), 'utf8');
   // 0.7.0: and gmail.js, a file of the extension's own, into the Gmail tabs that are open when the owner turns it on.
   // 0.9.0: and the blocker's two files, the same way.
-  // 0.10.0: the blocker's files once more, into a Gmail tab it is not running in (a tab open across an update), and the
-  // tracker's one file, the same two ways.
-  assert.equal(bg.match(/executeScript\(/g).length, 7, 'one run() for a lent tab, one for a wide attach, one that puts gmail.js into open Gmail tabs, two that put the blocker there, two that put the tracker there');
+  // 0.10.0: the blocker's files once more, into a Gmail tab it is not running in (a tab open across an update).
+  assert.equal(bg.match(/executeScript\(/g).length, 5, 'one run() for a lent tab, one for a wide attach, one that puts gmail.js into open Gmail tabs, two that put the blocker there');
   assert.equal(bg.match(/executeScript\(\{ target: \{ tabId: t\.id \}, files: \['gmail\.js'\] \}\)/g).length, 1, 'the third runs a file, never a function with arguments');
   assert.equal(bg.match(/executeScript\(\{ target: \{ tabId: t\.id \}, files: BLOCK_FILES \}\)/g).length, 2, 'the blocker: the extension\'s own two files');
-  assert.equal(bg.match(/executeScript\(\{ target: \{ tabId: t\.id \}, files: TRACK_FILES \}\)/g).length, 2, 'the tracker: the extension\'s own file');
-  assert.equal(bg.match(/files: /g).length, 5);
+  assert.equal(bg.match(/files: /g).length, 3);
   assert.equal(bg.match(/const run = async/g).length, 2);
   const ran = [...bg.matchAll(/\brun\((?:tab\.id, )?([^,]+),/g)].map(x => x[1]);
   // Every call of run() is one of these (none slips past the pattern with another first argument).
@@ -921,8 +920,8 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.10.0');
-  assert.deepEqual(m.optional_permissions, ['tabs', 'notifications']);
+  assert.equal(m.version, '0.10.1');
+  assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));
   // All sites is never granted at install: only optional, and never with the other permissions.

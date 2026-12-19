@@ -215,22 +215,6 @@ asks Gmail whether it may, remembers the answer (six hours when it may, 30 minut
 `options.gmailFilter` (`available`, `label`, `reason`). Pocket shows the button only when it is available. The
 connector cannot make filters.
 
-**Track emails I send (the open tracker).** Pocket for Chrome puts a tracking picture (`<base>/o/<token>.gif`) into an email
-the owner sends from Gmail. So that the owner's own phone cannot load it from Sent and count an open, `watch --json` carries
-`trackBase` and the emails to clean (`trackRequests`: token, time sent), and the timer's tick runs a check for a new one at
-once (`why` "Tracked email sent"; looked for again two minutes later if Gmail does not show it yet). The watcher searches Sent
-from the oldest request (`in:sent after:`, 50 at most, each message read once), takes the picture out of the stored email
-(`strip_pixel`: only the HTML part that holds it is re-encoded, in its own transfer encoding; headers and every other part stay
-byte for byte; only pictures Pocket named, never one inside an attached email; nothing over 30 MB), inserts the copy into the
-same conversation with the original's labels, dated by its Date header, reads it back (same conversation, labels, Message-ID,
-no picture), and only then moves the original to Trash. A copy that does not check out goes to Trash itself and the original
-stays; a second run finds a clean copy already there by its Message-ID instead of making another. Each result goes back in the
-heartbeat (`status.tracks`: token, at, ok, thread, message, why; the last 50). With `trackThreads` it also reports the
-conversations where the other side replied (`status.trackReplies`: thread, at; an automatic answer or bounce does not count),
-reading only conversations the sync found changed plus 20 a check not looked at for a day. Needs the Gmail API and the label's
-write access (`why` "no write access" otherwise); the connector reports "not supported for this mailbox". With none of these
-fields nothing runs and Gmail is asked nothing.
-
 **Neutral instructions.** `prompts/` assume nothing about the owner's work or industry. Everything specific to a person
 (what matters, what doesn't, their systems, their staff, their thresholds) belongs in their rules (the preferences file, or
 Settings → Features → Inbox Watch → Your rules).
@@ -319,6 +303,5 @@ Simulated clock, separate ledger, nothing sent; the judge sees only mail that ex
 - `tests/test_connector.py` — the connector mail source against a fake `claude` (`python3 tests/test_connector.py`).
 - `tests/test_archive.py` — the mail archive's column rename on an old archive (`python3 tests/test_archive.py`).
 - `tests/test_delivery.py` — the Pocket start link in the Inbox, Telegram and email (`python3 tests/test_delivery.py`).
-- `tests/test_track.py` — the open tracker: the clean Sent copy, its order and failures, and replies (`python3 tests/test_track.py`).
 - `inbox_monitor/prompts/decide.md`, `lookahead.md` — the judge's instructions, with `{owner}`, `{assistant}`, `{owner_email}`, `{memory_note}` filled from the config.
 - `examples/config.example.toml` — every key.
