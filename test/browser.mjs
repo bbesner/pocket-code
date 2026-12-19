@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 import {createHash} from 'node:crypto';
 import {runUIRegressions} from './ui-regressions.mjs';
+import {APP_STAGES,UI_SLICES,appPart} from './ci/plan.mjs'; // the GitHub checks' plan: which runner runs which stage
 import {captureDocs} from './docs-screenshots.mjs';
 import {ProjectStore} from '../projects.mjs';
 import {DocumentStore,linkKeyFrom,mimeOf} from '../documents.mjs';
@@ -601,7 +602,15 @@ try{
   await captureDocs({browser,base,rows,dir:process.env.POCKET_DOCS_SCREENSHOTS,conversations,settings:fixtureSettings,inboxStore});
   if(process.env.POCKET_DOCS_ONLY){console.log(JSON.stringify({ok:true,docsOnly:true,dir:process.env.POCKET_DOCS_SCREENSHOTS}));process.exitCode=0;throw Object.assign(Error('docs only'),{docsOnly:true});}
  }
- await runLinks();
+ // The GitHub checks run the stages below on several runners at once: POCKET_BROWSER_PART=2/4 runs the stages that
+ // test/ci/plan.mjs deals to part 2 and passes over the others. Each stage also runs alone on the starting fixture (the
+ // POCKET_*_ONLY switches above). Without the variable every stage runs, in order, as it always has.
+ const part=process.env.POCKET_BROWSER_PART?appPart(process.env.POCKET_BROWSER_PART):null,staged=[],stageSeconds={};
+ const wanted=name=>{staged.push(name);return !part||part.includes(name);};
+ const stage=async(name,fn)=>{if(!wanted(name))return;const t=Date.now();await fn();stageSeconds[name]=Math.round((Date.now()-t)/100)/10;console.log(`stage ${name}: ${stageSeconds[name]} s`);};
+ if(part)console.log(`part ${process.env.POCKET_BROWSER_PART}: ${part.join(', ')}`);
+ await stage('links',runLinks);
+ await stage('main',async()=>{
  for(const width of [360,390,768,1440]){
   await p.setViewport({width,height:900,isMobile:width<700,hasTouch:width<700});
   await p.goto(base,{waitUntil:'domcontentloaded'});await p.waitForSelector('[data-id]');
@@ -1127,50 +1136,40 @@ try{
 
   fs.writeFileSync(path.join(out,'responsive-metrics.json'),JSON.stringify({before,after,focused,readingGain:focused-before,desktopConversationWidth:measure,foldDraftPreserved:true,clipboardUploads:uploads.length},null,2));
  }
- const {runModelSelectionRegressions} = await import('./model-selection-browser.mjs');
- await runModelSelectionRegressions({browser,base,rows,out,received});
- await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,conversations,pinOrders});
- await startingFixture(async()=>{ // the 1.124.5 UI test's fixes: the layout sweep's, then the flow tests' (lanes b and a)
+ });
+ await stage('model-selection',async()=>{const {runModelSelectionRegressions} = await import('./model-selection-browser.mjs');await runModelSelectionRegressions({browser,base,rows,out,received});});
+ // ui-regressions.mjs runs once, with the slices of its checks this part has (all three when every stage runs).
+ const uiSlices=[1,2,3].filter(k=>wanted('ui-regressions:'+k));let ui=null;
+ if(uiSlices.length){const t=Date.now();ui=await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,conversations,pinOrders,slices:part?uiSlices:null,sliceStarts:UI_SLICES});const s=Math.round((Date.now()-t)/100)/10;for(const k of uiSlices)stageSeconds['ui-regressions:'+k]=uiSlices.length>1?null:s;console.log(`stage ui-regressions (${uiSlices.join(', ')}): ${s} s`);}
+ await stage('ui-test-fixes',()=>startingFixture(async()=>{ // the 1.124.5 UI test's fixes: the layout sweep's, then the flow tests' (lanes b and a)
   const {runUiTestFixes}=await import('./ui-test-fixes-browser.mjs');await runUiTestFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});
   await (await import('./ui-flows-b-browser.mjs')).runFlowsBFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});
   const {runFlowsAFixes}=await import('./ui-flows-a-browser.mjs');await runFlowsAFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});
- });
- const {runSideChatRegressions}=await import('./sidechat-browser.mjs');
- await runSideChatRegressions({browser,base,rows,out,side:sideFixture,conversations});
- const {runHandoffRegressions}=await import('./handoff-browser.mjs'); // 1.102
- await runHandoffRegressions({browser,base,rows,out,settings:fixtureSettings,received,side:sideFixture,conversations,modes:uiModes});
- const {runInboxNewsRegressions}=await import('./inbox-news-browser.mjs'); // 1.113.1
- await runInboxNewsRegressions({browser,base,rows,out,settings:fixtureSettings,received,inboxStore,inboxCaughtUp,inboxSplits,conversations});
- const {runCompleteRegressions}=await import('./complete-browser.mjs'); // 1.111
- await runCompleteRegressions({browser,base,rows,out,conversations,releases,settings:fixtureSettings});
- const {runDecisionScrollRegressions}=await import('./decision-scroll-browser.mjs'); // 1.157.11
- await runDecisionScrollRegressions({browser,base,rows,out,conversations,received});
- const {runQuestionCardRegressions}=await import('./question-cards-browser.mjs'); // 1.158.0
- await runQuestionCardRegressions({browser,base,rows,out,conversations,received,setQuestions:q=>{questionRequests=q;questionAnswers=null;},questionAnswers:()=>questionAnswers});
- const {runExplainRegressions}=await import('./explain-browser.mjs'); // 1.160
- await runExplainRegressions({browser,base,rows,out,conversations,received,uiModes});
- const {runSlashRegressions}=await import('./slash-browser.mjs');
- await runSlashRegressions({browser,base,rows,received,out});
- const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs'); // 1.127.1
- await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});
- const {runOpenFastRegressions}=await import('./open-fast-browser.mjs'); // 1.164.1
- await runOpenFastRegressions({browser,base,rows});
- const {runBoardHistoryRegressions}=await import('./board-history-browser.mjs'); // 1.127.2
- await runBoardHistoryRegressions({browser,base,settings:fixtureSettings,board,reads:boardHistoryReads,fails:boardHistoryFails});
- const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');
- await runCliUpdateRegressions({browser,base,out});
- const {runCleanupRegressions}=await import('./cleanup-ui.mjs');
- await runCleanupRegressions({browser,base,rows,out});
- const {runThemeRegressions}=await import('./theme-browser.mjs');
- await runThemeRegressions({browser,base,rows,out,settings:fixtureSettings,modes:uiModes,setRequests:r=>{questionRequests=r.questions||[];approvalRequests=r.approvals||[];}});
- const {runProjectModeRegressions}=await import('./project-mode-browser.mjs'); // 1.106
- await runProjectModeRegressions({browser,base,rows,out,repo,settings:fixtureSettings,modes:uiModes,boardActs,conversations});
+ }));
+ await stage('side-chat',async()=>{const {runSideChatRegressions}=await import('./sidechat-browser.mjs');await runSideChatRegressions({browser,base,rows,out,side:sideFixture,conversations});});
+ await stage('handoff',async()=>{const {runHandoffRegressions}=await import('./handoff-browser.mjs');await runHandoffRegressions({browser,base,rows,out,settings:fixtureSettings,received,side:sideFixture,conversations,modes:uiModes});}); // 1.102
+ await stage('inbox-news',async()=>{const {runInboxNewsRegressions}=await import('./inbox-news-browser.mjs');await runInboxNewsRegressions({browser,base,rows,out,settings:fixtureSettings,received,inboxStore,inboxCaughtUp,inboxSplits,conversations});}); // 1.113.1
+ await stage('complete',async()=>{const {runCompleteRegressions}=await import('./complete-browser.mjs');await runCompleteRegressions({browser,base,rows,out,conversations,releases,settings:fixtureSettings});}); // 1.111
+ await stage('decision-scroll',async()=>{const {runDecisionScrollRegressions}=await import('./decision-scroll-browser.mjs');await runDecisionScrollRegressions({browser,base,rows,out,conversations,received});}); // 1.157.11
+ await stage('question-cards',async()=>{const {runQuestionCardRegressions}=await import('./question-cards-browser.mjs');await runQuestionCardRegressions({browser,base,rows,out,conversations,received,setQuestions:q=>{questionRequests=q;questionAnswers=null;},questionAnswers:()=>questionAnswers});}); // 1.158.0
+ await stage('explain',async()=>{const {runExplainRegressions}=await import('./explain-browser.mjs');await runExplainRegressions({browser,base,rows,out,conversations,received,uiModes});}); // 1.160
+ await stage('slash',async()=>{const {runSlashRegressions}=await import('./slash-browser.mjs');await runSlashRegressions({browser,base,rows,received,out});});
+ await stage('conditional-lists',async()=>{const {runConditionalListRegressions}=await import('./conditional-lists-browser.mjs');await runConditionalListRegressions({browser,base,rows,settings:fixtureSettings,taskStore,listTags});}); // 1.127.1
+ await stage('open-fast',async()=>{const {runOpenFastRegressions}=await import('./open-fast-browser.mjs');await runOpenFastRegressions({browser,base,rows});}); // 1.164.1
+ await stage('board-history',async()=>{const {runBoardHistoryRegressions}=await import('./board-history-browser.mjs');await runBoardHistoryRegressions({browser,base,settings:fixtureSettings,board,reads:boardHistoryReads,fails:boardHistoryFails});}); // 1.127.2
+ await stage('cli-updates',async()=>{const {runCliUpdateRegressions}=await import('./cli-updates-browser.mjs');await runCliUpdateRegressions({browser,base,out});});
+ await stage('cleanup',async()=>{const {runCleanupRegressions}=await import('./cleanup-ui.mjs');await runCleanupRegressions({browser,base,rows,out});});
+ await stage('themes',async()=>{const {runThemeRegressions}=await import('./theme-browser.mjs');await runThemeRegressions({browser,base,rows,out,settings:fixtureSettings,modes:uiModes,setRequests:r=>{questionRequests=r.questions||[];approvalRequests=r.approvals||[];}});});
+ await stage('project-mode',async()=>{const {runProjectModeRegressions}=await import('./project-mode-browser.mjs');await runProjectModeRegressions({browser,base,rows,out,repo,settings:fixtureSettings,modes:uiModes,boardActs,conversations});}); // 1.106
  assert.deepEqual(errors,[]);
- await runCoordinationRegressions({p,base,out,repo,rows,settings:fixtureSettings,coord:coordFixture,scan});
- await runAutomationRegressions({p,base,out,repo,rows,settings:fixtureSettings,scan}); // 1.117
- await runCheckbackRegressions({p,base,out,repo,rows,conversations,settings:fixtureSettings,scan}); // 1.119
- await runJobKeysRegressions({p,base,out,repo,scan,settings:fixtureSettings}); // job keys (1.124: and the Tasks group)
+ await stage('coordination',()=>runCoordinationRegressions({p,base,out,repo,rows,settings:fixtureSettings,coord:coordFixture,scan}));
+ await stage('automation',()=>runAutomationRegressions({p,base,out,repo,rows,settings:fixtureSettings,scan})); // 1.117
+ await stage('check-backs',()=>runCheckbackRegressions({p,base,out,repo,rows,conversations,settings:fixtureSettings,scan})); // 1.119
+ await stage('job-keys',()=>runJobKeysRegressions({p,base,out,repo,scan,settings:fixtureSettings})); // job keys (1.124: and the Tasks group)
  assert.deepEqual(errors,[]);
  if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));
+ assert.deepEqual(staged,APP_STAGES,'the stages here and APP_STAGES in test/ci/plan.mjs must be the same, in the same order');
+ // What this run covered, for the check that the parts together ran every stage and every check once (test/ci/verify.mjs).
+ fs.writeFileSync(path.join(out,'browser-stages.json'),JSON.stringify({kind:'app',part:process.env.POCKET_BROWSER_PART||null,stages:Object.keys(stageSeconds),seconds:stageSeconds,ui:ui?{checks:ui.checks,scans:ui.scans,seconds:ui.seconds}:null},null,1));
  console.log(JSON.stringify({ok:true,viewports:[360,390,768,1440],dispatches,receiptReplay:true,newSessionRecovery:true,draftAndAttachmentRecovery:true,dialogFocus:true,staleStatus:true,markdownSafety:true,results:true,queueEditing:true,skillLauncher:true,screenshots:out}));
 }catch(e){if(e.docsOnly){}else{console.error('Page errors:',errors);console.error('Page URL:',p.url());throw e;}}finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

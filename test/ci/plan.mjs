@@ -9,6 +9,7 @@ import path from 'node:path';
 export const repo = path.resolve(import.meta.dirname, '../..');
 export const UNIT_SHARDS = 8;
 export const LIVE_PARTS = 4;
+export const APP_PARTS = 4;
 
 const measured = (() => { try { return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'durations.json'), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; } })();
 
@@ -54,6 +55,22 @@ export function liveScripts() {
   });
 }
 export const liveParts = (n = LIVE_PARTS) => deal(liveScripts(), measured.live, n);
+
+// The stages of test/browser.mjs, in the order it runs them. browser.mjs fails when its stages and this list differ, so
+// a stage cannot be added there without a place here. Each stage also runs alone on the starting fixture (its
+// POCKET_*_ONLY switch), which is what lets the parts run them on separate runners.
+export const APP_STAGES = ['links', 'main', 'model-selection', 'ui-regressions:1', 'ui-regressions:2', 'ui-regressions:3', 'ui-test-fixes', 'side-chat', 'handoff',
+  'inbox-news', 'complete', 'decision-scroll', 'question-cards', 'explain', 'slash', 'conditional-lists', 'open-fast', 'board-history', 'cli-updates', 'cleanup',
+  'themes', 'project-mode', 'coordination', 'automation', 'check-backs', 'job-keys'];
+// test/ui-regressions.mjs is the longest stage by far, so its checks run as three slices. A slice begins at the check
+// named here and runs to the next one; ui-regressions.mjs fails unless it meets each name once, in this order.
+export const UI_SLICES = [
+  'Context ring: fills with context use, explains itself on hover and opens the session usage',
+  'Offered models (1.52): Settings → Agents lists the catalog, a policy-blocked model is marked and cannot be turned on, a change saves and narrows the picker, the last model stays on, the server list comes back, at 1440 and 390',
+];
+export const appParts = (n = APP_PARTS) => deal(APP_STAGES, measured.app, n);
+// The stages POCKET_BROWSER_PART=<k>/<n> runs.
+export const appPart = text => { const [k, n] = shardArg(text, APP_PARTS); return appParts(n)[k - 1].names; };
 
 // "3/8" → [3, 8]
 export function shardArg(text, of) {
