@@ -24,7 +24,7 @@ export async function checkOpenAIVoice(browser,base) {
         if(url==='/api/voice/status')return Response.json({openai:true,available:false});
         if(url==='/api/new'||String(url).endsWith('/message')){
           writes.push([url,JSON.parse(opt.body)]);
-          return Response.json({id:'44444444-4444-4444-8444-444444444444',ok:true},{status:202});
+          return Response.json({id:url==='/api/new'?'cx:22222222-2222-4222-8222-222222222222':'44444444-4444-4444-8444-444444444444',ok:true},{status:202});
         }
         if(url!=='/api/openai-voice')return raw(url,opt);
         const x=JSON.parse(opt.body);
@@ -110,8 +110,14 @@ export async function checkOpenAIVoice(browser,base) {
     assert.equal(sent[1][1].provider,'codex');
     assert.equal(sent[1][1].text,'Read the camera inventory');
     assert.ok(sent[1][1].cwd && sent[1][1].clientMessageId);
+    // A write is captured before New receives its response. Wait for the
+    // destination composer before clicking the relocated stop control.
+    await p.waitForFunction(()=>location.hash.startsWith('#/chat/cx:') &&
+      document.querySelector('#box')?.closest('.composer-entry')?.querySelector('#oa-voice.connected #oa-toggle'));
     await p.click('#oa-toggle');
+    await p.waitForFunction(()=>track.stopped);
     assert.equal(await p.evaluate(()=>track.stopped),true);
+    assert.equal(await p.evaluate(()=>OpenAIVoice.active()),false);
     assert.deepEqual(errors,[]);
   } finally { await context.close(); }
 }

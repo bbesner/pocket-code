@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {conversationText,searchVoiceMemory,pocketLists,voiceContext} from '../voice-context.mjs';
+import {safeText,conversationText,searchVoiceMemory,pocketLists,voiceContext} from '../voice-context.mjs';
+
+test('reject PEM boundaries and oversized text before projecting any excerpt',()=>{
+  assert.equal(safeText('notes -----BEGIN '.repeat(3000)),'');
+  assert.equal(safeText('visible prefix'+'x'.repeat(65536)),'');
+  assert.equal(safeText('ordinary message',8),'ordinary');
+});
 
 test('selected history includes older matches and visible text only',()=>{
   const rows=conversationText([

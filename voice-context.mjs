@@ -4,8 +4,8 @@ import {cleanMemstemSnippet} from './search.mjs';
 import './public/secret-detect.js';
 
 export function safeText(value, limit = 1200) {
-  if (typeof value !== 'string' || !value.trim()) return '';
-  if (/\{\{vault:|-----BEGIN .*PRIVATE KEY|\b(?:authorization|bearer)\s*[: ]/i.test(value) ||
+  if (typeof value !== 'string' || value.length > 65536 || !value.trim()) return '';
+  if (/\{\{vault:|-----BEGIN |\b(?:authorization|bearer)\s*[: ]/i.test(value) ||
       globalThis.PocketSecrets.scan(value,{mode:'message'}).length) return '';
   return value.replace(/\x00/g,'').trim().slice(0,limit);
 }
