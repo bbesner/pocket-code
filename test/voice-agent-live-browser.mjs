@@ -145,8 +145,18 @@ try {
   await desk.keyboard.press('Escape');
   for (const page of [desk, phone2]) await page.waitForFunction(sel => document.querySelector(sel)?.innerText.startsWith('Agent · Dot on my phone'), { timeout: 15000 }, STRIP);
   await desk.waitForFunction(sel => document.querySelector(sel)?.innerText.trim() === 'Agent · Dot on my phone', { timeout: 15000 }, MARK);
-  assert.equal(await phone2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'a long name does not widen the phone page');
-  assert.ok(await phone2.$eval(BACK, el => { const r = el.getBoundingClientRect(); return r.height >= 44 && r.right <= window.innerWidth; }), 'Take back stays whole and in reach with a long name');
+  // The toolbar can repaint between Puppeteer's selector lookup and $eval, leaving a detached
+  // button with a zero rectangle. Read the current button and the phone bounds in one browser task.
+  const bounds = await phone2.evaluate(sel => {
+    const button = document.querySelector(sel);
+    const { left, right, height } = button.getBoundingClientRect();
+    return { left, right, height, width: window.innerWidth, page: document.documentElement.scrollWidth,
+      label: button.getAttribute('aria-label') };
+  }, BACK);
+  assert.equal(bounds.label, 'Take this conversation back from Dot on my phone');
+  assert.ok(bounds.page <= bounds.width + 1, 'a long name does not widen the phone page');
+  assert.ok(bounds.height >= 44 && bounds.left >= 0 && bounds.right <= bounds.width,
+    'Take back stays whole and in reach with a long name: ' + JSON.stringify(bounds));
   if (shots) await phone2.screenshot({ path: path.join(shots, 'voice-agent-strip-phone-long-name.png') });
 
   // 4. The assistant continues its conversation; while that reply runs, Take back is still there on both devices.
