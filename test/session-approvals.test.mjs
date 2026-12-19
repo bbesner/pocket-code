@@ -196,6 +196,11 @@ test('HTTP end-to-end: /api/changelog + inline agent assignment and change propo
   assert.equal(cl.status, 200);
   assert.equal(cl.body.current, pkg.version);
   assert.equal(cl.body.releases[0].version, pkg.version);
+  assert.equal(cl.body.releases.length,5);
+  const history = await req('/api/changelog?history=all', { cookie });
+  assert.equal(history.status,200);
+  assert.equal(history.body.releases.length,cl.body.total);
+  assert.ok(history.body.releases.slice(60).some(r=>r.version==='1.146.0'));
 
   // 2. Create a Full-access Pocket Agent
   const created = await req('/api/specialists', {

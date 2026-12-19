@@ -11436,7 +11436,7 @@ app.get('/api/changelog', requireAuth, (req, res) => {
     current: ABOUT.version,
     build: ABOUT.assetV,
     total: CHANGELOG_RELEASES.length,
-    releases: filterChangelog(CHANGELOG_RELEASES, { q, limit }),
+    releases: req.query.history === 'all' && !q ? CHANGELOG_RELEASES : filterChangelog(CHANGELOG_RELEASES, { q, limit }),
   });
 });
 

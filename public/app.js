@@ -1944,7 +1944,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     const [y, m, day] = d.split('-').map(Number);
     return new Date(y, m - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
-  const paintVersionedNotes = (body, meta, releases, currentVer) => {
+  const paintVersionedNotes = (body, meta, releases, currentVer, total) => {
     const prevSeen = (() => { try { return localStorage.getItem('pc-seen-version') || ''; } catch { return ''; } })();
     const isNew = ver => Boolean(prevSeen && ver && cmpSemver(ver, prevSeen) > 0);
     const newCount = releases.filter(r => isNew(r.version)).length;
@@ -1988,7 +1988,23 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     const markSeen = () => { if (currentVer) try { localStorage.setItem('pc-seen-version', currentVer); } catch {} };
     const det = sh.querySelector('#s-notes');
     if (det?.open) markSeen();
-    det?.addEventListener('toggle', () => { if (det.open) markSeen(); });
+    // Keep ordinary Settings loads small. On opening What's new, search
+    // the complete history and preserve any query typed during the fetch.
+    let loading=false;
+    const loadHistory=async()=>{
+      if(!det?.open || loading || releases.length>=total || !input.isConnected)return;
+      loading=true;
+      try {
+        const full=await api('/changelog?history=all',{signal:AbortSignal.timeout(8000)});
+        if(input.isConnected && full?.releases?.length>releases.length){
+          releases=full.releases;
+          render();
+        }
+      } catch { /* Keep the recent releases usable and retry on reopening. */ }
+      finally { loading=false; }
+    };
+    loadHistory();
+    det?.addEventListener('toggle', () => { if (det.open) { markSeen(); loadHistory(); } });
   };
   const checkVersion = async () => {
     const check = sh.querySelector('#s-check'), status = sh.querySelector('#s-version-state'), refresh = sh.querySelector('#s-refresh');
@@ -1996,7 +2012,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     const [about, release, changelog] = await Promise.allSettled([
       api('/about', {signal:AbortSignal.timeout(8000)}),
       fetch('/release.json?v=' + APP_V, {signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r => {if (!r.ok) throw Error('release unavailable');return r.json();}),
-      api('/changelog?limit=60', {signal:AbortSignal.timeout(8000)}),
+      api(sh.querySelector('#s-notes').open ? '/changelog?history=all' : '/changelog?limit=60', {signal:AbortSignal.timeout(8000)}),
     ]);
     if (!sh.isConnected) return;
     const a = about.status === 'fulfilled' && about.value && typeof about.value === 'object' ? about.value : {};
@@ -2021,7 +2037,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     sh.querySelector('#s-request-feature').href = issueUrl('feature_request', versionLabel);
     const notesBody = sh.querySelector('#s-notes-body'), notesMeta = sh.querySelector('#s-notes-meta');
     const cl = changelog.status === 'fulfilled' && Array.isArray(changelog.value?.releases) && changelog.value.releases.length ? changelog.value : null;
-    if (cl) paintVersionedNotes(notesBody, notesMeta, cl.releases, client?.version || cl.current || a.version || '');
+    if (cl) paintVersionedNotes(notesBody, notesMeta, cl.releases, client?.version || cl.current || a.version || '', cl.total);
     else notesBody.innerHTML = Array.isArray(notes) && notes.length ? '<ul>' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '<p>Release notes are unavailable. Check again to retry.</p>';
     check.disabled = false;
   };

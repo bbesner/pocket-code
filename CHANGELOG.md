@@ -8,6 +8,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - Pocket Assistant keeps one workspace for discussion and session management. It skips the folder picker when you change topics.
 - Ask “Can you hear me?” or “What’s running?” for a quick check in the sidebar. Pocket announces when a request needs on-screen review.
 - Pocket asks GPT-Live to speak English in a neutral American accent.
+- Search in What’s New can find releases older than the latest 60.
 
 ## [1.174.0] — 2026-12-19 · build 314
 
