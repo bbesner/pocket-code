@@ -3960,7 +3960,6 @@ function paintTranscript(id, s, msgs) {
   fmarks = []; fidx = -1;
   msgs.classList.toggle('times-off', !showTimes());
   msgs.innerHTML = withDays(s.messages) + steeredHTML(id, s.messages);
-  window.OpenAIVoice?.restore();
   mergeToolFolds(msgs);
   paintFileCards(msgs, true);
   openLastTodo();
@@ -4697,13 +4696,13 @@ async function sendMsg(text, {allowSecrets = false, matches = null, decisionAt} 
     files: composerWorking ? [] : [...(tb?.attachments || [])], createdAt: Date.now() };
   try { saveDraft(id, text); saveOutbox(id, pending); }
   catch { toast('Could not save this message on the device. Copy it before trying again.'); return; }
-  window.OpenAIVoice?.submitted(id,text);
   await submitPending(id);
 }
 async function submitPending(id) {
   if (sendsInFlight.has(id)) return;
   const pending = loadOutbox(id); if (!pending || sendingElsewhere(pending)) return;
   delete pending.sender; delete pending.sendingAt;
+  const voiceReceipt = window.OpenAIVoice?.submitted(id,pending.text,composerWorking);
   sendsInFlight.add(id); deliveryNotices.delete(id);
   try { saveOutbox(id, { ...pending, sender: WINDOW_ID, sendingAt: Date.now() }); } catch { } // other windows on this conversation say "Sending from another window…"
   paintDelivery(id);
@@ -4727,6 +4726,7 @@ async function submitPending(id) {
   if (chatId === id) { const box = $('#box'); if (box) { box.value = laterDraft(id); saveDraft(id, box.value); sizeComposerBox(); } }
   try {
     const result = await api(`/session/${id}/message`, { method: 'POST', body: JSON.stringify({ text: pending.text, ...pending.opts, clientMessageId: pending.clientMessageId }) });
+    voiceReceipt?.(result);
     { const later = laterDraft(id); saveOutbox(id, null); saveDraft(id, chatId === id && $('#box') ? $('#box').value : later); } // the draft is now only the next message, if one was begun
     if (pending.files.length) localStorage.removeItem('pc-attachments-' + id);
     if (result.steered) steeredEchoes.set(id, [...(steeredEchoes.get(id) || []), { text: pending.text.trim(), at: Date.now() }]);
@@ -4747,6 +4747,7 @@ async function submitPending(id) {
     }
     refreshSessions();
   } catch (e) {
+    voiceReceipt?.(null);
     if (e.code === 'secret_detected') { // 1.42: held by the server before any receipt: not delivered, never retried by itself
       saveOutbox(id, null); ghost.forEach(n => n.remove());
       showUnsent(id, pending.text);

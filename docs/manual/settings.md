@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.169.0
+checked: 1.170.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -161,7 +161,7 @@ These settings apply to this device. The composer mic and headset require the lo
 
 | Control | What it does | Default |
 |---|---|---|
-| **Show OpenAI voice on this device** | Adds a waveform beside Send. OpenAI receives audio and relevant conversation, MemStem, project and task context. Enable again after the 1.168 beta. | Off |
+| **Show OpenAI voice on this device** | Adds a waveform beside Send. OpenAI receives audio and text for spoken replies. Confirm each message to send it to your selected agent with its usual tools and permissions. | Off |
 | **Mute voice on this device** | Nothing is spoken here: no replies, announcements or approval questions. Your choices below are kept. You can also say "mute" or tap the speaker in the message box | Off |
 | **Speak replies** | When you ask something by voice, the reply is read aloud | On |
 | **Spoken reply length** | How much of a reply is read aloud: **Brief** (one sentence), **Normal** (about two) or **Detailed** (all of it). The full reply is always on screen | **Normal** |

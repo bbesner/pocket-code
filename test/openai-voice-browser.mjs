@@ -24,6 +24,7 @@ export async function checkOpenAIVoice(browser,base) {
         if(url==='/api/voice/status')return Response.json({openai:true,available:false});
         if(url==='/api/new'||String(url).endsWith('/message')){
           writes.push([url,JSON.parse(opt.body)]);
+          if (window.queueNext) return Response.json({ok:true,queued:true},{status:202});
           return Response.json({id:url==='/api/new'?'cx:22222222-2222-4222-8222-222222222222':'44444444-4444-4444-8444-444444444444',ok:true},{status:202});
         }
         if(url!=='/api/openai-voice')return raw(url,opt);
@@ -31,7 +32,7 @@ export async function checkOpenAIVoice(browser,base) {
         if(x.op==='listen'){await new Promise(r=>setTimeout(r,40));return Response.json({events:ev.splice(0)})}
         if(x.op==='say')said.push(x.text);
         if(x.op==='ask')asks.push(x);
-        return Response.json({id:'fake',sdp:'test',answer:'Eleven.',memory:'found'});
+        return Response.json({id:'fake',sdp:'test'});
       };
     });
     const id='44444444-4444-4444-8444-444444444444';
@@ -60,14 +61,11 @@ export async function checkOpenAIVoice(browser,base) {
     };
     assert.ok(await p.$('.composer-entry #oa-voice.connected'));
     await speak('Can you hear me?');
-    await p.waitForFunction(()=>document.querySelector('.oa-answer')?.textContent==='Yes, I can hear you.');
+    await p.waitForFunction(()=>said.includes('Yes, I can hear you.'));
     assert.equal(await p.$eval('#box',el=>el.value),'');
     await speak('What do you remember about our camera plan?');
-    await p.waitForFunction(()=>said.includes('Eleven.'));
-    assert.equal(await p.evaluate(()=>asks[0].session),id);
-    assert.match(await p.$eval('.oa-exchange:last-child .oa-source',el=>el.textContent),/MemStem/);
-    await speak('Have Claude investigate that.');
-    await p.waitForFunction(()=>document.querySelector('#box').value.includes('Eleven.'));
+    await p.waitForFunction(()=>document.querySelector('#box').value==='What do you remember about our camera plan?');
+    assert.equal(await p.evaluate(()=>asks.length),0);
     await speak('Send it');
     assert.equal(await p.evaluate(()=>writes.length),0,'a pending decision requires a tap');
     await setReply({kind:'finished',card:{t:'answer'}});
@@ -75,13 +73,13 @@ export async function checkOpenAIVoice(browser,base) {
     assert.equal(await p.evaluate(()=>writes.length),0,'a draft made during a decision stays tap-only');
     await speak('Discard');
     await p.waitForFunction(()=>!document.querySelector('#box').value);
-    await speak('Could you have Claude review the report','Send it');
-    await p.waitForFunction(()=>document.querySelector('#box').value==='review the report');
+    await speak('Which skill can search MemStem for the camera plan?', 'Send it');
+    await p.waitForFunction(()=>document.querySelector('#box').value==='Which skill can search MemStem for the camera plan?');
     assert.equal(await p.evaluate(()=>writes.length),0);
     await speak('Sand it.');
     await speak('How many are offline?', 'And yesterday?');
-    await p.waitForFunction(()=>asks.length===3);
-    assert.equal(await p.$eval('#box',el=>el.value),'review the report');
+    assert.equal(await p.evaluate(()=>asks.length),0);
+    assert.equal(await p.$eval('#box',el=>el.value),'Which skill can search MemStem for the camera plan?');
     await speak('Send this message:');
     await p.waitForFunction(()=>writes.length===1);
     await p.evaluate(()=>{
@@ -100,8 +98,9 @@ export async function checkOpenAIVoice(browser,base) {
     await speak('Send it.');
     await p.evaluate(()=>setComposer(true));
     await speak('How many are offline now?');
-    await p.waitForFunction(()=>asks.length===4);
+    await p.waitForFunction(()=>document.querySelector('#box').value==='How many are offline now?');
     assert.equal(await p.evaluate(()=>writes.length),1);
+    await speak('Discard');
     await p.evaluate(()=>setComposer(false));
     await speak('Draft to discard');
     await p.waitForFunction(()=>document.querySelector('#box').value==='Draft to discard');
@@ -113,23 +112,48 @@ export async function checkOpenAIVoice(browser,base) {
     await speak('New Codex session');
     await p.waitForFunction(()=>document.querySelector('#first') && tb.provider==='codex');
     await p.evaluate(()=>localStorage.setItem('pc-voice',JSON.stringify({review:true})));
-    await speak('Read the camera inventory');
-    await p.waitForFunction(()=>document.querySelector('#first').value==='Read the camera inventory');
+    await speak('Which cameras are online?');
+    await p.waitForFunction(()=>document.querySelector('#first').value==='Which cameras are online?');
     await speak('Send it');
     assert.equal(await p.evaluate(()=>writes.length),1);
     await p.click('#start');
     await p.waitForFunction(()=>writes.length===2);
     sent.push(...await p.evaluate(()=>writes));
     assert.equal(sent[0][0],'/api/session/'+id+'/message');
-    assert.equal(sent[0][1].text,'review the report');
+    assert.equal(sent[0][1].text,'Which skill can search MemStem for the camera plan?');
     assert.equal(sent[1][0],'/api/new');
     assert.equal(sent[1][1].provider,'codex');
-    assert.equal(sent[1][1].text,'Read the camera inventory');
+    assert.equal(sent[1][1].text,'Which cameras are online?');
     assert.ok(sent[1][1].cwd && sent[1][1].clientMessageId);
     // A write is captured before New receives its response. Wait for the
     // destination composer before clicking the relocated stop control.
     await p.waitForFunction(()=>location.hash.startsWith('#/chat/cx:') &&
       document.querySelector('#box')?.closest('.composer-entry')?.querySelector('#oa-voice.connected #oa-toggle'));
+    // A follow-up in the Codex chat uses the same URL, options and text
+    // as a keyboard message, without calling an audio-only question route.
+    await p.evaluate(()=>localStorage.setItem('pc-voice',JSON.stringify({review:false})));
+    await speak('Which ones were offline yesterday?');
+    await p.waitForFunction(()=>document.querySelector('#box').value==='Which ones were offline yesterday?');
+    await p.click('#send');
+    await p.waitForFunction(()=>writes.length===3);
+    const follow=await p.evaluate(()=>writes[2]);
+    assert.equal(follow[0],'/api/session/cx:22222222-2222-4222-8222-222222222222/message');
+    assert.equal(follow[1].text,'Which ones were offline yesterday?');
+    assert.ok(follow[1].clientMessageId);
+    assert.equal(await p.evaluate(()=>asks.length),0);
+    await p.waitForFunction(()=>!sendsInFlight.has(chatId) && !document.querySelector('#box').value);
+    await p.evaluate(()=>{window.queueNext=true;setComposer(true)});
+    await speak('Check our previous notes too.');
+    await p.waitForFunction(()=>document.querySelector('#box').value==='Check our previous notes too.');
+    await p.click('#send');
+    await p.waitForFunction(()=>document.querySelector('#oa-status').textContent==='Queued');
+    await p.evaluate(()=>{
+      Voice.onAssistant(chatId,{blocks:[{t:'text',text:'Earlier turn.'}]});
+      Voice.onTurnEnd(chatId,true);
+    });
+    assert.equal(await p.$eval('#oa-status',el=>el.textContent),'Queued');
+    assert.equal(await p.evaluate(()=>said.some(s=>s.includes('Earlier turn.'))),false);
+    await p.waitForSelector('.composer-entry #oa-voice.connected #oa-toggle');
     await p.click('#oa-toggle');
     await p.waitForFunction(()=>track.stopped);
     assert.equal(await p.evaluate(()=>track.stopped),true);

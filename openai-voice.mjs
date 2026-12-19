@@ -1,8 +1,6 @@
 // One ephemeral Codex voice thread per owner installation. No worker thread IDs,
 // tools, session keys or arbitrary RPC methods cross this boundary.
 import fs from 'node:fs';
-import {validConversationId} from './engines.mjs';
-import {voiceInstructions,safeText} from './voice-context.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -13,9 +11,8 @@ const noCall = () => problem(410, 'The voice session ended. Tap Start to reconne
 const timeout = (fn, ms) => setTimeout(fn, ms).unref();
 
 export class OpenAIVoice {
-  constructor(AppServer, {context, idleMs = 35000, maxMs = 60 * 60 * 1000} = {}) {
+  constructor(AppServer, {idleMs = 35000, maxMs = 60 * 60 * 1000} = {}) {
     this.AppServer = AppServer;
-    this.context = context;
     this.idleMs = idleMs;
     this.maxMs = maxMs;
   }
@@ -27,7 +24,6 @@ export class OpenAIVoice {
     clearTimeout(call.idle);
     call.wake?.();
     call.reject?.(unavailable());
-    call.ask?.reject(noCall());
     const finish = () => {
       call.app?.close();
       if (call.cwd) try { fs.rmSync(call.cwd, {recursive:true, force:true}); } catch {}
@@ -62,14 +58,6 @@ export class OpenAIVoice {
       call.app = new this.AppServer({name:'openai-voice', cwd:call.cwd, env, quiet:true,
         onNotify:(method, p) => {
           if (this.call !== call || !call.threadId) return;
-          if (call.ask?.thread && p.threadId === call.ask.thread) {
-            if (method === 'item/completed' && p.item?.type === 'agentMessage') call.ask.answer = p.item.text;
-            if (method === 'turn/completed') {
-              if (p.turn?.status === 'completed' && call.ask.answer) call.ask.resolve(call.ask.answer);
-              else call.ask.reject(unavailable());
-            }
-            return;
-          }
           if (p.threadId !== call.threadId) return;
           if (method === 'turn/started') {
             // Managed handoffs still spawn Codex turns on 0.166. Suppress them
@@ -108,9 +96,9 @@ export class OpenAIVoice {
         'features.unified_exec':false, 'web_search':'disabled'};
       if (!config) throw unavailable();
       overrides.mcp_servers = Object.fromEntries(Object.keys(config.mcp_servers || {}).map(key => [key,{enabled:false}]));
-      call.isolation = {cwd:call.cwd, ephemeral:true, environments:[],
+      const isolation = {cwd:call.cwd, ephemeral:true, environments:[],
         approvalPolicy:'untrusted', sandbox:'read-only', config:overrides, modelProvider:'openai'};
-      const {thread} = await rpc('thread/start', {...call.isolation,
+      const {thread} = await rpc('thread/start', {...isolation,
         baseInstructions:'You are a passive speech relay. Never execute commands, use tools, or work on the task. Reply only with Waiting.'});
       call.threadId = thread.id;
       await rpc('thread/realtime/start', {threadId:thread.id, clientManagedHandoffs:true, delegationAckFiller:false,
@@ -127,49 +115,11 @@ export class OpenAIVoice {
       throw unavailable();
     }
   }
-  // One throwaway read-only turn per question. Keep only a bounded dialogue
-  // for each destination in this call. Never reuse a worker thread or tools.
-  async ask(call, text, session, draft) {
-    if (call.ask) throw problem(409,'Still answering your last question.');
-    if (session !== null && (typeof session !== 'string' || !validConversationId(session)))
-      throw problem(400,'Invalid conversation.');
-    if (!safeText(text)) throw problem(400,'Keep sensitive text in the Vault.');
-    const ask=call.ask={};
-    const result=new Promise((resolve,reject)=>Object.assign(ask,{resolve,reject}));
-    result.catch(()=>{});
-    const timer=timeout(()=>ask.reject(unavailable()),30000);
-    const history=call.history ??= new Map();
-    const scope=session || (typeof draft==='string' && /^[a-f0-9-]{36}$/.test(draft) ? 'draft:'+draft : null);
-    const previous=history.get(scope)||[];
-    try {
-      const background=this.context ? await Promise.race([this.context(session,text),result]) : {};
-      if(call!==this.call) throw noCall();
-      const {thread}=await call.app.request('thread/start',{...call.isolation,baseInstructions:voiceInstructions},10000);
-      ask.thread=thread.id;
-      if(call!==this.call) throw noCall();
-      const input=JSON.stringify({background,previousVoiceTurns:previous,question:text});
-      await call.app.request('turn/start',{threadId:ask.thread,effort:'low',
-        input:[{type:'text',text:input,text_elements:[]}]},10000);
-      const answer=safeText(await result,1100);
-      if(!answer || call!==this.call) throw unavailable();
-      history.delete(scope);
-      history.set(scope,[...previous,{question:text,answer}].slice(-8));
-      if(history.size>16) history.delete(history.keys().next().value);
-      return {answer,...(background.memory ? {memory:background.memory.state} : {})};
-    } catch {
-      throw problem(503,'Could not answer from Pocket. Please try again.');
-    } finally {
-      clearTimeout(timer);
-      call.ask=null;
-      if (ask.thread) call.app.request('thread/unsubscribe',{threadId:ask.thread},3000).catch(()=>{});
-    }
-  }
-  async handle({op, id, sdp, after, text, session=null, draft} = {}) {
+  async handle({op, id, sdp, after, text} = {}) {
     if (op === 'start') return this.start(sdp);
     const call = this.call;
     if (!call || call.id !== id) throw noCall();
     if (op === 'end') { this.close(call); return {ok:true}; }
-    if (op === 'ask' && typeof text === 'string' && text.trim() && text.length <= 2000) return this.ask(call,text,session,draft);
     if (op === 'say' && typeof text === 'string' && text.trim() && text.length <= 1200) {
       try {
         await call.app.request('thread/realtime/appendSpeech', {threadId:call.threadId,

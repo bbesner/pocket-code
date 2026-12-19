@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.169.1
-sources: openai-voice.mjs, voice-context.mjs, server.mjs, public/openai-voice.js, public/openai-voice.css, voice.mjs, voice/, public/voice.js, public/voice-text.js, public/voice-worklet.js, scripts/voice-setup.sh
+checked: 1.170.0
+sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/openai-voice.css, voice.mjs, voice/, public/voice.js, public/voice-text.js, public/voice-worklet.js, scripts/voice-setup.sh
 -->
 # Voice mode (beta)
 
@@ -8,29 +8,27 @@ The waveform beside Send uses OpenAI. The microphone and headset use the local s
 
 ## OpenAI voice
 
-Turn on **Show OpenAI voice on this device** under **Settings → Voice (beta)**. If you used the first beta, turn it on again to share context. Close Settings, open a conversation or New and tap the waveform. Allow microphone access. Tap the waveform again to pause or the square to end.
+Turn on **Show OpenAI voice on this device** under **Settings → Voice (beta)**. If you last used version 1.168, turn it on again. Close Settings, open a conversation or New and tap the waveform beside Send. Allow microphone access. Tap the waveform again to pause or the square to end.
 
 This requires HTTPS, WebRTC and compatible Codex signed in with ChatGPT with GPT-Live 1.2 access. Subscription limits apply. No OpenAI API key or local voice installation is needed.
 
+**Speak as you would type.** OpenAI handles speech. Your words appear in the message box. Check the destination and confirm. Your selected agent gets a normal message with the same history, workspace, tools, skills and permissions as usual. In a Claude conversation, Claude answers even though OpenAI handles the audio. The answer stays in the conversation. Enable **Speak replies** to hear it.
+
 | Say | What happens |
 |---|---|
-| “What did we decide about the camera plan?” | Pocket answers from the open conversation and searches MemStem. The label beside the answer shows whether it found matches. |
-| “What tasks are due?” | Pocket can check open tasks and project summaries when those features are enabled. |
-| “And what would that cost?” | Ask a follow-up while the agent works. Ordinary questions go to a read-only assistant. |
-| “Have Claude investigate that” | Pocket puts the task and the last voice exchange into an editable message for Claude. Check the agent, workspace and wording before sending. |
+| “What did we decide about the camera plan?” | After you confirm, your current agent can search MemStem if it has access. You can also ask for a specific tool or skill. |
+| “And what would that cost?” | A follow-up continues the same conversation. During a reply, Pocket uses the same Steer or Queue behavior as typing. |
+| “Have Claude investigate that” | If you switch agents, check the new workspace and any excerpt from the previous reply in the draft. The new conversation has its own history. |
 | “New Codex session” | Opens New and selects Codex. Say your task next. Claude, OpenRouter and Antigravity also work when available. |
 | “Open conversation monthly warehouse summary” | Opens a unique title match. Choose on screen if several match. |
-| “Dictate, please review the report” | Drafts those words for the selected agent. Pocket leaves any existing draft alone. |
-| “Send it” or “Send this message” | Sends an unchanged short voice draft. Tap Send for Full access, Review before sending, edited messages, drafts over 240 characters or after 45 seconds. |
+| “Send it” or “Send this message” | Say this separately for a short, unchanged voice draft. Tap Send for Full access, Review before sending, suggested choices, edited messages, drafts over 240 characters or after 45 seconds. |
 | “Edit” or “Discard” | Focuses or clears the pending voice draft. Switching conversations or pausing cancels spoken confirmation. The text stays in the normal draft. |
 | “What's running?” or “Read the last reply” | Summarizes running conversations or reads the current reply. |
 | “Pause voice” or “End voice” | Pauses the microphone until you tap Resume, or ends the call. |
 
-You can ask voice about suggested replies while the buttons are visible. Choose a reply on screen. Tap Send for a draft made while a choice was open. Permission prompts and required questions still pause voice.
+Finish any existing draft or attachments first. Check numbers and names in the text. Choose suggested replies on screen. Permission prompts and required questions pause voice. Check delivery and approvals in the conversation.
 
-Enable **Speak replies** to hear answers. Speech can paraphrase or mishear numbers. Check the text and delivery status in Pocket. Review questions and approvals on screen. Voice answers stay on this page until you reload or sign out, subject to a limit of 40 per conversation and 24 conversations. The assistant remembers up to eight previous voice exchanges per conversation during the call. Your agent sees only the text you send.
-
-Audio streams to OpenAI while listening, including nearby voices. OpenAI also receives answer text, selected recent and relevant conversation excerpts and, when applicable, MemStem snippets, project summaries and open task details. Memory search can miss information. Voice cannot access the Vault. Keep secrets out of earshot. Opening a sheet pauses the microphone. Hiding the tab, entering the Vault, leaving the page or signing out ends the call. Only one call can be active per server. Start again after one hour or a disconnect. Administrators can disable OpenAI voice with `POCKET_OPENAI_VOICE=off` or all voice with `POCKET_VOICE=off` and a restart.
+Audio streams to OpenAI while listening, including nearby voices. Text for spoken replies can include details your agent found in MemStem or other tools. Keep secrets out of earshot. Opening a sheet pauses the microphone. Hiding the tab, entering the Vault, leaving the page or signing out ends the call. Only one call can be active per server. Start again after one hour or a disconnect. Administrators can disable OpenAI voice with `POCKET_OPENAI_VOICE=off` or all voice with `POCKET_VOICE=off` and a restart.
 
 ## Set it up
 
