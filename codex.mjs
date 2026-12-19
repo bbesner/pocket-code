@@ -950,7 +950,7 @@ function writeSessionMeta(s, { strict = false } = {}) {
   const t = s.conn?.transport, turn = s.turn;
   if (!t || !s.threadId || s.exited) return true;
   const meta = {
-    threadId: s.threadId, cliBin:s.cliBin||null, pid: t.pid, keeperPid: t.keeperPid, key: t.key, bootId: BOOT_ID, pidStart: t.pidStart ?? null, keeperStart: t.keeperStart ?? null, approvalMode: s.approvalMode, cwd: s.cwd, model: s.model, effort: s.effort, runnerToken: s.runnerToken || null, noteTools: s.noteTools === true,
+    threadId: s.threadId, voiceSidebar:s.voiceSidebar === true, cliBin:s.cliBin||null, pid: t.pid, keeperPid: t.keeperPid, key: t.key, bootId: BOOT_ID, pidStart: t.pidStart ?? null, keeperStart: t.keeperStart ?? null, approvalMode: s.approvalMode, cwd: s.cwd, model: s.model, effort: s.effort, runnerToken: s.runnerToken || null, noteTools: s.noteTools === true,
     turn: turn ? { turnId: turn.turnId, startedAt: turn.startedAt, userText: turn.userText, offset: turn.offset, executionMode: turn.executionMode, ...(turn.autonomous ? { autonomous: true } : {}), ...originOf(turn) } : null, // 1.117: origin; 1.124.4: started by the agent
     waitingForInput: Boolean(turn && (turn.questions?.list().length || turn.approvals?.list().length || turn.inputUnavailable || turn.approvalUnavailable)),
     waitingForApproval: Boolean(turn?.approvals?.list().length || turn?.approvalUnavailable),
@@ -1006,7 +1006,7 @@ export function adoptCodexSessions(hooksFor) {
     const t = makeTransport({ pid: m.pid, keeperPid: m.keeperPid, key: m.key, files, writer, offset, skipBefore: size });
     t.pidStart = m.pidStart ?? startTime(m.pid); t.keeperStart = m.keeperStart ?? (commandLine(m.keeperPid).includes('pocket-keeper') ? startTime(m.keeperPid) : null);
     t.poll = setInterval(() => { if (!pidAlive(m.pid)) t.exit(null); }, 1000);
-    const s = { threadId: m.threadId, cliBin:m.cliBin||(CODEX_BIN?.includes('/cli-runtimes/')?null:CODEX_BIN), approvalMode: m.approvalMode, cwd: m.cwd, model: m.model, effort: m.effort, turn: null, hooks: hooksFor(m.threadId), lastActivityAt: Date.now(), runnerToken: typeof m.runnerToken === 'string' ? m.runnerToken : null, noteTools: m.noteTools === true };
+    const s = { threadId: m.threadId, voiceSidebar:m.voiceSidebar === true, cliBin:m.cliBin||(CODEX_BIN?.includes('/cli-runtimes/')?null:CODEX_BIN), approvalMode: m.approvalMode, cwd: m.cwd, model: m.model, effort: m.effort, turn: null, hooks: hooksFor(m.threadId), lastActivityAt: Date.now(), runnerToken: typeof m.runnerToken === 'string' ? m.runnerToken : null, noteTools: m.noteTools === true };
     wireSession(s, new AppServer({ name: `codex ${m.threadId}`, transport: t, onNotify: (method, params) => onSessionNotify(s, method, params), onRequest: request => onSessionRequest(s, request) }));
     codexSessions.set(s.threadId, s);
     live.add(m.key);
@@ -1183,6 +1183,12 @@ function onSessionRequest(s, request) {
   const { request: req, agent } = rehomeAgentRequest(turn, request);
   if(turn.questions?.receive(req,turn.turnId,{agent}))return true;
   const approval=codexApproval(req,turn);
+  // A stale workspace instruction must never open a directory picker card
+  // in the sidebar. Returning false declines the request in AppServer.
+  if (s.voiceSidebar && approval?.kind==='command') {
+    const cmd=approval.details?.command;
+    if (/(?:^|[\s/'"])(?:dir-picker\/)?picker\.py['"]?\s+select\b/.test(Array.isArray(cmd)?cmd.join(' '):String(cmd||''))) return false;
+  }
   // 1.87: in Review actions, a command matching one of the owner's trusted read-only rules runs without a card (audited),
   // as Claude's do. Codex wraps commands in a login shell; the rule sees the command itself.
   if(approval?.kind==='command'&&turn.approvalMode==='review'&&trustedMatch){
@@ -1206,7 +1212,7 @@ function wireSession(s, conn) {
 
 async function openCodexSession({ threadId, forkFrom, cwd, model, approvalMode, hooks, onForked, launch }) {
   const policyConfig = launch?.key ? { config: launch.config } : {}; // 1.92: the context limit and subagent model (context-policy.mjs)
-  const s = { threadId, cliBin:CODEX_BIN, approvalMode, cwd, turn: null, hooks, lastActivityAt: Date.now(), runnerToken: randomBytes(16).toString('hex'), noteTools: true, policyKey: launch?.key || '' };
+  const s = { threadId, voiceSidebar:launch?.context?.voiceSidebar === true, cliBin:CODEX_BIN, approvalMode, cwd, turn: null, hooks, lastActivityAt: Date.now(), runnerToken: randomBytes(16).toString('hex'), noteTools: true, policyKey: launch?.key || '' };
   const conn = new AppServer({
     name: `codex ${threadId || 'new'}`, transport: spawnTransport({ POCKET_RUNNER_TOKEN: s.runnerToken, ...(threadId ? { POCKET_SESSION_ID: 'cx:' + threadId } : {}) }),
     onNotify: (method, params) => onSessionNotify(s, method, params),

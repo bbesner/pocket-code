@@ -7,6 +7,7 @@ import {randomUUID} from 'node:crypto';
 
 const problem = (status, message) => Object.assign(new Error(message), {status});
 const unavailable = () => problem(503, 'OpenAI voice disconnected. Check the Codex sign-in and try again.');
+const delivery = 'For English, use a neutral General American accent and a natural conversational pace. Keep a consistent voice. Do not imitate the speaker or adopt a regional drawl.';
 const noCall = () => problem(410, 'The voice session ended. Tap Start to reconnect.');
 const timeout = (fn, ms) => setTimeout(fn, ms).unref();
 
@@ -127,7 +128,7 @@ export class OpenAIVoice {
       await rpc('thread/realtime/start', {threadId:thread.id, clientManagedHandoffs:true, delegationAckFiller:false,
         version:'v3', model:'gpt-live-1.2', outputModality:'audio', includeStartupContext:false,
         transport:{type:'webrtc',sdp},
-        prompt:'You are the voice of Pocket Code. Pocket handles every action, confirmation and reply. Stay silent until Pocket supplies text to speak. Read it exactly, preserving numbers and names. Never claim to have completed an action yourself.'});
+        prompt:delivery+' You are the voice of Pocket Code. Pocket handles every action, confirmation and reply. Stay silent until Pocket supplies text to speak. Read it exactly, preserving numbers and names. Never claim to have completed an action yourself.'});
       const answer = await ready;
       if (this.call !== call || !answer) throw noCall();
       this.touch(call);
@@ -158,7 +159,7 @@ export class OpenAIVoice {
     if (op === 'say' && typeof text === 'string' && text.trim() && text.length <= 1200) {
       try {
         await call.app.request('thread/realtime/appendSpeech', {threadId:call.threadId,
-          text:'Forget any earlier or interrupted reply. Speak only the following NEW text exactly once. Preserve every number. End at its last word.\n'+text}, 8000);
+          text:delivery+' Forget any earlier or interrupted reply. Speak only the following NEW text exactly once. Preserve every number. End at its last word.\n'+text}, 8000);
         return {ok:true};
       } catch { this.close(call); throw unavailable(); }
     }

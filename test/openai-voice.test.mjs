@@ -39,6 +39,7 @@ test('only user finals reach the browser and only the speech relay gets interrup
   assert.equal(answer,'answer');
   assert.equal(client().env.OPENAI_API_KEY,undefined);
   const [,cfg]=calls.find(([m])=>m==='thread/start');
+  assert.match(calls.find(([m])=>m==='thread/realtime/start')[1].prompt,/neutral General American/);
   assert.equal(cfg.ephemeral,true);
   assert.equal(cfg.sandbox,'read-only');
   assert.equal(cfg.config.mcp_servers.test.enabled,false);
@@ -58,6 +59,7 @@ test('only user finals reach the browser and only the speech relay gets interrup
   await service.handle({op:'say',id,text:'Hi',threadId:'worker'});
   assert.equal(calls.at(-1)[0],'thread/realtime/appendSpeech');
   assert.equal(calls.at(-1)[1].threadId,'t1');
+  assert.match(calls.at(-1)[1].text,/neutral General American/);
   assert.match(calls.at(-1)[1].text,/Hi$/);
   // Even a stale browser cannot start a second assistant or send its own
   // context into a separate thread via the audio endpoint.

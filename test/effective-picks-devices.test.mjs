@@ -177,13 +177,20 @@ test('a Claude conversation from before this release keeps the model its transcr
 });
 
 test('voice sidebar starts one isolated Codex chat and never adopts a working chat', async t => {
-  const f = await fixture(t,18790);
+  const f = await fixture(t,18790,{POCKET_DEFAULT_CWD:repo,POCKET_SPECIALISTS:'1'});
+  const launches=()=>fs.readFileSync(path.join(f.dir,'calls.threads'),'utf8').trim().split('\n').map(JSON.parse);
   const working = await f.reply(null,f.begin({ model: ASTRA, effort: 'xhigh' }));
   const voice = {voiceSidebar:true,approvalMode:'review',provider:'codex'};
   assert.equal((await f.call('/voice/assistant')).body.id,null);
-  const request = { ...voice, text:'Assistant only', clientMessageId:randomUUID() };
+  const request = { ...voice, cwd:repo, text:'Assistant only', clientMessageId:randomUUID() };
   const sent=await f.reply(null,()=>f.call('/new',request));
   assert.notEqual(sent.id,working.id);
+  const cwd=id=>fs.readFileSync(path.join(f.dir,'sessions',id.slice(3)+'.cwd'),'utf8');
+  assert.equal(cwd(working.id),repo);
+  assert.equal(cwd(sent.id),os.homedir());
+  assert.equal(launches().at(-1).config.approvals_reviewer,'user');
+  assert.doesNotMatch(launches()[0].developerInstructions,/Never run a directory picker/);
+  assert.match(launches().at(-1).developerInstructions,/Never run a directory picker/);
   assert.equal((await f.call('/new',request)).body.id,sent.id,'a replay of the receipt does not post twice');
   assert.equal((await f.begin(voice)()).status,409);
   assert.equal((await f.call('/voice/assistant')).body.id,sent.id);
@@ -196,4 +203,22 @@ test('voice sidebar starts one isolated Codex chat and never adopts a working ch
   assert.equal(f.calls().length,4);
   await f.stop(); await f.start();
   assert.equal((await f.call('/voice/assistant')).body.id,sent.id,'identity survives restart');
+  // Resume from the history without a browser flag. A stale picker request
+  // must fail closed and let the reply finish without an approval prompt.
+  const picker='__CXREQ__ '+JSON.stringify({method:'item/commandExecution/requestApproval',
+    params:{command:'/bin/bash -lc "python3 /home/test/scripts/dir-picker/picker.py select"'}});
+  await f.reply(sent.id,f.send(sent.id,{text:picker,approvalMode:'review',cwd:repo}));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.cxapprovals'),'utf8')).decision,'decline');
+  assert.equal(launches().at(-1).method,'thread/resume');
+  assert.match(launches().at(-1).developerInstructions,/Never run a directory picker/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.resumes'),'utf8').trim().split('\n').at(-1)).cwd,os.homedir());
+});
+
+test('a locked installation keeps its fixed sidebar folder and ordinary approval requests',async t=>{
+  const f=await fixture(t,18791,{POCKET_DEFAULT_CWD:repo,POCKET_LOCK_CWD:'1'});
+  const voice={voiceSidebar:true,provider:'codex',approvalMode:'review'};
+  const sent=await f.reply(null,f.begin({...voice,cwd:os.tmpdir()}));
+  assert.equal(fs.readFileSync(path.join(f.dir,'sessions',sent.id.slice(3)+'.cwd'),'utf8'),repo);
+  assert.equal((await f.send(sent.id,{...voice,text:'__CMDAPPROVAL__'})()).status,202);
+  assert.ok(await f.until(async()=> (await f.call('/voice/assistant')).body.state?.approvals===1));
 });
