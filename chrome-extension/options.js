@@ -160,6 +160,10 @@ async function showGmail() {
   now('#gmail-now', !st ? 'Unknown' : st.on ? 'On' : st.blocked ? 'On your blocked sites' : 'Off', Boolean(st?.on));
   $('#gmail-on').hidden = !st || st.on || st.blocked;
   $('#gmail-off').hidden = !st?.on;
+  const b = st?.block, until = b?.on && b.pausedUntil ? new Date(b.pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  now('#block-now', !st ? 'Unknown' : b?.on ? (until ? `Paused until ${until}` : 'On') : st.blocked ? 'On your blocked sites' : 'Off', Boolean(b?.on) && !until);
+  $('#block-on').hidden = !st || Boolean(b?.on) || st.blocked;
+  $('#block-off').hidden = !b?.on;
   return st;
 }
 // The request must be the first thing the click does.
@@ -175,9 +179,23 @@ $('#gmail-off').addEventListener('click', () => {
   gmailAsk('gmailOff').then(async () => { await showGmail(); gmailSay('Turned off. Pocket is gone from Gmail.', 'ok'); },
     async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
 });
+// 0.9.0: Block email trackers, the same way: Gmail's site is asked for in the click.
+$('#block-on').addEventListener('click', () => {
+  chrome.permissions.request({ origins: [GMAIL_PATTERN] }).then(async ok => {
+    if (!ok) { await showGmail(); return gmailSay('Chrome did not allow it, so nothing changed.', 'err'); }
+    await gmailAsk('gmailBlockOn');
+    await showGmail();
+    gmailSay('On. Email trackers are stopped in Gmail now, in tabs you have open too.', 'ok');
+  }).catch(async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
+});
+$('#block-off').addEventListener('click', () => {
+  gmailAsk('gmailBlockOff').then(async () => { await showGmail(); gmailSay('Turned off. Every picture in an email loads as it comes.', 'ok'); },
+    async err => { await showGmail(); gmailSay(String(err?.message || err), 'err'); });
+});
 chrome.permissions.onAdded.addListener(() => showGmail());
 chrome.permissions.onRemoved.addListener(() => showGmail());
 chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && (NEVER_KEY in changes || 'pocket' in changes)) showGmail(); });
+window.addEventListener('focus', () => showGmail()); // a pause started or ended in Gmail meanwhile
 showGmail();
 
 // ---- Under Pocket's control now: everything in this Chrome, with the way to end each ----

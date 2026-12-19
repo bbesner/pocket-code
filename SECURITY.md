@@ -502,6 +502,64 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     the word, which is inside the closed root), and by dispatching events it could press **Stop showing me these**
     and then a sender; the worker and the watcher hold it to a sender of that conversation in the watched mailbox,
     the rate above applies, and the owner sees the notice, the label and the filter.
+- **Block email trackers (1.167.0, Pocket for Chrome 0.9.0).** The second script the extension runs in a page by itself,
+  again only in Gmail, and the first use of `declarativeNetRequest`. It is off until the owner turns it on in Options
+  (its own choice, `pocketGmailBlock`; the same site permission as Pocket in Gmail, asked for in that click). Its two
+  files (`gmail-trackers.js`, `gmail-block.js`) are registered for `https://mail.google.com/*` at `document_start`.
+  Nothing about an email goes to Pocket or to any server: this feature has no bridge route. It will not turn on, and
+  stops, while `mail.google.com` is on the owner's blocked sites.
+  - *The permission.* `declarativeNetRequest` is a required permission, because Chrome does not let it be optional;
+    Chrome words it "Block content on any page". The extension ships no rule file and asks for neither
+    `declarativeNetRequestFeedback` nor `webRequest`, so it cannot observe requests. It makes **session** rules only
+    (gone when Chrome closes), and only while the option is on.
+  - *The rules.* Two stop rules, for `image` requests whose initiator is `mail.google.com`, whose address is Google's
+    mail image proxy (`ci<N>.googleusercontent.com/meips/` or `/proxy/`, or any `*.googleusercontent.com` address
+    that carries `#http…`), and whose tab is one of the listed tab ids. No rule ever lacks `tabIds`: with no Gmail tab
+    listed there is no stop rule at all. A tab is listed when its own script said it is running (`gmailBlockHello`,
+    accepted only from Gmail's top frame), or when it was opened from a listed tab (Gmail's pop-out and print
+    windows); it is dropped when the script says it stopped, when the tab closes, and when the extension is updated.
+    Plus one allow rule per picture the script judged ordinary, matching that one whole address, case-sensitive.
+  - *What Gmail's page can ask.* `gmailBlockHello`, `gmailBlockBye`, `gmailBlockAllow` and `gmailBlockPause`, from
+    Gmail's top frame only (`fromGmail`). It cannot turn the option on or off. `gmailBlockAllow` takes at most 200
+    addresses, each a whole `https://…googleusercontent.com/…` address in printable ASCII of at most 6000 characters
+    (`cleanProxied`); anything else is dropped, so the page cannot make a rule about another site, and an allow rule
+    can only ever let an image load that Chrome would have loaded without the extension. The ordinary allow rules are
+    capped at 4000 (oldest dropped first), the "Unblock this email" ones at 500 and removed at the next Gmail page load;
+    Chrome's limit is 5000 session rules. `gmailBlockPause` takes 0, 10 or 60 minutes and nothing else; a pause
+    removes the stop rules for every tab and an alarm restores them.
+  - *What it reads and changes.* On Gmail's page: the addresses, declared sizes and own inline visibility of an
+    email's pictures and backgrounds; the addresses of the links in the open conversation; and that conversation's
+    id, kept in the page only, to remember that the owner unblocked it. It reads no subject and no text, and keeps
+    nothing beyond the page. It never changes an email: no element is removed or rewritten and no link's address,
+    target or rel is set; a picture that was let through is asked for again by setting the address it already had.
+    Its own note and boxes are in closed shadow roots.
+  - *Tracking links.* Blocked at the click, in the page, with no rule and no worker message. A `click` or middle
+    `auxclick` listener on `window`, in the capture phase, looks at the link under the pointer. `linkOf()` calls it
+    a tracking link when its address matches a known click tracker (host and path), or carries known tracking tags;
+    Gmail's own wrapper (`google.com/url?q=…&source=gmail`) is undone first, and nothing else is guessed at (a
+    `?url=` on an unknown site is not a tracker). For such a link the event is cancelled before Gmail or Chrome acts.
+    When the destination can be read (the tags removed with the rest of the address kept letter for letter, or an
+    address written inside a known tracker's link: `http(s)` only, a dotted host, no credentials, at most three
+    layers deep), a new tab is opened there from an anchor element of the script's own that is never attached to
+    the page, with `noopener noreferrer`; so the opening is under Chrome's ordinary pop-up rules. When it cannot,
+    nothing opens and a box offers **Unblock and open**, which lets the page's own link be clicked as written.
+    What this gives up: a link opened this way skips Google's redirect for links in Gmail, and a destination
+    written inside a tracker's link is trusted without the tracker checking its own signature. Neither takes the
+    owner anywhere the email's link did not already name, and Safe Browsing still applies. A script in Gmail's
+    page could simulate clicks on an email's links; it could open them without this, too. Not covered: the
+    right-click menu's **Open link in new tab**, and trackers that are not on the list.
+  - *Failing open.* Anything unexpected (the worker not answering, an exception) makes the script tell the worker
+    first, so the tab leaves the rules, and then stop; held pictures load and links work as written. The cost of a failure is a tracker loading,
+    never a broken inbox. A script in Gmail's page could cause the same by asking for a pause or for trackers to be
+    let through: that loses the owner privacy they would not have had without the extension, and nothing else.
+  - *Limits the owner is told.* A page that draws an email before its script has said hello (the first moment of a
+    brand-new Gmail tab) loads that email's pictures; a reload keeps the tab listed, so nothing loads early then. A
+    tracker that is indistinguishable from an ordinary picture loads. A picture with no declared size loads once and
+    is then reported as a single pixel. Google's proxy caches what it has fetched.
+  - *Tests.* `test/chrome-gmail-block.test.mjs` runs the shipped extension in Chromium against local stand-ins for
+    Gmail and the proxy (`--host-resolver-rules`, nothing leaves the machine) and proves by the stand-in's request
+    log that a stopped tracker is never asked for. The worker's messages and rules are covered in
+    `test/bugreview-tabs-hub.test.mjs`, the tracker list and rule builders in `test/chrome-extension.test.mjs`.
 - **A list that cannot be read blocks everything.** When `chrome.storage.local` fails while the worker reads the blocked
   sites or the view-only sites, the list counts as every site (`EVERY_SITE`), so nothing is attached, read, pictured or
   controlled on the strength of a list that was not read. No line the owner types becomes that rule.

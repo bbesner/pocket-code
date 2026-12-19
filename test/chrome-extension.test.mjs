@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { cleanBase, readAnswer, countsOf, noteAsTask, pageOf, pocketUrl, call, getPocket, setPocket, clearPocket, peekStatus, fetchStatus, sendToPocket, attachToConversation, conversationTitle, getInclude, setInclude, pickPocketTab, chatIdOf, openInPocket, openConversation, getTarget, setTarget, targetOrder, targetConversation, findTarget, noControlOf, recentConversations, olderThan, LIST_SINCE, TARGET_KEY, STATUS_MAX_AGE } from '../chrome-extension/lib/pocket.js';
 import { visibleText, shotSize, fitShot, pageWith, missedAfter, missedNote, capturePage, SHOT_LADDER, SHOT_MAX, TEXT_MAX } from '../chrome-extension/lib/capture.js';
@@ -255,9 +256,13 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.8.1');
+  assert.equal(m.version, '0.9.0');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
-  assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting']);
+  // 0.9.0: declarativeNetRequest stops a tracking picture in Gmail before Chrome asks for it. Chrome does not let it be
+  // optional. Its rules are made only for Gmail tabs, after the owner turns the blocker on and allows Gmail's site; it
+  // cannot read a page or a request (that would be declarativeNetRequestFeedback or webRequest, which are not asked for).
+  assert.deepEqual(m.permissions, ['storage', 'alarms', 'contextMenus', 'activeTab', 'scripting', 'declarativeNetRequest']);
+  assert.doesNotMatch(JSON.stringify(m), /declarativeNetRequestFeedback|declarativeNetRequestWithHostAccess|webRequest|declarative_net_request/, 'no reading of requests, and no rule that ships with the extension');
   // 0.4.0: all sites is optional, asked for when the owner lends all of Chrome or an agent browser, never at install.
   assert.deepEqual(m.optional_host_permissions, ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*', '<all_urls>']);
   // The owner's stop from the keyboard.
@@ -280,7 +285,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   for (const size of ['16', '32', '48', '128']) assert.ok(fs.existsSync(path.join(dir, m.icons[size])), m.icons[size]);
   for (const f of [m.background.service_worker, m.action.default_popup, m.options_ui.page]) assert.ok(fs.existsSync(path.join(dir, f)), f);
   // Nothing in the shipped files reaches anywhere but the paired Pocket: no remote script, style or font.
-  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js'];
+  const shipped = ['background.js', 'popup.html', 'popup.js', 'options.html', 'options.js', 'pocket.css', 'lib/pocket.js', 'lib/badge.js', 'lib/dom.js', 'lib/capture.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js', 'gmail-trackers.js', 'gmail-block.js'];
   // Every file that ships is in that list (tools/ never ships).
   const all = fs.readdirSync(dir, { recursive: true }).filter(f => /\.(js|mjs|html|css)$/.test(f) && !f.startsWith('tools')).sort();
   assert.deepEqual(all, [...shipped].sort());
@@ -307,12 +312,14 @@ test('the function that runs in the page reads what the page shows, never a form
   // (0.4.0), through one call each that runs the read, click and type functions of lib/tabs.js, and (0.4.0, `back`)
   // the page's own history.back(), and nothing else.
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
-  for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
+  for (const f of ['popup.js', 'options.js', 'lib/pocket.js', 'lib/badge.js', 'lib/tabs.js', 'lib/gmail.js', 'gmail.js', 'gmail-trackers.js', 'gmail-block.js']) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /executeScript/, f);
   const bg = fs.readFileSync(path.join(dir, 'background.js'), 'utf8');
   // 0.7.0: and gmail.js, a file of the extension's own, into the Gmail tabs that are open when the owner turns it on.
-  assert.equal(bg.match(/executeScript\(/g).length, 3, 'one run() for a lent tab, one for a wide attach, one that puts gmail.js into open Gmail tabs');
+  // 0.9.0: and the blocker's two files, the same way.
+  assert.equal(bg.match(/executeScript\(/g).length, 4, 'one run() for a lent tab, one for a wide attach, one that puts gmail.js into open Gmail tabs, one that puts the blocker there');
   assert.equal(bg.match(/executeScript\(\{ target: \{ tabId: t\.id \}, files: \['gmail\.js'\] \}\)/g).length, 1, 'the third runs a file, never a function with arguments');
-  assert.equal(bg.match(/files: \[/g).length, 1);
+  assert.equal(bg.match(/executeScript\(\{ target: \{ tabId: t\.id \}, files: BLOCK_FILES \}\)/g).length, 1, 'and the fourth: the extension\'s own two files');
+  assert.equal(bg.match(/files: /g).length, 2);
   assert.equal(bg.match(/const run = async/g).length, 2);
   const ran = [...bg.matchAll(/\brun\((?:tab\.id, )?([^,]+),/g)].map(x => x[1]);
   // Every call of run() is one of these (none slips past the pattern with another first argument).
@@ -910,7 +917,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.8.1');
+  assert.equal(m.version, '0.9.0');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));
@@ -994,4 +1001,241 @@ test('gmail 0.8.0: Gmail\'s page is told ids and a status word only, and a sende
   assert.deepEqual(muteSummary(F, { ok: false, message: 'That is your own address. Mail from yourself is not filtered.' }), { tone: 'err', text: 'That is your own address. Mail from yourself is not filtered.', path: '' });
   assert.equal(muteSummary(F, { ok: false }).text, 'Pocket did not take it.');
   assert.equal(muteSummary(F, null).tone, 'err');
+});
+
+// ---- 0.9.0: Block email trackers (gmail-trackers.js, lib/gmail.js) ----
+
+// gmail-trackers.js is a plain script Chrome runs in Gmail: it leaves one name on the page's global.
+function loadTrackers() {
+  vm.runInThisContext(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/gmail-trackers.js'), 'utf8'));
+  const T = globalThis.pocketTrackers;
+  delete globalThis.pocketTrackers;
+  return T;
+}
+const PROXY = 'https://ci3.googleusercontent.com/meips/ADKq_NbT4x=s0-d-e1-ft#';
+
+test('trackers: Google\'s proxy address for an email\'s picture is read for the sender\'s own address, and nothing else is one', () => {
+  const T = loadTrackers();
+  assert.ok(Object.isFrozen(T));
+  assert.deepEqual(T.proxied(PROXY + 'https://www.News.Vendor.example/img/hero.png?x=1'),
+    { url: PROXY + 'https://www.News.Vendor.example/img/hero.png?x=1', original: 'https://www.News.Vendor.example/img/hero.png?x=1', host: 'news.vendor.example', path: '/img/hero.png', query: '?x=1' });
+  // The older shape carries no address: it is still an email's picture.
+  assert.deepEqual(T.proxied('https://ci5.googleusercontent.com/proxy/AbCdEf=s0-d'), { url: 'https://ci5.googleusercontent.com/proxy/AbCdEf=s0-d', original: '', host: '', path: '', query: '' });
+  // Any Google-hosted picture that carries one.
+  assert.equal(T.proxied('https://lh3.googleusercontent.com/x#https://a.example/p.png').host, 'a.example');
+  // What it carries is not an address: still the proxy's, with nothing known of the sender.
+  assert.deepEqual(T.proxied(PROXY + 'https://')?.host, '');
+  for (const not of ['https://lh3.googleusercontent.com/a/avatar=s40', 'https://lh3.googleusercontent.com/x#section', 'http://ci3.googleusercontent.com/meips/x#https://a.example/p.png',
+    'https://ci3.googleusercontent.com.evil.example/meips/x#https://a.example/p.png', 'https://evilgoogleusercontent.com/meips/x#https://a.example/p.png', 'https://mail.google.com/mail/u/0/images/cleardot.gif',
+    'https://ci3.googleusercontent.com/other/x', 'https://news.vendor.example/img/hero.png', 'data:image/png;base64,AAAA', 'not an address', '', null, undefined, 5]) assert.equal(T.proxied(not), null, String(not));
+});
+
+test('trackers: the worker\'s two stop rules and the script\'s reading of an address agree, so nothing is stopped that the script cannot see', async () => {
+  const T = loadTrackers();
+  const { blockRules } = await import('../chrome-extension/lib/gmail.js');
+  const res = blockRules([1]).map(r => new RegExp(r.condition.regexFilter, 'i'));
+  const cases = [PROXY + 'https://news.vendor.example/a.png', PROXY + 'http://news.vendor.example/a.png', 'https://ci5.googleusercontent.com/proxy/AbCdEf=s0-d', 'https://CI3.googleusercontent.com/MEIPS/x',
+    'https://lh3.googleusercontent.com/x#https://a.example/p.png', 'https://lh3.googleusercontent.com/x?y=1#HTTPS://a.example/p.png',
+    'https://lh3.googleusercontent.com/a/avatar=s40', 'https://lh3.googleusercontent.com/x#section', 'https://ci3.googleusercontent.com/other/x', 'https://ci3x.googleusercontent.com/meips/x',
+    'https://ci3.googleusercontent.com.evil.example/meips/x#https://a.example/p.png', 'https://evilgoogleusercontent.com/meips/x#https://a.example/p.png', 'https://news.vendor.example/a.png#https://b.example/',
+    'https://mail.google.com/mail/u/0/images/cleardot.gif'];
+  for (const c of cases) assert.equal(res.some(re => re.test(c)), T.proxied(c) !== null, c);
+  assert.equal(cases.filter(c => T.proxied(c)).length, 6);
+});
+
+test('trackers: a known open tracker is one by its own address; a mail service\'s ordinary pictures are not', () => {
+  const T = loadTrackers();
+  const of = url => T.trackerOf(T.proxied(PROXY + url));
+  const known = {
+    'https://acme.us3.list-manage.com/track/open.php?u=1&id=2&e=3': 'Mailchimp',
+    'https://mandrillapp.com/track/open.php?u=1&id=2': 'Mandrill',
+    'https://u1234.ct.sendgrid.net/wf/open?upn=AbC': 'SendGrid',
+    'https://email.vendor.example/wf/open?upn=AbC': 'SendGrid',
+    'https://track.hubspot.com/__ptq.gif?a=1': 'HubSpot',
+    'https://t.sidekickopen45.com/e3t/Cto/abc': 'HubSpot',
+    'https://email.mg.vendor.example/o/eJwNzMENwCAIAMBpZAsIcZqGYlJjikb2T-p9D8sQhb9N3dLZpH4': 'Mailgun',
+    'https://abc.r.us-east-1.awstrack.me/I0/0100/x': 'Amazon SES',
+    'https://click.vendor.example/open.aspx?ffcb10-fe=1': 'Salesforce',
+    'https://go.vendor.example/r/123/1/456/open/1': 'Salesforce Pardot',
+    'https://mkto.vendor.example/trk?t=1&mid=x': 'Marketo',
+    'https://trk.klclick.com/o/abc': 'Klaviyo',
+    'https://r20.rs6.net/on.jsp?ca=1': 'Constant Contact',
+    'https://vendor.createsend1.com/t/y-o-abc-l/o.gif': 'Campaign Monitor',
+    'https://r.mail.vendor.example/tr/op/AbCd': 'Brevo',
+    'https://vendor.activehosted.com/lt.php?l=open&c=1': 'ActiveCampaign',
+    'https://e.customeriomail.com/e/o/eyJlbWFpbF9pZCI6IjEifQ==': 'Customer.io',
+    'https://ea.pstmrk.it/open?m=1': 'Postmark',
+    'https://mailtrack.io/trace/mail/abc.png': 'Mailtrack',
+    'https://www.cloudhq.net/mail_track/abc.gif': 'cloudHQ',
+    'https://t.yesware.com/t/abc/def/ping.gif': 'Yesware',
+    'https://mailfoogae.appspot.com/t?sid=1': 'Streak',
+    'https://www.linkedin.com/emimp/ip_abc.gif': 'LinkedIn',
+    'https://pixel.emltrk.com/abc': 'Litmus',
+  };
+  for (const [url, name] of Object.entries(known)) assert.equal(of(url), name, url);
+  for (const plain of ['https://mcusercontent.com/abc/images/hero.png', 'https://acme.us3.list-manage.com/subscribe/logo.png', 'https://cdn.hubspot.com/hubfs/1/logo.png', 'https://static.klaviyo.com/img/a.png',
+    'https://mkto.vendor.example/trk?mid=x', 'https://vendor.activehosted.com/lt.php?l=click', 'https://news.vendor.example/open.aspx/more', 'https://notlist-manage.com/track/open.php', 'https://www.linkedin.com/comm/logo.png',
+    'https://news.vendor.example/img/wf/open.png']) assert.equal(of(plain), '', plain);
+  assert.equal(T.trackerOf(null), ''); assert.equal(T.trackerOf(T.proxied('https://ci5.googleusercontent.com/proxy/x')), '', 'no address to go by');
+  assert.ok(T.KNOWN > 50);
+});
+
+test('trackers: a picture the email sizes at nothing is stopped; a line, a logo and a spacer are told apart', () => {
+  const T = loadTrackers();
+  assert.deepEqual(['1', ' 1px ', '0', '2.5', '100%', 'auto', '', null, undefined, '1em', '-1'].map(T.px), [1, 1, 0, 2.5, null, null, null, null, null, null, null]);
+  const tiny = [[1, 1], [0, 0], [0, 600], [600, 0], [3, 3], [1, null], [null, 1], [null, 0], [0, null]];
+  const not = [[null, null], [600, 1], [1, 600], [4, 4], [3, 4], [2, null], [null, 2], [600, 80], [600, null]];
+  for (const [w, h] of tiny) assert.equal(T.tiny(w, h), true, `${w}x${h}`);
+  for (const [w, h] of not) assert.equal(T.tiny(w, h), false, `${w}x${h}`);
+  const p = url => T.proxied(PROXY + url);
+  // Shared by everyone who gets the email: says nothing about who opened it.
+  for (const s of ['https://news.vendor.example/img/spacer.gif', 'https://news.vendor.example/images/blank.png', 'https://cdn.vendor.example/e/1x1.gif', 'https://cdn.vendor.example/s.gif', 'https://cdn.vendor.example/top_spacer.gif']) assert.equal(T.spacerLike(p(s)), true, s);
+  // Its own for each reader (a "?" or a long code), or not named as one.
+  for (const s of ['https://news.vendor.example/img/spacer.gif?u=4711', 'https://news.vendor.example/o/9f8e7d6c5b4a39281706f5e4d3c2b1a0/spacer.gif', 'https://news.vendor.example/img/open.gif', 'https://news.vendor.example/img/hero.png',
+    'https://news.vendor.example/' + 'a/'.repeat(50) + 'spacer.gif']) assert.equal(T.spacerLike(p(s)), false, s);
+  assert.equal(T.spacerLike(T.proxied('https://ci5.googleusercontent.com/proxy/x')), false);
+
+  const hero = p('https://news.vendor.example/img/hero.png'), mc = p('https://acme.us3.list-manage.com/track/open.php?u=1'), px1 = p('https://t.vendor.example/o/4711.gif'), sp = p('https://news.vendor.example/img/spacer.gif');
+  assert.deepEqual(T.judge(hero, { w: 600, h: 240 }), { block: false });
+  assert.deepEqual(T.judge(hero), { block: false }, 'no size given: let through, and looked at once it has loaded');
+  assert.deepEqual(T.judge(mc, { w: 600, h: 240 }), { block: true, kind: 'tracker', name: 'Mailchimp' }, 'a known tracker at any size');
+  assert.deepEqual(T.judge(px1, { w: 1, h: 1 }), { block: true, kind: 'tiny', name: 't.vendor.example' });
+  assert.deepEqual(T.judge(sp, { w: 1, h: 1 }), { block: true, kind: 'spacer' });
+  assert.deepEqual(T.judge(sp, { w: 20, h: 1 }), { block: false }, 'a spacer that takes up room is drawn');
+  assert.deepEqual(T.judge(hero, { w: 600, h: 240, unseen: true }), { block: true, kind: 'unseen', name: 'news.vendor.example' });
+  assert.deepEqual(T.judge(T.proxied('https://ci5.googleusercontent.com/proxy/x'), { w: 1, h: 1 }), { block: true, kind: 'tiny', name: '' });
+  assert.deepEqual(T.judge(null, { w: 1, h: 1 }), { block: false }, 'not one of an email\'s pictures: never stopped');
+});
+
+test('trackers: the addresses in a style and in a srcset, and what the note says', () => {
+  const T = loadTrackers();
+  assert.deepEqual(T.cssUrls('background:url("https://a.example/1.png") no-repeat, URL( \'https://a.example/2.png\' ); list-style: url(https://a.example/3.png); x: url("a\\)b.png"); y: url()'),
+    ['https://a.example/1.png', 'https://a.example/2.png', 'https://a.example/3.png', 'a)b.png']);
+  assert.deepEqual(T.cssUrls(''), []); assert.deepEqual(T.cssUrls(null), []);
+  assert.equal(T.cssUrls('a{background:url(x.png)}'.repeat(500)).length, 200);
+  assert.deepEqual(T.srcsetUrls('https://a.example/1.png 1x, https://a.example/2.png 2x'), ['https://a.example/1.png', 'https://a.example/2.png']);
+  assert.deepEqual(T.srcsetUrls('https://a.example/1.png 480w,https://a.example/2.png 960w'), ['https://a.example/1.png', 'https://a.example/2.png']);
+  assert.deepEqual(T.srcsetUrls(''), []);
+
+  assert.deepEqual(T.wordsFor([{ kind: 'tracker', name: 'Mailchimp' }]), { count: 1, short: '1 tracker blocked', lines: ['Mailchimp open tracker'] });
+  assert.deepEqual(T.wordsFor([{ kind: 'tiny', name: 't.vendor.example' }, { kind: 'tracker', name: 'SendGrid' }, { kind: 'tiny', name: 't.vendor.example' }, { kind: 'unseen', name: '' }]),
+    { count: 4, short: '4 trackers blocked', lines: ['Hidden one-pixel picture from t.vendor.example (2)', 'Invisible picture from the sender', 'SendGrid open tracker'] });
+  assert.deepEqual(T.wordsFor([]), { count: 0, short: '0 trackers blocked', lines: [] });
+});
+
+test('trackers: a tracking link is one through a known click tracker, or one with tracking tags; where it really leads is read from the link', () => {
+  const T = loadTrackers();
+  // Nothing to block: an ordinary link, and anything that is not a web link.
+  for (const plain of ['https://shop.vendor.example/orders/48213', 'https://shop.vendor.example/search?q=cable&page=2', 'https://twitter.com/intent/tweet?url=https://vendor.example/post',
+    'https://vendor.example/go?url=https://other.example/', 'https://nam02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fvendor.example%2F', 'https://www.google.com/url?q=https://vendor.example/&sa=D',
+    'mailto:someone@vendor.example?utm_source=x', 'javascript:alert(1)', 'tel:+15550100', 'data:text/html,hi', 'not an address', '', null, undefined, 5]) assert.equal(T.linkOf(plain), null, String(plain));
+  // Tracking tags: the same address without them, and the rest kept letter for letter.
+  assert.deepEqual(T.linkOf('https://shop.vendor.example/track?order=48213&utm_source=news&utm_medium=email&mc_eid=9c1e77'),
+    { href: 'https://shop.vendor.example/track?order=48213&utm_source=news&utm_medium=email&mc_eid=9c1e77', kind: 'tags', name: '', to: 'https://shop.vendor.example/track?order=48213' });
+  assert.equal(T.linkOf('https://vendor.example/a?utm_campaign=dec').to, 'https://vendor.example/a', 'no "?" left behind');
+  assert.equal(T.linkOf('https://vendor.example/a?UTM_Source=x&sig=a%2Bb%3D%3D&t=1+2&_hsenc=p2&mkt_tok=abc&fbclid=1&gclid=2#part').to, 'https://vendor.example/a?sig=a%2Bb%3D%3D&t=1+2#part', 'a signed value is not re-written');
+  assert.equal(T.linkOf('https://vendor.example/a?utm=1&source=email&id=7&e=x'), null, 'only tags that are tracking and nothing else');
+  // A known click tracker that hides where it leads.
+  for (const [name, href] of [
+    ['Mailchimp', 'https://vendor.us5.list-manage.com/track/click?u=4f1c9a&id=77b2e0&e=5d3310'],
+    ['SendGrid', 'https://u2291.ct.sendgrid.net/ls/click?upn=u001.9c1e-2Fabc'], ['SendGrid', 'https://links.vendor.example/ls/click?upn=u001.x'],
+    ['HubSpot', 'https://d2x.na1.hubspotlinks.com/Ctc/GE+113/d2x04/VW1'], ['HubSpot', 'https://t.vendor.example/e3t/Ctc/GE+113/d2x04'],
+    ['Mailgun', 'https://email.mg.vendor.example/c/eJxUzDFuwyAQheHTQO9i5gGzZQ'],
+    ['Salesforce', 'https://click.e.vendor.example/?qs=5a1d0c6f3b7e9a2d4c8b1f0e6a7d3c9b5e2f'],
+    ['Klaviyo', 'https://ctrk.klclick.com/l/01HXYZ'], ['Constant Contact', 'https://r20.rs6.net/tn.jsp?f=001abc'],
+    ['Substack', 'https://substack.com/redirect/2f7c1b9a?j=eyJ1Ijoi'], ['beehiiv', 'https://link.mail.beehiiv.com/ss/c/u001.abc'],
+    ['Postmark', 'https://click.pstmrk.it/3s/vendor.example/abc'], ['Brevo', 'https://r.vendor.example/tr/cl/abcDEF'],
+  ]) assert.deepEqual(T.linkOf(href), { href, kind: 'redirect', name, to: '' }, href);
+  // One whose link shows where it leads: that address, and without its tags.
+  const ses = 'https://x1.r.us-east-1.awstrack.me/L0/https:%2F%2Fshop.vendor.example%2Faccount%3Futm_campaign=dec%26id=7/1/0100/sig';
+  assert.deepEqual(T.linkOf(ses), { href: ses, kind: 'redirect', name: 'Amazon SES', to: 'https://shop.vendor.example/account?id=7' });
+  assert.equal(T.linkOf('https://mailtrack.io/trace/link/9c1e?url=https%3A%2F%2Fvendor.example%2Fquote.pdf&userId=1').to, 'https://vendor.example/quote.pdf');
+  assert.equal(T.linkOf('https://links.vendor.example/CL0/https:%2F%2Fvendor.example%2Fa/1/0100/sig').name, 'Amazon SES');
+  // A tracker inside a tracker that hides it: hidden. And what is inside must be a web address with a real host.
+  assert.equal(T.linkOf('https://mailtrack.io/trace/link/9c1e?url=' + encodeURIComponent('https://vendor.us5.list-manage.com/track/click?u=1&id=2&e=3')).to, '');
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://vendor.example/a', 'https://localhost/a', 'https://user:pw@vendor.example/', '//vendor.example/a', 'vendor.example'])
+    assert.equal(T.linkOf('https://mailtrack.io/trace/link/9c1e?url=' + encodeURIComponent(bad)).to, '', bad);
+  // Gmail's own wrapper around an email's link is undone first; Google's other redirects are not Gmail's.
+  const wrapped = h => 'https://www.google.com/url?q=' + encodeURIComponent(h) + '&source=gmail&ust=1766000000000000&usg=AOvVaw0x';
+  assert.deepEqual(T.linkOf(wrapped('https://vendor.us5.list-manage.com/track/click?u=1&id=2&e=3')), { href: 'https://vendor.us5.list-manage.com/track/click?u=1&id=2&e=3', kind: 'redirect', name: 'Mailchimp', to: '' });
+  assert.equal(T.linkOf(wrapped('https://vendor.example/a?utm_source=x')).to, 'https://vendor.example/a');
+  assert.equal(T.linkOf(wrapped('https://vendor.example/a')), null);
+  assert.equal(T.linkOf(wrapped(wrapped(wrapped(wrapped('https://vendor.example/a?utm_source=x'))))), null, 'not without end');
+  // What the note and its box say.
+  assert.equal(T.noteWords(3, 0), '3 trackers blocked'); assert.equal(T.noteWords(1, 0), '1 tracker blocked');
+  assert.equal(T.noteWords(0, 1), '1 tracking link blocked'); assert.equal(T.noteWords(0, 12), '12 tracking links blocked');
+  assert.equal(T.noteWords(3, 12), '3 trackers, 12 links blocked'); assert.equal(T.noteWords(1, 1), '1 tracker, 1 link blocked');
+  assert.deepEqual(T.linkWords([{ kind: 'redirect', name: 'Mailchimp' }, { kind: 'tags', name: '' }, { kind: 'redirect', name: 'Mailchimp' }, { kind: 'redirect', name: 'Amazon SES' }]),
+    { count: 4, lines: ['Mailchimp click tracker (2)', 'Amazon SES click tracker', 'Link with tracking tags'] });
+  assert.deepEqual(T.linkWords([]), { count: 0, lines: [] });
+  assert.ok(T.CLICKS >= 35);
+});
+
+test('gmail 0.9.0: the stop rules name only Gmail tabs that asked; a let-through rule is one Google-hosted picture; the oldest go first', async () => {
+  const { blockRules, allowRule, allowedUrl, cleanProxied, planAllow, cleanPause, BLOCK_FILES, BLOCK_PAUSES, ALLOW_BASE, ANYWAY_BASE, ALLOW_MAX, ALLOW_KEEP, ANYWAY_MAX, ANYWAY_KEEP, ALLOW_BATCH } = await import('../chrome-extension/lib/gmail.js');
+  assert.deepEqual(BLOCK_FILES, ['gmail-trackers.js', 'gmail-block.js'], 'the list first: the script reads it');
+  assert.deepEqual(blockRules([]), []); assert.deepEqual(blockRules(null), []); assert.deepEqual(blockRules(['7', 1.5, NaN]), [], 'no tab: no rule, never one for every tab');
+  const rules = blockRules([5, 5, 7, 'x']);
+  assert.deepEqual(rules.map(r => [r.id, r.priority, r.action.type, r.condition.tabIds, r.condition.initiatorDomains, r.condition.resourceTypes]),
+    [[1, 1, 'block', [5, 7], ['mail.google.com'], ['image']], [2, 1, 'block', [5, 7], ['mail.google.com'], ['image']]]);
+  for (const r of rules) assert.deepEqual(Object.keys(r.condition).sort(), ['initiatorDomains', 'isUrlFilterCaseSensitive', 'regexFilter', 'resourceTypes', 'tabIds']);
+
+  const A = PROXY + 'https://news.vendor.example/a.png', B = PROXY + 'https://news.vendor.example/b.png';
+  assert.deepEqual(allowRule(1000, A), { id: 1000, priority: 2, action: { type: 'allow' }, condition: { urlFilter: '|' + A + '|', isUrlFilterCaseSensitive: true, resourceTypes: ['image'] } });
+  assert.equal(allowedUrl(allowRule(1000, A)), A); assert.equal(allowedUrl(rules[0]), ''); assert.equal(allowedUrl(null), '');
+  // What Gmail's page may ask to let through: a whole https address on Google's picture hosts, in plain characters.
+  assert.deepEqual(cleanProxied([A, A, B, 'https://evil.example/x.png', 'http://ci3.googleusercontent.com/meips/x', 'https://ci3.googleusercontent.com.evil.example/x', 'https://googleusercontent.com/x',
+    'https://ci3.googleusercontent.com/meips/a b', 'https://ci3.googleusercontent.com/meips/\u00e9', 'https://ci3.googleusercontent.com/' + 'x'.repeat(6000), 'https://ci3.googleusercontent.com:8443/x', 5, null, [A]]), [A, B]);
+  assert.deepEqual(cleanProxied(A), [A]); assert.deepEqual(cleanProxied(null), []);
+  assert.equal(cleanProxied(Array.from({ length: 300 }, (_, i) => A + i)).length, ALLOW_BATCH);
+
+  assert.deepEqual(planAllow([], [A, B, A]), { add: [allowRule(ALLOW_BASE, A), allowRule(ALLOW_BASE + 1, B)], remove: [] });
+  assert.deepEqual(planAllow([...rules, allowRule(1000, A), allowRule(1007, B)], [A, B, A + '2']), { add: [allowRule(1008, A + '2')], remove: [] }, 'numbered after the newest; the stop rules are not counted');
+  // Past the most kept, the oldest go, down to room for a while.
+  const full = Array.from({ length: ALLOW_MAX }, (_, i) => allowRule(ALLOW_BASE + i, A + i));
+  const plan = planAllow(full, [B]);
+  assert.deepEqual(plan.add, [allowRule(ALLOW_BASE + ALLOW_MAX, B)]);
+  assert.deepEqual(plan.remove, full.slice(0, ALLOW_MAX + 1 - ALLOW_KEEP).map(r => r.id));
+  assert.ok(ALLOW_MAX + ANYWAY_MAX + 2 + ALLOW_BATCH <= 5000, 'never more than Chrome takes in a session');
+  // Unblock this email: numbered apart, never mixed with the others, and capped lower.
+  assert.deepEqual(planAllow([allowRule(1000, A)], [A, B], { anyway: true }), { add: [allowRule(ANYWAY_BASE, A), allowRule(ANYWAY_BASE + 1, B)], remove: [] });
+  assert.deepEqual(planAllow([allowRule(1000, A), allowRule(ANYWAY_BASE + 4, B)], [B, A], { anyway: true }), { add: [allowRule(ANYWAY_BASE + 5, A)], remove: [] });
+  assert.deepEqual(planAllow([allowRule(1000, A), allowRule(ANYWAY_BASE, B)], [B]), { add: [allowRule(1001, B)], remove: [] }, 'an ordinary rule is its own');
+  const fullAnyway = Array.from({ length: ANYWAY_MAX }, (_, i) => allowRule(ANYWAY_BASE + i, A + i));
+  assert.deepEqual(planAllow([...full, ...fullAnyway], [B], { anyway: true }).remove, fullAnyway.slice(0, ANYWAY_MAX + 1 - ANYWAY_KEEP).map(r => r.id));
+  assert.ok(ANYWAY_BASE + ANYWAY_MAX < 2 ** 31, 'a rule\'s number fits what Chrome takes');
+
+  assert.deepEqual(BLOCK_PAUSES, [0, 10, 60]);
+  assert.deepEqual([0, 10, 60, 5, '10', null, undefined, -10, 1e9].map(cleanPause), [0, 10, 60, 0, 0, 0, 0, 0, 0]);
+});
+
+test('gmail 0.9.0: the blocker\'s script never changes an email or a link, and sends nothing anywhere', () => {
+  const dir = path.resolve(import.meta.dirname, '../chrome-extension');
+  const code = f => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const block = code('gmail-block.js'), list = code('gmail-trackers.js');
+  // The list is plain reading: no page, no chrome, no network.
+  assert.doesNotMatch(list, /\bdocument\b|\bwindow\b|chrome\.|fetch\(|XMLHttpRequest|localStorage|sendBeacon|WebSocket/);
+  // The script asks nothing of any server: its only words go to the extension's own worker.
+  assert.doesNotMatch(block, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|importScripts|\.open\(/);
+  assert.deepEqual([...new Set([...block.matchAll(/type: '(gmailBlock\w+)'/g)].map(m => m[1]))].sort(), ['gmailBlockAllow', 'gmailBlockBye', 'gmailBlockHello', 'gmailBlockPause']);
+  // Nothing of an email is rewritten or removed, and this page is never sent anywhere.
+  assert.doesNotMatch(block, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|\.textContent\s*=\s*['"]{2}|location\.(href|assign|replace)|window\.open/);
+  // An email's link is read, never changed. The one address this script sets is on a link of its own, made for the
+  // click and never put on the page: that is how a blocked link opens where it really leads.
+  assert.equal(block.match(/\.href\s*=[^=]/g).length, 1);
+  assert.match(block, /function go\(url\) \{\s+const a = document\.createElement\('a'\);\s+a\.href = url; a\.target = '_blank'; a\.rel = 'noopener noreferrer';\s+a\.click\(\);\s+\}/);
+  assert.doesNotMatch(block, /setAttribute\('(href|target|rel|ping|data-saferedirecturl)'|removeAttribute\('(href|target|rel)'\)|\.ping\s*=/);
+  assert.equal(block.match(/\.(target|rel)\s*=[^=]/g).length, 2, 'only on that link of its own');
+  // A blocked click is stopped before Gmail or Chrome acts on it, and only while blocking is on.
+  assert.match(block, /if \(!on \|\| paused\(\) \|\| \(ev\.type === 'auxclick' && ev\.button !== 1\)\) return;/);
+  assert.match(block, /ev\.preventDefault\(\); ev\.stopImmediatePropagation\(\);\s+if \(l\.to\) \{ closeAsk\(\); go\(l\.to\); \} else openAsk\(a, l\);/);
+  // An email's picture is only ever asked for again at the address it already had.
+  for (const m of block.matchAll(/setAttribute\(([^)]*)\)/g)) assert.match(m[1], /^'(src|background|aria-[a-z]+|role|type|id|part|tabindex|title|viewBox|d|data-on)'/, m[0]);
+  // Those two are put back as they were read.
+  assert.match(block, /const v = el\.getAttribute\('src'\);\s+if \(v !== null\) el\.setAttribute\('src', v\);/);
+  assert.match(block, /const b = el\.getAttribute\('background'\);\s+if \(b !== null\) el\.setAttribute\('background', b\);/);
+  assert.equal(block.match(/setAttribute\('(src|background)'/g).length, 2);
+  assert.doesNotMatch(block, /removeAttribute\('(src|srcset|background|style)'\)|\.src\s*=|\.srcset\s*=/);
+  // No storage of its own, and nothing kept between pages.
+  assert.doesNotMatch(block, /chrome\.storage|localStorage|sessionStorage|indexedDB|document\.cookie/);
 });

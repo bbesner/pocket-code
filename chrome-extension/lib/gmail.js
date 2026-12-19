@@ -74,3 +74,62 @@ export function gmailSummary(threads, answers) {
   return { tone: 'ok', text: `Adding ${many(requested.length)} to your Pocket Inbox.${rest ? ` ${rest === 1 ? '1 was' : `${rest} were`} there already.` : ''} ${when}`, path: '/#/inbox', sent };
 }
 const pathOf = p => (typeof p === 'string' && /^\/#\/inbox(\/[0-9a-f]{12})?$/.test(p) ? p : '/#/inbox');
+
+// ---- Block email trackers (0.9.0) ----
+// Gmail loads an email's pictures through Google's image proxy, at an address that ends with "#" and the sender's own
+// address. While this is on, Chrome is told not to ask for any such picture in a Gmail tab where gmail-block.js is
+// running, and then to let through, one address at a time, each picture that script found to be an ordinary one
+// (gmail-trackers.js says which). The rules are session rules: they are gone when Chrome closes or the extension is
+// updated, and they name the tabs, so a Gmail tab without the script keeps loading its pictures as before.
+// Nothing about this leaves the browser: no address, no count, nothing goes to Pocket. Links are not touched.
+export const BLOCK_KEY = 'pocketGmailBlock';          // local: true once the owner turned the blocker on
+export const BLOCK_SCRIPT = 'pocket-gmail-block';
+export const BLOCK_FILES = ['gmail-trackers.js', 'gmail-block.js'];
+export const BLOCK_STATE = 'pocketGmailBlockState';   // session: { tabs: [tab ids], pausedUntil }
+export const BLOCK_RESUME = 'pocket-gmail-block-resume';
+export const BLOCK_PAUSES = [0, 10, 60];              // minutes the owner can pause it for (0 ends a pause)
+export const ALLOW_BASE = 1000;                       // rule ids from here up let one picture through
+export const ANYWAY_BASE = 1_000_000_000;             // and from here up, one the owner asked for (Unblock this email)
+export const ALLOW_MAX = 4000, ALLOW_KEEP = 3000;     // Chrome takes 5000 session rules; the oldest go first
+export const ANYWAY_MAX = 500, ANYWAY_KEEP = 400;
+export const ALLOW_BATCH = 200, ALLOW_LEN = 6000;
+
+// The rules that stop the proxy's pictures in the given Gmail tabs. The same two shapes gmail-trackers.js reads
+// (proxied()): Google's mail proxy by its host and path, and any Google-hosted picture that carries "#http…".
+export function blockRules(tabIds) {
+  const tabs = [...new Set([].concat(tabIds || []).filter(Number.isInteger))];
+  if (!tabs.length) return [];
+  const rule = (id, regexFilter) => ({ id, priority: 1, action: { type: 'block' },
+    condition: { regexFilter, isUrlFilterCaseSensitive: false, resourceTypes: ['image'], initiatorDomains: ['mail.google.com'], tabIds: tabs } });
+  return [rule(1, '^https://ci[0-9]+\\.googleusercontent\\.com/(meips|proxy)/'), rule(2, '^https://[a-z0-9.-]+\\.googleusercontent\\.com/[^#]*#https?:')];
+}
+// The rule that lets one picture through, by its whole address.
+export const allowRule = (id, url) => ({ id, priority: 2, action: { type: 'allow' }, condition: { urlFilter: '|' + url + '|', isUrlFilterCaseSensitive: true, resourceTypes: ['image'] } });
+export const allowedUrl = rule => { const f = rule?.condition?.urlFilter; return rule?.action?.type === 'allow' && typeof f === 'string' && f.length > 2 ? f.slice(1, -1) : ''; };
+// The addresses Gmail's page asked to let through, cut down to ones that can only be a Google-hosted picture: the page
+// cannot use this to make a rule about any other site.
+export function cleanProxied(urls) {
+  const out = [];
+  for (const v of [].concat(urls || []).slice(0, ALLOW_BATCH)) {
+    if (typeof v !== 'string' || v.length > ALLOW_LEN || !/^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\/[\x21-\x7e]*$/i.test(v)) continue;
+    if (!out.includes(v)) out.push(v);
+  }
+  return out;
+}
+// What to do with the let-through rules when `urls` are asked for and `have` are the session rules now:
+// { add: [rule], remove: [id] }. An address that has a rule already gets no second one; past ALLOW_MAX the oldest go.
+// `anyway`: these are pictures the owner asked for after they were stopped. Their rules are numbered apart, so that
+// the worker can take them away when a Gmail page is next loaded: what was a tracker is one again then.
+export function planAllow(have, urls, { anyway = false } = {}) {
+  const base = anyway ? ANYWAY_BASE : ALLOW_BASE, top = anyway ? Infinity : ANYWAY_BASE;
+  const max = anyway ? ANYWAY_MAX : ALLOW_MAX, keep = anyway ? ANYWAY_KEEP : ALLOW_KEEP;
+  const mine = [].concat(have || []).filter(r => r.id >= base && r.id < top).sort((a, b) => a.id - b.id);
+  const known = new Set(mine.map(allowedUrl));
+  let next = mine.length ? mine[mine.length - 1].id + 1 : base;
+  const add = [];
+  for (const url of urls) if (!known.has(url)) { known.add(url); add.push(allowRule(next++, url)); }
+  const over = mine.length + add.length - max;
+  const remove = over > 0 ? mine.slice(0, Math.min(mine.length, mine.length + add.length - keep)).map(r => r.id) : [];
+  return { add, remove };
+}
+export const cleanPause = v => (BLOCK_PAUSES.includes(v) ? v : 0);

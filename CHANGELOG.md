@@ -3,6 +3,16 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.167.0] — 2026-12-18 · build 302
+
+- **Block email trackers in Gmail.** Pocket for Chrome 0.9.0 can stop the hidden pictures some senders put in an email to learn that you opened it, and when. A picture from a known open tracker (Mailchimp, SendGrid, HubSpot, Mailtrack, cloudHQ and about forty more), or one the email sizes at nothing, is never asked for. Every other picture loads as usual.
+- **Tracking links are blocked too.** A link that goes through a click tracker, or has tracking tags added to it, tells the sender what you clicked. When the link itself shows where it leads, a click opens that page directly, without the tracker and without the tags. When it hides where it leads, the click is stopped and a small box at the link says so, with **Unblock and open**.
+- **The open email says what was blocked.** A small note after the subject reads, for example, **3 trackers, 12 links blocked**. Press it for the list, and for two buttons: **Unblock this email** (its pictures load and its links work as they were sent, for when a link has to carry your details through) and **Pause for 10 minutes** (the same for all your Gmail tabs, then blocking comes back by itself).
+- **It is off until you turn it on.** In the extension's Options, under **Gmail**, choose **Turn on** beside **Block email trackers**. If Pocket in Gmail is already on, Chrome has nothing new to ask.
+- **Nothing about your email leaves the browser.** The extension reads the addresses of an email's pictures and links on Gmail's page and decides there. None of it goes to Pocket or anywhere else.
+- **What it cannot do.** It works in Gmail in Chrome on a computer where the extension is on, not in the Gmail app on a phone. A tracking picture that looks like an ordinary one (full size, from an address not on the list) loads, and a tracking link from a service that is not on the list works as it was sent. So does a picture in an email that Gmail draws in the first moment after a brand-new Gmail tab opens; after that moment the tab is covered. A link opened from the right-click menu (**Open link in new tab**) is not blocked.
+- Update Pocket for Chrome to 0.9.0 from **Updates** to get it. The update adds one permission, which Chrome calls **Block content on any page**. Its rules are only ever made for Gmail tabs.
+
 ## [1.166.1] — 2026-12-18 · build 301
 
 - **The status of a conversation now shows in Gmail's list.** Pocket for Chrome 0.8.0 was meant to put **New**, **In Pocket**, **Working** or **Done** at the start of the subject line of a conversation that is in your Pocket Inbox. In Gmail itself nothing showed: Gmail writes each row's subject a second time, out of sight, for screen readers, and the status was drawn there. It now goes on the line you can see, before the row's labels.
