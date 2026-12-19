@@ -1,8 +1,9 @@
 {
-  "version": "1.172.2",
-  "assetV": 311,
+  "version": "1.173.0",
+  "assetV": 312,
   "notes": [
-    "Update from Pocket is much faster. Its safety copy no longer includes the agent programs Pocket downloaded (Claude Code, Codex, Antigravity CLI), which had grown to most of the copy: on one install the backup went from about 15 minutes to 15 seconds.",
-    "Pocket now removes old copies of those agent programs. It keeps the one in use and the one before it for each agent, and any copy a conversation is still running on."
+    "One GPT-Live 1.2 call follows you between numbered conversation tabs. Talk to Pocket sits at the bottom of the desktop sidebar. On phones, start with the waveform beside Send.",
+    "Use Open conversation with a pause or say “Pocket” and “send it” in Cue words. Watch the mic level, skip one spoken answer or turn off replies without muting the mic.",
+    "The optional video test shares a camera or supported screen with OpenAI. Say “Look now” to upload one frame for your active agent. Continuous visual understanding is unverified. The local mic, headset and local speech service have been removed."
   ]
 }

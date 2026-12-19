@@ -20,6 +20,7 @@ export class OpenAIVoice {
     if (!call || call !== this.call) return;
     this.call = null;
     clearTimeout(call.deadline);
+    clearTimeout(call.submit);
     clearTimeout(call.finishSpeech);
     clearTimeout(call.idle);
     call.wake?.();
@@ -35,12 +36,25 @@ export class OpenAIVoice {
     clearTimeout(call.idle);
     call.idle = timeout(() => this.close(call), this.idleMs);
   }
-  async start(sdp) {
+  async start(sdp,video=false,wait=0) {
+    const sections=typeof sdp==='string' && sdp.length<=64000 ? sdp.split(/^m=/m).slice(1) : [];
+    const media=sections.map(line=>line.split(' ',1)[0]).sort().join(' ');
     if (typeof sdp !== 'string' || sdp.length > 64000 || !/^v=0\r?\n/.test(sdp)
-        || !/^m=audio /m.test(sdp) || !/^m=application /m.test(sdp) || /^m=video /m.test(sdp))
-      throw problem(400, 'Expected a voice connection with audio and data only.');
+        || media!==(video===true?'application audio video':'application audio')
+        || (video===true && !/^a=sendonly\r?$/m.test(sections.find(line=>line.startsWith('video ')))))
+      throw problem(400, 'Invalid Live media offer.');
+    if (![0,1500,3000].includes(wait)) throw problem(400,'Invalid pause setting.');
     if (this.call) throw problem(409, 'OpenAI voice is already open. End it on the other screen or try again in 35 seconds.');
     const call = this.call = {id:randomUUID(), events:[], seq:0, seen:new Set(), partial:new Set()};
+    // Hold only completed user transcripts. A fresh partial extends the
+    // pause but can never add words. Reset discards the entire pending turn.
+    const flush=()=>{
+      if (call!==this.call || !call.buffer) return;
+      if (call.events.length>=20) return this.close(call);
+      call.events.push({seq:++call.seq,text:call.buffer});
+      call.buffer='';
+      call.wake?.();
+    };
     this.touch(call);
     call.deadline = timeout(() => this.close(call), this.maxMs);
     const rpc = async (method, params) => {
@@ -71,7 +85,9 @@ export class OpenAIVoice {
           // delegation reply. A neutral acknowledgement releases it. Never
           // use an interim word (or a model delegation) as a command.
           if (method === 'thread/realtime/transcript/delta') {
+            if (p.itemId && call.seen.has(p.itemId)) return;
             if (p.itemId) call.partial.add(p.itemId);
+            clearTimeout(call.submit);
             clearTimeout(call.finishSpeech);
             call.finishSpeech = timeout(() => {
               rpc('thread/realtime/appendSpeech', {threadId:call.threadId,text:'Waiting for Pocket.'}).catch(stop);
@@ -86,10 +102,13 @@ export class OpenAIVoice {
             call.seen.add(p.itemId);
           }
           const text = (p.transcript || p.text || '').trim();
-          if (!text) return;
-          if (text.length > 8000 || call.events.length >= 20) return stop();
-          call.events.push({seq:++call.seq, text});
-          call.wake?.();
+          clearTimeout(call.submit);
+          const urgent=/^(?:stop(?: talking| speaking| reading| listening| sharing| video)?|skip audio|quiet|mute(?: (?:my |the )?(?:mic|microphone))?|pause voice|end (?:voice|call)|disconnect voice|cancel|discard|never mind)[.!?]*$/i.test(text);
+          if (urgent) call.buffer='';
+          call.buffer=[call.buffer,text].filter(Boolean).join(' ');
+          if (call.buffer.length>8000) return stop();
+          if (!wait || urgent) flush();
+          else if (!call.partial.size) call.submit=timeout(flush,wait);
         }});
       call.app.proc?.once('exit', stop);
       await call.app.init();
@@ -119,8 +138,8 @@ export class OpenAIVoice {
       throw unavailable();
     }
   }
-  async handle({op, id, sdp, after, text} = {}) {
-    if (op === 'start') return this.start(sdp);
+  async handle({op, id, sdp, after, text, video, wait} = {}) {
+    if (op === 'start') return this.start(sdp,video,wait);
     const call = this.call;
     if (!call || call.id !== id) throw noCall();
     if (op === 'end') { this.close(call); return {ok:true}; }
@@ -128,6 +147,8 @@ export class OpenAIVoice {
     // delayed finals. Wake the old long poll before opening the mic again.
     if (op === 'reset') {
       clearTimeout(call.finishSpeech);
+      clearTimeout(call.submit);
+      call.buffer='';
       for (const item of call.partial) call.seen.add(item);
       call.partial.clear();
       call.events=[];

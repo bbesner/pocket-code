@@ -945,24 +945,6 @@ its side under "Optional: conversations the app started are its own" and
 
 ## Voice engine
 
-Voice mode is optional and in beta. `scripts/voice-setup.sh` creates a Python virtual environment and downloads
-the Whisper `small.en` and Kokoro models into `POCKET_VOICE_HOME` (default
-`~/.local/share/pocket-code/voice`, about 1.3 GB). Restart Pocket Code afterwards.
-
-- **Lifecycle.** Pocket starts `voice/voice_server.py` on the first voice request, bound to
-  `127.0.0.1` on a random port, and stops it after `POCKET_VOICE_IDLE_MS` (15 minutes) without use.
-  A value that is not a positive number means the default (1.73.7). A stop sends SIGTERM, then
-  SIGKILL after five seconds, and reaches an engine that is still starting. A malformed
-  `POCKET_VOICE_COMMAND` turns voice off with the reason in `/api/voice/status` instead of stopping
-  the daemon from starting.
-  The engine exits on its own if Pocket stops. Loading takes a few seconds; the first request after
-  idle waits for it.
-- **Resources.** About 1 GB of RAM while loaded; each request uses up to 4 CPU threads for
-  transcription and 4 for speech. Audio and text are processed in memory and not stored.
-- **Health.** `GET /api/voice/status` (signed in) reports whether voice is installed, running and
-  the last start error. Engine start and idle stops are logged by the Pocket daemon.
-- **Disable or remove.** Set `POCKET_VOICE=off`, or delete `POCKET_VOICE_HOME`. Nothing else
-  depends on it.
-- **Upgrades.** Rerun the setup script after a release that changes `voice/requirements.txt`.
+The optional Live relay requires HTTPS, WebRTC and Codex signed in with ChatGPT with GPT-Live 1.2 access. Signed-in GET /api/voice/status reports the server configuration flag in openai. It cannot verify subscription entitlement or a microphone. Either POCKET_VOICE=off or POCKET_OPENAI_VOICE=off disables the relay after a restart. There is no local speech process. Older model downloads are left untouched. See the [voice manual](manual/voice.md).
 
 For the opt-in roster and pilot migration, see [Pocket Agents](manual/agents.md). Preserve `specialists.json`, the `agents/` directory, `inbox.json`, job runs, session metadata and native transcripts. Keep each installation on one daemon and one data directory.

@@ -87,7 +87,6 @@ const statusWord={active:'Active',waiting:'Waiting',done:'Done'};
 
 /* ---------- the three views ---------- */
 async function renderProjects(view){
- Voice.onLeave?.();
  boardView=view;if(typeof docView!=='undefined')docView=null;
  const kind=view==='projects'?'list':view==='projects/scheduled'?'scheduled':'card';
  const col=`<header class="bar">

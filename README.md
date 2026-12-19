@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.172.2 / build 311**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.173.0 / build 312**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -532,9 +532,7 @@ Workspace service account for mailboxes an administrator controls.
 
 ### Voice (beta, optional)
 
-Tap the mic beside Send and speak; a short summary of the reply is read back, and
-hands-free mode keeps listening. The composer mic and headset process speech on your own server. Optional OpenAI voice shares audio and text for spoken replies with OpenAI. See
-[Voice mode](#voice-mode-beta).
+Enable [GPT-Live 1.2](#voice-mode-beta) to talk with the agent in the selected conversation. OpenAI receives microphone audio and spoken reply text.
 
 ### Subagent activity
 
@@ -739,12 +737,9 @@ Variables that have a matching control in Settings (Assistant mode, automatic mo
 | `POCKET_INBOX_RUNNER` | no | `0` stops Pocket running Inbox Watch itself (a watcher installed by hand keeps working). See [Inbox Watch](docs/manual/inbox-watch.md). |
 | `POCKET_PIPE_DIR` | no | Folder for the persistent processes' named pipes. Default: a folder named after a hash of the data directory; each daemon needs its own. See [operations](docs/operations.md). |
 | `POCKET_REMINDER_CHECK_MS` | no | How often due reminders and tasks are checked. Default 60000 (one minute); mainly for tests. |
-| `POCKET_VOICE_COMMAND` | no | A JSON array that replaces the command starting the voice engine. For tests and custom engines. |
 | `POCKET_FRAME_ANCESTORS` | no | Origins allowed to embed Pocket Code in a frame (for example an internal dashboard), space-separated. Default: only Pocket's own origin. |
-| `POCKET_VOICE` | no | Set to `off` to disable voice mode even when it is installed. |
-| `POCKET_OPENAI_VOICE` | no | Set to `off` to disable OpenAI voice while keeping local voice. |
-| `POCKET_VOICE_HOME` | no | Where `scripts/voice-setup.sh` installed the voice engine. Default `~/.local/share/pocket-code/voice`. |
-| `POCKET_VOICE_IDLE_MS` | no | How long the voice engine stays loaded after its last use, in milliseconds. Default `900000` (15 minutes). |
+| `POCKET_VOICE` | no | Set to `off` to disable Live voice. |
+| `POCKET_OPENAI_VOICE` | no | Set to `off` to disable Live voice. |
 | `POCKET_ENV_FILE` | no | Read settings from this file instead of `.env` next to the server; empty means read none (the test suite sets it). |
 
 Turns use your global CLI settings (`~/.claude/settings.json`, Codex config), such as
@@ -782,43 +777,7 @@ state inventory, health checks, upgrade steps and rollback requirements.
 
 ## Voice mode (beta)
 
-The optional **OpenAI voice** mode uses GPT-Live 1.2 through Codex signed in with ChatGPT. Turn it on in Settings → Voice, then tap the waveform beside Send. OpenAI receives live audio and text for spoken replies. Choose **Start hands-free** to send each request automatically and hear the answer, or **Review each message** to check first. Your selected agent uses the same history, tools, skills and permissions as a typed message. Nearby voices can also send requests. See [Voice](docs/manual/voice.md) for subscription requirements, privacy and confirmation rules.
-
-**Local voice** uses the mic and headset in the composer.
-It lets you speak to a session and hear its reply read aloud, as briefly or fully as you choose.
-Speech-to-text ([faster-whisper](https://github.com/SYSTRAN/faster-whisper), `small.en`) and
-text-to-speech ([Kokoro](https://github.com/thewh1teagle/kokoro-onnx)) run in a local process on
-the Pocket server. No audio or text goes to a speech service, and there are no per-use fees.
-
-```bash
-bash scripts/voice-setup.sh   # Python 3 venv + models, about 1.5 GB; then restart Pocket Code
-```
-
-The engine starts the first time someone uses the mic (a few seconds) and stops after 15 idle
-minutes. While loaded it uses about 1 GB of RAM and a few CPU cores per request; no GPU is needed.
-On a 16-vCPU server a spoken command took about 1 second to transcribe, and the first sentence of
-a reply was ready in under a second. Without the install, the mic button stays hidden.
-
-- **Tap** the mic and speak; it sends when you pause. **Hold** it for push-to-talk. The mic sends one
-  message and does not listen again.
-- **Hands-free:** tap the headset beside the mic. Each reply is read aloud and the mic listens for your
-  answer (up to 2 minutes by default) until you tap the headset again, tap Cancel or stay quiet. It is
-  never on unless you start it, and it hides while you have a typed draft. Each instruction is read back
-  and sent only after you say "send it" or tap Send.
-- Short commands are answered without the agent: *what's it doing*, *stop*, *read it*,
-  *read it all*, *what's waiting on me*, *be quiet*, and *mute* or *unmute* the voice. Anything else is
-  sent as a normal message.
-- Settings → Voice (beta): speak replies, spoken reply length (Brief: one sentence; Normal: about two;
-  Detailed: the whole reply without code, tables or links), review before sending, how long hands-free
-  waits for your reply, voice and names to recognize. Approvals still need a tap.
-- **Spoken alerts.** Settings → Voice (beta) → Announce conversations says when any conversation finishes ("The
-  inventory conversation finished", optionally with a one-line summary) or needs your approval or answer,
-  in place of the chime, while Pocket is open. Muted sessions stay quiet; push covers a closed app.
-  Announcements never turn the microphone on, even during a hands-free conversation.
-
-Browsers allow the microphone only over HTTPS. An embedding page must grant the frame
-`allow="microphone"`. Details: [Voice](docs/manual/voice.md) and
-[operations](docs/operations.md#voice-engine).
+Sign into Codex with ChatGPT on a plan with GPT-Live 1.2 access. In **Settings → Voice (beta)** enable voice on this device. Use **Talk to Pocket** below the desktop conversation list or the waveform beside Send on phones. The optional video test streams a selected camera or display to OpenAI. Only “Look now” sends a saved frame to the active agent. See [Voice](docs/manual/voice.md) and [operations](docs/operations.md#voice-engine).
 
 ## Optional MemStem integration
 

@@ -169,8 +169,7 @@ open:async page=>{await page.click('#listmore');await wait(page,SHEET+' h2');}},
  {name:'branch-sheet',route:chat(0),ready:loaded,scope:'.branch-sheet',open:async page=>{await page.evaluate(()=>Branch.open(chatId));await wait(page,'#branch-text');}},
 
  // ---------- Voice ----------
- {name:'voice-listening',route:chat(4),ready:'#micb',open:async page=>{await page.click('#micb');await page.waitForFunction(()=>document.querySelector('#micb').getAttribute('aria-pressed')==='true');await wait(page,'#voice-strip');}},
- {name:'voice-handsfree',route:chat(4),ready:'#hfb',open:async page=>{await page.click('#hfb');await page.waitForFunction(()=>document.querySelector('#hfb').getAttribute('aria-pressed')==='true');await wait(page,'#voice-strip');}},
+ {name:'live-voice',route:chat(4),ready:'#box',open:async page=>{await page.evaluate(()=>settingsSheet({category:'voice'}));await page.waitForSelector('#s-voice-length',{visible:true});}},
 ];
 
 // Known and accepted, checked by eye in the 2026-11-23 sweep. Every one is the page's own scrolling, not a layering

@@ -1,4 +1,4 @@
-/* Voice mode text rules: what to say aloud, how to chunk it, and which short phrases are local commands. */
+/* Voice mode text rules: what to say aloud, and which short phrases are local commands. */
 'use strict';
 const VoiceText = (() => {
   // Markdown → plain speech. Code, tables and raw URLs don't survive being read aloud; they stay on screen.
@@ -43,8 +43,8 @@ const VoiceText = (() => {
     return out;
   }
 
-  // The whole reply as speech, ending on a sentence; past ~2500 characters (about three minutes) the rest stays on screen.
-  function full(md, max = 2500) {
+  // The whole reply as speech, ending on a sentence; after the Live speech limit the rest stays on screen.
+  function full(md, max = 1125) {
     let out = '';
     for (const s of sentences(speakable(md))) {
       if (out && out.length + s.length + 1 > max) return `${out} The rest is on screen.`;
@@ -56,24 +56,6 @@ const VoiceText = (() => {
   // A finished reply at the listener's chosen length: brief (one line), normal (about two sentences) or detailed (all of it).
   function reply(md, length = 'normal') {
     return length === 'brief' ? oneLine(md) : length === 'detailed' ? full(md) : summary(md);
-  }
-
-  // TTS chunks: start with a short first chunk so audio begins quickly; keep later chunks under ~220 chars.
-  function chunks(text, firstMax = 120, max = 220) {
-    const out = [];
-    for (const s of sentences(text)) {
-      const limit = out.length ? max : firstMax;
-      if (s.length <= limit) { out.push(s); continue; }
-      let rest = s;
-      while (rest.length > (out.length ? max : firstMax)) {
-        const lim = out.length ? max : firstMax;
-        let cut = rest.lastIndexOf(', ', lim); if (cut < lim * 0.4) cut = rest.lastIndexOf(' ', lim);
-        if (cut <= 0) cut = lim;
-        out.push(rest.slice(0, cut + 1).trim()); rest = rest.slice(cut + 1).trim();
-      }
-      if (rest) out.push(rest);
-    }
-    return out;
   }
 
   // Short phrases handled on the device, with no AI involved. Anything longer or different goes to the session.
@@ -96,28 +78,11 @@ const VoiceText = (() => {
     return null;
   }
 
-  // The answer to "Send it?" in a hands-free conversation: 'yes' | 'no' | 'edit' | null (anything else is a new
-  // instruction, which is confirmed again). Only short replies count, so a sentence that merely contains "yes"
-  // or "send" is never taken as consent.
-  function confirmReply(transcript) {
-    const t = String(transcript || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()
-      .replace(/^(ok(ay)?|um|uh|yeah so|so) /, '').replace(/ (please|thanks|thank you)$/, '');
-    if (!t || t.split(' ').length > 5) return null;
-    if (/^(no|nope|cancel( (it|that))?|dont( send( it)?)?|do not send( it)?|never ?mind|scratch that|forget it|stop)$/.test(t)) return 'no';
-    if (/^(edit( it)?|let me edit( it)?|change it|let me change it|type it|ill type it)$/.test(t)) return 'edit';
-    if (/^(yes|yeah|yep|yup|sure|correct|confirm(ed)?|thats (right|correct|it)|send( it| that)?( now)?|yes send( it)?|go( ahead)?|do it|go for it|ok(ay)?( send( it)?)?)$/.test(t)) return 'yes';
-    return null;
-  }
-
   // A tool ledger line ("Bash  npm test --silent") as a short spoken step.
   function stepText(name, detail) {
     const d = speakable(String(detail || '')).replace(/\s+/g, ' ').slice(0, 70).replace(/\s+\S*$/, '');
     return d ? `${name}, ${d}` : String(name || 'a step');
   }
-
-  // Whisper's well-known phantom phrases on a short burst of noise. Only applied to short recordings.
-  const NOISE = /^(thank you|thanks|thank you for watching|thanks for watching|you|bye|uh|um|hmm|mm|music)[.!]?$/i;
-  function isNoise(text, seconds) { return seconds < 1.6 && NOISE.test(String(text || '').trim()); }
 
   // One spoken line for an alert: the first substantial sentence of a reply (skips a bare "Done."), ≤160 chars.
   function oneLine(md, max = 160) {
@@ -126,20 +91,6 @@ const VoiceText = (() => {
     if (s.length > max) s = s.slice(0, max).replace(/\s+\S*$/, '') + '.';
     return s;
   }
-  // A session title as spoken: no markdown or paths, at most about eight words.
-  function shortTitle(title) {
-    const words = speakable(String(title || '')).replace(/[.!?]+$/, '').split(/\s+/).filter(Boolean);
-    return words.length ? words.slice(0, 8).join(' ') + (words.length > 8 ? '…' : '') : 'A conversation';
-  }
-  // What a spoken alert says. kind: finished | failed | input. mode: name | summary.
-  function alertText({ title, kind, approvals = 0, reply = '' }, mode) {
-    const name = shortTitle(title), tail = /\b(conversation|session)$/i.test(name) ? '' : ' conversation';
-    if (kind === 'input') return approvals ? `The ${name}${tail} needs your approval.` : `The ${name}${tail} has a question for you.`;
-    if (kind === 'failed') return `The ${name}${tail} stopped with an error.`;
-    const line = mode === 'summary' ? oneLine(reply) : '';
-    return `The ${name}${tail} finished.${line ? ' ' + line : ''}`;
-  }
-
-  return { speakable, sentences, summary, full, reply, chunks, intent, stepText, isNoise, oneLine, shortTitle, alertText, confirmReply };
+  return { speakable, sentences, summary, full, reply, intent, stepText, oneLine };
 })();
 globalThis.VoiceText = VoiceText;

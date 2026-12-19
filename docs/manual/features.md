@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.164.0
-sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
+sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
 
@@ -35,7 +35,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 
 **What agents are told.** When Pocket starts an agent it appends plain-language lines to the agent's instructions (suggested replies, the Complete card, and one line for each feature that is on, plus a pointer to this manual). It also installs agent skills (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-coord`, `pocket-inbox`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`, `pocket-vault` and `pocket-google`) while the matching feature is on, and the agents run `pocket-*` commands that call the daemon over loopback with a token in `cli-token`. Pocket's own secrets are removed from the agent's environment. See [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends), [The skills Pocket installs](for-agents.md#the-skills-pocket-installs) and [The commands](for-agents.md#the-commands).
 
-**Optional features.** Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Coordination, Connected browsers and Automatic model choice are all off on a new install and are switched on in **Settings → Features** for the whole install. Pocket Agents is enabled with `POCKET_SPECIALISTS=1`. Voice is installed on the server instead of switched on.
+**Optional features.** Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Coordination, Connected browsers and Automatic model choice are all off on a new install and are switched on in **Settings → Features** for the whole install. Pocket Agents is enabled with `POCKET_SPECIALISTS=1`. Live voice is opt-in on each device.
 
 ## Features at a glance
 
@@ -66,7 +66,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Inbox Watch](#inbox-watch) | Watches a Gmail mailbox, keeps a list, digests and look-aheads | Off | Both | **Features → Inbox Watch** | [inbox-watch.md](inbox-watch.md) |
 | [Gmail, Calendar and Drive](#gmail-calendar-and-drive) | Agents use Google through their own connectors | Available once connected | Both | **Accounts & sign-in → Connectors** | [google.md](google.md) |
 | [Vault](#vault) | Encrypted credentials agents use by name | Off | Both (fewer settings in Assistant) | **Features → Vault** | [vault.md](vault.md) |
-| [Voice](#voice) | Dictation, hands-free conversation, spoken replies (beta) | Off until installed | Both | **Voice (beta)** | [voice.md](voice.md) |
+| [Voice](#voice) | GPT-Live calls and spoken replies (beta) | Off per device | Both | **Voice (beta)** | [voice.md](voice.md) |
 | [Voice assistant conversations](#voice-assistant-conversations) | A conversation your voice assistant starts is its own agent conversation until you take it back; it only reads the rest | Off | Both | Environment variables; names in **Agents → Voice assistants** | [conversation.md](conversation.md#a-conversation-a-voice-assistant-started) |
 | [Automatic model choice](#automatic-model-choice) | A small model picks the level of model per request | Off | Assistant only | **Features → Automatic model choice** | [settings.md](settings.md#automatic-model-choice-page) |
 | [Notifications](#notifications-push-email-and-reminders) | Push, chime, icon count, email and hook for reminders | Push off until turned on | Both | **Notifications** | [settings.md](settings.md#notifications) |
@@ -85,7 +85,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 
 **How it works.** You pick a workspace (one of the ten most recently used folders, or any existing full path on the server), write the task and start. Saved prompts keep a task with its workspace, agent and, optionally, its model, effort and permissions (up to 50). **Recent** lists your last five starts from any device. The server remembers the saved prompts (`saved-prompts.json`). A start link (`#/start/<id>`, kept in `starts.json`, 7 days by default) opens an unsent conversation with a briefing in the box; Inbox alerts, tasks, projects and handoffs use it. `POCKET_DEFAULT_CWD` preselects a workspace and `POCKET_LOCK_CWD=1` pins every conversation to it.
 
-**Where to control it.** No Settings page. `POCKET_DEFAULT_CWD`, `POCKET_LOCK_CWD`. The mic, the paperclip and the skill spark sit beside the box.
+**Where to control it.** No Settings page. `POCKET_DEFAULT_CWD`, `POCKET_LOCK_CWD`. The optional waveform, the paperclip and the skill spark sit beside the box.
 
 **Agents' interface.** `pocket-start` (hands the user a briefing as a start link). See [Hand the user a briefing with a start link](for-agents.md#hand-the-user-a-briefing-with-a-start-link).
 
@@ -453,17 +453,7 @@ The list can be searched, sorted (including by who can use it, least protected f
 
 ### Voice
 
-**What it is.** Speak to a conversation and hear its reply read aloud (beta). The mic sends one spoken message; the headset starts a hands-free conversation that reads each reply and listens for your answer, and nothing reaches the agent without a spoken or tapped yes.
-
-**How it works.** The browser records the microphone, detects when you stop speaking and sends the audio to Pocket, which passes it to a local engine (`voice/voice_server.py`: faster-whisper `small.en` for speech to text, Kokoro for text to speech) listening on `127.0.0.1` on a random port. Audio and text are processed in memory and not stored, and no speech service is used. The engine starts on the first request and stops after 15 minutes idle (`POCKET_VOICE_IDLE_MS`). Quick commands ("what's it doing", "stop", "read it", "pause everything", "mute") are answered on your device. **Announce conversations** can speak when other conversations finish or need you.
-
-**Where to control it.** Install on the server with `bash scripts/voice-setup.sh` (about 1.5 GB, needs `python3`), then restart Pocket. **Settings → Voice (beta)** (this device only): Mute, Speak replies, Spoken reply length, Review before sending, Announce conversations, Hands-free wait, Voice, Names and terms to recognize, Play a sample. `POCKET_VOICE=off` turns it off on the server; `POCKET_VOICE_HOME` is where the engine is installed.
-
-**Agents' interface.** None. A spoken message reaches an agent as an ordinary transcribed message.
-
-**Limits and gotchas.** English only; one message is at most 60 seconds. Browsers allow the microphone only over HTTPS. Until the engine is installed the mic and headset buttons stay hidden.
-
-**More.** [Set it up](voice.md#set-it-up), [Have a hands-free conversation](voice.md#have-a-hands-free-conversation), [Quick commands](voice.md#quick-commands), [Announce other conversations](voice.md#announce-other-conversations), [Mute voice on this device](voice.md#mute-voice-on-this-device).
+Enable **Settings → Voice (beta)** on this device. GPT-Live 1.2 handles speech through a ChatGPT sign-in. Talk to the selected conversation hands-free or review first. The optional video test shares a camera or supported display with OpenAI. Say “Look now” to send a saved frame to the selected agent. See [Voice](voice.md) for controls, limitations and privacy.
 
 ### Automatic model choice
 
@@ -569,7 +559,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Display** | Colour mode, Chat text size, Highlight colour |
 | **Conversations** | Collapse steps, Describe steps in plain words, Show message times (this device; Assistant mode keeps Collapse steps and Show message times); Short titles, Keep titles up to date, Catch-up summary, Model for titles and summaries, Sync names with code-server, Mark all reviewed button (all devices) |
 | **Notifications** | Completion chime, Push to this device, the six push kinds, Allow button on this device, Count on the app icon (this device); Notice a day before, Email due tasks and reminders to (all devices) |
-| **Voice (beta)** | Mute voice on this device, Speak replies, Spoken reply length, Review before sending, Announce conversations, Hands-free: wait for my reply, Voice, Names and terms to recognize, Play a sample |
+| **Voice (beta)** | GPT-Live 1.2, Speak replies, spoken length, hands-free mode, send delay and tap confirmation in review mode |
 | **Accounts & sign-in** | Claude and Codex accounts, Connectors, Sign in with Cloudflare Access (Developer mode), Sign out |
 | **Agents** (Developer mode) | Open agents (when Pocket Agents is enabled), Models offered in the picker, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
 | **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Connected browsers (Developer mode) and Automatic model choice, each with a **›** |
@@ -639,7 +629,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `POCKET_VAULT_KEY` | The Vault's key; created by the Vault switch, set by hand only without a `.env` | [Turn it on](vault.md#turn-it-on) |
 | `POCKET_VAULT_FILL_WAIT`, `POCKET_VAULT_FILL_TOOLS`, `POCKET_VAULT_PICTURE_TOOLS`, `POCKET_VAULT_PICTURE_WAIT` | Browser relay timing and tool lists | [Browser logins](vault.md#browser-logins) |
 | `POCKET_INTAKE_ORG`, `POCKET_INTAKE_ACCENT`, `POCKET_INTAKE_LOGO` | Branding of the Vault intake page | [Ask someone outside for a secret](vault.md#ask-someone-outside-for-a-secret) |
-| `POCKET_VOICE`, `POCKET_VOICE_HOME`, `POCKET_VOICE_IDLE_MS`, `POCKET_VOICE_COMMAND` | Voice engine on or off, install folder, idle unload (15 minutes), custom command | [Server settings](voice.md#server-settings) |
+| `POCKET_VOICE`, `POCKET_OPENAI_VOICE` | Either can disable Live calls | [Voice](voice.md) |
 | `POCKET_VOICE_AGENTS`, `POCKET_VOICE_AGENT_SESSIONS`, `POCKET_VOICE_SESSION_OUTPUT` | Which voice connectors are enrolled and under what name, whether a conversation one starts is its own agent conversation (`1`), and whether they may read complete replies (`1`) | [Operations](../operations.md#voice-assistant-conversations-and-complete-output) |
 | `POCKET_MEMSTEM_URL`, `POCKET_MEMSTEM` | MemStem address for searching inside conversations; `0` turns it off | [How search works](sessions.md#how-search-works) |
 | `POCKET_SPECIALISTS`, `POCKET_SPECIALIST_INSTALL_SLOTS` | Enable Pocket Agents (`1`) and set the install-wide background slot limit (default 4) | [Pocket Agents](agents.md#installation-and-pilot-migration) |

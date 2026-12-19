@@ -6,14 +6,11 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
-import { VoiceService } from '../voice.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
-const fake = [process.execPath, path.join(repo, 'test/fake-voice.mjs')];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ctx = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(repo, 'public/voice-text.js'), 'utf8'), ctx);
 const V = ctx.VoiceText;
-const cleanups = []; const t_after = f => cleanups.push(f); test.after(() => cleanups.forEach(f => f()));
 
 test('spoken text drops code, tables, URLs and long paths; summaries stay short', () => {
   const md = '**Done.** The root cause was an off-by-one in `vec_compact.py`, so the table never compacted.\n\n' +
@@ -23,8 +20,6 @@ test('spoken text drops code, tables, URLs and long paths; summaries stay short'
   assert.doesNotMatch(spoken, /secret|\||https?:|\/home|[*`#]/);
   assert.match(spoken, /search\.py/); assert.match(spoken, /1\.7\.3/);
   assert.equal(V.summary(md), 'Done. The root cause was an off-by-one in vec_compact.py, so the table never compacted. I changed search.py and added a test.');
-  const parts = V.chunks('A'.repeat(50) + ', ' + 'b '.repeat(120) + 'end.');
-  assert.ok(parts[0].length <= 120 && parts.every(p => p.length <= 221), JSON.stringify(parts.map(p => p.length)));
 });
 
 test('mute and unmute are quick commands on the device; longer sentences are not', () => {
@@ -44,27 +39,9 @@ test('spoken reply length: brief is one line, normal about two sentences, detail
   assert.match(V.reply(md, 'detailed'), /duplicate SKU check/); assert.doesNotMatch(V.reply(md, 'detailed'), /npm test/);
   const long = Array.from({ length: 80 }, (_, i) => `Sentence number ${i} explains one more part of the change in detail.`).join(' ');
   const capped = V.full(long);
-  assert.ok(capped.length <= 2500 + 30, String(capped.length));
+  assert.ok(capped.length <= 1150, String(capped.length));
   assert.match(capped, /in detail\. The rest is on screen\.$/, 'ends on a whole sentence and says where the rest is');
   assert.match(V.full('word '.repeat(700) + '.'), /\. The rest is on screen\.$/, 'a single overlong sentence is cut at a word');
-});
-
-test('phantom phrases on short noise are ignored while waiting for a reply', () => {
-  assert.equal(V.isNoise('Thank you.', 0.8), true);
-  assert.equal(V.isNoise('you', 1.2), true);
-  assert.equal(V.isNoise('Thank you.', 2.5), false, 'a longer, deliberate thank-you is kept');
-  assert.equal(V.isNoise('Okay, run it', 0.9), false);
-});
-
-test('spoken alerts: who finished, a one-line summary, and what needs you', () => {
-  const reply = '**Done.** Updated the reorder report: 42 products are below their reorder level. See the CSV.';
-  assert.equal(V.alertText({ title: 'Warehouse inventory', kind: 'finished', reply }, 'summary'), 'The Warehouse inventory conversation finished. Updated the reorder report: 42 products are below their reorder level.');
-  assert.equal(V.alertText({ title: 'Warehouse inventory', kind: 'finished', reply }, 'name'), 'The Warehouse inventory conversation finished.');
-  assert.equal(V.alertText({ title: 'Shop bug 41 session', kind: 'input', approvals: 1 }, 'summary'), 'The Shop bug 41 session needs your approval.');
-  assert.equal(V.alertText({ title: 'Footer refresh', kind: 'input' }, 'name'), 'The Footer refresh conversation has a question for you.');
-  assert.equal(V.alertText({ title: 'Nightly import', kind: 'failed' }, 'summary'), 'The Nightly import conversation stopped with an error.');
-  assert.equal(V.shortTitle('Review `/home/u/projects/x/src/very/long/path.py` and then fix the remaining flaky tests in CI'), 'Review path.py and then fix the remaining flaky…');
-  assert.ok(V.oneLine('x '.repeat(200) + '.').length <= 161);
 });
 
 test('only short, specific phrases are local commands', () => {
@@ -86,78 +63,13 @@ test('pause everything is Pause all; stop still stops only this reply', () => {
   for (const [said, kind] of Object.entries(cases)) assert.equal(V.intent(said), kind, said);
 });
 
-test('voice service: not installed, custom engine, transcribe, speak, idle stop and failed start', async () => {
-  const missing = new VoiceService({ home: fs.mkdtempSync(path.join(os.tmpdir(), 'pv-')) });
-  assert.equal(missing.status().available, false);
-  assert.match(missing.status().reason, /voice-setup\.sh/);
-  assert.equal(new VoiceService({ disabled: true, command: fake }).status().available, false);
-
-  const v = new VoiceService({ command: fake, idleMs: 300 });
-  t_after(() => v.stop());
-  assert.equal(v.status().available, true);
-  const [a, b] = await Promise.all([v.ensure(), v.ensure()]);
-  assert.equal(a, b, 'concurrent first uses share one engine');
-  const out = await v.transcribe(Buffer.alloc(32000), 'MemStem, Zeta — café ✓\nContoso');
-  assert.equal(out.text, 'tell it to run the unit tests');
-  assert.equal(out.prompt, 'MemStem, Zeta caf Contoso', 'hint is single-line printable ASCII');
-  await assert.rejects(v.transcribe(Buffer.alloc(100)), e => e.status === 400);
-  const wav = await v.speak('Hello there.', 'not-a-voice');
-  assert.equal(wav.subarray(0, 4).toString(), 'RIFF');
-  await sleep(700);
-  assert.equal(v.port, null, 'idle engine is stopped');
-  assert.ok(await v.ensure(), 'and restarts on the next use');
-  v.stop();
-
-  process.env.FAKE_VOICE_FAIL = '1';
-  try {
-    const broken = new VoiceService({ command: fake });
-    await assert.rejects(broken.ensure(), e => e.code === 'voice_start_failed' && /fake engine failed/.test(e.message));
-    assert.match(broken.status().lastError, /exited during startup/);
-  } finally { delete process.env.FAKE_VOICE_FAIL; }
-});
-
-// 1.73.7: the sidecar's lifecycle. A malformed POCKET_VOICE_COMMAND used to stop the daemon from booting; a junk idle time
-// gave a 1 ms timer; stop() missed an engine still starting; a late exit of an earlier start cleared a newer one, so a third
-// call spawned a second engine; and SIGTERM was never followed by SIGKILL.
-test('voice service: bad settings turn voice off or fall back; stop reaches a starting engine; one engine per start; SIGKILL follows SIGTERM', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-')), pids = path.join(dir, 'pids');
-  const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const gone = async (pid, ms = 2000) => { for (let i = 0; i < ms / 50 && alive(pid); i++) await sleep(50); return !alive(pid); };
-  const started = () => fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').trim().split('\n').filter(Boolean).map(Number) : [];
-  process.env.POCKET_VOICE_COMMAND = '["node", "unterminated';
-  try { const bad = new VoiceService(); assert.equal(bad.status().available, false); assert.match(bad.status().reason, /POCKET_VOICE_COMMAND is not valid JSON/); }
-  finally { delete process.env.POCKET_VOICE_COMMAND; }
-  for (const idleMs of [NaN, 0, -5]) assert.equal(new VoiceService({ command: fake, idleMs }).idleMs, 15 * 60000, `idle ${idleMs} falls back to the default`);
-  Object.assign(process.env, { FAKE_VOICE_PIDFILE: pids, FAKE_VOICE_SLOW: '400' });
-  try {
-    const v = new VoiceService({ command: fake });
-    const first = v.ensure().catch(e => e);
-    for (let i = 0; i < 40 && !started().length; i++) await sleep(25);
-    const [a] = started(); assert.ok(a, 'the first engine started');
-    v.stop();
-    assert.ok(await gone(a), 'stop() ends an engine that is still starting');
-    await sleep(100);
-    const second = v.ensure(), third = v.ensure();
-    const [p2, p3] = await Promise.all([second, third]);
-    assert.equal(p2, p3, 'both calls share the new engine'); assert.equal(started().length, 2, 'the stopped start exiting late did not open a second one');
-    assert.match((await first).message, /stopped|exited/);
-    assert.equal(v.status().lastError, undefined, 'the late exit did not mark the running engine failed');
-    v.stop();
-    process.env.FAKE_VOICE_STUBBORN = '1'; process.env.FAKE_VOICE_SLOW = '0';
-    const s = new VoiceService({ command: fake }); await s.ensure();
-    const stubborn = started().at(-1); s.stop();
-    await sleep(1000); assert.ok(alive(stubborn), 'it ignored SIGTERM');
-    assert.ok(await gone(stubborn, 6000), 'SIGKILL followed');
-  } finally { for (const k of ['FAKE_VOICE_PIDFILE', 'FAKE_VOICE_SLOW', 'FAKE_VOICE_STUBBORN']) delete process.env[k]; fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('HTTP: voice routes require login, report availability and round-trip audio', async t => {
+test('HTTP: voice routes require login, report Live and retire local audio', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pocket-voice-')); let port = 18461, logs = '';
   const secret = randomUUID(), exp = Date.now() + 3600000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(POCKET|VAPID)_/.test(k))), PORT: String(port), POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0',
     POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_CODEX: '0', POCKET_SKILLS: '0', POCKET_DATA_DIR: dir, POCKET_DOCUMENTS_DIR: path.join(dir,'docs'), POCKET_CLAUDE_DISCOVERY:'0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'),
-    POCKET_VOICE_COMMAND: JSON.stringify(fake), FAKE_VOICE_TEXT: 'what is it doing' };
+  };
   fs.mkdirSync(path.join(dir, 'sessions'), { recursive: true });
   const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, env });
   child.stdout.on('data', b => { logs += b; }); child.stderr.on('data', b => { logs += b; });
@@ -175,21 +87,7 @@ test('HTTP: voice routes require login, report availability and round-trip audio
   const off = await relay({cookie});
   assert.equal(off.status,403);
   assert.match(off.headers.get('cache-control'),/no-store/);
-  assert.equal(status.available, true); assert.equal(status.defaultVoice, 'af_heart');
-  assert.ok(status.voices.some(v => v.id === 'bm_george'));
-  const empty = await fetch(url('/transcribe'), { method: 'POST', headers: { cookie } });
-  assert.equal(empty.status, 400);
-  const heard = await fetch(url('/transcribe'), { method: 'POST', headers: { cookie, 'content-type': 'application/octet-stream', 'x-vocabulary': 'MemStem' }, body: Buffer.alloc(32000) });
-  assert.equal(heard.status, 200, logs); assert.equal((await heard.json()).text, 'what is it doing');
-  assert.equal(heard.headers.get('cache-control'), 'private, no-store');
-  const spoken = await fetch(url('/speak'), { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Done.', voice: 'bm_george' }) });
-  assert.equal(spoken.status, 200); assert.equal(spoken.headers.get('content-type'), 'audio/wav');
-  assert.equal((await fetch(url('/speak'), { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })).status, 400);
-});
-
-test('hands-free confirmation: only a short yes sends; cancel, edit or anything else does not', () => {
-  for (const t of ['Yes', 'yes, send it', 'Send it.', 'Go ahead', 'do it', 'Okay send it', "That's right", 'Send it please']) assert.equal(V.confirmReply(t), 'yes', t);
-  for (const t of ['No', 'Cancel', "Don't send it", 'Never mind', 'Scratch that', 'stop']) assert.equal(V.confirmReply(t), 'no', t);
-  for (const t of ['Edit', 'let me edit it', 'Change it']) assert.equal(V.confirmReply(t), 'edit', t);
-  for (const t of ['', 'Yes and also deploy the site to production', 'I said yes to him earlier', 'send the invoice to Rob', 'Deploy the new build']) assert.equal(V.confirmReply(t), null, t);
+  for (const route of ['/transcribe','/speak']) {
+    assert.equal((await fetch(url(route),{method:'POST',headers:{cookie}})).status,404);
+  }
 });

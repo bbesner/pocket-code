@@ -119,7 +119,6 @@ function linkBodyHTML(u,title){
  return `<iframe class="doc-frame link-frame" src="${esc(u.href)}" title="${esc(title)}" referrerpolicy="no-referrer" sandbox="allow-scripts allow-popups allow-downloads allow-forms"></iframe>`; // the file viewer's sandbox
 }
 async function renderLink(view){
- Voice.onLeave?.();
  linkView=view;
  const u=linkViewUrl(view),title=linkViewTitle(view);
  const col=`<header class="bar">

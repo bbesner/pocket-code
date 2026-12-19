@@ -24,7 +24,7 @@ function fixture(t, type='chatgpt', options) {
   t.after(()=>service.close(undefined,true));
   return {service, calls, client:()=>client};
 }
-test('refuses video, API billing and access without a session', async t=>{
+test('refuses unrequested video, API billing and access without a session', async t=>{
   const {service,client,calls}=fixture(t,'apiKey');
   await assert.rejects(service.start(sdp+'m=video 9 test'),{status:400});
   await assert.rejects(service.start(sdp),{status:403});
@@ -93,4 +93,32 @@ test('hands-free resets discard partial speech and late duplicate finals across 
   const pending=service.handle({op:'listen',after:2,id});
   await service.handle({op:'reset',id});
   assert.deepEqual(await pending,{events:[]});
+});
+
+test('video requires the explicit test choice and exactly one send-only video channel',async t=>{
+  const {service}=fixture(t);
+  const offer=sdp+'m=video 9 test\r\na=sendonly\r\n';
+  for(const options of [{sdp:offer},{sdp,video:true},{sdp:offer+'m=video 9 test',video:true},
+    {sdp:offer.replace('sendonly','sendrecv'),video:true},{sdp,wait:-1}]){
+    await assert.rejects(service.handle({op:'start',...options}),{status:400});
+  }
+  assert.ok((await service.handle({op:'start',sdp:offer,video:true})).id);
+});
+test('open conversation joins finals, extends on speech and discards unsent words at reset',async t=>{
+  const {service,client}=fixture(t);
+  const {id}=await service.handle({op:'start',sdp,wait:1500});
+  const notify=(phase,itemId,transcript)=>client().onNotify('thread/realtime/transcript/'+phase,
+    {threadId:'t1',role:'user',itemId,transcript});
+  notify('done','one','Please review');
+  notify('delta','two','the');
+  await sleep(1600);
+  assert.equal(service.call.events.length,0);
+  notify('done','two','the camera plan.');
+  const final=service.handle({op:'listen',id,after:0});
+  await sleep(1600);
+  assert.deepEqual(await final,{events:[{seq:1,text:'Please review the camera plan.'}]});
+  notify('done','three','never sent');
+  await service.handle({op:'reset',id});
+  notify('done','four','Mute');
+  assert.deepEqual(await service.handle({op:'listen',id,after:1}),{events:[{seq:2,text:'Mute'}]});
 });

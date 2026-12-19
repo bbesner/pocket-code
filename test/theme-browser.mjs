@@ -122,7 +122,7 @@ export async function runThemeRegressions({browser,base,rows,out,settings,modes,
     await page.evaluate(()=>openGit(chatId));await page.waitForSelector('.git-sheet');await scan(`${mode}-git-${width}`);await close();
     await page.evaluate(()=>openQueue(chatId));await page.waitForSelector('#queue-items');await scan(`${mode}-queue-${width}`);await close();
     await page.evaluate(()=>openUsagePanel());await page.waitForSelector('#usage-body');await scan(`${mode}-usage-${width}`);await page.keyboard.press('Escape');
-    await page.evaluate(()=>settingsSheet({category:'voice'}));await page.waitForSelector('#s-voice-voice',{visible:true});await page.waitForSelector('#s-voice-voice option'); // 1.124.9: Voice is its own page
+    await page.evaluate(()=>settingsSheet({category:'voice'}));await page.waitForSelector('#s-voice-length',{visible:true});await page.waitForSelector('#s-voice-length option'); // 1.124.9: Voice is its own page
     await scan(`${mode}-voice-${width}`);await page.keyboard.press('Escape');
     setRequests({approvals:[{id:'theme-approval',title:'Run this command?',kind:'command',details:'npm run build',canAllow:true,status:'pending'}]});
     await page.evaluate(()=>openApprovals(chatId));await page.waitForSelector('.approval-card');await scan(`${mode}-approval-${width}`);await page.keyboard.press('Escape');

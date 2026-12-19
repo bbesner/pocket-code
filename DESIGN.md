@@ -1044,35 +1044,11 @@ Off-screen transcript paragraphs remain scroll-reachable; they are not inaccessi
 content behind the composer. These checks do not certify physical-device IME,
 OS push delivery, or assistive-technology behavior outside Chromium.
 
-## Voice mode (1.8)
+## Live voice (1.173)
 
-Pinned brief (design-studio to impeccable handoff): Operate, variance 3, motion 3, density 6;
-warm ink identity unchanged. Read: a voice-control addition for developers using the existing
-composer, calm utility language. The mic is a 46px outlined circle beside the clay Send, so Send
-stays the single primary action; while listening it takes the clay-deep fill and clay ring. One
-status strip above the composer carries every voice state in words (Listening, Release to send,
-Transcribing, Speaking, Heard/Sent) with Cancel or Stop. A three-bar level meter shows the
-microphone is hearing you; it is functional feedback, driven by input level with `transform`, and
-keeps tracking input under reduced motion without easing. The ember stays the only ambient motion.
-Settings → Voice reuses the existing toggle rows, native select and a text field, with 44px targets.
-Rendered 390px scans of the listening strip and Voice settings have no detector findings on voice
-elements; remaining findings are the documented existing exceptions.
+Operate, variance 3, motion 2, density 6. Keep Settings at the top left. The open call occupies the bottom quarter of the conversation rail, expandable to a third. The list scrolls separately. The small transcript belongs to the numbered destination. Number tabs in their displayed order. On a phone or with the rail closed, keep the waveform beside Send and dock active controls above the composer. The level meter tracks real microphone input without decorative motion. Use the existing accent and type.
 
-Voice is labelled beta (1.8.2) in its Settings summary, the mic's accessible name and tooltip, and the
-docs; the app version itself is not a pre-release. No visual change beyond the words.
-
-Spoken alerts (1.9.0) add one native select to Voice (beta) and no visual elements; the existing strip shows
-the one-time "tap anywhere" note when audio is still locked.
-
-## Voice modes and contributed reading aids (1.10)
-
-Pinned Operate refinement: variance 3, motion 2, density 6. The composer carries two
-voice controls in the existing 46px round style: the mic (one message, tap or hold) and
-a drawn headset (hands-free conversation). Only the active control shows the clay-deep
-pressed state, and the strip names the mode ("Hands-free. Listening…") with an End or
-Cancel action. Hands-free is session-scoped and starts only from the headset; every
-announcement is one-way. The headset steps aside while a typed draft is present, which
-keeps the 360px composer's text field at its previous width.
+## Contributed reading aids
 
 Tool ledgers fold behind a one-line mono summary (count · latest call), so a turn reads
 prose / fold / prose. The accent may be swapped per browser (Orange default, Blue,

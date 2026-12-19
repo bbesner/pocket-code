@@ -60,7 +60,7 @@ export async function checkOpenAIVoice(browser,base) {
       await p.evaluate(texts=>texts.forEach(text=>ev.push({seq:++seq,text})),texts);
       await p.waitForFunction(()=>!ev.length);
     };
-    assert.ok(await p.$('.composer-entry #oa-voice.connected'));
+    assert.ok(await p.$('#oa-slot #oa-voice.connected'));
     await speak('Can you hear me?');
     await p.waitForFunction(()=>said.includes('Yes, I can hear you.'));
     assert.equal(await p.$eval('#box',el=>el.value),'');
@@ -89,13 +89,12 @@ export async function checkOpenAIVoice(browser,base) {
     });
     await p.waitForFunction(()=>said.includes('Claude says, Only this reply.'));
     await p.evaluate(()=>{
-      Voice.localAvailable=()=>true;
-      Voice.speak=text=>{window.localReplyTest=text};
+
       const notify=d=>voiceDC.onmessage({data:JSON.stringify(d)});
       notify({type:'output_transcript.added',item:{text:'Done.'}});
       notify({type:'turn.done'});
     });
-    assert.equal(await p.evaluate(()=>window.localReplyTest),'Claude says, Only this reply.');
+    assert.equal(await p.$eval('#oa-status',e=>e.textContent),'Read on screen');
     await speak('Send it.');
     await p.evaluate(()=>setComposer(true));
     await speak('How many are offline now?');
@@ -110,6 +109,7 @@ export async function checkOpenAIVoice(browser,base) {
     await p.evaluate(()=>document.querySelector('.scrim').remove());
     await speak('Send it');
     await p.click('#oa-mic');
+    await p.waitForFunction(()=>track.enabled);
     await speak('New Codex session');
     await p.waitForFunction(()=>document.querySelector('#first') && tb.provider==='codex');
     await p.evaluate(()=>localStorage.setItem('pc-voice',JSON.stringify({review:true})));
@@ -129,9 +129,10 @@ export async function checkOpenAIVoice(browser,base) {
     // A write is captured before New receives its response. Wait for the
     // destination composer before clicking the relocated stop control.
     await p.waitForFunction(()=>location.hash.startsWith('#/chat/cx:') &&
-      document.querySelector('#box')?.closest('.composer-entry')?.querySelector('#oa-voice.connected #oa-toggle'));
+      document.querySelector('#box')?.closest('.composerwrap')?.querySelector('#oa-voice.connected #oa-toggle'));
     // A follow-up in the Codex chat uses the same URL, options and text
     // as a keyboard message, without calling an audio-only question route.
+    await p.waitForFunction(()=>track.enabled);
     await p.evaluate(()=>localStorage.setItem('pc-voice',JSON.stringify({review:false})));
     await speak('Which ones were offline yesterday?');
     await p.waitForFunction(()=>document.querySelector('#box').value==='Which ones were offline yesterday?');
@@ -154,7 +155,7 @@ export async function checkOpenAIVoice(browser,base) {
     });
     assert.equal(await p.$eval('#oa-status',el=>el.textContent),'Queued');
     assert.equal(await p.evaluate(()=>said.some(s=>s.includes('Earlier turn.'))),false);
-    await p.waitForSelector('.composer-entry #oa-voice.connected #oa-toggle');
+    await p.waitForSelector('#oa-slot #oa-voice.connected #oa-toggle');
     await p.click('#oa-toggle');
     await p.waitForFunction(()=>track.stopped);
     assert.equal(await p.evaluate(()=>track.stopped),true);
@@ -225,6 +226,135 @@ export async function checkOpenAIVoice(browser,base) {
     await speak('End voice');
     await p.waitForFunction(()=>!OpenAIVoice.active());
     assert.equal(await p.evaluate(()=>asks.length),0);
+    // One call, multiple destinations. Exercise the real mic analyser with
+    // a synthetic sound, and use a canvas for both consented video sources.
+    await p.setViewport({width:1380,height:900});
+    await p.evaluate(()=>{
+      localStorage.setItem('pc-rail','open');
+      localStorage.setItem('pc-voice',JSON.stringify({cues:true,replyLength:'brief'}));
+      window.opens=0;window.frameUploads=0;
+      const ctx=new AudioContext(), out=ctx.createMediaStreamDestination(), osc=ctx.createOscillator();
+      osc.connect(out);osc.start();
+      window.track=out.stream.getAudioTracks()[0];
+      const picture=()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=320; canvas.height=180;
+        const pen=canvas.getContext('2d');
+        pen.fillStyle='white';pen.fillRect(0,0,320,180);
+        pen.fillStyle='black';pen.font='50px sans-serif';pen.fillText('7306',70,100);
+        const stream=canvas.captureStream(10);
+        window.pic=stream.getVideoTracks()[0];
+        return stream;
+      };
+      navigator.mediaDevices.getUserMedia=async opts=>{
+        if (opts.audio) {opens++;await ctx.resume();return out.stream;}
+        const s=picture();pic.getSettings=()=>({facingMode:opts.video.facingMode.ideal});return s;
+      };
+      navigator.mediaDevices.getDisplayMedia=async()=>picture();
+      RTCPeerConnection.prototype.addTransceiver=function(kind,opts) {
+        this.tx={currentDirection:opts.direction,sender:{
+          replaceTrack:async t=>{window.shared=t;},
+          getStats:async()=>new Map([[1,{type:'outbound-rtp',kind,bytesSent:1000}]])}};
+        return this.tx;
+      };
+      RTCPeerConnection.prototype.getTransceivers=function(){return [this.tx];};
+      const previous=window.fetch;
+      window.fetch=async(url,opt)=>{
+        if(url==='/api/upload'){
+          if(opt.body.type!=='image/jpeg')throw Error('invalid frame');
+          frameUploads++;return Response.json({path:'/fixture/upload.jpg',name:'live-frame.jpg'});
+        }
+        return previous(url,opt);
+      };
+      openSessions=[];
+      rememberTab('44444444-4444-4444-8444-444444444444','Monthly warehouse summary');
+      rememberTab(chatId,'Current chat');
+      paintOpenSessions();
+    });
+    await p.waitForSelector('#oa-rail #oa-toggle');
+    await p.click('#oa-toggle');
+    await p.click('[data-v=video]');
+    await p.waitForSelector('#oa-voice.hearing');
+    assert.equal(await p.evaluate(()=>window.pic),undefined);
+    const count=await p.evaluate(()=>writes.length);
+    await speak('Do this other thing.');
+    await speak("Pocket, start a draft. Don't send it.");
+    await speak('Send it.');
+    assert.equal(await p.evaluate(()=>writes.length),count);
+    await speak('Pocket, the first half.');
+    await p.waitForFunction(()=>document.querySelector('#oa-lines').textContent.includes('first half'));
+    assert.equal(await p.evaluate(()=>writes.length),count);
+    await p.click('#oa-mic');
+    assert.equal(await p.evaluate(()=>track.enabled),false);
+    assert.equal(await p.$('#oa-voice.hearing'),null);
+    await p.click('#oa-mic');
+    await p.waitForFunction(()=>track.enabled);
+    await speak('Send it.');
+    assert.equal(await p.evaluate(()=>writes.length),count);
+    await p.evaluate(id=>clearDraft(id),id);
+    await speak('Pocket, session one. Send it.');
+    await p.waitForFunction(id=>chatId===id && !!document.querySelector('#box') && track.enabled,{},id);
+    await p.waitForFunction(()=>document.querySelector('#oa-name').textContent.startsWith('1 ·'));
+    assert.deepEqual(await p.$$eval('.open-session .tab-number',els=>els.map(e=>e.dataset.number)),['1','2']);
+    await p.click('#oa-destination');
+    await p.waitForFunction(()=>!track.enabled);
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(()=>track.enabled);
+    await speak('Pocket, can you review');
+    await speak('the camera plan? Send it.');
+    await p.waitForFunction(n=>writes.length===n+1 && !sendsInFlight.has(chatId),{},count);
+    assert.equal(await p.evaluate(()=>writes.at(-1)[1].text),'can you review the camera plan?');
+    await p.evaluate(()=>{
+      Voice.onAssistant(chatId,{blocks:[{t:'text',text:'There are twelve cameras on this floor. Two are offline.'}]});
+      Voice.onTurnEnd(chatId,true);
+    });
+    await p.waitForFunction(()=>said.at(-1)==='There are twelve cameras on this floor.');
+    await p.click('#oa-mic');
+    assert.ok(await p.$eval('#oa-skip',b=>!b.hidden),'mic mute does not stop playback');
+    await p.click('#oa-skip');
+    assert.equal(await p.evaluate(()=>track.enabled),false);
+    await p.click('#oa-mic');
+    await p.waitForFunction(()=>track.enabled);
+    await p.click('#oa-sound');
+    assert.equal(await p.evaluate(()=>Voice.speakLive()),false);
+    assert.equal(await p.evaluate(()=>track.enabled),true);
+    await p.click('#oa-sound');
+    await p.click('#oa-expand');
+    await p.click('#oa-camera');
+    await p.waitForFunction(()=>document.querySelector('#oa-video video').readyState>=2);
+    assert.equal(await p.evaluate(()=>shared===pic && !frameUploads),true);
+    await p.click('#oa-flip');
+    await p.waitForFunction(()=>shared?.getSettings().facingMode==='user' && document.querySelector('video').readyState>=2);
+    if (process.env.POCKET_SCREENSHOTS) await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/live-desktop.png'});
+    await p.evaluate(()=>setComposer(false));
+    await speak('Pocket, look now, read the digits. Send it.');
+    await p.waitForFunction(()=>frameUploads===1 && writes.at(-1)[1].attachments?.length===1);
+    assert.equal(await p.evaluate(()=>writes.at(-1)[1].attachments[0]),"/fixture/upload.jpg");
+    await p.click('#oa-unshare');
+    assert.equal(await p.evaluate(()=>pic.readyState),'ended');
+    await p.click('#oa-screen');
+    await p.waitForFunction(()=>shared && document.querySelector('#oa-video video').readyState>=2);
+    await p.setViewport({width:360,height:800});
+    await p.waitForSelector('#oa-slot #oa-mic',{visible:true});
+    assert.ok(await p.$eval('#oa-voice',el=>el.scrollWidth<=el.clientWidth));
+    if (process.env.POCKET_SCREENSHOTS) await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/live-phone.png'});
+    await speak("Pocket, we're working on tab two. Send it.");
+    await p.waitForFunction(id=>chatId!==id && chatId && track.enabled && pic.readyState==='ended',{},id);
+    assert.equal(await p.evaluate(()=>opens),1);
+    assert.doesNotMatch(await p.$eval('#oa-lines',e=>e.textContent),/twelve cameras/);
+    await speak('End voice');
+    await p.waitForFunction(()=>!OpenAIVoice.active());
+    assert.equal(await p.evaluate(()=>track.readyState),'ended');
+    await p.evaluate(()=>settingsSheet({category:'voice'}));
+    await p.waitForSelector('#s-voice-mode',{visible:true});
+    assert.equal(await p.$('#s-voice-voice,#hfb,#micb,#s-voice-vocab'),null);
+    await p.select('#s-voice-mode','open');
+    await p.select('#s-voice-wait','3000');
+    assert.equal(await p.evaluate(()=>Voice.wait()),3000);
+    if (process.env.POCKET_SCREENSHOTS) {
+      await p.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
+      await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/live-settings.png'});
+    }
     assert.deepEqual(errors,[]);
   } finally { await context.close(); }
 }

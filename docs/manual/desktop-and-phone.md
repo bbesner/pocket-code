@@ -175,7 +175,7 @@ These controls work at every width:
   status check. Ctrl/⌘ F still opens Find. When Pocket is embedded in another page that allows it
   (`POCKET_FRAME_ANCESTORS`), the page around it is told so it can fold its own header too.
 - **The sliders button beside the message box** (**Hide message settings** / **Show message
-  settings**). It hides the chip row: agent, model and effort, permissions, Codex mode, **Alerts**, voice,
+  settings**). It hides the chip row: agent, model and effort, permissions, Codex mode, **Alerts**,
   **Side chat**, **Branch**, **Handoff**, the project chip and **Add task**. The paperclip, the globe button
   (when [Connected browsers](browser-bridge.md) has an online browser), the context ring and Send
   stay, and so do attachments, upload problems, Stop, the steering choice, the Chrome Controlling strip and agent requests.

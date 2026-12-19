@@ -85,7 +85,6 @@ async function copyLink(url,btn,quiet){
 
 /* ---------- the two views ---------- */
 async function renderDocuments(view){
- Voice.onLeave?.();
  docView=view;if(typeof boardView!=='undefined')boardView=null;
  const kind=view==='documents'?'list':'doc';
  const col=`<header class="bar">
