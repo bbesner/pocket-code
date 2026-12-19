@@ -387,6 +387,10 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
   });
   await page.setViewport({width:390,height:844});await chat();
   await check('Toolbar overflow offers working controls and preserves draft',async()=>{
+   // Without the retired voice chip the stock row can fit. Exercise a
+   // longer model name so this test still covers scrolling on a phone.
+   await page.waitForSelector('#c-model');
+   await page.$eval('#c-model',el=>el.append(' · Extended reasoning workspace'));
    await page.waitForSelector('.toolbar-next:not([hidden])');
    const before=await page.$eval('#box',e=>e.value);
    await clickControl(page,'.toolbar-next');
