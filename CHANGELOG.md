@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.169.1] — 2026-12-19 · build 306
+
+- **Talk through your options.** OpenAI voice can now start and answer questions when a conversation ends with suggested replies.
+- **Choose on screen.** A spoken question leaves your suggested replies available. Approvals and required questions still pause voice.
+- **Review drafts before sending.** Tap Send for drafts made while a choice was open, even if the buttons disappear.
+
 ## [1.169.0] — 2026-12-19 · build 305
 
 - **Talk from the message box.** Tap the waveform beside Send. The top bar is gone. Questions and answers appear in the conversation while you keep the page open.

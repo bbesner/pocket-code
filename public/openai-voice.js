@@ -18,9 +18,15 @@ window.OpenAIVoice = (() => {
   const name = () => ENGINE_LABELS[tb?.provider] || tb?.provider || 'Pocket';
   const box = () => $id('first') || $id('box');
   const locked = () => document.querySelector('.login, .login-over, [role="dialog"][aria-modal="true"], body > .scrim');
+  // Finished replies with suggested buttons also use kind=input. Allow
+  // discussion there, but keep decisions and approvals on screen.
+  const suggested = () => {
+    const state=$id('msgs')?.replyState;
+    return state?.kind==='input' && state.card?.t==='choices' && !state.approvals && !state.questions;
+  };
   const sensitive = () => /^#\/vault(?:\/|$)/.test(location.hash) ||
     document.querySelector('#approvals-open:not([hidden]), #questions-open:not([hidden])') ||
-    $id('msgs')?.replyState?.kind === 'input';
+    ($id('msgs')?.replyState?.kind === 'input' && !suggested());
   const destination = () => JSON.stringify([tb?.provider,tb?.prefs?.model,nextApprovalMode(),$id('cpath')?.value]);
   const confirmSpeech = text => /^(?:pocket[, ]+)?send (?:it|this message)\s*[.:!?]*$/i.test(text.trim());
   const privateText = text => /\{\{vault:|\b(?:authorization|bearer)\s*[: ]/i.test(text) || PocketSecrets.scan(text,{mode:'message'}).length > 0;
@@ -314,10 +320,10 @@ window.OpenAIVoice = (() => {
     const input=box();
     input.value=text;
     input.dispatchEvent(new Event('input',{bubbles:true}));
-    pending = {id,text,box:input,destination:destination(),hash:location.hash,at:Date.now()};
+    pending = {id,text,box:input,tapOnly:suggested(),destination:destination(),hash:location.hash,at:Date.now()};
     input.addEventListener('input',()=>{ if(pending?.box===input) pending=null; },{once:true});
     quiet();
-    const tap=nextApprovalMode()==='full'||Voice.reviewLive()||text.length>240;
+    const tap=pending.tapOnly||nextApprovalMode()==='full'||Voice.reviewLive()||text.length>240;
     status(tap?'Tap Send':'Review');
     toast(tap?'Check the message and tap Send.':'Check the message. Say “Send it” or tap Send.');
     chime();
@@ -336,7 +342,7 @@ window.OpenAIVoice = (() => {
       pending=null;
       return status('Check draft');
     }
-    if(nextApprovalMode()==='full'||Voice.reviewLive()||Date.now()-p.at>45000||p.text.length>240) {
+    if(p.tapOnly||suggested()||nextApprovalMode()==='full'||Voice.reviewLive()||Date.now()-p.at>45000||p.text.length>240) {
       toast('Review the message and tap Send.'); return status('Tap Send');
     }
     ($id('send') || $id('start'))?.click();

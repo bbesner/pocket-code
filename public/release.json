@@ -1,7 +1,7 @@
 {
-  "version": "1.169.0",
-  "assetV": 305,
+  "version": "1.169.1",
+  "assetV": 306,
   "notes": [
-    "OpenAI voice now sits beside Send. Ask about your conversation, MemStem, projects or tasks while an agent works. Turn it on again in Voice settings to share this context."
+    "You can ask OpenAI voice a question while suggested replies are on screen. Tap Send to confirm a draft made while those choices are open."
   ]
 }

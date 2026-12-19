@@ -41,6 +41,17 @@ export async function checkOpenAIVoice(browser,base) {
     await p.evaluate(()=>{localStorage.setItem('pc-openai-voice','on');OpenAIVoice.login(true)});
     assert.equal(await p.$('#oa-toggle'),null,'the audio-only opt-in cannot share Pocket context');
     await p.evaluate(()=>{localStorage.setItem('pc-openai-voice-context','on');OpenAIVoice.login(true)});
+    // The server flags suggested replies as input too. A real approval,
+    // native question or unknown input state must still block the mic.
+    const setReply=state=>p.evaluate(state=>{document.querySelector('#msgs').replyState=state},state);
+    const suggestions={kind:'input',card:{t:'choices'}};
+    for (const state of [{kind:'input'},{...suggestions,approvals:1},{...suggestions,questions:1},
+      {kind:'input',card:{t:'question'}},{kind:'input',card:{t:'questions'}}]) {
+      await setReply(state);
+      await p.click('#oa-toggle');
+      assert.equal(await p.evaluate(()=>OpenAIVoice.active()),false);
+    }
+    await setReply(suggestions);
     await p.click('#oa-toggle');
     await p.waitForSelector('#oa-voice.connected');
     const speak=async(...texts)=>{
@@ -57,6 +68,11 @@ export async function checkOpenAIVoice(browser,base) {
     assert.match(await p.$eval('.oa-exchange:last-child .oa-source',el=>el.textContent),/MemStem/);
     await speak('Have Claude investigate that.');
     await p.waitForFunction(()=>document.querySelector('#box').value.includes('Eleven.'));
+    await speak('Send it');
+    assert.equal(await p.evaluate(()=>writes.length),0,'a pending decision requires a tap');
+    await setReply({kind:'finished',card:{t:'answer'}});
+    await speak('Send it');
+    assert.equal(await p.evaluate(()=>writes.length),0,'a draft made during a decision stays tap-only');
     await speak('Discard');
     await p.waitForFunction(()=>!document.querySelector('#box').value);
     await speak('Could you have Claude review the report','Send it');
