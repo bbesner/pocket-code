@@ -6,7 +6,8 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 ## [1.173.1] — 2026-12-19 · build 313
 
 - The desktop sidebar puts search beside the toolbar when the workspace icons have their own row. All, Active, Attention and Pinned stay in view. Use the sliders for workspace, agent, new and hidden chats.
-- An empty Attention list offers Show all chats. The desktop voice panel gives the transcript more room and labels the speaker, microphone and end controls where space allows.
+- An empty Attention list offers Show all chats. Search and filters are independent of Tasks and Vault.
+- The desktop voice panel gives the transcript more room and labels the speaker, microphone and end controls where space allows.
 
 ## [1.173.0] — 2026-12-19 · build 312
 
