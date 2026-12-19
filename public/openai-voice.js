@@ -58,6 +58,7 @@ window.OpenAIVoice = (() => {
     if (old) {
       clearTimeout(old.timer);
       clearTimeout(old.playback);
+      clearTimeout(old.defer);
       clearTimeout(old.fallback);
       if (old.localSpeech) Voice.stopSpeaking();
       old.stream?.getTracks().forEach(track => track.stop());
@@ -85,6 +86,7 @@ window.OpenAIVoice = (() => {
   function quiet() {
     if (!call) return;
     clearTimeout(call.playback);
+    clearTimeout(call.defer);
     clearTimeout(call.fallback);
     if (call.localSpeech) { Voice.stopSpeaking(); call.localSpeech = false; }
     if (call.remote) call.remote.enabled = false;
@@ -94,6 +96,25 @@ window.OpenAIVoice = (() => {
     if (privateText(text)) return status('Sensitive text kept on screen');
     const c = call;
     quiet();
+    // A spoken confirmation can have its own automatic response. Wait for
+    // that muted turn to finish before requesting the worker's readback.
+    const deadline = Date.now()+9000;
+    function deliver() {
+      if (call!==c || c.paused || pending || Voice.isMuted() || locked() || sensitive()) return;
+      if (c.talking && Date.now()<deadline) {
+        c.defer = setTimeout(deliver,150);
+        return;
+      }
+      if (c.talking) {
+        if (Voice.localAvailable()) { c.localSpeech = true; Voice.speak(text.slice(0,1150)); }
+        return;
+      }
+      playReply(c,text);
+    }
+    if (c.events) c.defer = setTimeout(deliver,650);
+    else deliver();
+  }
+  function playReply(c,text) {
     if (c.remote) c.remote.enabled = true;
     // Live can decide it already answered a question during the muted
     // draft. Read the actual answer locally if no speech comes back.
@@ -132,7 +153,11 @@ window.OpenAIVoice = (() => {
         if (call !== c || c.paused || locked() || sensitive()) return;
         let d;
         try { d = JSON.parse(event.data); } catch { return; }
-        if (d?.type === 'output_transcript.added') clearTimeout(c.fallback);
+        if (d?.type === 'turn.done') c.talking = false;
+        if (d?.type === 'output_transcript.added') {
+          c.talking = true;
+          clearTimeout(c.fallback);
+        }
         if (d?.type !== 'input_transcript.added') return;
         quiet();
         if (!pending && !waiting) status('Hearing you…');
