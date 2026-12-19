@@ -3953,6 +3953,7 @@ async function renderChat(id, { away = false } = {}) {
 
 function paintTranscript(id, s, msgs) {
   msgs.replyState = s.state;
+  window.OpenAIVoice?.transcript(id,s);
   delete msgs.dataset.resyncCard;
   if (typeof CheckBacks !== 'undefined') CheckBacks.fromSession(id, s); // 1.119: the cards paint with the choices below
   chatOffset = s.size || 0; chatTurnEvents = Number.isInteger(s.turnEvents) ? s.turnEvents : null; chatAttachKey = null; chatLastItem = null;

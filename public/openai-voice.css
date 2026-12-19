@@ -18,3 +18,10 @@
 @media (max-width: 980px) {
   .composer-entry #oa-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
+
+/* A persistent label distinguishes automatic sending from review. */
+@media (min-width: 360px) and (max-width: 980px) {
+  .composer-entry:not(:has(.send-mode)) #oa-voice.connected.talk #oa-status {
+    position: static; width: auto; height: auto; max-width: 10ch; clip-path: none;
+  }
+}
