@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.172.0
+checked: 1.172.2
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -552,7 +552,8 @@ releases (`POCKET_SELF_UPDATE=1` in `.env`, then a restart), the row has an **Up
 instead of the link to the upgrade steps. Pocket asks you to confirm, then does what an operator does:
 it checks that the Pocket Code folder is unchanged and on `main` (or on a release), that the release is
 on `main`, and that no reply is running; backs up its private data to `~/backups` (since 1.157.10 it keeps the two newest of these backups and removes older
-ones; `POCKET_UPDATE_BACKUPS` in `.env` changes the number, `0` keeps every one); installs the release
+ones; `POCKET_UPDATE_BACKUPS` in `.env` changes the number, `0` keeps every one; since 1.172.2 the backup leaves out the
+agent programs Pocket downloaded, which made it take many minutes); installs the release
 and its packages; waits for any reply that started meanwhile to finish (up to 10 minutes; if replies keep
 running it goes back and changes nothing); and restarts. The sheet shows each step. From the moment it begins the
 restart until the new version runs, a message you send is not sent: it says *Pocket is restarting for its update; your
@@ -598,6 +599,10 @@ saved, the selected version stays selected and the interrupted result says to ch
 
 An explicit server binary override remains managed outside Pocket. The server can turn off the CLI
 part with `POCKET_CLI_UPDATES=0` and the Pocket Code release check with `POCKET_UPDATE_CHECK=0`.
+
+Old copies are removed (1.172.2). For each agent Pocket keeps the copy in use and the one before it, which is the one
+**Restore** goes back to, and any copy a conversation is still running on. The rest are deleted once they are a day
+old, after an upgrade and with the daily check. `POCKET_CLI_PRUNE=0` in `.env` keeps every copy.
 No overnight push notification is sent.
 
 

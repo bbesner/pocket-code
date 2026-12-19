@@ -155,6 +155,7 @@ const cliUpdates = new CliUpdates({dir:DATA_DIR,bins:{antigravity:AGY_CFG?.cmd,c
   // The running daemon's version: a newer release is announced until this process is restarted on it.
   pocketVersion:JSON.parse(fs.readFileSync(path.join(import.meta.dirname,'package.json'),'utf8')).version,
   pocketEnabled:process.env.POCKET_UPDATE_CHECK!=='0',pocketRepo:process.env.POCKET_RELEASES_REPO||undefined,
+  prune:process.env.POCKET_CLI_PRUNE!=='0',log:m=>log(m),
   onActivate:(key,bin)=>{
     if(key==='claude'){CLAUDE_BIN=bin;sideChats.bin=bin;claudeLogin.bin=bin;claudeLogin.env.DISABLE_AUTOUPDATER='1';claudeLogin.env.DISABLE_UPDATES='1';inboxRunner.claudeBin=bin;}
     else if(key==='antigravity'){agyMenuCache.at=0;}
@@ -7798,8 +7799,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Email tracking is removed. Pocket no longer adds a tracking picture to emails you send, and the Tracked emails list, its settings and its notifications are gone. What it had saved about tracked emails is deleted.",
-  "Update Pocket for Chrome to 0.10.1 from Updates to take the tracking button out of Gmail. Add to Pocket Inbox, statuses, Stop showing me these and Block email trackers stay as they are."
+  "Update from Pocket is much faster. Its safety copy no longer includes the agent programs Pocket downloaded (Claude Code, Codex, Antigravity CLI), which had grown to most of the copy: on one install the backup went from about 15 minutes to 15 seconds.",
+  "Pocket now removes old copies of those agent programs. It keeps the one in use and the one before it for each agent, and any copy a conversation is still running on."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

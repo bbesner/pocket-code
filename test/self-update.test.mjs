@@ -167,7 +167,7 @@ async function setup(t,{port}){
   for(const x of [src,st,bin,path.join(src,'public')])fs.mkdirSync(x,{recursive:true});
   sh(d,'init','-q','--bare','-b','main',origin);
   sh(src,'init','-q','-b','main');sh(src,'config','user.email','t@test');sh(src,'config','user.name','t');
-  fs.writeFileSync(path.join(src,'.gitignore'),'node_modules/\ndata/\nsecret.json\n');
+  fs.writeFileSync(path.join(src,'.gitignore'),'node_modules/\ndata/\nsecret.json\ncli-runtimes/\n');
   release(src,'1.0.0');release(src,'1.1.0');release(src,'1.2.0',{broken:true});
   sh(src,'remote','add','origin',origin);sh(src,'push','-q','origin','main','--tags');
   sh(d,'clone','-q',origin,dir);sh(dir,'reset','-q','--hard','v1.0.0');sh(dir,'tag','-d','v1.1.0','v1.2.0');
@@ -207,6 +207,27 @@ test('1.123: the script installs a release, backs up private state, restarts and
   const files=execFileSync('tar',['-tzf',path.join(r.job.backup,'private-state.tar.gz')],{encoding:'utf8'});
   assert.match(files,/^secret\.json$/m,'ignored private files are in the backup');
   assert.doesNotMatch(files,/node_modules/);
+});
+
+// 1.172.2: the agent programs Pocket installed are downloads, and compressing them was 14 of an update's 15 minutes.
+test('1.172.2: the backup leaves out the agent programs in the data folder (cli-runtimes/), and nothing else',{timeout:240000},async t=>{
+  const put=(root,rel)=>{const f=path.join(root,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,rel);};
+  const FILES=['data/cli-runtimes/state.json','data/cli-runtimes/claude-2.0.0-abc/node_modules/.bin/claude','data/keep.json','data/other/cli-runtimes/deep.txt','data/cli-runtimes-notes.txt','cli-runtimes/state.json','cli-runtimes/codex-1.0.0-x/bin/codex'];
+  const listed=job=>execFileSync('tar',['-tzf',path.join(job.backup,'private-state.tar.gz')],{encoding:'utf8'}).split('\n').filter(n=>n&&!/pocket-self-update/.test(n)).sort();
+  // the data folder is data/ inside the checkout: its cli-runtimes/ is left out; one at the checkout's root is not Pocket's
+  const a=await setup(t,{port:await freePort()});for(const f of FILES)put(a.dir,f);
+  const r=a.run('1.1.0','1.0.0');assert.equal(r.job.phase,'complete',r.stdout+r.stderr);
+  assert.deepEqual(listed(r.job),['cli-runtimes/codex-1.0.0-x/bin/codex','cli-runtimes/state.json','data/cli-runtimes-notes.txt','data/keep.json','data/other/cli-runtimes/deep.txt','secret.json'].sort());
+  for(const f of FILES)assert.ok(fs.existsSync(path.join(a.dir,f)),'still on disk: '+f);
+  // the data folder is the checkout itself (Pocket's default): the root's cli-runtimes/ is left out, data/ is ordinary
+  const b=await setup(t,{port:await freePort()});for(const f of FILES)put(b.dir,f);
+  const status=path.join(b.dir,'pocket-self-update.json');fs.writeFileSync(status,JSON.stringify({id:'t',from:'1.0.0',to:'1.1.0',phase:'queued'}));
+  const head=sh(b.dir,'rev-parse','HEAD');
+  const out=spawnSync('bash',[path.join(repo,'scripts','pocket-self-update.sh'),b.dir,'1.1.0',head,'0',b.env.FAKE_PM2_PORT,status,process.execPath,'test/pocket','1.0.0'],{env:b.env,encoding:'utf8',timeout:120000});
+  const job=JSON.parse(fs.readFileSync(status,'utf8'));assert.equal(job.phase,'complete',out.stdout+out.stderr);
+  const got=listed(job);
+  assert.ok(!got.some(n=>n.startsWith('cli-runtimes/')),got.join(' '));
+  for(const want of ['data/cli-runtimes/state.json','data/cli-runtimes/claude-2.0.0-abc/node_modules/.bin/claude','data/keep.json','data/other/cli-runtimes/deep.txt','secret.json'])assert.ok(got.includes(want),want+' in '+got.join(' '));
 });
 
 test('1.123: a release that does not start is rolled back to the version that was running',{timeout:120000},async t=>{

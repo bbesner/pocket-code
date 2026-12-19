@@ -4,7 +4,7 @@ import { agyRelease, installAgy } from './antigravity-updates.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { BOOT_ID, startTime, signalGroup } from './proctree.mjs';
 
@@ -16,6 +16,25 @@ export const PROVIDERS = {
 // Pocket Code itself is announced, never installed from here: the person who runs the server upgrades it.
 export const POCKET_REPO = 'bbesner/pocket-code';
 const plain = o => o && typeof o === 'object' && !Array.isArray(o);
+// 1.172.2: the folders prune() may remove are the ones this module makes, <provider>-<version>-<id>, and only after a day.
+const RUNTIME_DIR = new RegExp('^(?:' + Object.keys(PROVIDERS).join('|') + ')-\\d+\\.\\d+\\.\\d+-[A-Za-z0-9-]+$');
+const PRUNE_AGE = 24 * 3600 * 1000;
+// What the processes on this machine run from, as one text: each one's program, folder and command line. null when that
+// cannot be read, and then prune() removes nothing.
+export function runningPaths() {
+  try {
+    const pids = fs.readdirSync('/proc').filter(n => /^\d+$/.test(n));
+    if (pids.length) {
+      const out = [];
+      for (const pid of pids) {
+        for (const link of ['exe', 'cwd']) try { out.push(fs.readlinkSync(`/proc/${pid}/${link}`)); } catch {}
+        try { out.push(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')); } catch {}
+      }
+      return out.join('\n');
+    }
+  } catch {}
+  try { return execFileSync('ps', ['-axww', '-o', 'args='], { encoding: 'utf8', timeout: 10000, maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
+}
 export const version = v => typeof v === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v) ? v : null;
 export function newer(a, b) { if (!version(a) || !version(b)) return false; const x=a.split('.').map(Number), y=b.split('.').map(Number); for(let i=0;i<3;i++) if(x[i]!==y[i]) return x[i]>y[i]; return false; }
 export function localSlot(now, zone) {
@@ -97,8 +116,8 @@ export async function probe(provider,bin,{cwd,env,onChild}={}) {
   return found;
 }
 export class CliUpdates {
-  constructor({dir,bins,zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone,enabled=true,overrides={},onActivate=()=>{},fetcher=fetch,run=runChild,test=probe,now=()=>Date.now(),persist=write,pocketVersion=null,pocketRepo=POCKET_REPO,pocketEnabled=true,pocketDelay=120000}) {
-    Object.assign(this,{bins,zone,enabled,overrides,onActivate,fetcher,run,test,now,persist,pocketDelay,pocketVersion:version(pocketVersion),pocketRepo,pocketEnabled:pocketEnabled&&/^[\w.-]+\/[\w.-]+$/.test(pocketRepo)});
+  constructor({dir,bins,zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone,enabled=true,overrides={},onActivate=()=>{},fetcher=fetch,run=runChild,test=probe,now=()=>Date.now(),persist=write,running=runningPaths,prune=true,log=()=>{},pocketVersion=null,pocketRepo=POCKET_REPO,pocketEnabled=true,pocketDelay=120000}) {
+    Object.assign(this,{bins,zone,enabled,overrides,onActivate,fetcher,run,test,now,persist,running,pruning:prune,log,pocketDelay,pocketVersion:version(pocketVersion),pocketRepo,pocketEnabled:pocketEnabled&&/^[\w.-]+\/[\w.-]+$/.test(pocketRepo)});
     this.root=path.join(dir,'cli-runtimes');this.file=path.join(this.root,'state.json');this.busy=false;this.checking=false;this.children=new Set();
     fs.mkdirSync(this.root,{recursive:true,mode:0o700});
     try{this.state=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!plain(this.state)||!plain(this.state.providers))throw Error();}
@@ -110,6 +129,34 @@ export class CliUpdates {
   keys(){return Object.keys(PROVIDERS).filter(key=>key!=='antigravity'||this.bins.antigravity);}
   validTarget(target){return plain(target)&&version(target.version)&&typeof target.bin==='string'&&(target.bin.startsWith(this.root+path.sep)||(target.external===true&&Object.values(this.bins).includes(target.bin)))&&fs.existsSync(target.bin);}
   save(next=this.state){this.persist(this.file,next);this.state=next;}
+  // 1.172.2: installations nothing can return to are removed; until now every one was kept, 42 of them (15.6 GB) on one
+  // install. Kept: each provider's selected and previous installation (the two a restore can choose), any a process on this
+  // machine still runs from (a conversation left open on an older CLI), any made in the last day, and all of them while an
+  // upgrade runs or when the processes cannot be listed. Only folders named as this module names them, directly in
+  // cli-runtimes/, never a symlink. Run after an upgrade and with the daily check; POCKET_CLI_PRUNE=0 turns it off.
+  prune(){
+    if(this.busy||this.state.job?.running)return {removed:[],kept:[],skipped:'an upgrade is running'};
+    const live=this.running();if(typeof live!=='string')return {removed:[],kept:[],skipped:'the running processes could not be listed'};
+    const top=bin=>typeof bin==='string'&&bin.startsWith(this.root+path.sep)?bin.slice(this.root.length+1).split(path.sep)[0]:null;
+    const keep=new Set();
+    for(const row of Object.values(this.state.providers))if(plain(row))for(const t of [row.active,row.previous]){const d=top(t?.bin);if(d)keep.add(d);}
+    const removed=[],kept=[];
+    for(const e of fs.readdirSync(this.root,{withFileTypes:true})){
+      if(!e.isDirectory()||!RUNTIME_DIR.test(e.name)||keep.has(e.name))continue;
+      const dir=path.join(this.root,e.name);let real=dir,st;
+      try{st=fs.lstatSync(dir);real=fs.realpathSync(dir);}catch{continue;}
+      if(!st.isDirectory()||this.now()-st.mtimeMs<PRUNE_AGE||live.includes(dir+path.sep)||live.includes(real+path.sep)){kept.push(e.name);continue;}
+      try{fs.rmSync(dir,{recursive:true});removed.push(e.name);}catch{kept.push(e.name);}
+    }
+    return {removed,kept};
+  }
+  tidy(){
+    if(!this.enabled||!this.pruning)return;
+    try{const r=this.prune();
+      if(r.removed.length)this.log(`cli updates: removed ${r.removed.length} old CLI installation${r.removed.length===1?'':'s'} (${r.removed.join(', ')})`);
+      if(r.skipped)this.log(`cli updates: old CLI installations were not looked at: ${r.skipped}`);
+    }catch(e){this.log(`cli updates: old CLI installations could not be tidied: ${e.message}`);}
+  }
   binary(key){return (this.overrides[key]?null:this.state.providers[key]?.active?.bin)||this.bins[key];}
   timezone(){try{const zone=this.zone()||Intl.DateTimeFormat().resolvedOptions().timeZone;localSlot(this.now(),zone);return zone;}catch{return 'UTC';}}
   async installed(key,bin=this.binary(key)){
@@ -147,7 +194,7 @@ export class CliUpdates {
         previous:r.previous?.version||null};
     })};}
   async tick(){if(this.busy||this.checking||!(this.cliActive()||this.pocketDue()))return;const {day,due}=localSlot(this.now(),this.timezone());if(!due||this.state.day===day)return;
-    this.save({...this.state,pendingDay:day});await this.check();this.save({...this.state,day,pendingDay:null});}
+    this.save({...this.state,pendingDay:day});await this.check();this.save({...this.state,day,pendingDay:null});this.tidy();}
   start(){if(!this.enabled&&!this.pocketEnabled)return;this.started=this.now();this.timer=setInterval(()=>this.tick().catch(()=>{}),60000);this.timer.unref();this.tick().catch(()=>{});}
   dispose(){clearInterval(this.timer);for(const child of this.children)signalGroup(child.pid,'SIGKILL');}
   async check(){if(!this.enabled&&!this.pocketEnabled)throw fail('CLI updates are disabled on this server.');if(this.checking||this.busy)throw fail('An update check or upgrade is already running.');this.checking=true;
@@ -189,7 +236,7 @@ export class CliUpdates {
       return {key:p.key,version:target};
     });
     this.save({...this.state,job:{id:randomUUID(),running:true,phase:'queued',startedAt:this.now(),selections,rollback,results:[],error:null}});
-    this.busy=true;this.task=this.upgrade(selections,rollback).finally(()=>{this.busy=false;});this.task.catch(()=>{});return this.snapshot();
+    this.busy=true;this.task=this.upgrade(selections,rollback).finally(()=>{this.busy=false;this.tidy();});this.task.catch(()=>{});return this.snapshot();
   }
   phase(phase,extra={}){this.save({...this.state,job:{...this.state.job,phase,...extra}});}
   track(child){this.children.add(child);child.once('close',()=>this.children.delete(child));this.phase(this.state.job.phase,{child:{pid:child.pid,boot:BOOT_ID,start:startTime(child.pid)}});}

@@ -179,7 +179,14 @@ and a still-running recorded subprocess is killed only if its boot and start tim
 activation remains selected; an unfinished candidate cannot activate itself. The updater never
 replays an interrupted job. An unreadable state record or missing selected installation stops startup
 with an explicit error: restore the record/installation rather than silently selecting another CLI.
-Keep `cli-runtimes/` with runtime backups. Old directories are retained, not automatically pruned.
+Old installations are removed (1.172.2): after an upgrade and with the daily check, Pocket deletes the folders in
+`cli-runtimes/` that nothing can return to. It keeps each provider's selected installation and the previous one (the
+restore target), any a process on the machine still runs from (its program, folder or command line names the folder),
+and any made in the last day. Nothing is removed while an upgrade runs or when the processes cannot be listed. Only
+folders named `<provider>-<version>-<id>` directly in `cli-runtimes/` are touched, never a symlink.
+`POCKET_CLI_PRUNE=0` keeps every one. `cli-runtimes/` holds downloads and the record of which is selected, so it can be
+left out of backups: without `state.json` Pocket starts on the CLIs installed on the server and offers the upgrades
+again. A `state.json` restored without the installation it selects stops startup, so restore both or neither.
 
 The provider binary path is recorded with each persistent process. Updates leave running replies
 and approvals alone. The next requested turn reopens an idle process when its binary path differs;
@@ -389,7 +396,9 @@ It follows the steps above: the origin must be `github.com/<POCKET_RELEASES_REPO
 the checkout on `main` (fast-forwarded) or on a detached release, tracked files unchanged and `HEAD` what it
 was when the button was pressed; the tag `v<version>` must be on `origin/main`; at least 5 GB must be free.
 It backs up the git-ignored private files to `~/backups/pocket-code-<version>-update-<time>/`
-(`private-state.tar.gz`, `prev-head.txt`, `prev-branch.txt`). Once the new version is running it keeps the two newest of these
+(`private-state.tar.gz`, `prev-head.txt`, `prev-branch.txt`). Since 1.172.2 the archive leaves out `cli-runtimes/` in the
+data folder (the agent CLIs Pocket installed and their selection record): they are downloads, they were most of the archive,
+and compressing them took most of the update. Putting such a backup back leaves the selected CLIs as they are. Once the new version is running it keeps the two newest of these
 folders and removes older ones (1.157.10; `POCKET_UPDATE_BACKUPS=<n>` in `.env` keeps n, `0` keeps every one); newest is by
 the time in the name, and only folders with exactly that name pattern are touched, never a symlink. A backup `tar` could not finish, or one that does
 not list back, is removed and the update stops with nothing changed (1.124.2), as it does when the private files cannot be

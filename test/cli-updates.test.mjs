@@ -114,3 +114,39 @@ test('the first Pocket Code check waits two minutes after startup; CLI catch-up 
  u.started=u.now();await u.tick();assert.equal(seen.length,0,'a server that just started stays offline');
  at+=119000;await u.tick();assert.equal(seen.length,0);at+=1000;await u.tick();assert.equal(seen.length,1);assert.equal(u.snapshot().pocket.available,true);
 });
+// 1.172.2: old installations are removed, and only those nothing can return to and nothing runs from.
+test('1.172.2: prune removes an old installation; the selected, the previous, one in use, a new one and anything not its own stay',async t=>{
+ const logs=[];let live='';const {u,dir}=fixture(t,{running:()=>live,log:m=>logs.push(m)});
+ const root=path.join(dir,'cli-runtimes'),at=u.now(),old=new Date(at-2*24*3600*1000),recent=new Date(at-3600*1000);
+ const make=(name,when=old)=>{const d=path.join(root,name);fs.mkdirSync(path.join(d,'node_modules','.bin'),{recursive:true});fs.writeFileSync(path.join(d,'node_modules','.bin','claude'),'x');fs.utimesSync(d,when,when);return d;};
+ await u.check();u.begin([{key:'claude',version:'2.0.0'}]);await u.task;
+ const first=path.dirname(path.dirname(path.dirname(u.binary('claude'))));fs.utimesSync(first,old,old);
+ // a second upgrade: the first managed installation becomes the previous one
+ u.state.providers.claude.latest='3.0.0';u.fetcher=async url=>url.startsWith('https://github.com/')?moved('https://github.com/bbesner/pocket-code/releases/tag/v1.0.0'):({ok:true,text:async()=>JSON.stringify({name:decodeURIComponent(url.split('/').at(-2)),version:'3.0.0'})});
+ u.test=async()=> '3.0.0';await u.check();u.begin([{key:'claude',version:'3.0.0'}]);await u.task;
+ const second=path.dirname(path.dirname(path.dirname(u.binary('claude'))));fs.utimesSync(second,old,old);
+ assert.notEqual(first,second);assert.equal(u.state.providers.claude.previous.bin.startsWith(first+path.sep),true);
+ const gone=make('claude-1.5.0-aaaa'),used=make('claude-1.6.0-bbbb'),fresh=make('codex-1.7.0-cccc',recent),other=make('notes'),probe=make('probe-abc123'),odd=make('claude-latest-dddd');
+ const outside=path.join(dir,'outside');fs.mkdirSync(outside);fs.writeFileSync(path.join(outside,'keep.txt'),'k');fs.symlinkSync(outside,path.join(root,'claude-1.4.0-link'));
+ fs.writeFileSync(path.join(root,'claude-1.3.0-file'),'a file, not a folder');
+ live=`/usr/bin/node\n${path.join(used,'node_modules','.bin','claude')} --print\n/home/someone`;
+ // nothing is removed while an upgrade runs, or when the processes cannot be listed
+ u.busy=true;assert.deepEqual(u.prune(),{removed:[],kept:[],skipped:'an upgrade is running'});u.busy=false;
+ const was=u.running;u.running=()=>null;assert.match(u.prune().skipped,/could not be listed/);u.tidy();assert.match(logs.at(-1),/not looked at/);u.running=was;
+ for(const d of [gone,used,fresh,first,second])assert.ok(fs.existsSync(d),d);
+ const r=u.prune();
+ assert.deepEqual(r.removed,['claude-1.5.0-aaaa']);assert.deepEqual(r.kept.sort(),['claude-1.6.0-bbbb','codex-1.7.0-cccc']);
+ assert.equal(fs.existsSync(gone),false);
+ for(const d of [used,fresh,first,second,other,probe,odd,path.join(outside,'keep.txt'),path.join(root,'claude-1.4.0-link'),path.join(root,'claude-1.3.0-file'),path.join(root,'state.json')])assert.ok(fs.existsSync(d),d);
+ // the one in use goes once nothing runs from it; a restart still finds both installations a restore can choose
+ live='';u.tidy();assert.equal(fs.existsSync(used),false);assert.match(logs.at(-1),/removed 1 old CLI installation \(claude-1\.6\.0-bbbb\)/);
+ const restart=new CliUpdates({dir,bins:u.bins});assert.equal(restart.binary('claude'),u.binary('claude'));assert.equal(restart.validTarget(restart.state.providers.claude.previous),true);
+});
+test('1.172.2: an upgrade tidies up when it finishes; POCKET_CLI_PRUNE=0 (prune:false) and CLI updates off leave everything',async t=>{
+ for(const [extra,stays] of [[{},false],[{prune:false},true],[{enabled:false},true]]){
+  const {u,dir}=fixture(t,{running:()=>'',...extra});
+  const d=path.join(dir,'cli-runtimes','codex-0.9.0-eeee');fs.mkdirSync(d,{recursive:true});const old=new Date(u.now()-3*24*3600*1000);fs.utimesSync(d,old,old);
+  if(extra.enabled===false)u.tidy();else{await u.check();u.begin([{key:'claude',version:'2.0.0'}]);await u.task;assert.equal(u.snapshot().job.phase,'complete');}
+  assert.equal(fs.existsSync(d),stays,JSON.stringify(extra));
+ }
+});

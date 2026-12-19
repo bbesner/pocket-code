@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.172.2] — 2026-12-19 · build 311
+
+- **Update from Pocket is much faster.** Before it changes anything, Pocket makes a safety copy of its private files. That copy also held every agent program Pocket had downloaded (Claude Code, Codex, Antigravity CLI), which had grown to most of it. They are left out now: they are downloads, not your data. On one install the copy went from 7 GB and about 15 minutes to 200 MB and 15 seconds.
+- **Old agent programs are removed.** Each upgrade of Claude Code, Codex or Antigravity CLI used to leave the old copy behind for good (42 copies and 15 GB on one install). Pocket now keeps, for each agent, the copy in use and the one before it (the one **Restore** goes back to), plus any copy a conversation is still running on, and removes the rest once they are a day old. It tidies up after an upgrade and with the daily 4 a.m. check.
+- Your conversations, settings, files and logs are in the safety copy as before.
+- For the person who runs the server: `POCKET_CLI_PRUNE=0` in `.env` keeps every old copy. A backup made by an earlier version still holds the agent programs.
+
 ## [1.172.1] — 2026-12-19 · build 310
 
 - **Email tracking is removed.** Pocket no longer adds a tracking picture to emails you send from Gmail. The eye button beside **Send**, the "opened" note in Gmail, the notifications, the **Tracked emails** list and both **Track emails I send** settings are gone.
