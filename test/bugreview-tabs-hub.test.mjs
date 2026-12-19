@@ -2241,7 +2241,7 @@ describe('worker 0.9.0: Block email trackers', () => {
     assert.deepEqual(H.rules, [
       { id: 1, priority: 1, action: { type: 'block' }, condition: { regexFilter: '^https://ci[0-9]+\\.googleusercontent\\.com/(meips|proxy)/', isUrlFilterCaseSensitive: false, resourceTypes: ['image'], initiatorDomains: ['mail.google.com'], tabIds: [7] } },
       { id: 2, priority: 1, action: { type: 'block' }, condition: { regexFilter: '^https://[a-z0-9.-]+\\.googleusercontent\\.com/[^#]*#https?:', isUrlFilterCaseSensitive: false, resourceTypes: ['image'], initiatorDomains: ['mail.google.com'], tabIds: [7] } }]);
-    assert.deepEqual(chrome.storage.session._data().pocketGmailBlockState, { tabs: [7], pausedUntil: 0 });
+    assert.deepEqual(chrome.storage.session._data().pocketGmailBlockState, { tabs: [7], pausedUntil: 0, failed: [] }); // failed (0.10.0): tabs whose script stopped itself
     // Off: the tab is told (its script loads what it held), and nothing is left behind. Gmail's site goes back too.
     const told = []; chrome.tabs.sendMessage = async (...a) => { told.push(a); };
     r = await sendMsg({ type: 'gmailBlockOff' });

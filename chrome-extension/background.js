@@ -976,16 +976,32 @@ async function gmailState() {
   return { on: wanted && allowed && here && !blocked, wanted, allowed, blocked, connected: Boolean(await getPocket()), block, track };
 }
 // Into the Gmail tabs that are open already: Chrome runs a newly registered script only in pages loaded after it.
+const gmailPut = new Map(); // tab id -> when gmail.js was last put in, so two syncs in a row do not both do it
 async function gmailInject() {
   const tabs = await chrome.tabs.query({ url: GMAIL_PATTERN }).catch(() => []);
-  for (const t of tabs) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gmail.js'] }).catch(() => {});
+  for (const t of tabs) {
+    if (Date.now() - (gmailPut.get(t.id) || 0) < PUT_GAP) continue;
+    gmailPut.set(t.id, Date.now());
+    if (gmailPut.size > 200) gmailPut.delete(gmailPut.keys().next().value);
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gmail.js'] }).catch(() => {});
+  }
 }
 // Off: the copies in Gmail tabs that are open take their button away (while Chrome still lets this reach those tabs).
 async function gmailRetire() {
   const tabs = await chrome.tabs.query({ url: GMAIL_PATTERN }).catch(() => []);
   for (const t of tabs) await chrome.tabs.sendMessage(t.id, { type: 'pocketGmailOff' }, { frameId: 0 }).catch(() => {});
 }
-async function gmailSync({ inject = false, injectBlock = false, injectTrack = false } = {}) {
+// One at a time. Chrome starts this worker for a click on Turn on in Options, so the sync of every start and the one
+// that click asks for would otherwise run together: both would see the script as not registered, and the second
+// registration fails ("Duplicate script ID"), which the owner would see as an error on a click that worked.
+const PUT_GAP = 5000;
+let gmailLane = Promise.resolve();
+function gmailSync(opts) {
+  const run = gmailLane.then(() => gmailSyncNow(opts), () => gmailSyncNow(opts));
+  gmailLane = run.catch(() => {});
+  return run;
+}
+async function gmailSyncNow({ inject = false, injectBlock = false, injectTrack = false } = {}) {
   await blockSync({ inject: injectBlock });
   await trackSync({ inject: injectTrack }).catch(() => {});
   const want = await gmailWanted() && await gmailAllowed() && !(await gmailBlocked());
@@ -995,6 +1011,7 @@ async function gmailSync({ inject = false, injectBlock = false, injectTrack = fa
     inject = true;
   }
   if (!want && have) { await chrome.scripting.unregisterContentScripts({ ids: [GMAIL_SCRIPT] }).catch(() => {}); await gmailRetire(); }
+  if (!want) gmailPut.clear();
   if (want && inject) await gmailInject();
   return gmailState();
 }
@@ -1125,8 +1142,13 @@ async function blockSync({ inject = false } = {}) {
     if (have) await chrome.scripting.unregisterContentScripts({ ids: [BLOCK_SCRIPT] }).catch(() => {});
     const was = await blockSerial(blockApply);
     if (have || was.had) await blockTell({ type: 'pocketGmailBlockOff' }); // the copies in open Gmail tabs load what they held, and stop
+    blockPut.clear();
   }
-  if (want && inject) for (const t of await gmailTabs()) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: BLOCK_FILES }).catch(() => {});
+  if (want && inject) for (const t of await gmailTabs()) {
+    if (Date.now() - (blockPut.get(t.id) || 0) < PUT_GAP) continue;
+    blockPut.set(t.id, Date.now());
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: BLOCK_FILES }).catch(() => {});
+  }
 }
 // The extension was installed or updated: Chrome dropped the registered scripts, and the copies in open tabs are dead.
 // Their tabs leave the rules until the new copies say hello.
@@ -1203,7 +1225,7 @@ async function blockEnsure(only = null) {
   let put = 0;
   for (const t of await gmailTabs()) {
     if ((only !== null && t.id !== only) || t.status !== 'complete' || st.tabs.includes(t.id) || st.failed.includes(t.id)) continue;
-    if (Date.now() - (blockPut.get(t.id) || 0) < 5000) continue;
+    if (Date.now() - (blockPut.get(t.id) || 0) < PUT_GAP) continue;
     blockPut.set(t.id, Date.now());
     if (blockPut.size > 200) blockPut.delete(blockPut.keys().next().value);
     await chrome.scripting.executeScript({ target: { tabId: t.id }, files: BLOCK_FILES }).then(() => { put++; }, () => {});
@@ -1295,11 +1317,16 @@ async function trackSync({ inject = false } = {}) {
   if (!want) {
     if (have) { await chrome.scripting.unregisterContentScripts({ ids: [TRACK_SCRIPT] }).catch(() => {}); await trackTell({ type: 'pocketGmailTrackOff' }); }
     await chrome.storage.session.remove(TRACK_TABS).catch(() => {});
+    trackPut.clear();
     await trackRuleSync('');
     return;
   }
   await trackRuleSync(await trackBaseKept());
-  if (inject) for (const t of await gmailTabs()) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: TRACK_FILES }).catch(() => {});
+  if (inject) for (const t of await gmailTabs()) {
+    if (Date.now() - (trackPut.get(t.id) || 0) < PUT_GAP) continue;
+    trackPut.set(t.id, Date.now());
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: TRACK_FILES }).catch(() => {});
+  }
 }
 // What Pocket says of this mailbox's tracked emails. Asked at most every few seconds per mailbox.
 const trackSeen = new Map(); // mailbox -> { at, value }
@@ -1351,7 +1378,7 @@ async function trackEnsure(only = null) {
   let put = 0;
   for (const t of await gmailTabs()) {
     if ((only !== null && t.id !== only) || t.status !== 'complete' || st.tabs.includes(t.id) || st.failed.includes(t.id)) continue;
-    if (Date.now() - (trackPut.get(t.id) || 0) < 5000) continue;
+    if (Date.now() - (trackPut.get(t.id) || 0) < PUT_GAP) continue;
     trackPut.set(t.id, Date.now());
     if (trackPut.size > 200) trackPut.delete(trackPut.keys().next().value);
     await chrome.scripting.executeScript({ target: { tabId: t.id }, files: TRACK_FILES }).then(() => { put++; }, () => {});
@@ -1516,7 +1543,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 // ---- events ----
 
-chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); blockReset().then(() => chrome.storage.session.remove(TRACK_TABS)).catch(() => {}).then(() => gmailSync({ inject: true, injectBlock: true, injectTrack: true })).catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { carryLists(); setup(); gmailPut.clear(); blockPut.clear(); trackPut.clear(); Promise.all([blockReset(), chrome.storage.session.remove(TRACK_TABS).catch(() => {})]).then(() => gmailSync({ inject: true, injectBlock: true, injectTrack: true })).catch(() => {}); });
 chrome.commands?.onCommand?.addListener((cmd, tab) => {
   if (cmd === 'take-back') takeAllBack().catch(() => {});
   if (cmd === 'attach-screenshot') attachShot(tab).catch(() => {});
