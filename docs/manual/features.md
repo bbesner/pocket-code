@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.171.0
+checked: 1.164.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -324,8 +324,6 @@ The list can be searched and sorted (due first, newest or oldest added, A–Z, w
 
 **Where to control it.** **Settings → Features → Connected browsers** (Developer mode only: Under Pocket's control now, Control that goes unused, Control that waits for a first message, Connect a browser, Connected browsers). Per-browser lists and permissions in the extension's **Options**.
 
-**Email in Gmail.** In Gmail the extension can also show your Pocket Inbox, block email trackers, and (0.10.0) tell you when an email you sent is opened: **Track emails I send** under **Settings → Features → Connected browsers**, with the list on **Tracked emails**. See [Know when an email you sent is opened](browser-bridge.md#know-when-an-email-you-sent-is-opened).
-
 **Agents' interface.** `pocket-chrome` (`status`, `read`, `click`, `type`, `screenshot`, plus `tabs`, `switch`, `open`, `go`, `back`, `close` for all of Chrome or an agent browser); skill `pocket-chrome`. Only owner-started Claude Code and Codex replies can control Chrome.
 
 **Limits and gotchas.** OpenRouter and Antigravity conversations can receive attached pages but cannot control Chrome. Control ends on **Take back control**, completing/closing the conversation, **Pause all** (all of Chrome / agent browser), or a Chrome/Pocket restart.
@@ -583,7 +581,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Features → Check-backs** | Permissions for a check-back, per-agent switches, Push the result even when muted, Advanced limits |
 | **Features → Job keys** | Waiting for you, the key list, New job key, defaults and Advanced limits |
 | **Features → Answers from notifications** | What approval notifications show, Allow works for, Allow on a check-back's actions, Allow on a job's actions; Advanced: Allow per engine, Longest action with an Allow button, Notifications with buttons per conversation, Update other devices after an answer |
-| **Features → Connected browsers** | Under Pocket's control now, Control that goes unused and Control that waits for a first message (each 15 min / 1 h / 4 h / No limit), Connect a browser, Connected browsers, Email tracking (Track emails I send, Address for tracking pictures, Remove the tracking picture from my Sent copy) (Developer mode) |
+| **Features → Connected browsers** | Under Pocket's control now, Control that goes unused and Control that waits for a first message (each 15 min / 1 h / 4 h / No limit), Connect a browser, Connected browsers (Developer mode) |
 | **Features → Automatic model choice** | Decision model, Key, the four levels, Use the server's settings (Developer mode) |
 | **Unattended work** | Pause all, Your own messages while paused, Also pause Inbox Watch, Also stop background commands, On Resume options, Ask before pausing, the Limits and their Advanced settings |
 | **Usage** | Plan usage, Unattended replies, Limits reached today, Answered away from the app, Inbox Watch cost (Developer mode) |

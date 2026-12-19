@@ -1,8 +1,8 @@
 {
-  "version": "1.172.0",
-  "assetV": 309,
+  "version": "1.172.1",
+  "assetV": 310,
   "notes": [
-    "Tap the waveform and choose Start hands-free. Speak naturally and hear your selected agent answer. Talk again to interrupt playback or ask a follow-up.",
-    "Each spoken request uses the current conversation, tools and permissions, including Full access. In shared spaces choose Review each message."
+    "Email tracking is removed. Pocket no longer adds a tracking picture to emails you send, and the Tracked emails list, its settings and its notifications are gone. What it had saved about tracked emails is deleted.",
+    "Update Pocket for Chrome to 0.10.1 from Updates to take the tracking button out of Gmail. Add to Pocket Inbox, statuses, Stop showing me these and Block email trackers stay as they are."
   ]
 }

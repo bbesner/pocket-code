@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.172.1] — 2026-12-19 · build 310
+
+- **Email tracking is removed.** Pocket no longer adds a tracking picture to emails you send from Gmail. The eye button beside **Send**, the "opened" note in Gmail, the notifications, the **Tracked emails** list and both **Track emails I send** settings are gone.
+- **Nothing is replaced in your mailbox any more.** Pocket's mail watcher no longer swaps the copy in your Sent folder. An email it already swapped stays as it is: the clean copy is in Sent, and the original is in Gmail's Trash until Gmail empties it.
+- **What it kept is deleted.** When this version starts, Pocket deletes its list of tracked emails and its three tracking settings. The public address tracking pictures were served from no longer answers.
+- **Update Pocket for Chrome to 0.10.1** from **Updates**, then reopen Chrome. That takes the button out of Gmail and clears what the tracker stored in the browser. It also gives back the permission to show notifications.
+- Everything else in Gmail stays: **Add to Pocket Inbox**, the status tags, **Stop showing me these**, and **Block email trackers** with its note on every email. The blocker still starts in a Gmail tab that was already open, without a refresh.
+
 ## [1.172.0] — 2026-12-19 · build 309
 
 - **Talk hands-free.** Tap the waveform beside Send and choose Start hands-free. Finish speaking to send your request. Hear the reply and ask a follow-up without touching the screen.

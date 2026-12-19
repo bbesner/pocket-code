@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.10.0.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.10.1.
 
 It does ten things:
 
@@ -45,9 +45,6 @@ It does ten things:
 - **Block email trackers (0.9.0).** In Gmail, stops the hidden pictures that tell a sender you opened their email,
   and blocks tracking links. Ordinary pictures load, and the open email says what was blocked, with **Unblock this
   email** and **Pause for 10 minutes**. Off until you turn it on in Options.
-- **Track emails I send (0.10.0).** In Gmail, tells you when an email you sent is opened: a notification, a note
-  on the email, and **Tracked emails** in Pocket. A switch beside Send leaves one email out. Off until you turn
-  it on in Pocket and in Options.
 
 ### The popup, top to bottom
 
@@ -217,46 +214,20 @@ first moment after a brand-new Gmail tab opens, before the script has said it is
 a later email, and Gmail's own pop-out and print windows are covered. Google's proxy keeps a copy of a picture it has
 fetched, so a tracker loaded once may not reach the sender again; that is Google's doing, not this.
 
-### Track emails I send (0.10.0, Pocket Code 1.171.0)
+### Track emails I send: removed in 0.10.1
 
-Off until it is on in two places: **Settings → Features → Connected browsers → Track emails I send** in Pocket, and
-**Gmail → Track emails I send → Turn on** in Options, which asks Chrome for Gmail's site and for permission to show
-notifications. Options shows **On**, **Off in Pocket** or **Off**. It turns itself off while Gmail is on your blocked
-sites.
-
-How it works:
-
-1. `gmail-track.js` runs in Gmail's top frame once the page is idle. In each compose window and reply box it draws a
-   round eye button after Send's group; the button is on for every new email and switches the picture off for one.
-2. When you send (pointer up on Send, or Ctrl/Cmd+Enter) with the button on, the script makes a token of 22 random
-   characters, puts a 1×1 picture addressed `<base>/o/<token>.gif` at the end of your text, before any quoted mail,
-   and tells the worker the token, subject, recipients and conversation id. It never reads the body. The picture goes
-   in on pointer up, not down, because a change to the page between the two can make Chrome drop the click.
-3. The worker tells Pocket (`POST /api/bridge/track`). If that fails it keeps the entry in a queue (50 at most, three
-   days each) and tries again, in order. Gmail's **Undo** tells Pocket the email was not sent after all.
-4. Pocket counts an open when the picture is fetched. The worker learns of it through the long poll it already holds
-   (the answer's `track` number), reads the new opens and shows a notification: who, the subject, and **First open**
-   or **Opened N times**. The same email notifies at most once in ten minutes. A click opens the conversation in
-   Gmail, or a search of Sent when Pocket does not know the conversation.
-5. In an open conversation the script draws one note after the subject: **Opened once · last 2:14 PM**, **Opened N
-   times · last …** (in clay) or **Not opened yet**.
-
-Not counting you. One dynamic rule (id 4900, the only one the extension makes) blocks picture requests to
-`<base>/o/` that Gmail's own page starts. Through Google's picture proxy your Chrome could still load it, so the
-script reports your own pictures it sees in an open conversation and Pocket leaves those opens out. With **Block
-email trackers** on as well, your own picture is held like any tracker and not listed as one. Your phone and other
-computers are covered on the server: Pocket's mail watcher replaces your Sent copy with one without the picture.
-
-Limits. An email scheduled with **Send later**, or sent from a phone or another mail program, is not tracked. If
-Gmail changes how its compose window is built, the button does not appear and emails go out as usual. Recipients may
-come back empty for a reply whose header is folded; the notification then says **Someone opened your email**.
+0.10.0 could add a tracking picture to the emails you send from Gmail. 0.10.1 takes it out: the eye button beside
+**Send**, the "opened" note and the notifications are gone, and the extension no longer asks for the `notifications`
+permission. When 0.10.1 first runs it removes what 0.10.0 left in the browser: the registered content script
+`pocket-gmail-track`, dynamic rule 4900 and the tracker's stored keys (`trackRetire()` in `background.js`). One thing
+from 0.10.0 stays: a Gmail tab that was already open gets the tracker blocker at once, without a refresh.
 
 ### Options
 
 **Pocket Code** (connecting), **Under Pocket’s control now** (each thing Pocket controls in this browser, with **Take
 back control**, and **Take back everything**), **What Chrome lets Pocket do** (one row each, with its current state and
 a button: **List my open tabs**, **Reach all sites**, **Use private windows**, **Shortcut to take back control**,
-**Shortcut to attach a screenshot**), **Gmail** (0.7.0: **Pocket in Gmail** and the shortcut to add to your Pocket Inbox; 0.9.0: **Block email trackers**; 0.10.0: **Track emails I send**), **Sites with limits** (**Blocked sites** and **View-only sites**) and **What it
+**Shortcut to attach a screenshot**), **Gmail** (0.7.0: **Pocket in Gmail** and the shortcut to add to your Pocket Inbox; 0.9.0: **Block email trackers**), **Sites with limits** (**Blocked sites** and **View-only sites**) and **What it
 keeps and sends**.
 
 ### Where a start card opens
@@ -384,7 +355,6 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | Allow in Incognito (0.4.0) | A switch in Chrome's settings for the extension, not a manifest permission (Options shows it as **Use private windows**, with a button to Chrome's page). Needed only for the agent browser, which is a private window. Your own private windows are never listed or used. |
 | Optional host: Gmail, `https://mail.google.com/*` (0.7.0) | Asked for when you turn on **Pocket in Gmail** in Options. Chrome words it "Read and change your data on mail.google.com". The script reads a conversation's id and your mailbox address there and, when you press **Stop showing me these** (0.8.0), the addresses of that conversation's senders. It reads no subject and no text of an email. Given back when you turn it off. |
 | `declarativeNetRequest` (0.9.0) | Lets the extension tell Chrome not to ask for a picture. Chrome words it "Block content on any page", and does not allow it to be optional. The extension makes rules only while **Block email trackers** is on, only for Gmail tabs whose script is running, only for images asked for by `mail.google.com` from Google's image proxy, and only for Chrome's current session. It ships no rule. It cannot read a page or see a request with it (that would be `declarativeNetRequestFeedback` or `webRequest`, which it does not ask for). |
-| Optional: `notifications` (0.10.0) | Asked for when you turn on **Track emails I send** in Options, in the same click as Gmail's site. Used only to say that an email you sent was opened. Without it everything else about tracking still works. |
 | `commands` (0.4.0) | Keyboard shortcuts. Alt+Shift+M by default (0.7.0): in Gmail, add the conversation to your Pocket Inbox. Alt+Shift+K by default: take back control of everything. Alt+Shift+S by default (0.5.0): attach a screenshot of this tab to the conversation used last. The **Shortcut to take back control** and **Shortcut to attach a screenshot** rows of Options show the keys Chrome set, or **Not set** when Chrome kept them for something else; **Change** there opens `chrome://extensions/shortcuts` to pick others. No permission warning. (0.4.0 asked for Alt+Shift+P, which Chrome on Windows and Linux uses to start a tab group and never hands to an extension.) |
 | Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. It is also what lets the extension see which of your tabs are Pocket's (and which conversation one shows), so a start card can open there and the popup knows the conversation; no other tab's address is visible to it. |
 
@@ -427,10 +397,6 @@ Running conversations and new Inbox items appear in the title and the popup, not
 - With **Block email trackers** on (0.9.0), the extension reads the addresses and sizes of an email's pictures, and
   the addresses of its links, on Gmail's page, in your browser. Nothing about them goes to your Pocket or to any
   server, and nothing is kept after Chrome closes.
-- With **Track emails I send** on (0.10.0), for an email you send with the switch beside Send on, your Pocket is
-  told its subject, who it is to and the conversation's id, never its text or attachments. The extension keeps a
-  short queue of what it could not tell Pocket yet, for at most three days. With the switch off, nothing about
-  that email goes anywhere.
 - A screenshot shows whatever is on screen in that tab. Untick Include before attaching a page with something private
   on it; **Screenshot only**, **Attach screenshot** and the shortcut always take the picture.
 - A tab under a conversation's control (0.3.0): the extension reads its visible text and clicks or types in it only
@@ -465,8 +431,6 @@ node --test test/chrome-extension-page.test.mjs              # read, click and t
 node --test test/chrome-gmail-preview.test.mjs               # the Gmail button on a stand-in for Gmail, in real Chromium
 node --test test/chrome-gmail-block.test.mjs                 # Block email trackers: the real extension in real Chromium, on local
                                                               # stand-ins for Gmail and Google's image proxy (nothing leaves this machine)
-node --test test/chrome-gmail-track.test.mjs                 # Track emails I send: the real extension in real Chromium against the
-                                                              # real server and local stand-ins for Gmail and Google's proxy
 node chrome-extension/tools/e2e.mjs                           # real Chromium against a throwaway Pocket
 node chrome-extension/tools/e2e-wide.mjs                      # all of Chrome and the agent browser, the same way
 node chrome-extension/tools/preview/serve.mjs 47952           # the pages with a stand-in chrome.*, for design work
@@ -506,7 +470,6 @@ lists them all.
 | `lib/gmail.js` | What the worker and Options share for it: the site pattern, cleaning the ids and the address, recognising Gmail's page as a sender, and the words of the notice. Since 0.9.0 also the blocker's rules: the two stop rules, the rule that lets one picture through, and which addresses a page may ask to let through. |
 | `gmail-trackers.js` | Block email trackers (0.9.0): what counts as a tracker. Reads Google's proxy address for the sender's own, holds the lists of known open trackers and click trackers, judges a picture by address and size, and says what a link is and where it really leads. No page and no `chrome.*` in it. A classic script. |
 | `gmail-block.js` | Block email trackers (0.9.0): the content script Chrome runs in `mail.google.com` after you turn it on. Looks at each of an email's pictures, asks the worker to let the ordinary ones through, blocks a click on a tracking link, and draws the note and its boxes. A classic script with no imports. |
-| `gmail-track.js` | Track emails I send (0.10.0): the content script Chrome runs in `mail.google.com` after you turn it on. Draws the switch beside Send, adds the picture as the email is sent, tells the worker the subject and recipients, reports your own pictures it sees in an open conversation, and draws the note after the subject. |
 | `lib/capture.js` | Reading a page: its visible text, the screenshot and its size ladder, and the words for what was left out. |
 | `lib/badge.js` | Badge and hover-title rules, and painting them. |
 | `lib/dom.js` | Small element and icon helpers. |

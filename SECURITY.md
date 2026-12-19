@@ -357,7 +357,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   stored hash in constant time, with no early exit. The token is never logged or audited. Each connected browser has its
   own token, up to 10, each disconnected on its own; disconnecting one stops its token on the next call.
 - **Who may call.** The token opens `GET /api/bridge/status`, `POST /api/bridge/send`, `GET /api/bridge/conversation/<id>`,
-  `GET /api/bridge/conversations` (1.142.0), `POST /api/bridge/attach`, `POST /api/bridge/gmail-thread` (1.165.0), `GET /api/bridge/gmail-status` and `POST /api/bridge/gmail-mute` (1.166.0), `POST /api/bridge/track`, `POST /api/bridge/track-seen`, `GET /api/bridge/track-status` and `GET /api/bridge/track-events` (1.171.0), and nothing else. On those
+  `GET /api/bridge/conversations` (1.142.0), `POST /api/bridge/attach`, `POST /api/bridge/gmail-thread` (1.165.0), `GET /api/bridge/gmail-status` and `POST /api/bridge/gmail-mute` (1.166.0), and nothing else. On those
   routes the app's sign-in cookie is ignored, never accepted: a call with the cookie and no token gets 401 `no_token`. A
   bearer value of exactly 64 hex characters, the shape of the CLI token, gets 403 `device_token_only`. A request whose
   `Origin` is a web page (`http:` or `https:`) gets 403 `not_extension`, even with a right token; an extension names itself
@@ -510,7 +510,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   stops, while `mail.google.com` is on the owner's blocked sites.
   - *The permission.* `declarativeNetRequest` is a required permission, because Chrome does not let it be optional;
     Chrome words it "Block content on any page". The extension ships no rule file and asks for neither
-    `declarativeNetRequestFeedback` nor `webRequest`, so it cannot observe requests. The blocker makes **session** rules only
+    `declarativeNetRequestFeedback` nor `webRequest`, so it cannot observe requests. It makes **session** rules only
     (gone when Chrome closes), and only while the option is on.
   - *The rules.* Two stop rules, for `image` requests whose initiator is `mail.google.com`, whose address is Google's
     mail image proxy (`ci<N>.googleusercontent.com/meips/` or `/proxy/`, or any `*.googleusercontent.com` address
@@ -560,83 +560,15 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     Gmail and the proxy (`--host-resolver-rules`, nothing leaves the machine) and proves by the stand-in's request
     log that a stopped tracker is never asked for. The worker's messages and rules are covered in
     `test/bugreview-tabs-hub.test.mjs`, the tracker list and rule builders in `test/chrome-extension.test.mjs`.
-- **Track emails I send (1.171.0, Pocket for Chrome 0.10.0).** The third script the extension runs in a page by
-  itself, again only in Gmail (`gmail-track.js`, registered for `https://mail.google.com/*` at `document_idle`). It is
-  off twice over: the server setting `track` (Settings → Features → Connected browsers → **Track emails I send**,
-  default off, and off whenever Connected browsers is off), and each browser's own choice in Options
-  (`pocketGmailTrack`; the Gmail site permission and the optional `notifications` permission are asked for in that
-  click). It will not turn on, and stops, while `mail.google.com` is on the owner's blocked sites. This is the one
-  Gmail feature that sends something about an email's content to Pocket, and it is the first route on this server
-  that anyone on the internet may call without signing in, so both are spelled out here.
-  - *What it reads and changes in Gmail.* In a compose window or reply box: the subject field, the recipients'
-    addresses and names, and the id of the conversation being replied to. When the owner sends (pointer up on Send,
-    or Ctrl/Cmd+Enter) with the per-email switch on, it adds one `<img>` of 1×1 to the end of the owner's own text,
-    before any quoted mail, pointing at `<base>/o/<token>.gif`. The token is 22 URL-safe characters from
-    `crypto.getRandomValues` (16 bytes, 128 bits), made in the page, one per email. It never reads or sends the body. In an
-    open conversation it looks for pictures whose address carries the owner's own base and reports their tokens
-    (below), and draws one note after the subject. Its controls are in closed shadow roots.
-  - *What goes to Pocket.* For a tracked email only: the token, the mailbox address from the tab's title, the
-    subject (at most 200 characters), up to 20 recipients (name at most 120, address at most 254), the conversation
-    id when Gmail shows one, and whether it was sent or its send was undone. Never the body, never an attachment
-    name. An email sent with the switch off sends nothing. This is more than Pocket in Gmail sends (an id and the
-    mailbox address); the owner accepts it by turning the feature on, and the Options text says so.
-  - *What Gmail's page can ask.* `gmailTrackHello`, `gmailTrackBye`, `gmailTrack` and `gmailTrackSeen`, from Gmail's
-    top frame only (`fromGmail`). It cannot turn the option on or off or change the base. `gmailTrack` is held to
-    the shapes above (`cleanToken`, `cleanSubject`, `cleanRecipients`); a failed call waits in a queue in
-    `chrome.storage.local` (at most 50 entries, three days each) and is retried, in order. A script in Gmail's page
-    could ask for an email to be registered that the owner did not send; it registers a token nobody was sent, in
-    the owner's own list, under the rate below.
-  - *Routes the token opens.* `POST /api/bridge/track` (register, or mark sent or unsent), `POST
-    /api/bridge/track-seen` (the owner's own Chrome showed these tokens), `GET /api/bridge/track-status?account=`
-    (counts for the conversations of one mailbox, by conversation id; no subject) and `GET
-    /api/bridge/track-events?after=N` (new opens: subject, recipients, count, conversation id). All four sit behind
-    `bridgeCaller` like every other token route, answer 404 `track_off` while the setting is off, and a browser may
-    register at most 200 new tokens in ten minutes (429). The long poll's answer gains one number, `track`, the
-    newest event's sequence, so a browser learns of an open without asking again. The owner's routes are `GET
-    /api/tracked` (cookie) and `POST /api/tracked/:id/delete` (cookie and same origin).
-  - *The public picture route.* `GET /o/<name>` needs no sign-in: the recipient's mail program calls it. It always
-    answers 200 with the same 43-byte GIF and the same headers (`no-store`), for a known token, an unknown one, a
-    malformed name, with the feature off, and when the open could not be recorded, so a caller cannot learn whether
-    a token exists. It takes no other input and sets no cookie. An open is counted only for a token in the right
-    shape that is registered as sent. Pocket keeps the time and one word for where it came from, worked out from
-    the `User-Agent` (`gmail`, `outlook`, `apple`, `other`); it does not keep the caller's address or the
-    `User-Agent` itself. The caller's address is used in memory only, to count at most 60 opens per address in ten
-    minutes and 3000 across the server; past that the picture is still answered and nothing is counted. The error
-    log hides the token (`/o/<token>`). On a Pocket behind an access proxy this path alone must be reachable from
-    outside; **Address for tracking pictures** (`trackBase`) may name another public hostname that forwards only
-    `/o/` to Pocket.
-  - *Not counting the owner.* An open in the first 10 seconds after registration or sending is the compose window.
-    The extension adds one **dynamic** rule (id 4900, the only dynamic rule it makes, removed when the option is
-    off) that blocks image requests to `<base>/o/` started by `mail.google.com`, so the owner's Chrome never loads
-    its own picture directly; through Google's proxy it still can, so the page reports the tokens it sees in an
-    open conversation and Pocket takes back opens of those tokens from the last 15 seconds and ignores them for
-    the next 60. An open waits 4 seconds before it becomes real so this can happen first. The owner's other
-    devices are covered by the clean copy below, not by guessing.
-  - *The clean Sent copy.* With **Remove the tracking picture from my Sent copy** on (the default) and Inbox Watch
-    running through the Gmail API with permission to change the mailbox (`gmail.modify`), the watcher finds the sent message by its
-    token, inserts a copy without the picture into the same conversation with the same labels, reads the copy
-    back (same conversation, same labels, same Message-ID, no picture left), and only then moves the original to
-    Trash. It never deletes: Gmail keeps
-    the original in Trash for 30 days. A copy that fails its check is trashed and the original stays. A message
-    that is not in Sent, is too large to copy or cannot be read is left alone and the reason is shown in Tracked
-    emails. The recipient's copy is untouched. A dry run writes nothing.
-  - *What is kept.* `track.json` in the data directory (mode `0600`, tmp file and rename; in `.gitignore`): per
-    email the token, mailbox, subject, recipients, conversation id, times, up to 200 opens (time and source word)
-    and the Sent-copy result. At most 5000 emails, each for 400 days; a draft never sent for 7. **Remove** in
-    Tracked emails deletes one at once, after which its picture answers like any unknown token.
-  - *Notifications.* `chrome.notifications`, an optional permission. The text is the recipient's name or address
-    and the subject, shown by Chrome on the owner's own computer; the same email notifies at most once in ten
-    minutes. A click opens that conversation in Gmail.
-  - *What it does not cover.* An email scheduled with Send later, or sent from a phone or another mail program,
-    carries no picture. A recipient whose mail program does not load pictures is never counted. Apple Mail's
-    privacy protection loads every picture when the mail arrives, so an `apple` open may not be a person. An open
-    through Gmail is Google's proxy asking, usually when the person opens the email.
-  - *Tests.* `test/track.test.mjs` (the store: grace windows, self-views, undo, limits), `test/bridge-track.test.mjs`
-    (routes, who may call, off, rate limits, the picture's identical answer), `test/tracked-view.test.mjs`,
-    `inbox-watch/tests/test_track.py` (the copy: insert, check, then Trash; dry run; failures), and
-    `test/chrome-gmail-track.test.mjs`, which runs the shipped extension in Chromium against the real server and
-    local stand-ins for Gmail and Google's proxy (`--host-resolver-rules`, nothing leaves the machine) and proves
-    that the body never reaches Pocket and that Gmail's page never asks Pocket for the picture.
+- **Track emails I send was removed (Pocket Code 1.172.1, Pocket for Chrome 0.10.1).** 1.171.0 served a tracking
+  picture at `GET /o/<token>.gif` to anyone, without sign-in, and its mail watcher replaced the owner's Sent copy.
+  Neither exists now: the route, the registration routes under `/api/bridge/track*`, `/api/tracked`, the watcher's
+  swap and the extension's compose script are gone, and no route in Pocket answers without sign-in on their account.
+  The first start of 1.172.1 deletes `track.json` (subjects and recipients of tracked emails) and the settings
+  `track`, `trackBase` and `trackClean`. The extension's first run of 0.10.1 unregisters the content script
+  `pocket-gmail-track`, removes dynamic rule 4900 and clears the tracker's keys in `chrome.storage`; the manifest no
+  longer lists `notifications`. An operator who opened a public path for `/o/` on a proxy or tunnel should close it.
+  `test/track-removed.test.mjs` proves the server side.
 - **A list that cannot be read blocks everything.** When `chrome.storage.local` fails while the worker reads the blocked
   sites or the view-only sites, the list counts as every site (`EVERY_SITE`), so nothing is attached, read, pictured or
   controlled on the strength of a list that was not read. No line the owner types becomes that rule.

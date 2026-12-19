@@ -38,7 +38,6 @@
   const known = new Map();
   const waiting = new Set();
   let on = false, pausedUntil = 0, dead = false, forcing = false;
-  let mine = ''; // 0.10.0: where the owner's own tracking pictures live (Track emails I send), or ''
   let asking = false, dirtyT = 0, waitT = 0, waitLate = 0, settleT = 0, popOpen = false;
   const SETTLE = 700, firstSeen = new WeakMap(); // how long a conversation is on the page before "No trackers found" is said of it
   const want = new Map(); // proxied address -> what to do once Chrome may ask for it
@@ -120,9 +119,6 @@
     const next = { key: p.url, state: 'ok', held: [], urls, tries: 0, tiny: false, forced: forcing, own };
     known.set(el, next);
     if (el.complete && el.naturalWidth > 0) return; // from Chrome's memory, or loaded before this ran: nothing was asked of anyone
-    // The owner's own tracking picture, in an email they sent: never asked for (that would count as an open), even when
-    // the owner unblocks the email, and not something a sender did to them, so the note does not count it.
-    if (mine && (p.original || '').startsWith(mine)) { next.state = 'held'; return; }
     const v = forcing ? { block: false } : T.judge(p, sizeOf(el));
     if (v.block) {
       next.state = 'held';
@@ -564,7 +560,6 @@
     if (!res || res.on !== true) return stop();
     guard(() => {
       on = true; pausedUntil = Number(res.pausedUntil) || 0;
-      mine = typeof res.own === 'string' && /^https?:\/\/[^/]+\/o\/$/.test(res.own) ? res.own : '';
       chrome.runtime.onMessage.addListener(onMessage);
       document.addEventListener('error', onError, true);
       document.addEventListener('load', onLoad, true);

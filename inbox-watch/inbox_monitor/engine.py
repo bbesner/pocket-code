@@ -27,7 +27,6 @@ import html as htmlmod
 import inspect
 import json
 import os
-import quopri
 import re
 import select
 import sqlite3
@@ -36,8 +35,6 @@ import sys
 import tempfile
 import time
 import uuid
-from email import message_from_bytes
-from email.parser import BytesHeaderParser
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -47,7 +44,7 @@ from . import schedule as schedmod
 from .delivery import CITE_RX, GMAIL_THREAD_URL, cite_html, make_deliveries, start_link
 from .firstpass import FirstPass
 from .judges import make_judge
-from .addresses import addresses as header_addresses, self_addressed
+from .addresses import self_addressed
 from .mail_connector import ConnectorMail, MailError
 try:  # Google's client only for mail.provider = "gmail"; a connector install needs none of it
     from googleapiclient.errors import HttpError
@@ -81,9 +78,6 @@ CURRENT_RUN: int | None = None
 CHECK_REQUEST: str | None = None  # when the owner last pressed Check now in Pocket (Pocket's timestamp), from the settings read
 LABEL_REQUESTS: list[dict] = []  # 1.165: [{thread, at}] the owner sent from Gmail (Pocket for Chrome), from the same read
 MUTE_REQUESTS: list[dict] = []  # 1.166: [{thread, from, at}] "Stop showing me these", pressed in Gmail, from the same read
-TRACK_BASE = ""  # the open tracker: "<base>/o/", where Pocket's tracking pictures point, from the same read
-TRACK_REQUESTS: list[dict] = []  # [{token, at}] tracked emails to replace in Sent with a copy without the picture
-TRACK_THREADS: list[str] = []  # conversations of tracked emails to watch for the other side's reply
 
 
 def configure(cfg: cfgmod.Config) -> None:
@@ -213,9 +207,6 @@ def load_settings(fetch: bool = True) -> None:
             globals()["CHECK_REQUEST"] = w.get("checkRequestedAt") or None
             globals()["LABEL_REQUESTS"] = list(w.get("labelRequests") or [])  # read through label_requests_pending, which checks each
             globals()["MUTE_REQUESTS"] = list(w.get("muteRequests") or [])  # read through mute_requests_pending, likewise
-            globals()["TRACK_BASE"] = w.get("trackBase") if isinstance(w.get("trackBase"), str) else ""  # checked by track_base()
-            globals()["TRACK_REQUESTS"] = list(w.get("trackRequests") or []) if isinstance(w.get("trackRequests"), list) else []
-            globals()["TRACK_THREADS"] = list(w.get("trackThreads") or []) if isinstance(w.get("trackThreads"), list) else []
             if w.get("settings"):
                 watch_cache().write_text(json.dumps({"revision": w.get("revision"), "settings": w["settings"], "at": iso()}))
                 if isinstance(w["settings"].get("rules"), str):
@@ -2528,522 +2519,6 @@ def take_mute_requests(store: Store, gmail, dry_run: bool) -> int:
     return n
 
 
-# ---------------------------------------------------------------- the open tracker (Pocket "Track emails I send")
-# Pocket for Chrome puts a 1x1 tracking picture (<base>/o/<token>.gif) into an email the owner sends from Gmail. So that the
-# owner's own phone or another mail program cannot load it from their Sent folder and count an open, the watcher replaces
-# the Sent copy with an identical one without the picture: the clean copy goes into the same conversation first, with the
-# original's labels and dated by its Date header; it is read back and checked; only then does the original move to Trash.
-# Nothing is ever deleted, and a failure leaves the original as it was. The watcher also tells Pocket when the other side
-# has replied in a tracked conversation (later opens are them re-reading the quote, and stay quiet).
-# Pocket hands over trackBase, trackRequests [{token, at}] and trackThreads with the settings, only for the mailbox whose
-# owner turned tracking on; with none of them nothing here runs and Gmail is asked nothing.
-TRACK_TOKEN_RX = re.compile(r"[A-Za-z0-9_-]{22}")
-TRACK_BASE_RX = re.compile(r"https?://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5})?/o/")
-TRACKS_KEPT = 50  # results reported to Pocket, newest first
-TRACK_REPLIES_KEPT = 100
-TRACK_REQUESTS_MAX = 20  # Pocket sends at most 20 at a time
-TRACK_THREADS_MAX = 200
-TRACK_RUSH_S = 15 * 60  # a request this new gets a check of its own
-TRACK_RETRY_S = 2 * 60  # and is looked for again this long after a try that did not find it
-TRACK_REQUEST_MAX_AGE_S = 26 * 3600  # Pocket asks for a day; older than this is let be
-TRACK_SEARCH_SLACK_S = 120  # Sent is searched from this long before the oldest request (clocks, Undo Send)
-TRACK_SEARCH_CAP = 50
-TRACK_MAX_BYTES = 30 * 1024 * 1024  # a copy is never made of an email larger than this
-TRACK_DONE_KEEP_S = 3 * 86400  # how long a handled token is remembered (Pocket stops asking after a day)
-TRACK_SEEN_KEEP_S = 2 * 86400
-TRACK_REPLY_LOOKS = 20  # conversations looked at per check besides the ones the sync found changed
-TRACK_REPLY_SWEEP_S = 24 * 3600  # each watched conversation is looked at again at least this often
-TRACK_SOFT_LABELS = ("IMPORTANT",)  # labels Gmail sets by itself: a difference in these (or CATEGORY_*) does not fail the check
-
-
-def _track_url_rx(base: str) -> re.Pattern:
-    return re.compile(re.escape(base.encode()) + rb"([A-Za-z0-9_-]{22})\.gif")
-
-
-def _track_img_rx(base: str, tokens) -> re.Pattern:
-    """<img ... src="<base><token>.gif" ...> for one of tokens (any token when None), quoted either way or not at all. The
-    address and token match exactly; only the tag and attribute names ignore case."""
-    tok = b"|".join(re.escape(t.encode()) for t in sorted(tokens)) if tokens is not None else rb"[A-Za-z0-9_-]{22}"
-    url = re.escape(base.encode()) + rb"(?:" + tok + rb")\.gif"
-    return re.compile(rb"(?i:<img\b)[^>]*?(?i:\bsrc)\s*=\s*(?:([\"'])" + url + rb"\1|" + url + rb"(?=[\s/>]))[^>]*>")
-
-
-def _html_parts(part):
-    """The HTML body parts of an email in document order. Not an HTML attachment, and nothing inside an attached email
-    (message/rfc822): those are someone else's mail, not what the owner wrote."""
-    if part.is_multipart():
-        if part.get_content_maintype() == "message":
-            return
-        for sub in part.get_payload():
-            yield from _html_parts(sub)
-    elif part.get_content_type() == "text/html" and part.get_content_disposition() != "attachment":
-        yield part
-
-
-def _track_encode(data: bytes, cte: str, eol: bytes) -> bytes:
-    if cte == "base64":
-        out = base64.encodebytes(data)
-    elif cte == "quoted-printable":
-        out = quopri.encodestring(data.replace(b"\r\n", b"\n"))
-    else:
-        return data
-    return out.replace(b"\r\n", b"\n").replace(b"\n", eol)
-
-
-def strip_pixel(raw: bytes, base: str, tokens=None) -> tuple[bytes, int]:
-    """Take Pocket's tracking pictures out of a stored email, changing nothing else: (the email, how many came out).
-
-    Every header and every other part stays byte for byte as it was; only the encoded body of an HTML part that holds a
-    picture is rewritten, in the transfer encoding it already had, and only after the new encoding is checked to decode to
-    the old content minus the picture. `tokens` limits it to those pictures (the owner's own, as Pocket named them); a
-    picture with any other address or token is left alone. A part that cannot be placed in the stored bytes with
-    certainty, or whose encoding is not one of the usual five, is left as it is (the caller checks what is left)."""
-    if tokens is not None and not tokens:
-        return raw, 0
-    rx = _track_img_rx(base, tokens)
-    msg = message_from_bytes(raw)  # compat32: payloads come back exactly as stored
-    out, total = raw, 0
-    for part in _html_parts(msg):
-        cte = (part.get("Content-Transfer-Encoding") or "7bit").strip().lower()
-        if cte not in ("7bit", "8bit", "binary", "base64", "quoted-printable"):
-            continue
-        # The payload as the parser read it: the bytes as ASCII with surrogateescape (get_payload() would re-decode an 8bit
-        # part by its charset), so encoding it back gives exactly the stored bytes, whatever the charset.
-        stored = getattr(part, "_payload", None)
-        if not isinstance(stored, str):
-            continue
-        try:
-            stored_b = stored.encode("ascii", "surrogateescape")
-        except UnicodeEncodeError:
-            continue
-        if not stored_b or out.count(stored_b) != 1:
-            continue  # cannot place this part in the stored bytes with certainty: leave it alone
-        decoded = part.get_payload(decode=True) or b""
-        if cte == "base64" and base64.b64encode(decoded) != b"".join(stored_b.split()):
-            continue  # not plain base64 as Gmail writes it: re-encoding would change more than the picture
-        cleaned, n = rx.subn(b"", decoded)
-        if not n:
-            continue
-        eol = b"\r\n" if b"\r\n" in stored_b else b"\n"
-        again = _track_encode(cleaned, cte, eol)
-        if cte in ("base64", "quoted-printable"):
-            check = base64.decodebytes(again) if cte == "base64" else quopri.decodestring(again)
-            if check.replace(b"\r\n", b"\n") != cleaned.replace(b"\r\n", b"\n"):
-                continue
-        if stored_b.endswith(eol) and not again.endswith(eol):
-            again += eol
-        out = out.replace(stored_b, again, 1)
-        total += n
-    return out, total
-
-
-def track_tokens_in(raw: bytes, base: str) -> set[str]:
-    """The tokens of Pocket's pictures in an email's HTML body parts, decoded (an encoding never hides one)."""
-    rx = _track_url_rx(base)
-    found: set[str] = set()
-    for part in _html_parts(message_from_bytes(raw)):
-        found |= {m.decode() for m in rx.findall(part.get_payload(decode=True) or b"")}
-    return found
-
-
-def track_tokens_in_full(msg: dict, base: str) -> tuple[set[str], bool]:
-    """The same for a Gmail format=full message, which carries the HTML parts decoded: (tokens, unsure). Unsure when an
-    HTML part came as an attachment id instead of its text (a very long one), so the stored email has to be read."""
-    rx = _track_url_rx(base)
-    found: set[str] = set()
-    unsure = False
-
-    def walk(p: dict) -> None:
-        nonlocal unsure
-        mt = str(p.get("mimeType") or "").lower()
-        if mt.startswith("message/"):
-            return
-        if mt.startswith("multipart/"):
-            for sub in p.get("parts") or []:
-                walk(sub)
-            return
-        if mt != "text/html" or p.get("filename"):
-            return
-        body = p.get("body") or {}
-        if body.get("data"):
-            data = str(body["data"])
-            found.update(m.decode() for m in rx.findall(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))))
-        elif body.get("attachmentId"):
-            unsure = True
-
-    walk(msg.get("payload") or {})
-    return found, unsure
-
-
-def _message_id(raw: bytes) -> str:
-    v = BytesHeaderParser().parsebytes(raw).get("Message-ID")
-    return str(v).strip() if v else ""
-
-
-def track_base() -> str:
-    """Pocket's address for the pictures ("https://host/o/"), or "" when what came is not one."""
-    b = TRACK_BASE if isinstance(TRACK_BASE, str) else ""
-    return b if TRACK_BASE_RX.fullmatch(b) else ""
-
-
-def _track_time(s) -> dt.datetime | None:
-    try:
-        d = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
-
-
-def _track_json(store: Store, key: str, default):
-    try:
-        v = json.loads(store.get(key) or "null")
-    except ValueError:
-        v = None
-    return v if isinstance(v, type(default)) else default
-
-
-def _track_prune(times: dict, keep_s: int, cap: int) -> dict:
-    """{key: iso or {at: iso, ...}} without the entries older than keep_s, newest cap kept."""
-    cutoff = now_utc() - dt.timedelta(seconds=keep_s)
-
-    def when(v):
-        return _track_time(v.get("at") if isinstance(v, dict) else v) or cutoff
-
-    kept = sorted(((k, v) for k, v in times.items() if when(v) >= cutoff), key=lambda kv: when(kv[1]), reverse=True)
-    return dict(kept[:cap])
-
-
-def _track_bump(store: Store) -> None:
-    """A new result to report: the tick sends the heartbeat again within a minute if the last report failed."""
-    try:
-        rev = int(store.get("tracks_rev") or 0)
-    except ValueError:
-        rev = 0
-    store.set("tracks_rev", str(rev + 1))
-
-
-def tracks_done(store: Store) -> list[dict]:
-    """What was done with each tracked email, newest first: [{token, at, ok, thread, message, why}] (status.tracks)."""
-    return [r for r in _track_json(store, "tracks", []) if isinstance(r, dict)][:TRACKS_KEPT]
-
-
-def track_replies_done(store: Store) -> list[dict]:
-    """The tracked conversations the other side replied in, newest first: [{thread, at}] (status.trackReplies)."""
-    return [r for r in _track_json(store, "track_replies", []) if isinstance(r, dict)][:TRACK_REPLIES_KEPT]
-
-
-def track_requests_pending(store: Store) -> list[dict]:
-    """Pocket's requests this watcher has not settled, oldest first: each a token of the right shape, sent in the last day,
-    not handled before (track_done survives restarts, so nothing is handled twice)."""
-    done = _track_json(store, "track_done", {})
-    now, seen, out = now_utc(), set(), []
-    for r in TRACK_REQUESTS:
-        if not isinstance(r, dict):
-            continue
-        tok, at = r.get("token"), _track_time(r.get("at"))
-        if not isinstance(tok, str) or not TRACK_TOKEN_RX.fullmatch(tok) or tok in done or tok in seen or at is None:
-            continue
-        if (now - at).total_seconds() > TRACK_REQUEST_MAX_AGE_S:
-            continue
-        seen.add(tok)
-        out.append({"token": tok, "at": r.get("at"), "_at": at})
-    return sorted(out, key=lambda r: r["_at"])[:TRACK_REQUESTS_MAX]
-
-
-def track_requests_due(store: Store) -> bool:
-    """A tracked email sent in the last 15 minutes that has not been looked for, or not for two minutes: a check of its
-    own, so the Sent copy is clean within about a minute. Asks Gmail nothing."""
-    tried = _track_json(store, "track_tried", {})
-    now = now_utc()
-    for r in track_requests_pending(store):
-        if (now - r["_at"]).total_seconds() >= TRACK_RUSH_S:
-            continue
-        last = _track_time(tried.get(r["token"]))
-        if last is None or (now - last).total_seconds() >= TRACK_RETRY_S:
-            return True
-    return False
-
-
-def _track_status(ex: Exception):
-    return getattr(getattr(ex, "resp", None), "status", None)
-
-
-def _track_transient(ex: Exception) -> bool:
-    """A failure worth trying again at the next check: Gmail busy or unreachable, not a refusal."""
-    s = _track_status(ex)
-    try:
-        return s is None or int(s) in (408, 429, 500, 502, 503, 504)
-    except (TypeError, ValueError):
-        return True
-
-
-def _track_check(gmail, copy_id: str, thread: str, labels: list[str], msgid: str, base: str, known: set[str]) -> str | None:
-    """Read the clean copy back: None when it is in the same conversation with the same labels and Message-ID and holds
-    none of the pictures, else what is wrong."""
-    craw, cmeta = gmail.raw_message(copy_id)
-    if cmeta.get("threadId") != thread:
-        return "it went into another conversation"
-
-    def hard(ls):
-        return {x for x in ls if x not in TRACK_SOFT_LABELS and not str(x).startswith("CATEGORY_")}
-
-    if hard(cmeta.get("labelIds") or []) != hard(labels):
-        return "its labels differ"
-    if _message_id(craw) != msgid:
-        return "its Message-ID differs"
-    if track_tokens_in(craw, base) & known or any((base + t).encode() in craw for t in known):
-        return "the picture is still in it"
-    return None
-
-
-def take_track_requests(store: Store, gmail, dry_run: bool) -> list[dict]:
-    """Replace each tracked email in the owner's Sent mail with a copy without Pocket's picture. Returns this check's
-    results ([{token, at, ok, thread, message, why}]); they are also kept for Pocket (tracks) unless dry_run, which reads
-    and reports what it would do and changes nothing, not even this watcher's own records. Never fails the check.
-
-    Order, for each: find it (Sent since the oldest request, 50 at most; each message read once, its pictures remembered);
-    read it as stored; take the picture out (strip_pixel) and confirm nothing of it is left; unless the conversation already
-    holds a clean copy with the same Message-ID (an earlier try that stopped half way), insert the copy with the original's
-    labels into its conversation, dated by its Date header; read the copy back and check it; only then move the original
-    to Trash. A copy that does not check out goes to Trash itself and the original stays. Gmail busy or unreachable: tried
-    again at the next check. Not found yet: looked for again (Pocket gives up after a day)."""
-    pending = track_requests_pending(store)
-    if not pending or MODE.replay:
-        return []
-    base = track_base()
-    results: list[dict] = []
-    done = _track_json(store, "track_done", {})
-    tried = _track_json(store, "track_tried", {})
-    inflight = _track_json(store, "track_inflight", {})
-
-    def finish(r: dict, ok, why: str | None = None, thread: str | None = None, message: str | None = None) -> None:
-        row = {"token": r["token"], "at": iso(), "ok": ok, "thread": thread, "message": message, "why": (why or None) and why[:200]}
-        results.append(row)
-        pending[:] = [p for p in pending if p["token"] != r["token"]]
-        inflight.pop(r["token"], None)
-        log(f"track: Sent email in thread {thread or '?'}: " + ("clean copy in place, the original is in Trash" if ok else f"left as it is ({why})"))
-        if dry_run:
-            return
-        done[r["token"]] = iso()
-        store.set("tracks", json.dumps(([row] + [x for x in tracks_done(store) if x.get("token") != r["token"]])[:TRACKS_KEPT]))
-        store.set("track_done", json.dumps(_track_prune(done, TRACK_DONE_KEEP_S, 2000)))
-        store.set("track_inflight", json.dumps(inflight))
-        _track_bump(store)
-        store.commit()
-
-    try:
-        if not base:
-            for r in list(pending):
-                finish(r, False, "no tracking address")
-            return results
-        if not hasattr(gmail, "insert_copy"):
-            for r in list(pending):
-                finish(r, False, "not supported for this mailbox")
-            return results
-        if not label_status(store, gmail)["available"]:
-            for r in list(pending):
-                finish(r, False, "no write access")
-            return results
-        # An earlier try that stopped after the copy went in: its original in Trash means it was finished.
-        for r in list(pending):
-            f = inflight.get(r["token"])
-            if not isinstance(f, dict) or not f.get("original"):
-                continue
-            try:
-                labels = gmail.message_labels(f["original"])
-            except Exception as ex:  # noqa: BLE001
-                labels = set() if _track_status(ex) == 404 else None
-            if labels is not None and ("TRASH" in labels or not labels):
-                finish(r, True, None, f.get("thread"), f.get("copy"))
-        if not pending:
-            return results
-        now_s = iso()
-        if not dry_run:
-            for r in pending:
-                tried[r["token"]] = now_s
-            store.set("track_tried", json.dumps({k: v for k, v in tried.items() if k in {p["token"] for p in pending}}))
-            store.commit()
-        after = int(min(r["_at"] for r in pending).timestamp()) - TRACK_SEARCH_SLACK_S
-        ids = gmail.sent_since(after, TRACK_SEARCH_CAP)
-        cache = _track_json(store, "track_seen", {})
-        msgs = cache.get("msgs") if cache.get("base") == base and isinstance(cache.get("msgs"), dict) else {}
-        new = [i for i in ids if i not in msgs]
-        if new:
-            for m in gmail.fetch_messages(new):
-                toks, unsure = track_tokens_in_full(m, base)
-                size = int(m.get("sizeEstimate") or 0)
-                if unsure and size <= TRACK_MAX_BYTES:
-                    toks |= track_tokens_in(gmail.raw_message(m["id"])[0], base)
-                msgs[m["id"]] = {"at": iso(), "tokens": sorted(toks), "date": int(m.get("internalDate") or 0), "thread": m.get("threadId"), "size": size}
-            if not dry_run:
-                store.set("track_seen", json.dumps({"base": base, "msgs": _track_prune(msgs, TRACK_SEEN_KEEP_S, 500)}))
-                store.commit()
-        # The owner's own pictures: the ones asked for now and the ones handled before (a reply the owner sends quotes
-        # their earlier email, picture and all); no other picture is ever taken out.
-        known = {p["token"] for p in pending} | set(done)
-        for r in list(pending):
-            cands = [(i, msgs[i]) for i in ids if i in msgs and r["token"] in msgs[i]["tokens"]]
-            if not cands:
-                continue  # not in Sent yet: looked for again at the next check
-            # the email itself is the one sent closest to when Pocket was told (a later reply quoting it holds it too)
-            mid, info = min(cands, key=lambda c: (abs(c[1]["date"] / 1000 - r["_at"].timestamp()), c[1]["date"]))
-            thread = info.get("thread")
-            if info.get("size", 0) > TRACK_MAX_BYTES:
-                finish(r, False, "too large to copy", thread, mid)
-                continue
-            try:
-                _track_swap(store, gmail, r, mid, base, known, dry_run, finish, inflight)
-            except Exception as ex:  # noqa: BLE001
-                if _track_transient(ex):
-                    log(f"track: Sent email in thread {thread or '?'} waits for the next check ({str(ex)[:160]})")
-                else:
-                    finish(r, False, "Gmail refused it", thread, mid)
-    except Exception as ex:  # noqa: BLE001
-        log(f"track: the tracked emails wait for the next check ({str(ex)[:200]})")
-    return results
-
-
-def _track_swap(store: Store, gmail, r: dict, mid: str, base: str, known: set[str], dry_run: bool, finish, inflight: dict) -> None:
-    raw, meta = gmail.raw_message(mid)
-    labels, thread = list(meta.get("labelIds") or []), meta.get("threadId")
-    if len(raw) > TRACK_MAX_BYTES:
-        return finish(r, False, "too large to copy", thread, mid)
-    if "SENT" not in labels or {"TRASH", "SPAM", "DRAFT"} & set(labels) or not thread:
-        return finish(r, False, "not in Sent", thread, mid)
-    msgid = _message_id(raw)
-    if not msgid:
-        return finish(r, False, "no Message-ID", thread, mid)
-    try:
-        clean, n = strip_pixel(raw, base, known)
-        left = track_tokens_in(clean, base) & known
-    except Exception:  # noqa: BLE001 - an email the parser cannot take apart is left as it is
-        clean, n, left = raw, 0, {r["token"]}
-    if not n or left or any((base + t).encode() in clean for t in known):
-        return finish(r, False, "the picture could not be taken out safely", thread, mid)
-    # A clean copy already in the conversation (an earlier try that stopped before the original went to Trash)?
-    copy = None
-    for m in gmail.thread_headers(thread, ["Message-ID"]):
-        if m["id"] == mid or "TRASH" in m["labels"] or m["headers"].get("message-id", "").strip() != msgid:
-            continue
-        craw, cmeta = gmail.raw_message(m["id"])
-        if not (track_tokens_in(craw, base) & known):
-            copy = {"id": m["id"], "threadId": cmeta.get("threadId"), "earlier": True}
-            break
-    if dry_run:
-        log(f"track (dry run): thread {thread}: would {'finish with the clean copy already there' if copy else 'insert a clean copy'} "
-            f"({len(raw) - len(clean)} bytes less) and move the original to Trash")
-        return finish(r, None, "dry run", thread, mid)
-    if copy is None:
-        try:
-            ins = gmail.insert_copy(clean, labels, thread)
-        except Exception as ex:  # noqa: BLE001
-            if _track_transient(ex):
-                raise
-            return finish(r, False, "no write access" if _track_status(ex) == 403 else "Gmail did not take the copy", thread, mid)
-        copy = {"id": ins.get("id"), "threadId": ins.get("threadId"), "earlier": False}
-        inflight[r["token"]] = {"original": mid, "copy": copy["id"], "thread": thread, "at": iso()}
-        store.set("track_inflight", json.dumps(inflight))
-        store.commit()
-    why = _track_check(gmail, copy["id"], thread, labels, msgid, base, known)
-    if why:
-        try:
-            gmail.trash_message(copy["id"])  # the copy is ours (a clean one with this Message-ID); the original stays
-        except Exception as ex:  # noqa: BLE001
-            log(f"track: thread {thread}: the copy that did not check out could not go to Trash ({str(ex)[:120]})")
-        return finish(r, False, f"the clean copy did not check out ({why})", thread, mid)
-    try:
-        gmail.trash_message(mid)
-    except Exception as ex:  # noqa: BLE001
-        if _track_status(ex) == 404:
-            return finish(r, True, None, thread, copy["id"])  # the original is gone already: the clean copy is the one left
-        if _track_transient(ex):
-            raise  # the next check finds the clean copy by its Message-ID and tries the Trash again
-        try:
-            gmail.trash_message(copy["id"])
-        except Exception:  # noqa: BLE001
-            pass
-        return finish(r, False, "no write access" if _track_status(ex) == 403 else "could not move the original to Trash", thread, mid)
-    finish(r, True, None, thread, copy["id"])
-
-
-def _track_reply_at(msgs: list[dict]) -> str | None:
-    """When the other side first wrote in the conversation after the owner's first sent message, or None. The owner's
-    messages are the ones Gmail filed as Sent, and anything from an address they sent from here; an automatic answer
-    (Auto-Submitted, a bounce) is not a reply."""
-    sent = [m for m in msgs if "SENT" in m["labels"]]
-    if not sent:
-        return None
-    own = {(MAILBOX or "").lower()} - {""}
-    for m in sent:
-        own |= header_addresses(m["headers"].get("from"))
-    first = min(m["date"] for m in sent)
-    for m in sorted(msgs, key=lambda m: m["date"]):
-        if m["date"] <= first or {"SENT", "DRAFT", "TRASH", "SPAM"} & m["labels"]:
-            continue
-        frm = header_addresses(m["headers"].get("from"))
-        if not frm or frm & own:
-            continue
-        if str(m["headers"].get("auto-submitted") or "no").strip().lower() != "no":
-            continue
-        if any(a.split("@")[0] in ("mailer-daemon", "postmaster") for a in frm):
-            continue
-        return iso(dt.datetime.fromtimestamp(m["date"] / 1000, dt.timezone.utc))
-    return None
-
-
-def track_replies(store: Store, gmail, changed: set[str] | None, dry_run: bool) -> list[dict]:
-    """Look for the other side's reply in the tracked conversations: the ones the sync found changed, plus up to 20 not
-    looked at yet or not for a day (with no changed set, the 20 looked at longest ago). One metadata read each. Returns
-    the new [{thread, at}], also kept for Pocket (trackReplies) unless dry_run. Never fails the check."""
-    wanted: list[str] = []
-    for t in TRACK_THREADS:
-        if isinstance(t, str) and THREAD_ID_RX.fullmatch(t) and t not in wanted:
-            wanted.append(t)
-    wanted = wanted[:TRACK_THREADS_MAX]
-    if not wanted or MODE.replay or not hasattr(gmail, "thread_headers"):
-        return []
-    found: list[dict] = []
-    try:
-        reported = {r.get("thread") for r in track_replies_done(store)}
-        looked = _track_json(store, "track_looked", {})
-        now = now_utc()
-        open_ = [t for t in wanted if t not in reported]
-        if changed is None:
-            todo = sorted(open_, key=lambda t: str(looked.get(t) or ""))[:TRACK_REPLY_LOOKS]
-        else:
-            todo = [t for t in open_ if t in changed]
-
-            def stale(t):
-                at = _track_time(looked.get(t))
-                return at is None or (now - at).total_seconds() >= TRACK_REPLY_SWEEP_S
-
-            todo += sorted((t for t in open_ if t not in todo and stale(t)), key=lambda t: str(looked.get(t) or ""))[:TRACK_REPLY_LOOKS]
-        for tid in todo:
-            try:
-                msgs = gmail.thread_headers(tid, ["From", "Auto-Submitted"])
-            except Exception as ex:  # noqa: BLE001
-                if _track_status(ex) == 404:
-                    looked[tid] = iso()
-                else:
-                    log(f"track: conversation {tid} not read for replies ({str(ex)[:120]})")
-                continue
-            looked[tid] = iso()
-            at = _track_reply_at(msgs)
-            if at:
-                found.append({"thread": tid, "at": at})
-        if found:
-            log(f"track: the other side replied in {len(found)} tracked conversation(s)")
-        if not dry_run:
-            if found:
-                store.set("track_replies", json.dumps((found + track_replies_done(store))[:TRACK_REPLIES_KEPT]))
-                _track_bump(store)
-            store.set("track_looked", json.dumps({t: looked[t] for t in wanted if t in looked}))
-            store.commit()
-    except Exception as ex:  # noqa: BLE001
-        log(f"track: replies wait for the next check ({str(ex)[:200]})")
-    return found
-
-
 def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool = False, fresh: set[str] = frozenset(),
                sent: set[str] = frozenset()) -> set[str]:
     """One pass of the table above. Returns the threads the owner labelled in Gmail that this check should judge
@@ -4220,18 +3695,10 @@ def profile(store: Store) -> dict:
                        "nextCheckAt": iso(nxt) if nxt else None, "checkRequestDone": store.get("check_request_done"),
                        "labelRequestsDone": store.get("label_requests_done"),
                        "muteRequestsDone": store.get("mute_requests_done"), "mutes": mutes_done(store),
-                       "tracks": tracks_done(store), "trackReplies": track_replies_done(store),
                        "backlog": store.db.execute("select count(*) c from backlog").fetchone()["c"],
                        "judges": {"decisions": JUDGE.describe(), "lookahead": LOOKAHEAD_JUDGE.describe()}},
             "usage": {"billing": billing(), "costBasis": "list", "since": store.db.execute("select min(at) a from judge_calls").fetchone()["a"],
                       "days": usage_summary(store)}}
-
-
-def reported_marks(store: Store) -> list:
-    """What Pocket must hear about once done: Check now, Gmail's requests, and the open tracker's results (tracks_rev).
-    The tracker's mark joins only once it has one, so an existing watcher's last report still matches."""
-    marks = [store.get("check_request_done"), store.get("label_requests_done"), store.get("mute_requests_done")]
-    return marks + [store.get("tracks_rev")] if store.get("tracks_rev") else marks
 
 
 def heartbeat(store: Store) -> None:
@@ -4242,7 +3709,7 @@ def heartbeat(store: Store) -> None:
                 d.seen(profile(store))
                 store.set("last_seen_at", iso())
                 store.set("last_seen_revision", json.dumps(SETTINGS_REVISION))
-                store.set("last_seen_request", json.dumps(reported_marks(store)))  # 1.124.5: see tick()
+                store.set("last_seen_request", json.dumps([store.get("check_request_done"), store.get("label_requests_done"), store.get("mute_requests_done")]))  # 1.124.5: see tick()
                 store.commit()
             except Exception as ex:  # noqa: BLE001
                 log(f"{d.kind} heartbeat failed: {ex}")
@@ -4269,9 +3736,6 @@ def tick(dry_run: bool) -> int:
     if mute_requests_due(store):  # 1.166: the owner pressed "Stop showing me these" in Gmail
         store.db.close()
         return run(dry_run, False, why="Asked in Gmail")
-    if track_requests_due(store):  # the open tracker: a tracked email was just sent, its Sent copy gets cleaned now
-        store.db.close()
-        return run(dry_run, False, why="Tracked email sent")
     due, why = check_due(store)
     if due:
         store.db.close()
@@ -4279,7 +3743,7 @@ def tick(dry_run: bool) -> int:
     seen = store.get("last_seen_at")
     stale = not seen or (now_utc() - dt.datetime.fromisoformat(seen)).total_seconds() >= HEARTBEAT_IDLE_S
     # 1.124.5: and a finished Check now whose report failed (Pocket was restarting) within a minute, not after half an hour
-    unreported = store.get("last_seen_request") != json.dumps(reported_marks(store))
+    unreported = store.get("last_seen_request") != json.dumps([store.get("check_request_done"), store.get("label_requests_done"), store.get("mute_requests_done")])
     if stale or unreported or store.get("last_seen_revision") != json.dumps(SETTINGS_REVISION):
         heartbeat(store)  # a changed setting shows as applied in Pocket within a minute, not at the next check
     return 0
@@ -4347,8 +3811,6 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
         if not baseline_only:
             filter_status(store, gmail)  # asked of Gmail now and then, so Pocket knows whether to offer the button
             take_mute_requests(store, gmail, dry_run)
-            take_track_requests(store, gmail, dry_run)  # the open tracker: nothing, and no Gmail call, unless Pocket asked
-            track_replies(store, gmail, set(threads), dry_run)
         sent = set() if baseline_only else take_label_requests(store, gmail, dry_run)
         added = label_sync(store, gmail, bring_in=not baseline_only, dry_run=dry_run, force=bool(request or sent), fresh=set(threads), sent=sent)
         if added - set(threads):

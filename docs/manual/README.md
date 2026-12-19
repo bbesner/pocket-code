@@ -61,7 +61,6 @@ Code, and [Operations](../operations.md) covers upgrades, restarts, backups and 
 | How do I create a Pocket Agent or set up scheduled, email, webhook or chained work? | [Agents](agents.md) |
 | What are good examples of how to use Pocket Agents? | [Agents](agents.md#what-people-use-pocket-agents-for) |
 | How do I see what is waiting in Pocket from Chrome, attach a screenshot or give a conversation control of Chrome? | [Connected browsers](browser-bridge.md#connect-a-browser) |
-| How do I know when an email I sent was opened? | [Connected browsers](browser-bridge.md#know-when-an-email-you-sent-is-opened) |
 | How do I update the Pocket for Chrome extension? | [Connected browsers](browser-bridge.md#update-the-chrome-extension) |
 | How do I give an agent an API key without pasting it? | [Vault](vault.md#store-a-secret-from-a-conversation) |
 | Where is a setting, and is it per device? | [Settings](settings.md) |
