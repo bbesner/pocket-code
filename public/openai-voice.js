@@ -1,5 +1,5 @@
 /* OpenAI provides speech. The selected Pocket conversation handles
-   every confirmed request, including questions and follow-ups. */
+   every work request, including questions and follow-ups. */
 'use strict';
 window.OpenAIVoice = (() => {
   const pref = 'pc-openai-voice-context';
@@ -45,6 +45,7 @@ window.OpenAIVoice = (() => {
     Voice.paint();
     const connected=!!call?.id;
     const toggle=$id('oa-toggle'), mic=$id('oa-mic');
+    bar.classList.toggle('talk',!!call?.talk);
     const state=message || (connected ? 'Listening' : call ? 'Connecting…' : 'Start OpenAI voice');
     toggle.title=call ? 'End voice' : state;
     toggle.setAttribute('aria-label',call ? 'End OpenAI voice' : 'Start OpenAI voice');
@@ -56,7 +57,9 @@ window.OpenAIVoice = (() => {
     mic.title=call?.paused ? 'Resume microphone' : 'Pause microphone';
     mic.setAttribute('aria-label',mic.title);
     mic.innerHTML=call?.paused ? '<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"/></svg>' : micIcon;
-    $id('oa-status').textContent=state;
+    const label=state==='Listening' || state==='Listening…' ? 'Hands-free' :
+      state.startsWith('Waiting for ') ? 'Working' : call?.paused ? 'Paused' : state;
+    $id('oa-status').textContent=call?.talk ? label : state;
     $id('oa-status').title=state;
   }
   function mount() {
@@ -90,13 +93,29 @@ window.OpenAIVoice = (() => {
   function unmount() {
     end(); bar?.remove(); bar = null;
   }
+  // Do not deliver speech across a pause or a conversation change. The
+  // relay also drops a sentence that began before the switch.
+  function resetSpeech(c) {
+    if (!c?.talk || !c.id) return;
+    c.stream.getAudioTracks().forEach(t=>t.enabled=false);
+    c.pauseEpoch=(c.pauseEpoch||0)+1;
+    const reset=c.reset=endpoint({op:'reset',id:c.id}).then(({after})=>{
+      if (call!==c || c.reset!==reset) return;
+      c.seq=Math.max(c.seq,after||0);
+      c.reset=null;
+      // An older listen can still be in flight. Re-arm only on the next
+      // listen so the first new sentence is never consumed by an old poll.
+      c.rearm=true;
+    }).catch(()=>{ if (call===c) end('Voice disconnected. Start again.'); });
+  }
   function pause(on) {
     if (!call?.stream) return;
     if (!on && (locked() || sensitive())) return toast('Finish the on-screen review first.');
     call.paused = on;
     call.talking = false;
     if (on) call.pauseEpoch = (call.pauseEpoch || 0) + 1;
-    call.stream.getAudioTracks().forEach(t => t.enabled = !on);
+    if (!on && call.talk) resetSpeech(call);
+    else call.stream.getAudioTracks().forEach(t => t.enabled = !on);
     quiet();
     pending = null;
     status(on ? 'Microphone paused' : 'Listening');
@@ -141,6 +160,7 @@ window.OpenAIVoice = (() => {
   }
   function playReply(c,text) {
     if (c.remote) c.remote.enabled = true;
+    if (c.talk) c.echo={text:normal(text.slice(0,1150)),until:Date.now()+Math.min(90000,5500+text.length*82)};
     // Live may say only “Done” if it already answered during the muted
     // draft. Keep the worker's actual text available for local readback.
     c.readback = {text,spoken:''};
@@ -155,7 +175,18 @@ window.OpenAIVoice = (() => {
     if (Voice.isMuted()) return toast('Unmute voice in Pocket first.');
     if (Voice.localActive()) return toast('End local voice first.');
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return toast('Open Pocket over HTTPS in a WebRTC browser.');
-    const c = call = {audio:new Audio(), seq:0};
+    const full=nextApprovalMode()==='full', id=target(), dest=destination();
+    sheet('Talk to '+name(),[
+      ['talk','Start hands-free','Send automatically and hear each answer. Speak to interrupt. Skips draft review for this call.'],
+      ['review','Review each message','Check your words before sending.']
+    ],'',mode=>{
+      if (!enabled() || !login || !id || id!==target() || dest!==destination()) return;
+      connect(mode==='talk',full);
+    },{note:(full?'Full access is on. Nearby speech could run commands.':'Review actions is on. Nearby speech can send requests.')+' OpenAI receives audio and spoken replies. Approvals stay on screen.'});
+  }
+  async function connect(talk,full) {
+    if (call || locked() || sensitive() || document.hidden || Voice.isMuted() || Voice.localActive()) return;
+    const c = call = {audio:new Audio(), seq:0, talk, full};
     c.audio.autoplay = true;
     status('');
     try {
@@ -191,7 +222,7 @@ window.OpenAIVoice = (() => {
             clearTimeout(c.fallback);
           }
         }
-        if (d?.type !== 'input_transcript.added') return;
+        if (!['input_transcript.added','input_audio_buffer.speech_started','input_audio.speech_started'].includes(d?.type)) return;
         quiet();
         status('Listening…');
       };
@@ -215,13 +246,20 @@ window.OpenAIVoice = (() => {
       c.timer = setTimeout(() => { if (call === c) end('Voice connection timed out.'); },15000);
       await pc.setRemoteDescription({type:'answer',sdp:result.sdp});
       paint();
+      if (talk) toast('Hands-free with '+name()+'. Speak when ready.',{high:true});
       while (call === c) {
-        const epoch = c.pauseEpoch;
+        if (c.reset) { await c.reset; continue; }
+        if (c.rearm && !c.paused && !document.hidden && !locked() && !sensitive()) {
+          c.rearm=false;
+          c.stream.getAudioTracks().forEach(t=>t.enabled=true);
+        }
+        const epoch = c.pauseEpoch, hash=location.hash, dest=destination();
         const {events} = await endpoint({op:'listen',id:c.id,after:c.seq});
         for (const event of events) {
           if (call !== c || event.seq <= c.seq) continue;
           c.seq = event.seq;
           if (c.paused || locked() || sensitive() || c.pauseEpoch !== epoch) continue;
+          if (c.talk && (document.hidden || c.reset || hash!==location.hash || dest!==destination() || !target())) continue;
           if (events.length > 1 && confirmSpeech(event.text)) continue;
           await hear(event.text);
         }
@@ -238,8 +276,27 @@ window.OpenAIVoice = (() => {
     if (!id) return inform('Open a conversation or say new Claude session.');
     if (box().readOnly || box().disabled || box().value.trim() || loadOutbox(id) || tb?.attachments?.length || uploadsInFlight.get(id))
       return inform('Finish your draft or attachments first.');
-    if (privateText(text)) return status('Sensitive text withheld. Use the Vault.');
+    if (privateText(text)) return inform('Sensitive text withheld. Use the Vault.');
     const input=box(), tapOnly=suggested();
+    if (call.talk) {
+      if (locked() || sensitive() || document.hidden || call.paused || Voice.isMuted()) return;
+      if (nextApprovalMode()==='full' && !call.full) return end('Full access selected. Start a new call to use it.');
+      if (sendsInFlight.has(id) || $id('start')?.disabled)
+        return inform('Still sending. Please repeat that in a moment.');
+      // Same submission path as the keyboard, without borrowing a typed draft
+      // or treating a spoken follow-up as a click on a suggested action.
+      pending={id,text};
+      if ($id('first')) {
+        input.value=text;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        $id('start')?.click();
+      } else sendMsg(text);
+      if (pending) {
+        pending=null;
+        status('Check delivery');
+      }
+      return;
+    }
     input.value=text;
     input.dispatchEvent(new Event('input',{bubbles:true}));
     pending = {id,text,box:input,tapOnly,destination:destination(),hash:location.hash,at:Date.now()};
@@ -260,6 +317,7 @@ window.OpenAIVoice = (() => {
     // before reading anything in a busy chat. A queued turn has no reply yet.
     const c=call;
     const send=c.latestSend=Symbol();
+    c.queued=null;
     waiting=busy ? null : id;
     incoming='';
     status('Waiting for '+name());
@@ -269,7 +327,11 @@ window.OpenAIVoice = (() => {
       if (!receipt || queued) {
         waiting=null;
         incoming='';
-        if (target()===id && !c.paused) status(queued?'Queued':'Check delivery');
+        if (queued && c.talk && !receipt.paused) c.queued={id,text};
+        if (target()===id && !c.paused) {
+          status(queued?'Queued':'Check delivery');
+          if (c.talk) say(queued ? (receipt.paused?'Saved in the paused queue.':'Queued after the current work.') : 'Check delivery on screen.');
+        }
       } else if (busy) waiting=id;
     };
   }
@@ -286,13 +348,25 @@ window.OpenAIVoice = (() => {
     }
     ($id('send') || $id('start'))?.click();
   }
+  const normal=text=>text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   function hear(text) {
     text=text.trim();
+    // Browser echo cancellation is best effort. Never start a new turn
+    // from a replay of the text we just sent to the speaker.
+    const echo=call.echo, words=normal(text);
+    if (call.talk && echo && Date.now()<echo.until && words &&
+        (echo.text===words || (words.length>=12 && echo.text.includes(words)))) return;
     const cmd=text.toLowerCase().replace(/[.,!?:]+$/,'').trim();
     if (/^(end voice|stop listening|end call|disconnect voice)$/.test(cmd)) return end();
     if (VoiceText.intent(text)==='mute') return Voice.setMuted(true);
+    if (call.talk && /^(stop talking|stop reading|quiet|hold on|stop)$/.test(cmd)) { quiet(); return status('Listening'); }
     if (cmd==='pause voice') return pause(true);
-    if (confirmSpeech(text)) return pending ? confirm() : status('Listening');
+    if (call.talk && /^(?:stop work|stop (?:the |this )?(?:agent|reply|task))$/.test(cmd)) {
+      const stop=$id('stopb');
+      if (!stop || !composerWorking) return inform('No running reply here.');
+      quiet(); stop.click(); return;
+    }
+    if (confirmSpeech(text)) return pending && !call.talk ? confirm() : status('Listening');
     if (/^(cancel|discard|never mind|edit)$/.test(cmd)) {
       const p=pending;
       pending=null;
@@ -304,12 +378,14 @@ window.OpenAIVoice = (() => {
     }
     if (!text || /^(sand it|sent it)$/.test(cmd)) return;
     quiet();
+    if (call.talk && /^(?:yes|ok(?:ay)?|sure|confirm(?:ed)?|do it|go ahead)[.!?]*$/i.test(cmd) && suggested())
+      return inform('Please say the specific request.');
     if (privateText(text)) { toast('Keep sensitive text in the Vault.'); return status('Listening'); }
     if (/^(?:always allow|allow|approve|deny|don['’]t allow|do not allow)\b/i.test(text))
       return inform('Use the approval on screen.');
     if (/^(?:(?:hey|hello)[ ,]+)?(?:can you hear me|are you there|are you listening|hello|hi)$/.test(cmd)) {
       toast('Yes, I can hear you.');
-      if (Voice.speakLive()) say('Yes, I can hear you.');
+      if (call.talk || Voice.speakLive()) say('Yes, I can hear you.');
       return;
     }
     const request=text.replace(/^(?:(?:could|would|can) you |I want you to )?(?:please )?/i,'');
@@ -330,7 +406,7 @@ window.OpenAIVoice = (() => {
       if (rows.length !== 1) return inform('Choose the conversation from the list.');
       location.hash = '#/chat/'+rows[0].id; return;
     }
-    if (cmd === 'what is running' || cmd === 'what’s running' || cmd === "what's running") {
+    if (/^(what is running|what['’]s running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) are running(?: right now)?)$/.test(cmd)) {
       const rows = allSessions.filter(s => s.state?.kind === 'running');
       return inform(rows.length ? rows.length+' running. '+rows.slice(0,3).map(s=>s.title).join('. ') : 'No running conversations in the list.');
     }
@@ -375,6 +451,7 @@ window.OpenAIVoice = (() => {
     pending = null;
     if (call) {
       quiet();
+      resetSpeech(call);
       if (location.hash !== '#/new') delete call.pick;
       if (!call.paused) status('');
       if (/^#\/vault(?:\/|$)/.test(location.hash)) end();
@@ -385,9 +462,12 @@ window.OpenAIVoice = (() => {
     waiting = null;
     if (id !== target() || call.paused) return;
     status('Listening');
-    if (!Voice.speakLive() || sensitive()) return;
+    if ((!call.talk && !Voice.speakLive()) || sensitive()) return;
     if (!ok) say('Check the conversation. The reply did not finish.');
-    else if (incoming) say(name()+' says, '+VoiceText.reply(incoming));
+    else if (incoming) {
+      const spoken=VoiceText.reply(incoming,Voice.liveLength());
+      say(spoken ? (call.talk?'':name()+' says, ')+spoken : 'The reply is on screen.');
+    }
     incoming = '';
   }
   function bindSettings(root) {
@@ -412,6 +492,15 @@ window.OpenAIVoice = (() => {
   document.addEventListener('visibilitychange',()=>{if(document.hidden && call)end();});
   return {enabled,bindSettings,view,submitted,end,active:()=>!!call, login(ok){login=ok;if(ok)mount();else unmount();},
     attention(id){if (call && id===target()) setTimeout(pauseForReview,300);},
+    // A queued follow-up is eligible for readback only once its own user
+    // message appears in the active transcript, never on the previous result.
+    transcript(id,s){
+      const q=call?.queued;
+      if (!q || q.id!==id || !s.active || s.messages?.findLast(m=>m.role==='user')?.text!==q.text) return;
+      call.queued=null;
+      waiting=id;
+      incoming='';
+    },
     assistant(id,text){if(waiting===id && text)incoming=text;},
     carry(from,to){ if(waiting===from) waiting=to; },result};
 })();

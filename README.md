@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.171.0 / build 308**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.172.0 / build 309**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -782,7 +782,7 @@ state inventory, health checks, upgrade steps and rollback requirements.
 
 ## Voice mode (beta)
 
-The optional **OpenAI voice** mode uses GPT-Live 1.2 through Codex signed in with ChatGPT. Turn it on in Settings → Voice, then tap the waveform beside Send. OpenAI receives live audio and text for spoken replies. Confirm your message to send it to the selected Pocket agent with the same history, tools, skills and permissions as a typed message. See [Voice](docs/manual/voice.md) for subscription requirements, privacy and confirmation rules.
+The optional **OpenAI voice** mode uses GPT-Live 1.2 through Codex signed in with ChatGPT. Turn it on in Settings → Voice, then tap the waveform beside Send. OpenAI receives live audio and text for spoken replies. Choose **Start hands-free** to send each request automatically and hear the answer, or **Review each message** to check first. Your selected agent uses the same history, tools, skills and permissions as a typed message. Nearby voices can also send requests. See [Voice](docs/manual/voice.md) for subscription requirements, privacy and confirmation rules.
 
 **Local voice** uses the mic and headset in the composer.
 It lets you speak to a session and hear its reply read aloud, as briefly or fully as you choose.

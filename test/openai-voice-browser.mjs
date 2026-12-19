@@ -54,6 +54,7 @@ export async function checkOpenAIVoice(browser,base) {
     }
     await setReply(suggestions);
     await p.click('#oa-toggle');
+    await p.click('.sheet [data-v="review"]');
     await p.waitForSelector('#oa-voice.connected');
     const speak=async(...texts)=>{
       await p.evaluate(texts=>texts.forEach(text=>ev.push({seq:++seq,text})),texts);
@@ -158,6 +159,72 @@ export async function checkOpenAIVoice(browser,base) {
     await p.waitForFunction(()=>track.stopped);
     assert.equal(await p.evaluate(()=>track.stopped),true);
     assert.equal(await p.evaluate(()=>OpenAIVoice.active()),false);
+    // Explicit hands-free calls, even in Full access and with suggestions,
+    // route directly to the existing conversation. No Send click or phrase.
+    await p.evaluate(()=>{
+      window.queueNext=false;
+      approvalPolicy.allowFullAccess=true;
+      tb.prefs.approvalMode='full';
+      localStorage.setItem('pc-voice',JSON.stringify({review:true}));
+      setComposer(false);
+      window.said=[];
+    });
+    await setReply(suggestions);
+    await p.click('#oa-toggle');
+    await p.waitForSelector('.sheet [data-v="talk"]');
+    assert.match(await p.$eval('.sheet',el=>el.textContent),/Full access/);
+    assert.equal(await p.evaluate(()=>OpenAIVoice.active()),false);
+    await p.click('.sheet [data-v="talk"]');
+    await p.waitForSelector('#oa-voice.connected.talk');
+    const before=await p.evaluate(()=>writes.length);
+    const question='What did we decide about the camera plan?';
+    await speak(question);
+    await p.waitForFunction(n=>writes.length===n+1 && !sendsInFlight.has(chatId),{},before);
+    const first=await p.evaluate(()=>writes.at(-1));
+    assert.equal(first[0],follow[0]);
+    assert.equal(first[1].text,question);
+    assert.equal(first[1].approvalMode,'full');
+    assert.equal(await p.$eval('#box',el=>el.value),'');
+    await p.evaluate(()=>{
+      Voice.onAssistant(chatId,{blocks:[{t:'text',text:'The camera plan used twelve cameras.'}]});
+      Voice.onTurnEnd(chatId,true);
+    });
+    await p.waitForFunction(()=>said.includes('The camera plan used twelve cameras.'));
+    await speak('The camera plan used twelve cameras.');
+    assert.equal(await p.evaluate(()=>writes.length),before+1,'ignore speaker echo');
+    await p.evaluate(()=>{
+      voiceDC.onmessage({data:JSON.stringify({type:'input_transcript.added'})});
+    });
+    await speak('Use MemStem to find the original estimate.');
+    await p.waitForFunction(n=>writes.length===n+2 && !sendsInFlight.has(chatId),{},before);
+    assert.equal(await p.evaluate(()=>writes.at(-1)[1].text),'Use MemStem to find the original estimate.');
+    await speak('Approve');
+    await speak('Send it');
+    await p.type('#box','Keep this typed draft');
+    await speak('Another request.');
+    assert.equal(await p.$eval('#box',el=>el.value),'Keep this typed draft');
+    await p.evaluate(()=>{const box=document.querySelector('#box');box.value='';box.dispatchEvent(new Event('input',{bubbles:true}))});
+    await setReply({kind:'input',card:{t:'question'}});
+    await speak('Yes');
+    await p.evaluate(()=>OpenAIVoice.attention(chatId));
+    await p.waitForFunction(()=>!track.enabled);
+    await speak('Cancel everything');
+    assert.equal(await p.evaluate(()=>writes.length),before+2);
+    await setReply({kind:'finished',card:{t:'answer'}});
+    await p.click('#oa-mic');
+    await p.waitForFunction(()=>track.enabled);
+    await speak('New Claude session');
+    await p.waitForFunction(()=>document.querySelector('#first') && tb.provider==='claude' && track.enabled);
+    await speak('Run the project check skill.');
+    await p.waitForFunction(n=>writes.length===n+3,{},before);
+    const launched=await p.evaluate(()=>writes.at(-1));
+    assert.equal(launched[0],'/api/new');
+    assert.equal(launched[1].provider,'claude');
+    assert.equal(launched[1].text,'Run the project check skill.');
+    await p.waitForFunction(()=>document.querySelector('#box') && track.enabled);
+    await speak('End voice');
+    await p.waitForFunction(()=>!OpenAIVoice.active());
+    assert.equal(await p.evaluate(()=>asks.length),0);
     assert.deepEqual(errors,[]);
   } finally { await context.close(); }
 }

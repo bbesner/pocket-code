@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.171.0
+checked: 1.172.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -161,11 +161,11 @@ These settings apply to this device. The composer mic and headset require the lo
 
 | Control | What it does | Default |
 |---|---|---|
-| **Show OpenAI voice on this device** | Adds a waveform beside Send. OpenAI receives audio and text for spoken replies. Confirm each message to send it to your selected agent with its usual tools and permissions. | Off |
+| **Show OpenAI voice on this device** | Adds a waveform beside Send. OpenAI receives audio and text for spoken replies. Choose **Start hands-free** for automatic sending and spoken answers, or **Review each message** to check first. | Off |
 | **Mute voice on this device** | Nothing is spoken here: no replies, announcements or approval questions. Your choices below are kept. You can also say "mute" or tap the speaker in the message box | Off |
 | **Speak replies** | When you ask something by voice, the reply is read aloud | On |
 | **Spoken reply length** | How much of a reply is read aloud: **Brief** (one sentence), **Normal** (about two) or **Detailed** (all of it). The full reply is always on screen | **Normal** |
-| **Review before sending** | What you say goes into the message box for you to check, instead of being sent straight away | Off |
+| **Review before sending** | Check local dictation and require a tap in OpenAI review mode. Choosing Start hands-free for an OpenAI call overrides review and turns on spoken answers for that call. | Off |
 | **Announce conversations** | Speaks up when another conversation finishes or needs you: **Off**, **Conversation name only** or **Name and a one-line summary**. Replaces the chime while Pocket is open. Muted conversations stay quiet | **Off** |
 | **Hands-free: wait for my reply** | In hands-free mode, how long Pocket keeps listening for your answer before it stops: 30 seconds, 1 minute, 2 minutes or 5 minutes | 2 minutes |
 | **Voice** | The voice that reads replies aloud | American female |
