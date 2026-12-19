@@ -13,23 +13,36 @@ export const LIVE_PARTS = 4;
 const measured = (() => { try { return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'durations.json'), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; } })();
 
 // Longest first, each to the shard with the least so far: the same answer every time for the same names and weights.
-export function deal(names, weights = {}, n) {
+// apart(name) gives the things a file must not share with another file in its shard (for the unit tests, the fixed
+// ports it listens on): a shard that already holds one of them is passed over.
+export function deal(names, weights = {}, n, apart = () => []) {
   if (!Number.isInteger(n) || n < 1) throw new Error('shards must be a whole number above 0');
   const known = names.map(x => weights[x]).filter(Number.isFinite).sort((a, b) => a - b);
   const middle = known.length ? known[Math.floor(known.length / 2)] : 1;
   const weight = x => Number.isFinite(weights[x]) ? weights[x] : middle;
-  const shards = Array.from({ length: n }, () => ({ names: [], seconds: 0 }));
+  const shards = Array.from({ length: n }, () => ({ names: [], seconds: 0, held: new Set() }));
   for (const x of [...names].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0))) {
-    let least = shards[0]; for (const s of shards) if (s.seconds < least.seconds) least = s;
-    least.names.push(x); least.seconds += weight(x);
+    const mine = [...apart(x)];
+    let least = null; for (const s of shards) if (!mine.some(k => s.held.has(k)) && (!least || s.seconds < least.seconds)) least = s;
+    if (!least) throw new Error(`${x} shares a fixed port with a file in every one of the ${n} shards (${mine.join(', ')}): give one of them its own port`);
+    least.names.push(x); least.seconds += weight(x); for (const k of mine) least.held.add(k);
   }
   // Within a shard, the order the files have on disk (for the live scripts, the order package.json runs them in).
   const at = new Map(names.map((x, i) => [x, i]));
   return shards.map(s => ({ names: s.names.sort((a, b) => at.get(a) - at.get(b)), seconds: Math.round(s.seconds) }));
 }
 
+// The unit tests start servers on ports written into the files, and a shard runs several files at once: two files that
+// name the same port would meet there. Every five-digit number a file names that could be a port counts, except the
+// round thousands, which are waits in milliseconds. Counting a number that is not a port only keeps two files apart.
+export function fixedPorts(file) {
+  const found = new Set();
+  for (const m of fs.readFileSync(path.join(repo, file), 'utf8').matchAll(/(?<![\w.$])([1-6]\d{4})(?![\w.])/g)) { const p = +m[1]; if (p <= 65535 && p % 1000) found.add(p); }
+  return found;
+}
+
 export const unitFiles = () => fs.readdirSync(path.join(repo, 'test')).filter(f => f.endsWith('.test.mjs')).sort().map(f => 'test/' + f);
-export const unitShards = (n = UNIT_SHARDS) => deal(unitFiles(), measured.unit, n);
+export const unitShards = (n = UNIT_SHARDS) => deal(unitFiles(), measured.unit, n, fixedPorts);
 
 // `node test/a.mjs && node test/b.mjs && …`: anything else in that script is refused, so nothing is passed over in silence.
 export function liveScripts() {
