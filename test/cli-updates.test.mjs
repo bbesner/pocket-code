@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {CliUpdates,localSlot,newer,version,cleanEnv,probe,runChild} from '../cli-updates.mjs';
+import {CliUpdates,localSlot,newer,version,cleanEnv,probe,runChild,runningPaths} from '../cli-updates.mjs';
+import {spawn} from 'node:child_process';
 // github.com/<repo>/releases/latest answers with a redirect to the latest release's tag page.
 const moved=(location,status=302)=>({ok:false,status,headers:{get:k=>k==='location'?location:null}});
 function fixture(t,extra={}){
@@ -113,4 +114,80 @@ test('the first Pocket Code check waits two minutes after startup; CLI catch-up 
  const {u}=fixture(t,{enabled:false,now:()=>at,pocketVersion:'1.0.0',fetcher:async url=>{seen.push(url);return moved('https://github.com/bbesner/pocket-code/releases/tag/v1.1.0');}});
  u.started=u.now();await u.tick();assert.equal(seen.length,0,'a server that just started stays offline');
  at+=119000;await u.tick();assert.equal(seen.length,0);at+=1000;await u.tick();assert.equal(seen.length,1);assert.equal(u.snapshot().pocket.available,true);
+});
+// 1.172.2: old installations are removed, and only those nothing can return to and nothing runs from.
+test('1.172.2: prune removes an old installation; the selected, the previous, one in use, a new one and anything not its own stay',async t=>{
+ const logs=[];let live='';const {u,dir}=fixture(t,{running:()=>live,log:m=>logs.push(m)});
+ const root=path.join(dir,'cli-runtimes'),at=u.now(),old=new Date(at-2*24*3600*1000),recent=new Date(at-3600*1000);
+ const make=(name,when=old)=>{const d=path.join(root,name);fs.mkdirSync(path.join(d,'node_modules','.bin'),{recursive:true});fs.writeFileSync(path.join(d,'node_modules','.bin','claude'),'x');fs.utimesSync(d,when,when);return d;};
+ await u.check();u.begin([{key:'claude',version:'2.0.0'}]);await u.task;
+ const first=path.dirname(path.dirname(path.dirname(u.binary('claude'))));fs.utimesSync(first,old,old);
+ // a second upgrade: the first managed installation becomes the previous one
+ u.state.providers.claude.latest='3.0.0';u.fetcher=async url=>url.startsWith('https://github.com/')?moved('https://github.com/bbesner/pocket-code/releases/tag/v1.0.0'):({ok:true,text:async()=>JSON.stringify({name:decodeURIComponent(url.split('/').at(-2)),version:'3.0.0'})});
+ u.test=async()=> '3.0.0';await u.check();u.begin([{key:'claude',version:'3.0.0'}]);await u.task;
+ const second=path.dirname(path.dirname(path.dirname(u.binary('claude'))));fs.utimesSync(second,old,old);
+ assert.notEqual(first,second);assert.equal(u.state.providers.claude.previous.bin.startsWith(first+path.sep),true);
+ const gone=make('claude-1.5.0-aaaa'),used=make('claude-1.6.0-bbbb'),fresh=make('codex-1.7.0-cccc',recent),other=make('notes'),probe=make('probe-abc123'),odd=make('claude-latest-dddd');
+ const outside=path.join(dir,'outside');fs.mkdirSync(outside);fs.writeFileSync(path.join(outside,'keep.txt'),'k');fs.symlinkSync(outside,path.join(root,'claude-1.4.0-link'));
+ fs.writeFileSync(path.join(root,'claude-1.3.0-file'),'a file, not a folder');
+ live=`/usr/bin/node\n${path.join(used,'node_modules','.bin','claude')} --print\n/home/someone`;
+ // nothing is removed while an upgrade runs, or when the processes cannot be listed
+ u.busy=true;assert.deepEqual(u.prune(),{removed:[],kept:[],skipped:'an upgrade is running'});u.busy=false;
+ const was=u.running;u.running=()=>null;assert.match(u.prune().skipped,/could not be listed/);u.tidy();assert.match(logs.at(-1),/not looked at/);u.running=was;
+ for(const d of [gone,used,fresh,first,second])assert.ok(fs.existsSync(d),d);
+ const r=u.prune();
+ assert.deepEqual(r.removed,['claude-1.5.0-aaaa']);assert.deepEqual(r.kept.sort(),['claude-1.6.0-bbbb','codex-1.7.0-cccc']);
+ assert.equal(fs.existsSync(gone),false);
+ for(const d of [used,fresh,first,second,other,probe,odd,path.join(outside,'keep.txt'),path.join(root,'claude-1.4.0-link'),path.join(root,'claude-1.3.0-file'),path.join(root,'state.json')])assert.ok(fs.existsSync(d),d);
+ // the one in use goes once nothing runs from it; a restart still finds both installations a restore can choose
+ live='';u.tidy();assert.equal(fs.existsSync(used),false);assert.match(logs.at(-1),/removed 1 old CLI installation \(claude-1\.6\.0-bbbb\)/);
+ const restart=new CliUpdates({dir,bins:u.bins});assert.equal(restart.binary('claude'),u.binary('claude'));assert.equal(restart.validTarget(restart.state.providers.claude.previous),true);
+});
+test('1.172.2: an upgrade tidies up when it finishes; POCKET_CLI_PRUNE=0 (prune:false) and CLI updates off leave everything',async t=>{
+ for(const [extra,stays] of [[{},false],[{prune:false},true],[{enabled:false},true]]){
+  const {u,dir}=fixture(t,{running:()=>'',...extra});
+  const d=path.join(dir,'cli-runtimes','codex-0.9.0-eeee');fs.mkdirSync(d,{recursive:true});const old=new Date(u.now()-3*24*3600*1000);fs.utimesSync(d,old,old);
+  if(extra.enabled===false)u.tidy();else{await u.check();u.begin([{key:'claude',version:'2.0.0'}]);await u.task;assert.equal(u.snapshot().job.phase,'complete');}
+  assert.equal(fs.existsSync(d),stays,JSON.stringify(extra));
+ }
+});
+// 1.172.2 review: what else names an installation, and the real listing of what runs.
+test('1.172.2: prune keeps a CLI pinned by CLAUDE_BIN, one a saved path names (Inbox Watch, an open conversation), one a process sits in; nothing goes while a job is recorded or the saved paths cannot be read',async t=>{
+ let live='',named='';const {u,dir}=fixture(t,{running:()=>live,pinned:()=>named});
+ const root=path.join(dir,'cli-runtimes'),old=new Date(u.now()-2*24*3600*1000);
+ const make=name=>{const d=path.join(root,name);fs.mkdirSync(path.join(d,'node_modules','.bin'),{recursive:true});fs.writeFileSync(path.join(d,'node_modules','.bin','claude'),'x');fs.utimesSync(d,old,old);return d;};
+ const pin=make('claude-1.1.0-pinn'),inbox=make('claude-1.2.0-inbx'),sat=make('claude-1.3.0-cwdd'),near=make('claude-1.3.0-cwd'),arg=make('codex-1.4.0-argg'),gone=make('claude-1.5.0-gone');
+ // CLAUDE_BIN names an installation in here: Pocket runs it, and the record of selected installations does not hold it
+ const pinned=new CliUpdates({dir,bins:{claude:path.join(pin,'node_modules','.bin','claude'),codex:u.bins.codex},overrides:{claude:true},running:()=>live,pinned:()=>named,now:u.now});
+ named=`[mail]\nbin = ${JSON.stringify(path.join(inbox,'node_modules','.bin','claude'))}\nmodel = "haiku"`;
+ // a working folder reads back as the folder itself, with nothing after it; a folder whose name only starts the same is not it
+ live=`/usr/bin/node\n${sat}\nnpm install --prefix ${arg} --no-audit`;
+ pinned.state.job={running:true};assert.deepEqual(pinned.prune(),{removed:[],kept:[],skipped:'an upgrade is running'});pinned.state.job=null;
+ const was=pinned.pinned;pinned.pinned=()=>{throw Error('unreadable');};assert.match(pinned.prune().skipped,/saved CLI paths could not be read/);
+ pinned.pinned=()=>null;assert.match(pinned.prune().skipped,/saved CLI paths could not be read/);pinned.pinned=was;
+ for(const d of [pin,inbox,sat,near,arg,gone])assert.ok(fs.existsSync(d),d);
+ const r=pinned.prune();
+ assert.deepEqual(r.removed.sort(),['claude-1.3.0-cwd','claude-1.5.0-gone']);assert.deepEqual(r.kept.sort(),['claude-1.2.0-inbx','claude-1.3.0-cwdd','codex-1.4.0-argg']);
+ for(const d of [pin,inbox,sat,arg])assert.ok(fs.existsSync(d),d);
+ assert.equal(fs.existsSync(pinned.binary('claude')),true);
+ // reached through a symlinked data folder, a process shows the real path: still in use
+ const link=path.join(os.tmpdir(),'cli-updates-link-'+path.basename(dir));fs.symlinkSync(dir,link);t.after(()=>fs.rmSync(link,{force:true}));
+ const real=fs.realpathSync(dir),viaLink=new CliUpdates({dir:link,bins:u.bins,running:()=>path.join(real,'cli-runtimes','claude-1.2.0-inbx','node_modules','.bin','claude'),now:u.now});
+ assert.deepEqual(viaLink.prune().kept.includes('claude-1.2.0-inbx'),true);assert.ok(fs.existsSync(inbox));
+});
+test('1.172.2: runningPaths lists a real process by its program, its folder and its command line',{skip:!fs.existsSync('/proc/self/exe')},async t=>{
+ const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cli-running-test-')));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const cwd=path.join(dir,'claude-9.9.9-cwdd'),arg=path.join(dir,'codex-9.9.9-argg','bin','codex.js');fs.mkdirSync(cwd);
+ const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)',arg],{cwd,stdio:['ignore','ignore','ignore']});t.after(()=>child.kill('SIGKILL'));
+ await new Promise((ok,no)=>{child.once('spawn',ok);child.once('error',no);});
+ const text=runningPaths();
+ assert.equal(typeof text,'string');
+ assert.ok(text.split('\n').includes(cwd),'the working folder');assert.ok(text.includes(arg),'the command line');assert.ok(text.split('\n').includes(fs.realpathSync(process.execPath)),'the program');
+ // and prune reads it: a process sitting in an installation, and one started with a path inside another, keep both
+ const data=path.join(dir,'data'),root=path.join(data,'cli-runtimes');fs.mkdirSync(root,{recursive:true});
+ const old=new Date(Date.now()-2*24*3600*1000),free=path.join(root,'claude-9.9.8-free');fs.mkdirSync(free);fs.utimesSync(free,old,old);
+ const u=new CliUpdates({dir:data,bins:{claude:path.join(dir,'none'),codex:path.join(dir,'none')}});
+ fs.renameSync(cwd,path.join(root,'claude-9.9.9-cwdd'));fs.utimesSync(path.join(root,'claude-9.9.9-cwdd'),old,old);
+ const r=u.prune();
+ assert.deepEqual(r.removed,['claude-9.9.8-free']);assert.deepEqual(r.kept,['claude-9.9.9-cwdd']);
 });

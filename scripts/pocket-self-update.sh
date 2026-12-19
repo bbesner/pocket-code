@@ -131,8 +131,21 @@ backup="$HOME/backups/pocket-code-$target-update-$(date -u +%Y%m%d-%H%M%S)"
 mkdir -m 700 -p "$backup" || fail 'Could not make the backup folder. Nothing was changed.'
 # 1.124.4: git's own status is read (the pipeline's never was, and grep -zv exits 1 when it filters every name out, so that 1
 # is fine). A listing that failed gave an empty archive that passed every check below, and the job completed pointing at it.
-git ls-files --others --ignored --exclude-standard -z | grep -zv '^node_modules/' | grep -zv '^\.impeccable/' > "$backup/files.nul"; st=("${PIPESTATUS[@]}")
-if [ "${st[0]}" != 0 ] || [ "${st[1]}" -gt 1 ] || [ "${st[2]}" -gt 1 ]; then
+# 1.172.2: the agent programs Pocket installed (cli-runtimes/ in its data folder) are left out. They are downloads, not
+# private state: 42 of them were 15.6 GB of a 16.6 GB listing on one install, and compressing them took 14 of an update's 15
+# minutes. Their record of which is selected (state.json) stays out with them, so putting a backup back never points Pocket at
+# an installation that is no longer there. The data folder is the progress file's; it is left out only when it is the
+# checkout or inside it (elsewhere it is not in this listing at all), and a path that cannot be resolved leaves nothing out.
+runtimes='^$'
+if here=$(pwd -P) && data=$(cd "$(dirname "$status")" 2>/dev/null && pwd -P); then
+  case "$data/" in
+    *$'\n'*) ;; # a line break in the path would make two patterns of one, and the second could leave out other files
+    "$here/") runtimes='^cli-runtimes/' ;;
+    "$here"/*) runtimes="^$(printf '%s' "${data#"$here"/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')/cli-runtimes/" ;;
+  esac
+fi
+git ls-files --others --ignored --exclude-standard -z | grep -zv '^node_modules/' | grep -zv '^\.impeccable/' | grep -zvE "$runtimes" > "$backup/files.nul"; st=("${PIPESTATUS[@]}")
+if [ "${st[0]}" != 0 ] || [ "${st[1]}" -gt 1 ] || [ "${st[2]}" -gt 1 ] || [ "${st[3]}" -gt 1 ]; then
   rm -rf -- "$backup"
   fail "Could not list Pocket's private files for the backup, so it stopped. Nothing was changed."
 fi
