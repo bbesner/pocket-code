@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.174.0
+checked: 1.174.1
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-sidebar.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js, public/split.js
 -->
 # Voice mode (beta)
@@ -9,7 +9,7 @@ sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-side
 Open Pocket directly over HTTPS. Under **Settings → Voice (beta)** turn on **Show GPT-Live 1.2 on this device**. Choose where to start and allow microphone access.
 
 - **Waveform beside Send** in New, an existing conversation or a split pane starts voice there. Your first message in New creates the conversation using its selected agent, workspace and permissions. Its call stays with it. The sidebar does not repeat the exchange.
-- **Pocket Assistant** below the conversation list starts an independent saved Codex chat in Review actions. On a phone or with the list closed, choose the waveform, then **Pocket Assistant**. The assistant is shared across your Pocket devices. Changing tabs never redirects its messages to the tab you are reading. Tap the assistant name during a call to end voice and open its full history, including questions and approvals. The history starts with the first message to Codex.
+- **Pocket Assistant** below the conversation list starts an independent saved Codex chat in Review actions. It stays in the server’s home folder or the installation’s locked folder. Changing the subject never requires a folder choice. On a phone or with the list closed, choose the waveform, then **Pocket Assistant**. The assistant is shared across your Pocket devices. Changing tabs never redirects its messages to the tab you are reading. Tap the assistant name during a call to end voice and open its full history, including questions and approvals. The history starts with the first message to Codex.
 
 
 Voice requires WebRTC and a compatible Codex installation signed in with ChatGPT with GPT-Live 1.2 access. Subscription limits apply. No separate API key is needed. The old local speech service, headset and dictation button have been removed.
@@ -37,7 +37,7 @@ Alternatively, choose **Review each message** at the start. Check the draft and 
 | “Pause voice” | Pause input, audio playback and sharing. Tap the mic to resume audio. |
 | Square or “end voice” | End the call and close capture. |
 
-The bars below the mic show sound reaching your browser. They do not confirm transcription or delivery. **Spoken reply length** affects audio only. Brief reads one sentence, Normal about two, Detailed up to 1,150 characters. Code and tables stay on screen.
+The bars below the mic show sound reaching your browser. They do not confirm transcription or delivery. Pocket asks GPT-Live to use neutral American English. The exact voice can vary. **Spoken reply length** affects audio only. Brief reads one sentence, Normal about two, Detailed up to 1,150 characters. Code and tables stay on screen.
 
 ## Changing conversations
 
@@ -45,10 +45,11 @@ Starting another call in the same Pocket window ends the previous call, includin
 
 In **Pocket Assistant**, try these requests.
 
-- “How many sessions are running?” checks the conversation list.
+- “Can you hear me?” checks that Pocket received your words. “How many sessions are running?” checks the conversation list. These quick checks stay in the sidebar.
+- “What’s the other session doing?” names the other running conversation if there is only one. Ask for its last reply for details.
 - “Read tab two” reads the last available answer. “Check status of tab two” checks progress. Neither posts to that tab.
 - “Ask tab two to run the tests” shows the destination and message. Tap **Send this message** to forward only the instruction. You can also use a unique conversation name. Running conversations queue the message where supported. Requests use Review actions. If the destination changes during review, nothing is sent.
-- Type in the assistant’s own field to keep your main draft intact. **Review each message** in the sidebar requires the Send button. If the assistant requests a decision, open its chat to review it there.
+- Type in the assistant’s own field to keep your main draft intact. **Review each message** in the sidebar requires the Send button. When the assistant needs a decision, Pocket pauses the microphone. If spoken replies are on, it announces the review without reading the request. Tap the assistant name to review it in the chat.
 
 The sidebar shows recent exchanges. Status checks and handoff confirmations are temporary. A confirmed handoff appears in the target conversation. Other questions and replies are saved in the Pocket Assistant conversation. An assistant call ends if you open that same chat.
 

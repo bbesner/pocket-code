@@ -23,7 +23,7 @@ function voiceSidebar(ui) {
   }
   function review() {
     pending='';
-    ui.pause();
+    ui.review();
     ui.status('Review in Pocket Assistant');
     ui.line('Pocket','Open Pocket Assistant to review the request.');
   }
@@ -120,9 +120,41 @@ function voiceSidebar(ui) {
       }
     },{note:text});
   }
+  // Handle conversation checks even while a reply is pending. Match the
+  // whole utterance so that a real request after a greeting is never lost.
+  function quick(text) {
+    const q=ui.normal(text).replace(/^(?:(?:ok|okay|so|yeah|well|hey|pocket) )+/,'');
+    const heard=/^(?:can you (?:still )?hear me(?: (?:now|right now))?|are you (?:there|listening)|hello|hi)$/;
+    if(heard.test(q))return 'Yes, I can hear you.';
+    const missed=/^why (?:didn t you|did you not) (?:respond|answer)(?: when i asked a question)?$/;
+    if(missed.test(q))return busy||pending?'Pocket Assistant is still working on your last request.':
+      'I received this message. Say “Read the last reply” to hear the last answer.';
+    const request=q.replace(/(?: can you hear me(?: now)?| why didn t you (?:respond|answer)(?: when i asked a question)?)+$/,'')
+      .replace(/^(?:please |(?:could|would|can) you (?:please )?(?:tell me )?)/,'');
+    const list=/^(?:what(?: s| is) running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) (?:do i have running|are running))(?: (?:in pocket code|right now|now))*$/;
+    const side=/^(?:(?:we have|i have|there s) (?:a|an) (?:side|other|second) (?:session|conversation)(?: that s)? running(?: right now)? (?:can you )?(?:tell me )?what it(?: s| is) doing|what(?: s| is) (?:the |my )?(?:other|side|second|running) (?:session|conversation) doing(?: right now)?)$/;
+    const other=side.test(request);
+    if(!list.test(request)&&!other)return '';
+    const rows=allSessions.filter(s=>s.state?.kind==='running' && s.id!==id && !isViewId(s.id));
+    const prefix=q.includes('can you hear me')?'Yes, I can hear you. ':'';
+    if(!rows.length)return prefix+'No other running conversations in the list.';
+    const names=rows.slice(0,5).map(r=>ui.privateText(r.title||'')?'Private conversation':(r.title||'Untitled').slice(0,120));
+    if(other && rows.length===1){
+      const tab=orderedOpenSessions().findIndex(s=>s.id===rows[0].id)+1;
+      return prefix+'The running session is '+names[0]+'.'+(tab?' Say “Read tab '+tab+'” to hear its last reply.':'');
+    }
+    return prefix+rows.length+' running. '+names.join('. ')+(other?'. Say which tab to check.':'');
+  }
   async function send(text) {
     if(!valid()||!text||!ui.ready())return;
     if(ui.decision(text)||ui.privateText(text)||/^\//.test(text))return show('Use the controls in the conversation for that.');
+    const local=quick(text);
+    if(local){
+      ui.line('You',text);
+      ui.line('Pocket',local);
+      ui.inform(local);
+      return;
+    }
     if(!loaded)return show('Still opening Pocket Assistant. Please repeat that in a moment.');
     if(id && ui.visible(id))return ui.end('Use the waveform in Pocket Assistant.');
     ui.line('You',text);

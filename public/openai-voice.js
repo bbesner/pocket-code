@@ -412,8 +412,13 @@ window.OpenAIVoice = (() => {
     paint();
     if (call.remote) call.remote.enabled = false;
   }
+  // Only this fixed notice may play when a newly pending decision has
+  // already disabled the mic. Never put approval text on the audio channel.
+  const reviewNotice=Symbol('review');
   function say(text) {
-    if (!call?.id || call.paused || !Voice.speakLive() || locked() || sensitive() || !text) return;
+    const notice=text===reviewNotice;
+    if(notice)text='Open Pocket Assistant to review a request. The microphone is paused.';
+    if (!call?.id || (call.paused && !notice) || !Voice.speakLive() || locked() || sensitive() || !text) return;
     if (privateText(text)) return status('Sensitive text kept on screen');
     const c = call;
     quiet();
@@ -424,7 +429,7 @@ window.OpenAIVoice = (() => {
     // that muted turn to finish before requesting the worker's readback.
     const deadline = Date.now()+9000;
     function deliver() {
-      if (call!==c || c.paused || !Voice.speakLive() || locked() || sensitive()) return;
+      if (call!==c || (c.paused && !notice) || !Voice.speakLive() || locked() || sensitive()) return;
       if (c.talking && Date.now()<deadline) {
         c.defer = setTimeout(deliver,150);
         return;
@@ -505,6 +510,12 @@ window.OpenAIVoice = (() => {
       line:logLine,
       history:id=>{c.history=id;$id('oa-destination').disabled=!id;},
       status,normal,privateText,decision,end,
+      inform:text=>say(text),
+      review:()=>{
+        const announce=!c.paused && !c.muted;
+        pause(true);
+        if(announce)say(reviewNotice);
+      },
       pause:()=>pause(true),
       resume:()=>{ if(!c.muted)pause(false); },
       say:text=>say(VoiceText.reply(text,Voice.liveLength()))
@@ -527,7 +538,7 @@ window.OpenAIVoice = (() => {
       if (video) c.sender=pc.addTransceiver('video',{direction:'sendonly'}).sender;
       c.events = pc.createDataChannel('oai-events');
       if (c.events) c.events.onmessage = event => {
-        if (call !== c || c.paused || locked() || sensitive()) return;
+        if (call !== c || (c.paused && !c.reading) || locked() || sensitive()) return;
         let d;
         try { d = JSON.parse(event.data); } catch { return; }
         if (d?.type === 'turn.done') {
@@ -620,11 +631,6 @@ window.OpenAIVoice = (() => {
     if(!c?.global || privateText(text) || decision(text))return;
     c.lastActive=Date.now();
     quiet();
-    if(/^(?:what(?:'s| is) running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) (?:do i have running|are running)(?: (?:in pocket code|right now))*)[.!?]*$/i.test(text)){
-      const rows=allSessions.filter(s=>s.state?.kind==='running' && s.id!==c.history);
-      const response=rows.length?rows.length+' running. '+rows.slice(0,5).map(s=>s.title).join('. '):'No other running conversations in the list.';
-      logLine('You',text);logLine('Pocket',response);return inform(response);
-    }
     if(/^read (?:the |your )?last reply[.!?]*$/i.test(text))return say(VoiceText.reply(c.side.read(),Voice.liveLength())||'No reply yet.');
     if(tabCommand(text))return;
     return c.side.send(text);

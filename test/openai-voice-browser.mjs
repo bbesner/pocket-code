@@ -369,7 +369,8 @@ export async function checkOpenAIVoice(browser,base) {
       window.assistantId='cx:99999999-9999-4999-8999-999999999999';
       window.assistantMessages=[];
       window.fetch=async(url,opt)=>{
-        if(url==='/api/voice/assistant')return Response.json({id:assistantMessages.length?assistantId:null,active:false});
+        if(url==='/api/voice/assistant')return Response.json({id:assistantMessages.length?assistantId:null,active:!!window.waitingReview,
+          state:window.waitingReview?{kind:'input',approvals:1}:undefined});
         if(url==='/api/session/'+encodeURIComponent(assistantId))
           return Response.json({id:assistantId,messages:assistantMessages,active:false});
         if(url==='/api/new'||String(url).endsWith('/message')){
@@ -390,6 +391,17 @@ export async function checkOpenAIVoice(browser,base) {
     await p.click('[data-v=talk]');
     await p.waitForSelector('#oa-rail #oa-voice.connected');
     await p.waitForFunction(()=>document.querySelector('#oa-status').textContent==='Hands-free');
+    await p.evaluate(()=>{
+      window.oldRows=allSessions;
+      allSessions=[{id:chatId,title:'Warehouse inventory',state:{kind:'running'}}];
+      said.length=0;
+    });
+    await speak('Can you hear me right now?');
+    await p.waitForFunction(()=>said.at(-1)==='Yes, I can hear you.');
+    await speak("Okay, so we have a side session that's running right now. Can you tell me what it's doing  Can you hear me Why didn't you respond when I asked a question");
+    await p.waitForFunction(()=>said.at(-1).includes('Warehouse inventory'));
+    assert.equal(await p.evaluate(()=>writes.length),baseline,'session status and mic checks stay local');
+    await p.evaluate(()=>{allSessions=oldRows;});
     await speak('What did we decide about the truck?');
     await p.waitForFunction(()=>said.includes('Sidebar answer only.'));
     assert.equal(await p.$eval('#box',b=>b.value),'Preserve this draft');
@@ -475,9 +487,13 @@ export async function checkOpenAIVoice(browser,base) {
     assert.equal(await p.$eval('#box',el=>el.value),'');
     assert.ok(await p.$eval('#oa-voice',el=>el.scrollWidth<=el.clientWidth));
     if(process.env.POCKET_SCREENSHOTS)await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/voice-assistant-phone.png'});
+    await p.evaluate(()=>{window.waitingReview=true;});
     await p.click('#oa-compose button');
     await p.waitForFunction(n=>writes.length===n+4,{},baseline);
     assert.equal(await p.evaluate(()=>writes.at(-1)[1].voiceSidebar),true);
+    await p.waitForFunction(()=>!track.enabled && said.at(-1)?.includes('microphone is paused'));
+    await speak('Approve');
+    assert.equal(await p.evaluate(()=>writes.length),baseline+4);
     await p.click('#oa-toggle');
     await p.evaluate(()=>settingsSheet({category:'voice'}));
     await p.waitForSelector('#s-voice-mode',{visible:true});
