@@ -1,7 +1,7 @@
 {
-  "version": "1.169.1",
-  "assetV": 306,
+  "version": "1.170.0",
+  "assetV": 307,
   "notes": [
-    "You can ask OpenAI voice a question while suggested replies are on screen. Tap Send to confirm a draft made while those choices are open."
+    "OpenAI handles speech. Your selected agent answers in this conversation with the same history, tools, skills and permissions you use when typing. Review the draft and say “Send it” or tap Send when prompted."
   ]
 }
