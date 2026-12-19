@@ -1284,3 +1284,11 @@ carry the item's name, the link's id and the field names). While the Vault is of
   one; rotate it. The secret guard catches common shapes of key, token and password, not every
   secret; use **Store in the Vault** instead of pasting. Terminal and code-server sessions
   outside Pocket are guarded only by the `pocket-vault` skill.
+
+## OpenAI voice in the signed-in browser (1.168)
+
+The optional voice bar uses the owner's authenticated browser. Its same-origin JSON route checks login, accepts only a fixed set of operations, and requires a random call ID after startup. Only one call runs at a time. The server stops an abandoned call after 35 seconds without a listen request and caps a call at one hour. Set `POCKET_OPENAI_VOICE=off` and restart to disable it.
+
+The browser connects its microphone to OpenAI by WebRTC. Speech goes to OpenAI before any transcript checks, including background speech. Never dictate credentials. Spoken summaries may send conversation text to OpenAI even if another provider did the work. The relay uses Codex signed in with ChatGPT, an isolated working directory, ephemeral read-only threads and disabled shell, apps and configured MCP servers. It declines tool approvals. Pocket keeps its pending transcripts in memory. A confirmed message enters the normal Pocket conversation and its history. OpenAI's own handling of data applies separately.
+
+The bar treats only final user speech as commands. A draft must be confirmed for the displayed destination. Full access requires tapping Send. Questions and permission prompts stay on screen. Spoken confirmation cannot identify a speaker. Anyone near a listening microphone may trigger voice commands. Turn on **Review before sending** in shared spaces. Backgrounding the tab ends the call. This feature grants no access to the separate Voice Bridge and makes no changes to its enrollment rules.

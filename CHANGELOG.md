@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.168.0] — 2026-12-19 · build 304
+
+- **Talk to Pocket with OpenAI voice.** Turn on the voice bar under Settings → Voice (beta), then tap Start. Open a conversation or say “New Claude session”. Check the text, then say “Send this message” or tap Send. Pocket keeps your selected agent, workspace and permissions.
+- **Ask OpenAI a separate question.** Say “Ask OpenAI, what is a subnet?” while a Claude conversation stays open. The answer stays out of that conversation.
+- **Keep control of what gets sent.** Full access and Review before sending require a tap. Switching conversations clears an unconfirmed voice draft. Opening a settings sheet pauses the microphone.
+- This optional mode sends microphone audio and spoken reply excerpts to OpenAI using your ChatGPT sign-in for Codex. The local mic and headset remain available.
+
 ## [1.167.1] — 2026-12-18 · build 303
 
 - **The blocker's note now shows on every open email.** With Pocket for Chrome 0.9.0, an email with nothing to block showed no note, which looked the same as the blocker not running. With 0.9.1 the note is always there while the blocker is on: it reads **No trackers found** when the email is clean, and counts what was blocked when it is not. It appears a moment after the email opens.

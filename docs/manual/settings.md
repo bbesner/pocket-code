@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.164.0
-sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
+checked: 1.168.0
+sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
 
@@ -157,11 +157,11 @@ address. Pocket sends one short message per due item and nothing else.
 
 ## Voice (beta)
 
-This device only. Active only when the voice engine is installed on the server; the status line at
-the top says whether it is available, and without it every row is off. Details: [Voice](voice.md).
+These settings apply to this device. The composer mic and headset require the local speech engine. The OpenAI bar uses your ChatGPT sign-in for Codex. See [Voice](voice.md) for commands and privacy details.
 
 | Control | What it does | Default |
 |---|---|---|
+| **Show OpenAI voice on this device** | Shows the Start button across Pocket. Audio streams to OpenAI during a call. | Off |
 | **Mute voice on this device** | Nothing is spoken here: no replies, announcements or approval questions. Your choices below are kept. You can also say "mute" or tap the speaker in the message box | Off |
 | **Speak replies** | When you ask something by voice, the reply is read aloud | On |
 | **Spoken reply length** | How much of a reply is read aloud: **Brief** (one sentence), **Normal** (about two) or **Detailed** (all of it). The full reply is always on screen | **Normal** |

@@ -55,6 +55,7 @@ import { loadChangelog, filterChangelog } from './changelog.mjs';
 import { proposeAgentChange, findAgentChange, markAgentChange, collectSessionApprovals, lineDiff, CHANGE_TTL_MS } from './session-approvals.mjs';
 import {CHOICE_INSTRUCTIONS} from './choices.mjs';
 import {AgentActivity,ClaudeAgentFiles,SubagentIndex,subagentDir} from './subagents.mjs';
+import {OpenAIVoice} from './openai-voice.mjs';
 import {VoiceService} from './voice.mjs';
 import {automation,createTitler,cleanTitle,generateTitle,generateCodexTitle,TITLE_VERSION,summarizeAway,awayDigest,awayWorthSummary,createRetitler,retitle,summarizeForTask,explainAsk,explainDigest,explainHowWeGotHere} from './titles.mjs';
 import zlib from 'node:zlib';
@@ -3329,6 +3330,7 @@ app.post('/api/logout', ownPageJson, (req, res) => {
     try { const subs = loadSubs(), keep = subs.filter(s => s.endpoint !== endpoint); if (keep.length !== subs.length) { saveSubs(keep); log(`push unsubscribed at sign-out (${keep.length} devices)`); } }
     catch (e) { log(`sign out: the push subscription could not be removed: ${e.message}`); }
   }
+  if (checkCookie(getCookie(req, 'pc_auth'))) liveVoice.close();
   clearAuthCookie(res); res.json({ ok: true });
 });
 app.post('/api/logout/everywhere', ownPageJson, requireAuth, (_req, res) => {
@@ -3340,6 +3342,7 @@ app.post('/api/logout/everywhere', ownPageJson, requireAuth, (_req, res) => {
   let push = 0; // the sign-out above already holds; a failure here is logged, as for any other push store write
   try { push = loadSubs().length; if (push) saveSubs([]); }
   catch (e) { push = null; log(`sign out everywhere: the push subscriptions could not be removed: ${e.message}`); }
+  liveVoice.close();
   clearAuthCookie(res); log(`signed out everywhere: every browser signs in again; ${push} push subscriptions removed`); res.json({ ok: true, pushRemoved: push });
 });
 
@@ -7784,7 +7787,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Block email trackers: the note now shows on every open email in Gmail, and says No trackers found when there was nothing to block (Pocket for Chrome 0.9.1)."
+  "OpenAI voice (beta) can follow you across Pocket. Turn it on in Voice settings, then review spoken messages before sending them to the selected agent."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -11370,10 +11373,20 @@ app.get('/api/changelog', requireAuth, (req, res) => {
 });
 
 // Optional voice mode (voice.mjs): local speech-to-text and text-to-speech. Audio and text stay on this machine.
+const liveVoice = new OpenAIVoice(codex.AppServer);
+const liveVoiceOn = CODEX_ON && process.env.POCKET_VOICE !== 'off' && process.env.POCKET_OPENAI_VOICE !== 'off';
+const voiceStarts = rateLimit({ windowMs:60000, limit:8, keyGenerator:() => 'operator',
+  skip:req => req.body?.op !== 'start', message:{error:'Too many voice starts. Try again in a minute.'} });
+app.post('/api/openai-voice', ownPageJson, requireAuth, vaultNoStore, voiceStarts, async (req,res) => {
+  if (!liveVoiceOn) return res.status(403).json({error:'OpenAI voice needs Codex and voice enabled on this server.'});
+  try { res.json(await liveVoice.handle(req.body)); }
+  catch (e) { res.status(e.status || 503).json({error:e.status ? e.message : 'Voice could not connect.'}); }
+});
+process.on('exit', () => liveVoice.close(undefined, true));
 const voice = new VoiceService({ log });
 process.on('exit', () => voice.stop());
 const voiceError = (res, e) => res.status(e.status || 503).json({ error: e.message, code: e.code || 'voice_error' });
-app.get('/api/voice/status', requireAuth, (_req, res) => res.json(voice.status()));
+app.get('/api/voice/status', requireAuth, (_req, res) => res.json({...voice.status(), openai:liveVoiceOn}));
 // Body: 16-bit little-endian mono PCM at 16 kHz (the browser resamples). 90 s cap ≈ 2.9 MB.
 app.post('/api/voice/transcribe', requireAuth, express.raw({ type: () => true, limit: '3mb' }), async (req, res) => {
   if (!req.body?.length) return res.status(400).json({ error: 'No audio received.', code: 'audio_missing' });

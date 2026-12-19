@@ -156,7 +156,7 @@ test('HTTP: voice routes require login, report availability and round-trip audio
   const secret = randomUUID(), exp = Date.now() + 3600000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(POCKET|VAPID)_/.test(k))), PORT: String(port), POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0',
-    POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_CODEX: '0', POCKET_SKILLS: '0', POCKET_DATA_DIR: dir, POCKET_SESSION_ROOT: path.join(dir, 'sessions'),
+    POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_CODEX: '0', POCKET_SKILLS: '0', POCKET_DATA_DIR: dir, POCKET_DOCUMENTS_DIR: path.join(dir,'docs'), POCKET_CLAUDE_DISCOVERY:'0', POCKET_SESSION_ROOT: path.join(dir, 'sessions'),
     POCKET_VOICE_COMMAND: JSON.stringify(fake), FAKE_VOICE_TEXT: 'what is it doing' };
   fs.mkdirSync(path.join(dir, 'sessions'), { recursive: true });
   const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, env });
@@ -166,6 +166,15 @@ test('HTTP: voice routes require login, report availability and round-trip audio
   const url = p => `http://127.0.0.1:${port}/api/voice${p}`;
   assert.equal((await fetch(url('/status'))).status, 401);
   const status = await (await fetch(url('/status'), { headers: { cookie } })).json();
+  assert.equal(status.openai,false);
+  const relay = headers => fetch('http://127.0.0.1:'+port+'/api/openai-voice',
+    {method:'POST',headers:{'content-type':'application/json',...headers},body:'{}'});
+  assert.equal((await relay({})).status,401);
+  assert.equal((await relay({cookie,origin:'https://other.example'})).status,403);
+  assert.equal((await relay({cookie,'content-type':'text/plain'})).status,415);
+  const off = await relay({cookie});
+  assert.equal(off.status,403);
+  assert.match(off.headers.get('cache-control'),/no-store/);
   assert.equal(status.available, true); assert.equal(status.defaultVoice, 'af_heart');
   assert.ok(status.voices.some(v => v.id === 'bm_george'));
   const empty = await fetch(url('/transcribe'), { method: 'POST', headers: { cookie } });

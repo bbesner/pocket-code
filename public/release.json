@@ -1,7 +1,7 @@
 {
-  "version": "1.167.1",
-  "assetV": 303,
+  "version": "1.168.0",
+  "assetV": 304,
   "notes": [
-    "Block email trackers: the note now shows on every open email in Gmail, and says No trackers found when there was nothing to block (Pocket for Chrome 0.9.1)."
+    "OpenAI voice (beta) can follow you across Pocket. Turn it on in Voice settings, then review spoken messages before sending them to the selected agent."
   ]
 }

@@ -121,7 +121,7 @@ export class LineBuffer {
 // Newline-delimited JSON both ways. Requests carry an id; anything with a `method` and
 // no `id` is a notification (the streaming channel).
 export class AppServer { // 1.79: exported for side chats
-  constructor({ name = 'pocket', detached = false, onNotify, onRequest, transport } = {}) {
+  constructor({ name = 'pocket', detached = false, onNotify, onRequest, transport, cwd, env = process.env, quiet = false } = {}) {
     this.name = name;
     this.onNotify = onNotify;
     this.onRequest = onRequest;
@@ -139,13 +139,13 @@ export class AppServer { // 1.79: exported for side chats
       return;
     }
     this.proc = spawn(CODEX_BIN, ['app-server', '--listen', 'stdio://'], {
-      stdio: ['pipe', 'pipe', 'pipe'], detached, env: agentEnv(process.env),
+      stdio: ['pipe', 'pipe', 'pipe'], detached, cwd, env: agentEnv(env),
     });
     if (detached) this.proc.unref();
     this.pid = this.proc.pid;
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', c => this._feed(c));
-    this.proc.stderr.on('data', c => { const s = String(c).trim(); if (s) log(`${name} stderr: ${s.slice(0, 300)}`); });
+    this.proc.stderr.on('data', c => { const s = String(c).trim(); if (s && !quiet) log(`${name} stderr: ${s.slice(0, 300)}`); });
     // A spawn failure (binary missing, not executable) surfaces as an 'error' event; without
     // a listener Node throws it as an uncaught exception and takes the server down.
     this.proc.on('error', e => {

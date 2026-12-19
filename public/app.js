@@ -967,6 +967,7 @@ function dropKeptView(msgs) { // the answer is here: it paints over the picture 
 // could not be reached, the sheet's Save did nothing, and closing the sheet to sign in lost what was typed in it. The
 // sign-in now covers the sheet instead; the sheet and its fields are still there after Unlock.
 function renderLogin() {
+  window.OpenAIVoice?.login(false);
   keptViews.clear(); chatAhead = null;
   const over = Boolean(closeCurrentSheet);
   if (over && $('.login-over')) return;            // a poll's 401 must not redraw the box being typed into
@@ -4581,6 +4582,7 @@ function setComposer(working) {
   };
   $('#send').onclick = () => sendMsg(box.value);
   Voice.bindComposer();
+  window.OpenAIVoice?.view();
   paintDelivery(chatId);
   paintChoices();
   paintCtxRing();
@@ -5362,6 +5364,7 @@ async function renderNew({ home = false, slot = '' } = {}) {
       clearDraft(NK); localStorage.removeItem('pc-attachments-'+NK); localStorage.removeItem(SK); localStorage.removeItem(BK); if (tb?.key === NK) tb.attachments = [];
       try { localStorage.setItem('pc-lastproj', cwd); } catch { }
       if (payload.project && typeof loadBoard === 'function') loadBoard(true).catch(() => { }); // the card now lists the session
+      window.OpenAIVoice?.carry(NK, id);
       Voice.carryTo(NK, id); // a spoken start keeps its reply and hands-free conversation in the new session
       if (slot) forgetNewSlot(slot); // 1.112: the conversation's own tab replaces the draft's
       location.hash = '#/chat/' + id;
@@ -5389,6 +5392,7 @@ async function renderNew({ home = false, slot = '' } = {}) {
     onStore: t => { const f = $('#first'); if (viewVersion !== chatRenderVersion || !f) return toast('Stored. The new conversation was not started.'); f.value = t; saveDraft(NK, t); paintSaveButton(); startSession(); } });
   $('#start').onclick = () => startSession();
   Voice.bindComposer({ key: NK, send: t => { if (viewVersion !== chatRenderVersion) return false; first.value = t; saveDraft(NK, t); paintSaveButton(); return startSession(); } });
+  window.OpenAIVoice?.view();
 }
 
 /* ---------- router ---------- */
@@ -5452,6 +5456,7 @@ async function signInCheck() {
   if (checkedOnce && known !== undefined) window.pocketFeatures.specialists ??= known; // no gap while it is asked for again
   window.pocketFeatures.specialists = me.features?.specialists ?? await discoverSpecialists();
   loadSecretGuard(); reportTimezone(); Automation.fromMe(me);
+  window.OpenAIVoice?.login(true);
   return me;
 }
 async function route() {

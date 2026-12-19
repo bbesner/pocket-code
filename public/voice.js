@@ -50,7 +50,7 @@ const Voice = (() => {
   }
   function setMuted(on) {
     setPref('mute', Boolean(on));
-    if (on) quietForMute();
+    if (on) { quietForMute(); globalThis.OpenAIVoice?.end(); }
     paint();
     if (typeof toast === 'function') toast(on ? 'Voice muted on this device until you turn it back on' : 'Voice is back on');
   }
@@ -72,7 +72,7 @@ const Voice = (() => {
   }
   // Muted in one tab: every tab shows it, and (1.124.5) every tab stops speaking and listening, not only the one tapped.
   const muteIn = raw => { try { return Boolean(JSON.parse(raw || '{}').mute); } catch { return false; } };
-  addEventListener('storage', e => { if (e.key !== PREF_KEY) return; if (!muteIn(e.oldValue) && muteIn(e.newValue)) quietForMute(); paint(); });
+  addEventListener('storage', e => { if (e.key !== PREF_KEY) return; if (!muteIn(e.oldValue) && muteIn(e.newValue)) { quietForMute(); globalThis.OpenAIVoice?.end(); } paint(); });
 
   async function loadStatus(force = false) {
     if (status && !force) return status;
@@ -135,9 +135,10 @@ const Voice = (() => {
       b.setAttribute('aria-pressed', String(mine));
       b.classList.toggle('on', mine);
       b.setAttribute('aria-label', mine ? 'Finish speaking' : state === 'speaking' ? 'Stop reply and speak' : 'Voice input (beta): tap to talk once, hold for push-to-talk');
-      b.disabled = state === 'transcribing';
+      b.disabled = state === 'transcribing' || !!globalThis.OpenAIVoice?.active();
     }
     if (hf) {
+      hf.disabled = !!globalThis.OpenAIVoice?.active();
       hf.setAttribute('aria-pressed', String(conv));
       hf.classList.toggle('on', conv);
       hf.setAttribute('aria-label', conv ? 'End hands-free conversation' : 'Hands-free conversation (beta): speaks each reply and listens for your answer');
@@ -443,8 +444,10 @@ const Voice = (() => {
   function onAssistant(id, msg) {
     const text = (msg?.blocks || []).filter(b => b.t !== 'tool' && b.t !== 'todo' && b.text).map(b => b.text).join('\n\n').trim();
     if (text) lastReply.set(id, text);
+    globalThis.OpenAIVoice?.assistant(id, text);
   }
   function onTurnEnd(id, ok, error) {
+    globalThis.OpenAIVoice?.result(id, ok !== false);
     announced.delete(id);
     if (!armed.has(id)) return;
     if (ok === false && /stopped by you/i.test(error || '')) { armed.delete(id); keepAwake(); return; }
@@ -460,7 +463,7 @@ const Voice = (() => {
   /* ---------- spoken alerts: any session finishing or needing you, while Pocket is open ---------- */
   const spokenTurnEnd = new Map(), seen = new Map(), queue = [];
   let baselined = false;
-  const alertMode = () => (status?.available && !isMuted() && ALERT_CHOICES.some(([v]) => v === prefs().alerts)) ? prefs().alerts : 'off';
+  const alertMode = () => (!globalThis.OpenAIVoice?.active() && status?.available && !isMuted() && ALERT_CHOICES.some(([v]) => v === prefs().alerts)) ? prefs().alerts : 'off';
   function replacesChime() { return alertMode() !== 'off'; }
   // Cross-tab dedupe: two Pocket tabs (or a dashboard wrapper plus standalone) say each event once.
   function claim(key) {
@@ -517,6 +520,7 @@ const Voice = (() => {
 
   function onIdle(id) { if (armed.delete(id)) keepAwake(); } // stopped or ended without a result: nothing to read
   function onAttention(id, kind) {
+    globalThis.OpenAIVoice?.attention(id);
     if (!armed.has(id) || id !== chatId || isMuted()) return;
     setTimeout(() => {
       const banner = document.getElementById(kind === 'approvals' ? 'approvals-open' : 'questions-open');
@@ -546,6 +550,8 @@ const Voice = (() => {
     const toggle = (id, on, title, sub) => `<button class="opt" id="${id}" aria-pressed="${on}"><span class="dot ${on ? 'on' : ''}"></span><span>${title}<span class="sub">${sub}</span></span></button>`;
     return `<details class="settings-details" id="s-voice"><summary>Voice (beta)</summary>
       <div class="voice-settings">
+        ${toggle('s-openai-voice', globalThis.OpenAIVoice?.enabled(), 'Show OpenAI voice on this device', 'Start from any screen. Audio, spoken drafts and reply excerpts go to OpenAI through your Codex sign-in. Plan limits apply. Say “new Claude session” or open a conversation and dictate. Say “Ask OpenAI” before a separate question.')}
+        <p class="sub">The mic and headset in the message box use local voice.</p>
         <p id="s-voice-state" role="status">Checking voice on the server…</p>
         ${toggle('s-voice-mute', p.mute, 'Mute voice on this device', 'Nothing is spoken here: no replies, announcements or approval questions. Your choices below are kept. You can also say “mute” or tap the speaker in the message box.')}
         ${toggle('s-voice-speak', p.speak, 'Speak replies', 'When you ask something by voice, the reply is read aloud.')}
@@ -567,6 +573,7 @@ const Voice = (() => {
       </div></details>`;
   }
   function bindSettings(root) {
+    globalThis.OpenAIVoice?.bindSettings(root);
     const flip = (sel, key) => { const b = root.querySelector(sel); if (!b) return; b.onclick = () => { const on = !prefs()[key]; setPref(key, on); b.setAttribute('aria-pressed', String(on)); b.querySelector('.dot').classList.toggle('on', on); }; };
     flip('#s-voice-speak', 'speak'); flip('#s-voice-review', 'review');
     const mute = root.querySelector('#s-voice-mute'); if (mute) mute.onclick = () => { setMuted(!isMuted()); mute.setAttribute('aria-pressed', String(isMuted())); mute.querySelector('.dot').classList.toggle('on', isMuted()); };
@@ -579,11 +586,20 @@ const Voice = (() => {
       if (!st) return;
       st.textContent = s.available ? 'Voice is available on this server.' : s.reason || 'Voice is not available on this server.';
       root.querySelectorAll('#s-voice .opt, #s-voice-voice, #s-voice-alerts, #s-voice-wait, #s-voice-vocab, #s-voice-test').forEach(el => { el.disabled = !s.available; });
+      const live = root.querySelector('#s-openai-voice');
+      if (live) live.disabled = !s.openai && !globalThis.OpenAIVoice?.enabled();
+      if (s.openai) for (const id of ['s-voice-mute','s-voice-review','s-voice-speak']) {
+        const opt = root.querySelector('#'+id);
+        if (opt) opt.disabled = false;
+      }
       if (sel) { sel.innerHTML = (s.voices || [{ id: 'af_heart', label: 'American female' }]).map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join(''); sel.value = prefs().voice; sel.onchange = () => setPref('voice', sel.value); }
       if (test) test.onclick = () => { unlockAudio(); speakOut('This is how spoken replies will sound in Pocket Code.', { force: true }); }; // a sample is asked for, muted or not
       document.querySelectorAll('#micb, #hfb').forEach(b => { b.hidden = !s.available; });
     });
   }
 
-  return { micHTML, muteButtonHTML, bindComposer, carryTo, paint, onAssistant, onTurnEnd, onIdle, onSessions, replacesChime, onAttention, onLeave, settingsHTML, bindSettings, speak: speakOut, stopSpeaking, isMuted, setMuted, _test: { toPcm16, handsFree: () => handsFree, setHandsFree: id => { handsFree = id; paint(); }, arm: id => armed.add(id), state: () => state, handle: t => handle(t), pending: () => pendingSend } };
+  return { localAvailable: () => !!status?.available, speakLive: () => prefs().speak, reviewLive: () => prefs().review, localActive: () => !!(starting || handsFree || state !== 'idle'), sendLive: send,
+    liveRead: () => VoiceText.summary(replyText(chatId)) || 'No reply yet.',
+    liveStatus: () => composerWorking ? latestStep() || 'Working on the reply.' : 'Idle. '+replySummary(chatId),
+    micHTML, muteButtonHTML, bindComposer, carryTo, paint, onAssistant, onTurnEnd, onIdle, onSessions, replacesChime, onAttention, onLeave, settingsHTML, bindSettings, speak: speakOut, stopSpeaking, isMuted, setMuted, _test: { toPcm16, handsFree: () => handsFree, setHandsFree: id => { handsFree = id; paint(); }, arm: id => armed.add(id), state: () => state, handle: t => handle(t), pending: () => pendingSend } };
 })();
