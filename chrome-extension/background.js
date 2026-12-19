@@ -1089,7 +1089,7 @@ let blockLane = Promise.resolve();
 const blockSerial = fn => { const run = blockLane.then(fn, fn); blockLane = run.catch(() => {}); return run; };
 async function blockGet() {
   const s = (await chrome.storage.session.get(BLOCK_STATE).catch(() => ({})))[BLOCK_STATE] || {};
-  return { tabs: [].concat(s.tabs || []).filter(Number.isInteger), pausedUntil: Number(s.pausedUntil) || 0 };
+  return { tabs: [].concat(s.tabs || []).filter(Number.isInteger), pausedUntil: Number(s.pausedUntil) || 0, failed: [].concat(s.failed || []).filter(Number.isInteger) };
 }
 async function blockState() {
   const [wanted, allowed, here, blocked, st] = await Promise.all([blockWanted(), gmailAllowed(), registered(BLOCK_SCRIPT), gmailBlocked(), blockGet()]);
@@ -1156,7 +1156,7 @@ function gmailBlockHello(msg, sender) {
     if (!(await blockState()).on) return { on: false, pausedUntil: 0 };
     const st = await blockGet(), tabs = [];
     for (const id of new Set([...st.tabs, tabId])) if (id === tabId || await chrome.tabs.get(id).catch(() => null)) tabs.push(id);
-    await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, tabs } });
+    await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, tabs, failed: st.failed.filter(id => id !== tabId) } });
     const now = await blockApply();
     // A Gmail page was loaded: what the owner loaded anyway before is a tracker again.
     const anyway = (await dnr.getSessionRules()).filter(r => r.id >= ANYWAY_BASE).map(r => r.id);
@@ -1173,7 +1173,40 @@ function blockDrop(tabId) {
     await blockApply();
   });
 }
-async function gmailBlockBye(msg, sender) { if (Number.isInteger(sender?.tab?.id)) await blockDrop(sender.tab.id); }
+async function gmailBlockBye(msg, sender) {
+  const tabId = sender?.tab?.id;
+  if (!Number.isInteger(tabId)) return;
+  await blockDrop(tabId);
+  await blockSerial(async () => { // it stopped itself: blockEnsure leaves this tab alone until it is loaded again
+    const st = await blockGet();
+    if ((await blockState()).on && !st.failed.includes(tabId)) await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, failed: [...st.failed, tabId].slice(-50) } });
+  });
+}
+function blockForget(tabId) {
+  return blockSerial(async () => {
+    const st = await blockGet();
+    if (st.failed.includes(tabId)) await chrome.storage.session.set({ [BLOCK_STATE]: { ...st, failed: st.failed.filter(id => id !== tabId) } });
+  });
+}
+// 0.9.2: a Gmail tab whose script is not running gets it. That happens to a tab that was loading while an update was
+// still putting the script back (Chrome runs a registered script only in pages that start after it was registered), and
+// such a tab showed no note and blocked nothing until it was refreshed. Looked at when a Gmail tab finishes loading,
+// when Chrome starts this worker, on the minute alarm and when a Gmail page talks to the worker. A tab whose script
+// said hello is in the list and is left alone; so is one whose script stopped itself, until that tab is loaded again.
+const blockPut = new Map(); // tab id -> when the script was last put in, so two looks at once do not both do it
+async function blockEnsure(only = null) {
+  if (!(await blockState()).on) return 0;
+  const st = await blockGet();
+  let put = 0;
+  for (const t of await gmailTabs()) {
+    if ((only !== null && t.id !== only) || t.status !== 'complete' || st.tabs.includes(t.id) || st.failed.includes(t.id)) continue;
+    if (Date.now() - (blockPut.get(t.id) || 0) < 5000) continue;
+    blockPut.set(t.id, Date.now());
+    if (blockPut.size > 200) blockPut.delete(blockPut.keys().next().value);
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: BLOCK_FILES }).then(() => { put++; }, () => {});
+  }
+  return put;
+}
 // A tab opened from a Gmail tab that is in the rules (Gmail's own pop-out and print windows) is in them from its first
 // moment: such a page can hold an email's pictures before its script has had time to say hello. The rules only ever
 // touch what Gmail's site asks for, so a tab that went anywhere else is not affected.
@@ -1254,6 +1287,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
   const act = ownPage(sender) ? handlers[msg?.type] : fromGmail(sender) ? fromPage[msg?.type] : null;
   if (!act) return false;
+  if (msg.type === 'gmailStatus' && Number.isInteger(sender?.tab?.id)) blockEnsure(sender.tab.id).catch(() => {}); // Pocket in Gmail's script is running there: the blocker's should be too
   Promise.resolve().then(() => act(msg, sender)).then(v => sendResponse({ ok: true, value: v ?? null }), e => sendResponse({ ok: false, error: String(e?.message || e) }));
   return true;
 });
@@ -1308,8 +1342,14 @@ chrome.tabs.onRemoved.addListener(async tabId => {
   const m = await sessionGet(MOVED_KEY); if (m[tabId]) { delete m[tabId]; await sessionSet(MOVED_KEY, m); }
   await unmarkTab(tabId);
   await blockDrop(tabId).catch(() => {});
+  await blockForget(tabId).catch(() => {});
+  blockPut.delete(tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => { if (info.url || info.status === 'loading') checkTab(tabId); });
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === 'loading') blockForget(tabId).catch(() => {});
+  if (info.status === 'complete') blockEnsure(tabId).catch(() => {});
+});
 // Opening another conversation in Pocket ends the choice made in the popup: Attach and Give control follow the one you
 // are looking at. (Pocket's own tabs are the only ones whose address Chrome reports here without the tab list.)
 chrome.tabs.onUpdated.addListener(async (tabId, info) => {
@@ -1320,6 +1360,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
 });
 chrome.alarms.onAlarm.addListener(async alarm => {
   pollLoop();
+  blockEnsure().catch(() => {});
   if (alarm.name === REFRESH) await refresh();
   if (alarm.name === FLASH_END) { await chrome.storage.session.remove(FLASH_KEY).catch(() => {}); await paint(); }
   if (alarm.name === BLOCK_RESUME) await blockPause(0).catch(() => {}); // the pause is over
@@ -1334,4 +1375,4 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Every time Chrome starts this worker: back on the long poll while paired, and Gmail's script registered if it should be.
 pollLoop();
-gmailSync().catch(() => {});
+gmailSync().catch(() => {}).then(() => blockEnsure()).catch(() => {});

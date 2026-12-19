@@ -341,6 +341,41 @@ test('Block email trackers: the real extension, on stand-ins for Gmail and Googl
     await p.close();
   });
 
+  await t.test('a tab the script is not running in (as after an update): the worker puts it in, and the note comes without a refresh', async () => {
+    const p = await open(MAIL.replace('#', '&tab=second#')); // an address of its own, to find this tab by
+    await until(async () => (await note(p))[0] === '3 trackers, 3 links blocked', 'the note');
+    const w = await (await browser.waitForTarget(x => x.type() === 'service_worker' && x.url().endsWith('/background.js'))).worker();
+    const tabOf = address => w.evaluate(async a => (await chrome.tabs.query({ url: 'https://mail.google.com/*' })).find(x => x.url === a)?.id, address);
+    // What an update leaves behind: the copies in the pages are dead, and the worker has forgotten its tabs and rules.
+    await w.evaluate(async () => {
+      for (const tab of await chrome.tabs.query({ url: 'https://mail.google.com/*' })) await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => globalThis.pocketBlockStop?.() });
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: (await chrome.declarativeNetRequest.getSessionRules()).map(r => r.id) });
+      await chrome.storage.session.remove('pocketGmailBlockState');
+    });
+    await until(async () => (await note(p)).length === 0, 'the note going with the script');
+    assert.equal((await rules()).length, 0);
+    hits = [];
+    await w.evaluate(() => chrome.alarms.create('pocket-status', { when: Date.now() })); // the minute alarm, now
+    await until(async () => (await note(p))[0] === '3 trackers, 3 links blocked', 'the note coming back with no refresh', 15000);
+    await until(async () => (await note(page)).length === 1, 'the other Gmail tab getting it too', 15000);
+    await sleep(300);
+    assert.ok(!asked().some(n => ['mc', 'bgtrk', 'tiny'].includes(n)), 'no tracker was asked for on the way: ' + asked());
+    assert.ok((await rules()).some(r => r.action.type === 'block'), 'the tabs are back in the rules');
+
+    // A tab whose script stopped itself is left alone, until that tab is loaded again.
+    const id = await tabOf(p.url());
+    assert.ok(Number.isInteger(id));
+    await w.evaluate(tabId => chrome.scripting.executeScript({ target: { tabId }, func: async () => { await chrome.runtime.sendMessage({ type: 'gmailBlockBye' }); globalThis.pocketBlockStop?.(); } }), id);
+    await until(async () => (await note(p)).length === 0, 'the note of the tab that stopped');
+    await w.evaluate(() => chrome.alarms.create('pocket-status', { when: Date.now() }));
+    await sleep(1500);
+    assert.deepEqual(await note(p), [], 'it is not put back into a tab where it stopped itself');
+    await p.reload({ waitUntil: 'load' });
+    await until(async () => (await note(p))[0] === '3 trackers, 3 links blocked', 'the note after that tab is loaded again');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+  });
+
   await t.test('turned off in Options: what was held loads, the note goes, and no rule is left', async () => {
     hits = [];
     await switchTo(false);
