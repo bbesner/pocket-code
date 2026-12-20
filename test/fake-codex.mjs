@@ -89,6 +89,10 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       reply(m.id,{turn:{id:turnId}});
       notify('turn/started',{turnId});
       if (text.includes('__PEER_STEER__')) steerFixtures.set(p.threadId, turnId);
+      if (text.includes('__VOICE_ACTIVITY__')) {
+        fs.appendFileSync(calls+'.voice',JSON.stringify(p.collaborationMode.settings.developer_instructions)+'\n');
+        notify('item/started',{turnId,item:{type:'mcpToolCall',server:'memstem',tool:'memstem_search',id:randomUUID(),arguments:{query:'Private fixture query'}}});
+      }
       // __NULLFRAME__: lines that parse as JSON but are not objects (a real app-server once wrote a bare `null`).
       if(text.includes('__NULLFRAME__'))for(const raw of ['null','1','"str"','[]','true'])process.stdout.write(raw+'\n');
       // __LATEUSER__: like Pocket's reader process, the history has the user message only a moment after turn/start

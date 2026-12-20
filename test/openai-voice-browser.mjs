@@ -379,7 +379,7 @@ export async function checkOpenAIVoice(browser,base) {
       tb.prefs.approvalMode='review'; // The visible chat cannot cap a separate call.
       window.fetch=async(url,opt)=>{
         if(url==='/api/approval-policy')return Response.json({defaultMode:'full',allowFullAccess:true});
-        if(url==='/api/voice/assistant')return Response.json({id:assistantMessages.length?assistantId:null,active:!!window.waitingReview,
+        if(url==='/api/voice/assistant')return Response.json({id:assistantMessages.length?assistantId:null,active:!!(window.waitingReview || window.workingVoice),activity:window.testActivity,
           state:window.waitingReview?{kind:'input',approvals:1}:undefined});
         if(url==='/api/session/'+encodeURIComponent(assistantId))
           return Response.json({id:assistantId,messages:assistantMessages,active:false});
@@ -388,7 +388,7 @@ export async function checkOpenAIVoice(browser,base) {
           if(b.voiceSidebar){
             writes.push([url,b]);
             assistantMessages.push({role:'user',text:b.text},{role:'assistant',blocks:[{t:'text',text:'Sidebar answer only.'}]});
-            return Response.json({id:assistantId,ok:true},{status:202});
+            return Response.json({id:assistantId,ok:true,steered:!!b.voiceParent},{status:202});
           }
         }
         return first(url,opt);
@@ -396,7 +396,7 @@ export async function checkOpenAIVoice(browser,base) {
     });
     await p.waitForSelector('#oa-assistant',{visible:true});
     await p.type('#box','Preserve this draft');
-    const baseline=await p.evaluate(()=>writes.length);
+    let baseline=await p.evaluate(()=>writes.length);
     await p.click('#oa-assistant');
     await p.waitForSelector('[data-v=talk]');
     assert.match(await p.$eval('.sheet',e=>e.textContent),/Full access is on/);
@@ -456,11 +456,54 @@ export async function checkOpenAIVoice(browser,base) {
     await p.evaluate(id=>{location.hash='#/chat/'+id},id);
     await p.waitForFunction(id=>chatId===id && !!document.querySelector('#box') && track.enabled,{},id);
     await p.waitForSelector('#oa-rail #oa-voice.connected');
+    // Discussion and correction should use the browser's own tab order,
+    // even though the agent has no window and the sidebar has its own ID.
+    await p.evaluate(()=>{
+      window.originalRows=allSessions;
+      window.firstTab=orderedOpenSessions()[0].id;
+      allSessions=[{id:firstTab,title:'Pocket Code Voice'},...allSessions.filter(s=>s.id!==firstTab)];
+      said.length=0;
+    });
+    await speak('Okay. I’d like to talk about the tab one project. Can you tell me where we stand on that');
+    await p.waitForFunction(()=>said.at(-1)?.includes('Pocket Code Voice'));
+    await p.evaluate(()=>{said.length=0;});
+    await speak('No, we’re looking in Pocket code at session number one, labeled Pocket Code Voice');
+    await p.waitForFunction(()=>said.at(-1)?.includes('Pocket Code Voice'));
+    assert.equal(await p.evaluate(()=>writes.length),baseline+1);
+    await p.evaluate(()=>{allSessions=originalRows;window.workingVoice=true;said.length=0;});
     await speak('Please check our last decision.');
     await p.waitForFunction(n=>writes.length===n+2,{},baseline);
     assert.equal(await p.evaluate(()=>writes.at(-1)[0]==='/api/session/'+encodeURIComponent(assistantId)+'/message'),true);
-    await p.waitForFunction(()=>document.querySelector('#oa-status').textContent!=='Working');
+    assert.equal(await p.evaluate(()=>writes.at(-1)[1].voiceFocus===firstTab),true);
+    await p.waitForFunction(()=>said.includes('I’m on it. I’ll check now.'));
+    const finishSpeech=()=>p.evaluate(()=>{
+      voiceDC.onmessage({data:JSON.stringify({type:'output_transcript.added',item:{text:said.at(-1)}})});
+      voiceDC.onmessage({data:JSON.stringify({type:'turn.done'})});
+    });
+    await finishSpeech();
+    await p.evaluate(()=>{
+      window.testActivity='memory';
+      window.realNow=Date.now;
+      Date.now=()=>realNow()+9000;
+    });
+    await p.waitForFunction(()=>said.includes('I’m searching MemStem.'));
+    await finishSpeech();
+    await p.evaluate(()=>{Date.now=()=>realNow()+31000;});
+    await p.waitForFunction(()=>said.at(-1)?.includes('still working on that'));
+    await speak('Are you still working?');
+    await p.waitForFunction(()=>said.filter(t=>t==='I’m searching MemStem.').length===2);
+    assert.equal(await p.evaluate(()=>writes.length),baseline+2);
+    await speak('Include last week too.');
+    await p.waitForFunction(()=>said.includes('Got it. I’ll include that.'));
+    assert.equal(await p.evaluate(()=>writes.at(-1)[1].voiceParent===writes.at(-2)[1].clientMessageId),true);
     assert.equal(await p.evaluate(()=>writes.at(-1)[1].approvalMode),'full');
+    await p.click('#oa-skip');
+    const skipped=await p.evaluate(()=>{Date.now=()=>realNow()+62000;return said.length;});
+    await p.waitForFunction(()=>document.querySelector('#oa-status').textContent.includes('seconds'));
+    assert.equal(await p.evaluate(()=>said.length),skipped,'skip silences automated updates for this request');
+    await p.evaluate(()=>{window.workingVoice=false;window.testActivity='';Date.now=realNow;});
+    await p.waitForFunction(()=>said.at(-1)==='Sidebar answer only.');
+    baseline++;
     await p.evaluate(id=>setPrefs(id,{...getPrefs(id),approvalMode:'full'}),id);
     await speak('Ask tab one to run only the tests.');
     await p.waitForSelector('[data-v=send]');

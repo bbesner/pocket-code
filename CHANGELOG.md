@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.175.0] — 2026-12-20 · build 317
+
+- Pocket acknowledges longer voice requests and gives spoken progress updates. Ask “Are you still working?” for an update.
+- Clarify a request while Pocket Assistant is working. The follow-up stays with that reply.
+- Ask “Where do we stand on tab one?” to hear the latest reply without opening a folder or posting in the tab.
+
 ## [1.174.2] — 2026-12-20 · build 316
 
 - Choose Full access or Review actions from Permissions before starting voice. Pocket remembers your choice for that chat on this device.

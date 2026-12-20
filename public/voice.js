@@ -29,7 +29,7 @@ const Voice = (() => {
   function onAssistant(id, msg) {
     const text = (msg?.blocks || []).filter(b => b.t !== 'tool' && b.t !== 'todo' && b.text).map(b => b.text).join('\n\n').trim();
     if (text) lastReply.set(id, text);
-    globalThis.OpenAIVoice?.assistant(id, text);
+    globalThis.OpenAIVoice?.assistant(id, text, msg?.blocks?.find(b=>b.t==='tool')?.name);
   }
 
   function settingsHTML() {

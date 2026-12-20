@@ -1,9 +1,9 @@
 {
-  "version": "1.174.2",
-  "assetV": 316,
+  "version": "1.175.0",
+  "assetV": 317,
   "notes": [
-    "Choose Full access or Review actions from Permissions before starting voice. Pocket remembers your choice for that chat on this device.",
-    "Before forwarding a request, check the conversation and access level. Pocket respects a more restrictive setting in either conversation.",
-    "Ask “What sessions do I have running here?” for an immediate answer from the conversation list."
+    "Pocket acknowledges longer voice requests and gives spoken progress updates. Ask “Are you still working?” for an update.",
+    "Clarify a request while Pocket Assistant is working. The follow-up stays with that reply.",
+    "Ask “Where do we stand on tab one?” to hear the latest reply without opening a folder or posting in the tab."
   ]
 }
