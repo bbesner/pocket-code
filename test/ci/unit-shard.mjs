@@ -6,17 +6,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { repo, UNIT_SHARDS, unitShards, shardArg } from './plan.mjs';
+import { repo, UNIT_SHARDS, UNIT_LANES, unitShards, shardArg } from './plan.mjs';
 
 const [k, n] = shardArg(process.argv[2], UNIT_SHARDS);
 const shard = unitShards(n)[k - 1];
 const outDir = process.env.POCKET_CI_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'pocket-ci-'));
 fs.mkdirSync(outDir, { recursive: true });
 const record = path.join(outDir, `unit-${k}-of-${n}.json`), times = record + '.times';
-console.log(`# shard ${k} of ${n}: ${shard.names.length} files, about ${shard.seconds} s of tests\n# ${shard.names.join(' ')}`);
+console.log(`# shard ${k} of ${n}: ${shard.names.length} files, about ${shard.seconds} s\n# ${shard.names.join(' ')}`);
 
 const began = Date.now();
-const run = spawnSync(process.execPath, ['--test',
+// As many files at a time as a GitHub runner's four processors give `node --test` on its own (one fewer), said
+// outright because the plan deals by it.
+const run = spawnSync(process.execPath, ['--test', '--test-concurrency=' + UNIT_LANES,
   '--test-reporter=' + (process.stdout.isTTY ? 'spec' : 'tap'), '--test-reporter-destination=stdout',
   '--test-reporter=' + path.join(import.meta.dirname, 'file-times.mjs'), '--test-reporter-destination=' + times,
   ...shard.names], { cwd: repo, stdio: 'inherit', env: { ...process.env, POCKET_SKILLS: '0' } });

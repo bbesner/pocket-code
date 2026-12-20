@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { repo, UNIT_SHARDS, LIVE_PARTS, APP_PARTS, APP_STAGES, APP_AFTER, UI_SLICES, deal, fixedPorts, unitFiles, unitShards, liveScripts, liveParts, appParts, appPart, shardArg } from './ci/plan.mjs';
+import { repo, UNIT_SHARDS, LIVE_PARTS, APP_PARTS, APP_STAGES, APP_AFTER, UI_SLICES, deal, finishes, fixedPorts, unitFiles, unitShards, liveScripts, liveParts, appParts, appPart, shardArg } from './ci/plan.mjs';
 import { verify } from './ci/verify.mjs';
 
 const read = f => fs.readFileSync(path.join(repo, f), 'utf8');
@@ -84,7 +84,16 @@ test('deal: longest first to the least loaded, the same every time, files that m
   // f has no time, so it weighs the middle one (20): a 50, b 30, c 20, f 20, d 10, e 10 in turn to the lighter shard.
   assert.deepEqual(two, [{ names: ['a', 'f'], seconds: 70 }, { names: ['b', 'c', 'd', 'e'], seconds: 70 }]);
   assert.deepEqual(deal(['e', 'd', 'c', 'b', 'a', 'f'], w, 2)[1].names, ['e', 'd', 'c', 'b'], 'a shard keeps the order the names came in');
-  assert.deepEqual(deal(names, w, 2, () => [], true)[1].names, ['b', 'c', 'd', 'e'], 'or, for the unit shards, longest first');
+  // The unit shards: `node --test` starts files in name order, three at a time, so a long file late in the alphabet
+  // starts late. z (100 s) behind a, b and c would finish at 110; the deal keeps the files that sort before it away.
+  const t = { a: 10, b: 10, c: 10, d: 10, z: 100 }, weight = x => t[x];
+  assert.equal(finishes(['z', 'a', 'b', 'c'], weight, 3), 110);
+  assert.equal(finishes(['a', 'b', 'z'], weight, 3), 100);
+  // Two files beside z cost nothing (it still starts at once), and the lighter shard gets each file; a third file
+  // ahead of z would hold it back 40 s, so g goes to the other shard though that one has more work in it.
+  const forty = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(x => [x, 40]));
+  const lanes = deal(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'z'], { ...forty, z: 100 }, 2, () => [], 3);
+  assert.deepEqual(lanes, [{ names: ['d', 'f', 'z'], seconds: 100 }, { names: ['a', 'b', 'c', 'e', 'g'], seconds: 80 }]);
   assert.deepEqual(deal(names, w, 2), two, 'the same answer for the same input');
   const apart = deal(['x', 'y', 'z'], { x: 9, y: 1, z: 1 }, 2, n => n === 'z' ? [] : ['port']);
   assert.notEqual(apart.findIndex(s => s.names.includes('x')), apart.findIndex(s => s.names.includes('y')));

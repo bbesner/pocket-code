@@ -13,26 +13,52 @@ export const APP_PARTS = 4;
 
 const measured = (() => { try { return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'durations.json'), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; } })();
 
-// Longest first, each to the shard with the least so far: the same answer every time for the same names and weights.
-// apart(name) gives the things a file must not share with another file in its shard (for the unit tests, the fixed
-// ports it listens on): a shard that already holds one of them is passed over.
-export function deal(names, weights = {}, n, apart = () => [], longestFirst = false) {
-  if (!Number.isInteger(n) || n < 1) throw new Error('shards must be a whole number above 0');
+// A name with no measured time weighs what the middle one does.
+function weigher(names, weights = {}) {
   const known = names.map(x => weights[x]).filter(Number.isFinite).sort((a, b) => a - b);
   const middle = known.length ? known[Math.floor(known.length / 2)] : 1;
-  const weight = x => Number.isFinite(weights[x]) ? weights[x] : middle;
-  const shards = Array.from({ length: n }, () => ({ names: [], seconds: 0, held: new Set() }));
-  for (const x of [...names].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0))) {
+  return x => Number.isFinite(weights[x]) ? weights[x] : middle;
+}
+const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
+// Longest first, each to the shard that is lightest with it: the same answer every time for the same names and weights.
+// A shard's load is the sum of its seconds, unless `lanes` is given (the unit tests): then it is how long the shard
+// takes when it runs that many files at a time, see finishes(). No shard can end before the longest file does, so
+// a shard that stays under that with the file is as good as any other, and the one with the least work in it gets it.
+// apart(name) gives the things a file must not share with another file in its shard (for the unit tests, the fixed
+// ports it listens on): a shard that already holds one of them is passed over.
+export function deal(names, weights = {}, n, apart = () => [], lanes = 0) {
+  if (!Number.isInteger(n) || n < 1) throw new Error('shards must be a whole number above 0');
+  const weight = weigher(names, weights);
+  const load = list => lanes ? finishes(list, weight, lanes) : list.reduce((sum, x) => sum + weight(x), 0);
+  const floor = lanes ? Math.max(0, ...names.map(weight)) : 0;
+  const shards = Array.from({ length: n }, () => ({ names: [], seconds: 0, sum: 0, held: new Set() }));
+  for (const x of [...names].sort((a, b) => weight(b) - weight(a) || byName(a, b))) {
     const mine = [...apart(x)];
-    let least = null; for (const s of shards) if (!mine.some(k => s.held.has(k)) && (!least || s.seconds < least.seconds)) least = s;
-    if (!least) throw new Error(`${x} shares a fixed port with a file in every one of the ${n} shards (${mine.join(', ')}): give one of them its own port`);
-    least.names.push(x); least.seconds += weight(x); for (const k of mine) least.held.add(k);
+    let best = null;
+    for (const s of shards) {
+      if (mine.some(k => s.held.has(k))) continue;
+      const with_ = load([...s.names, x]), cost = Math.max(with_, floor);
+      if (!best || cost < best.cost || (cost === best.cost && s.sum < best.s.sum)) best = { s, with_, cost };
+    }
+    if (!best) throw new Error(`${x} shares a fixed port with a file in every one of the ${n} shards (${mine.join(', ')}): give one of them its own port`);
+    best.s.names.push(x); best.s.seconds = best.with_; best.s.sum += weight(x); for (const k of mine) best.s.held.add(k);
   }
   // Within a shard, the order the names came in (the order package.json runs the live scripts in, the order
-  // browser.mjs runs its stages in). The unit shards keep the dealing order instead, longest first: a shard runs
-  // several files at once, and its longest file should be among the first to start.
+  // browser.mjs runs its stages in, the order `node --test` starts the files in).
   const at = new Map(names.map((x, i) => [x, i]));
-  return shards.map(s => ({ names: longestFirst ? s.names : s.names.sort((a, b) => at.get(a) - at.get(b)), seconds: Math.round(s.seconds) }));
+  return shards.map(s => ({ names: s.names.sort((a, b) => at.get(a) - at.get(b)), seconds: Math.round(s.seconds) }));
+}
+
+// How long `node --test` takes over these files, `lanes` of them at a time. It starts them in name order whatever
+// order they are given in, the next one as soon as one ends, so a long file late in the alphabet starts late: on the
+// first eight-shard run test/vault-pin.test.mjs (117 s) began 48 s in, behind the files before it, and its shard took
+// 165 s. Dealing by this number, not by the sum, puts little ahead of a long file that sorts late.
+export const UNIT_LANES = 3;
+export function finishes(names, weight, lanes = UNIT_LANES) {
+  const free = Array(lanes).fill(0);
+  for (const x of [...names].sort(byName)) { const i = free.indexOf(Math.min(...free)); free[i] += weight(x); }
+  return Math.max(...free);
 }
 
 // The unit tests start servers on ports written into the files, and a shard runs several files at once: two files that
@@ -45,7 +71,7 @@ export function fixedPorts(file) {
 }
 
 export const unitFiles = () => fs.readdirSync(path.join(repo, 'test')).filter(f => f.endsWith('.test.mjs')).sort().map(f => 'test/' + f);
-export const unitShards = (n = UNIT_SHARDS) => deal(unitFiles(), measured.unit, n, fixedPorts, true);
+export const unitShards = (n = UNIT_SHARDS) => deal(unitFiles(), measured.unit, n, fixedPorts, UNIT_LANES);
 
 // `node test/a.mjs && node test/b.mjs && …`: anything else in that script is refused, so nothing is passed over in silence.
 export function liveScripts() {
