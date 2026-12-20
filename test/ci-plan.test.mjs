@@ -123,12 +123,12 @@ test('verify: a run where every runner ran its plan passes, and counts what ran'
 });
 
 test('verify: a missing runner, a file nobody ran, a file run twice, a failure and a changed plan are each refused', () => {
-  const has = (records, re) => { const { problems } = verify(records); assert.ok(problems.some(p => re.test(p)), `${re} not in ${JSON.stringify(problems.slice(0, 4))}`); };
+  const has = (records, want) => { const { problems } = verify(records); assert.ok(problems.some(p => typeof want === 'string' ? p.includes(want) : want.test(p)), `${want} not in ${JSON.stringify(problems.slice(0, 4))}`); };
   const run = () => structuredClone(goodRun());
   let r = run(); r.splice(r.findIndex(x => x.kind === 'unit' && x.shard === 3), 1); has(r, /unit 3 of \d+: no record/); has(r, /unit test files not run by any runner/);
   r = run(); r.splice(r.findIndex(x => x.kind === 'live' && x.part === 2), 1); has(r, /live 2 of \d+: no record/);
   r = run(); r.splice(r.findIndex(x => x.kind === 'app' && x.part === 1), 1); has(r, /app 1 of \d+: no record/); has(r, /stages of test\/browser\.mjs not run/);
-  r = run(); { const u = r.find(x => x.kind === 'unit' && x.shard === 1), f = u.planned[0]; delete u.files[f]; has(r, /unit 1 of \d+: did not run exactly the files/); has(r, new RegExp('not run by any runner: ' + f.replace(/[.]/g, '\\.'))); }
+  r = run(); { const u = r.find(x => x.kind === 'unit' && x.shard === 1), f = u.planned[0]; delete u.files[f]; has(r, /unit 1 of \d+: did not run exactly the files/); has(r, 'not run by any runner: ' + f); }
   r = run(); { const a = r.find(x => x.kind === 'unit' && x.shard === 1), b = r.find(x => x.kind === 'unit' && x.shard === 2); b.files[a.planned[0]] = { seconds: 1, tests: 1, failed: 0 }; has(r, /unit test files run more than once/); }
   r = run(); r.find(x => x.kind === 'unit' && x.shard === 4).exit = 1; has(r, /unit 4 of \d+: exit 1/);
   r = run(); { const u = r.find(x => x.kind === 'unit' && x.shard === 5); u.files[u.planned[0]].failed = 2; has(r, /: 2 failed/); }
