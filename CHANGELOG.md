@@ -5,7 +5,8 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 
 ## [1.175.1] — 2026-12-20 · build 318
 
-- Pocket Assistant checks live session status. It lists unattended runs separately and identifies conversations waiting for an answer or approval.
+- Pocket Assistant checks live session status and lists unattended runs separately from your conversations.
+- Ask which sessions are waiting on you to hear which conversations need an answer or approval.
 - Pocket acknowledges voice lookups before checking and gives a brief update about every 15 seconds during longer work.
 
 ## [1.175.0] — 2026-12-20 · build 317
