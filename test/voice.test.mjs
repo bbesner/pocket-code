@@ -86,6 +86,8 @@ test('HTTP: voice routes require login, report Live and retire local audio', asy
   assert.equal((await fetch(url('/status'))).status, 401);
   assert.equal((await fetch(url('/assistant'))).status, 401);
   assert.equal((await fetch(url('/assistant'),{headers:{cookie}})).status, 403);
+  assert.equal((await fetch(url('/conversations'))).status, 401);
+  assert.equal((await fetch(url('/conversations'),{headers:{cookie}})).status, 403);
   const status = await (await fetch(url('/status'), { headers: { cookie } })).json();
   assert.equal(status.openai,false);
   const relay = headers => fetch('http://127.0.0.1:'+port+'/api/openai-voice',

@@ -414,6 +414,8 @@ window.OpenAIVoice = (() => {
     clearTimeout(call.fallback);
     call.readback = null;
     call.reading=false;
+    call.acknowledging=false;
+    call.afterAcknowledgment='';
     paint();
     if (call.remote) call.remote.enabled = false;
   }
@@ -426,8 +428,13 @@ window.OpenAIVoice = (() => {
     if (!call?.id || (call.paused && !notice) || !Voice.speakLive() || locked() || sensitive() || !text) return;
     if (privateText(text)) return status('Sensitive text kept on screen');
     const c = call;
+    if(c.acknowledging && !progressAudio && !notice) {
+      c.afterAcknowledgment=text;
+      return;
+    }
     quiet();
     c.progressAudio=progressAudio;
+    c.acknowledging=progressAudio==='acknowledgment';
     if(!progressAudio)c.lastActive=Date.now();
     c.reading=true;
     paint();
@@ -448,9 +455,16 @@ window.OpenAIVoice = (() => {
   }
   function missed(c) {
     if (call!==c || !c.reading) return;
+    if(c.acknowledging)return finishReadback(c);
     quiet();
     status('Read on screen');
     toast('Live missed that reply. Say “Read the last reply” to retry.');
+  }
+  function finishReadback(c) {
+    if(call!==c)return;
+    const next=c.afterAcknowledgment;
+    quiet();
+    if(next)say(next);
   }
   function playReply(c,text) {
     if (c.remote) c.remote.enabled = true;
@@ -458,7 +472,7 @@ window.OpenAIVoice = (() => {
     // Keep short or missing playback visible without switching speech engines.
     c.readback = {text:text.slice(0,1150),spoken:''};
     c.fallback = setTimeout(()=>missed(c),6500);
-    c.playback = setTimeout(()=>{ if(call===c) quiet(); },Math.min(90000,5500+text.length*82));
+    c.playback = setTimeout(()=>finishReadback(c),Math.min(90000,5500+text.length*82));
     endpoint({op:'say',id:c.id,text:text.slice(0,1150)}).catch(e => { if (call === c) end(e.message); });
   }
   function inform(text) { if (privateText(text)) return status('Sensitive text kept on screen'); status(text); say(text); }
@@ -468,8 +482,14 @@ window.OpenAIVoice = (() => {
   }
   // One progress stream per call. A final answer, review, pause, or user
   // interruption always takes priority over an automated spoken update.
-  function beginProgress(c) {
-    c.progress={started:Date.now(),last:0,activity:'',announced:''};
+  function acknowledge(text) {
+    status(text);
+    say(text,'acknowledgment');
+  }
+  function beginProgress(c, firstLine='') {
+    const now=Date.now();
+    c.progress={started:now,last:firstLine?now:0,activity:'',announced:''};
+    if(firstLine)acknowledge(firstLine);
   }
   function progressTick(c) {
     const p=c.progress;
@@ -479,7 +499,7 @@ window.OpenAIVoice = (() => {
     const now=Date.now(), detail=VoiceText.activity(p.activity);
     const changed=detail && p.activity!==p.announced;
     if(!p.last && !detail && now-p.started<1200)return;
-    if(p.last && now-p.last<(changed?5000:20000))return;
+    if(p.last && now-p.last<(changed?5000:15000))return;
     const line=changed ? detail : !p.last ? 'I’m on it. I’ll check now.' :
       'I’m still working on that. It’s been '+Math.round((now-p.started)/1000)+' seconds.';
     p.last=now;
@@ -584,7 +604,8 @@ window.OpenAIVoice = (() => {
         c.history=id;$id('oa-destination').disabled=!id;
       },
       status,normal,privateText,decision,end,
-      started:()=>beginProgress(c),
+      started:()=>beginProgress(c,'I’ll check that now.'),
+      acknowledge,
       activity:code=>{if(c.progress)c.progress.activity=code;},
       finished:()=>{c.progress=null;},
       inform:text=>say(text),
@@ -626,7 +647,7 @@ window.OpenAIVoice = (() => {
             if ((short && r.text.length > 15) || r.spoken.length < r.text.length/5) missed(c);
             else {
               clearTimeout(c.playback);
-              c.playback = setTimeout(()=>{ if (call===c) quiet(); },350);
+              c.playback = setTimeout(()=>finishReadback(c),350);
             }
           }
         }

@@ -1,9 +1,9 @@
 {
-  "version": "1.175.0",
-  "assetV": 317,
+  "version": "1.175.1",
+  "assetV": 318,
   "notes": [
-    "Pocket acknowledges longer voice requests and gives spoken progress updates. Ask “Are you still working?” for an update.",
-    "Clarify a request while Pocket Assistant is working. The follow-up stays with that reply.",
-    "Ask “Where do we stand on tab one?” to hear the latest reply without opening a folder or posting in the tab."
+    "Pocket Assistant checks live session status and lists unattended runs separately from your conversations.",
+    "Ask which sessions are waiting on you to hear which conversations need an answer or approval.",
+    "Pocket acknowledges voice lookups before checking and gives a brief update about every 15 seconds during longer work."
   ]
 }

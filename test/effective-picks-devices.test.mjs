@@ -222,6 +222,7 @@ test('a locked installation keeps its fixed sidebar folder and ordinary approval
   assert.equal(fs.readFileSync(path.join(f.dir,'sessions',sent.id.slice(3)+'.cwd'),'utf8'),repo);
   assert.equal((await f.send(sent.id,{...voice,text:'__CMDAPPROVAL__'})()).status,202);
   assert.ok(await f.until(async()=> (await f.call('/voice/assistant')).body.state?.approvals===1));
+  assert.equal((await f.call('/voice/conversations')).body.sessions.find(s=>s.id===sent.id)?.activity,'input');
 });
 
 test('signed-in sidebar uses normal Full access on start and resume, without granting approvals by speech',async t=>{
@@ -264,6 +265,11 @@ test('voice updates expose only activity and follow-ups stay on the originating 
   assert.equal(active.status,202);
   const get=async()=>(await f.call('/voice/assistant')).body;
   assert.ok(await f.until(async()=>(await get()).activity==='memory'));
+  const activeList=await f.call('/voice/conversations');
+  assert.equal(activeList.status,200);
+  assert.equal(activeList.body.sessions.find(s=>s.id===id)?.activity,'running');
+  assert.equal(activeList.body.sessions.some(s=>s.id===other.id),false,'idle conversations stay out of the status response');
+  assert.doesNotMatch(JSON.stringify(activeList.body),/Private fixture|memstem_search/);
   assert.match(read().at(-1),/Never run the directory picker/);
   assert.doesNotMatch(read().at(-1),/made up instructions/);
   assert.doesNotMatch(JSON.stringify(await get()),/Private fixture|memstem_search/);
@@ -274,6 +280,7 @@ test('voice updates expose only activity and follow-ups stay on the originating 
   assert.equal(f.calls().filter(c=>c.steered).length,1);
   assert.ok(await f.until(()=>f.idle(id)));
   assert.equal((await get()).activity,undefined);
+  assert.equal((await f.call('/voice/conversations')).body.sessions.some(s=>s.id===id),false);
   assert.equal((await add()).status,409,'no silent send as a new turn');
   assert.equal(f.calls().length,4);
 });
