@@ -7911,9 +7911,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Pocket Assistant asks you to pick a model, reasoning level, and workspace before starting a session.",
-  "Say “Start a new session to” and describe the work. Pocket suggests workspaces that match the request.",
-  "Review the task and settings, then tap Start session to launch it."
+  "On a phone, tap Pocket Assistant just below the conversation list header, even after a refresh.",
+  "Choose Start hands-free or Review each message without opening a conversation first.",
+  "The call controls stay above the list while you scroll. End the call to bring the Pocket Assistant button back."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

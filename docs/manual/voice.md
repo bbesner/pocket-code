@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.175.2
+checked: 1.175.3
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-sidebar.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js, public/split.js
 -->
 # Voice mode (beta)
@@ -9,7 +9,7 @@ sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-side
 Open Pocket directly over HTTPS. Under **Settings → Voice (beta)** turn on **Show GPT-Live 1.2 on this device**. Choose where to start and allow microphone access.
 
 - **Waveform beside Send** in New, an existing conversation or a split pane starts voice there. Your first message in New creates the conversation using its selected agent, workspace and permissions. Its call stays with it. The sidebar does not repeat the exchange.
-- **Pocket Assistant** below the conversation list opens an independent voice call. Quick status checks work before you save a chat. The first request that needs a saved Codex chat asks you to choose a model, reasoning level, and workspace, then review and tap **Start session**. The workspace stays with that chat when you change topics. The open tab’s permissions do not affect the sidebar. On a phone or with the list closed, choose the waveform, then **Pocket Assistant**. The assistant is shared across your Pocket devices. Changing tabs never redirects its messages to the tab you are reading. Tap the assistant name during a call to end voice and open its full history, including questions and approvals. The history starts with the first message to Codex.
+- **Pocket Assistant** opens an independent voice call. On a phone, tap **Pocket Assistant** under the header on the conversations screen, even right after a refresh. On desktop, find it below the sidebar list. Quick status checks work before you save a chat. The first request that needs a saved Codex chat asks you to choose a model, reasoning level, and workspace, then review and tap **Start session**. The workspace stays with that chat when you change topics. The open tab’s permissions do not affect the sidebar. Inside a conversation without a visible sidebar, you can also tap the waveform, then **Pocket Assistant**. The assistant is shared across your Pocket devices. Changing tabs never redirects its messages to the tab you are reading. Tap the assistant name during a call to end voice and open its full history, including questions and approvals. The history starts with the first message to Codex.
 
 
 Voice requires WebRTC and a compatible Codex installation signed in with ChatGPT with GPT-Live 1.2 access. Subscription limits apply. No separate API key is needed. The old local speech service, headset and dictation button have been removed.
