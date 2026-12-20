@@ -1246,6 +1246,11 @@ header.bar { gap: 2px; padding-inline: 8px; }
 .voice-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); }
 .voice-field select, .voice-field input { min-height: 44px; font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
   border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.voice-launch-sheet :is(#voice-launch, #voice-launch-review):not([hidden]) { margin-inline: 14px; display: grid; gap: 12px; }
+.voice-launch-sheet .voice-field[hidden] { display: none; }
+.voice-launch-sheet :is(select, input) { width: 100%; }
+.voice-launch-sheet .primary { min-height: 44px; padding: 10px 14px; }
+.voice-launch-sheet .sheet-help { overflow-wrap: anywhere; }
 .voice-field select:focus-visible, .voice-field input:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
 
 /* Subagents use the existing sheet and ledger language, including in compact view. */

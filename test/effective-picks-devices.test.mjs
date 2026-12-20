@@ -15,7 +15,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const repo = path.resolve(import.meta.dirname, '..');
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(POCKET|VAPID|CODEX|CLAUDE|FAKE)_/.test(k)));
-const SOL = 'gpt-6-sol', ASTRA = 'gpt-6-astra'; // Pocket's default here is Sol at High; the owner picks Astra
+const SOL = 'gpt-6-sol', ASTRA = 'gpt-6-astra';
+const sidebarSetup = { model: ASTRA, effort: 'xhigh', confirmStart: true }; // Pocket's default here is Sol at High; the owner picks Astra
 
 async function fixture(t, port, env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pocket-picks-cx-')), codexHome = path.join(dir, 'codex-home');
@@ -26,7 +27,8 @@ async function fixture(t, port, env = {}) {
     child = spawn(process.execPath, ['server.mjs'], { cwd: repo, env: { ...cleanEnv(), POCKET_SKILLS: '0', PORT: String(port), POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_UPDATE_CHECK: '0',
       POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'), POCKET_DOCUMENTS_DIR: path.join(dir, 'files'),
       POCKET_TEST_CALLS: path.join(dir, 'calls'), CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'),
-      CODEX_HOME: codexHome, POCKET_CODEX_MODEL: SOL, POCKET_CODEX_EFFORT: 'high', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      CODEX_HOME: codexHome, POCKET_CODEX_MODEL: SOL, POCKET_CODEX_EFFORT: 'high',
+      FAKE_CODEX_MODELS: JSON.stringify([{id:ASTRA, supportedReasoningEfforts:[{reasoningEffort:'xhigh'}]}]), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', b => { logs += b; }); child.stderr.on('data', b => { logs += b; });
     for (let i = 0; i < 200; i++) { if (child.exitCode !== null) break; try { const r = await fetch(`http://127.0.0.1:${port}/api/health`); if (r.ok) return; } catch { } await sleep(30); }
     if (child.exitCode !== null && /EADDRINUSE/.test(logs) && (start.tries = (start.tries || 0) + 1) < 4) { port += 41; logs = ''; return start(); }
@@ -51,7 +53,7 @@ async function fixture(t, port, env = {}) {
     return { id: id || r.body.id, ran: [c.model, c.effort], both: c.collaborationModel };
   };
   f.effective = async id => (await call(`/session/${id}`)).body.effective;
-  f.begin = (more = {}) => () => call('/new', { cwd: repo, provider: 'codex', text: 'first', clientMessageId: randomUUID(), ...more });
+  f.begin = (more = {}) => () => call('/new', { cwd: repo, provider: 'codex', text: 'first', clientMessageId: randomUUID(), ...(more.voiceSidebar?sidebarSetup:{}), ...more });
   f.send = (id, more = {}) => () => call(`/session/${id}/message`, { text: 'reply', clientMessageId: randomUUID(), ...more });
   // the same for a Claude conversation: the launch as the fake Claude recorded it
   f.claude = async (id, send) => {
@@ -182,12 +184,17 @@ test('voice sidebar starts one isolated Codex chat and never adopts a working ch
   const working = await f.reply(null,f.begin({ model: ASTRA, effort: 'xhigh' }));
   const voice = {voiceSidebar:true,approvalMode:'review',provider:'codex'};
   assert.equal((await f.call('/voice/assistant')).body.id,null);
-  const request = { ...voice, cwd:repo, text:'Assistant only', clientMessageId:randomUUID() };
+  const request = { ...voice, ...sidebarSetup, cwd:repo, text:'Assistant only', clientMessageId:randomUUID() };
+  for (const invalid of [{confirmStart:false}, {cwd:''}, {effort:'high'}, {model:'default'}]) {
+    assert.equal((await f.call('/new',{...request,...invalid,clientMessageId:randomUUID()})).status,400);
+  }
+  assert.equal((await f.call('/voice/assistant')).body.id,null);
   const sent=await f.reply(null,()=>f.call('/new',request));
+  assert.deepEqual(sent.ran,[ASTRA,'xhigh']);
   assert.notEqual(sent.id,working.id);
   const cwd=id=>fs.readFileSync(path.join(f.dir,'sessions',id.slice(3)+'.cwd'),'utf8');
   assert.equal(cwd(working.id),repo);
-  assert.equal(cwd(sent.id),os.homedir());
+  assert.equal(cwd(sent.id),repo);
   assert.equal(launches().at(-1).config.approvals_reviewer,'user');
   assert.doesNotMatch(launches()[0].developerInstructions,/Never run a directory picker/);
   assert.match(launches().at(-1).developerInstructions,/Never run a directory picker/);
@@ -198,7 +205,7 @@ test('voice sidebar starts one isolated Codex chat and never adopts a working ch
   assert.equal((await f.send(sent.id,{...voice,approvalMode:undefined})()).status,409);
   assert.equal((await f.send(sent.id,{...voice,voiceRelay:true})()).status,409);
   assert.equal((await f.send(sent.id,{...voice,text:'Approve'})()).status,409);
-  await f.reply(sent.id,f.send(sent.id,voice));
+  assert.deepEqual((await f.reply(sent.id,f.send(sent.id,voice))).ran,[ASTRA,'xhigh']);
   const task=await f.reply(working.id,f.send(working.id,{voiceRelay:true,approvalMode:'review'}));
   assert.deepEqual(task.ran,[ASTRA,'xhigh'],'an explicit handoff keeps the target model');
   assert.equal(f.calls().length,4);
@@ -208,17 +215,18 @@ test('voice sidebar starts one isolated Codex chat and never adopts a working ch
   // must fail closed and let the reply finish without an approval prompt.
   const picker='__CXREQ__ '+JSON.stringify({method:'item/commandExecution/requestApproval',
     params:{command:'/bin/bash -lc "python3 /home/test/scripts/dir-picker/picker.py select"'}});
-  await f.reply(sent.id,f.send(sent.id,{text:picker,approvalMode:'review',cwd:repo}));
+  await f.reply(sent.id,f.send(sent.id,{text:picker,approvalMode:'review',cwd:os.homedir()}));
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.cxapprovals'),'utf8')).decision,'decline');
   assert.equal(launches().at(-1).method,'thread/resume');
   assert.match(launches().at(-1).developerInstructions,/Never run a directory picker/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.resumes'),'utf8').trim().split('\n').at(-1)).cwd,os.homedir());
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir,'calls.resumes'),'utf8').trim().split('\n').at(-1)).cwd,repo);
 });
 
 test('a locked installation keeps its fixed sidebar folder and ordinary approval requests',async t=>{
   const f=await fixture(t,18791,{POCKET_DEFAULT_CWD:repo,POCKET_LOCK_CWD:'1'});
   const voice={voiceSidebar:true,provider:'codex',approvalMode:'review'};
-  const sent=await f.reply(null,f.begin({...voice,cwd:os.tmpdir()}));
+  assert.equal((await f.begin({...voice,cwd:os.tmpdir()})()).status,400);
+  const sent=await f.reply(null,f.begin(voice));
   assert.equal(fs.readFileSync(path.join(f.dir,'sessions',sent.id.slice(3)+'.cwd'),'utf8'),repo);
   assert.equal((await f.send(sent.id,{...voice,text:'__CMDAPPROVAL__'})()).status,202);
   assert.ok(await f.until(async()=> (await f.call('/voice/assistant')).body.state?.approvals===1));
@@ -294,4 +302,15 @@ test('server policy can disable Full access for all signed-in voice paths',async
   const working=await f.reply(null,f.begin({approvalMode:'review'}));
   assert.equal((await f.send(working.id,{voiceRelay:true,approvalMode:'full'})()).status,403);
   assert.equal(f.calls().length,2);
+});
+
+test('a new work session requested in voice also requires a confirmed, available setup', async t => {
+  const f=await fixture(t,18795);
+  const request={voiceLaunch:true, approvalMode:'review', text:'Collect release notes'};
+  assert.equal((await f.begin(request)()).status,400);
+  const start=f.begin({...request,...sidebarSetup,clientMessageId:randomUUID()});
+  const work=await f.reply(null,start);
+  assert.deepEqual(work.ran,[ASTRA,'xhigh']);
+  assert.equal((await start()).body.id,work.id);
+  assert.equal((await f.call('/voice/assistant')).body.id,null);
 });

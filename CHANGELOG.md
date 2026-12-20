@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.175.2] — 2026-12-20 · build 319
+
+- Pocket Assistant asks you to pick a model, reasoning level, and workspace before starting a session.
+- Say “Start a new session to” and describe the work. Pocket suggests workspaces that match the request.
+- Review the task and settings, then tap Start session to launch it.
+
 ## [1.175.1] — 2026-12-20 · build 318
 
 - Pocket Assistant checks live session status and lists unattended runs separately from your conversations.
