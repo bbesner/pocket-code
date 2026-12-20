@@ -8,7 +8,7 @@ export async function checkOpenAIVoice(browser,base) {
   p.setDefaultTimeout(8000);
   p.on('pageerror',e=>errors.push(e.message));
   try {
-    await p.setViewport({width:390,height:844});
+    await p.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
     await p.evaluateOnNewDocument(()=>{
       window.RTCPeerConnection=class {
         addTrack(){} createDataChannel(){return window.voiceDC={}} createOffer(){return {sdp:'test'}}
@@ -40,6 +40,59 @@ export async function checkOpenAIVoice(browser,base) {
       };
     });
     const id='44444444-4444-4444-8444-444444444444';
+    const scanVoice=async label=>{
+      if(!process.env.POCKET_VOICE_SCAN)return;
+      const {spawnSync}=await import('node:child_process');
+      // The home URL is a prefix of every chat URL in this browser.
+      const session=await p.createCDPSession();
+      const {targetInfo}=await session.send('Target.getTargetInfo');
+      await session.detach();
+      const result=spawnSync(process.env.POCKET_VOICE_SCAN,['detect','--cdp',new URL(browser.wsEndpoint()).port,'--target',targetInfo.targetId,'--no-advisory'],{encoding:'utf8', timeout:120000});
+      console.log(label,result.status,result.stdout,result.stderr);
+    };
+    // A phone can start the saved assistant directly after a list refresh,
+    // before a chat, a composer or a desktop rail has ever been mounted.
+    await p.goto(base+'/#/');
+    await p.waitForSelector('.session-home');
+    assert.equal(await p.$('#oa-assistant'),null,'voice stays opt-in');
+    await p.evaluate(()=>localStorage.setItem('pc-openai-voice-context','on'));
+    await p.reload();
+    const launcher='#oa-list #oa-assistant';
+    await p.waitForSelector(launcher,{visible:true});
+    await p.tap('[data-filter=attention]');
+    await p.waitForSelector('[data-filter=attention][aria-pressed=true]');
+    await p.evaluate(()=>PocketTheme.setPreference('dark'));
+    assert.ok(await p.$eval(launcher,b=>b.offsetHeight>=44 && b.innerText.includes('Pocket Assistant')));
+    assert.equal(await p.$('#box,#first,#oa-rail'),null);
+    await scanVoice('Voice list scan');
+    if(process.env.POCKET_SCREENSHOTS)await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/voice-list.png'});
+    await p.evaluate(()=>{
+      const first=window.fetch;
+      window.fetch=(url,opt)=>url==='/api/voice/assistant'?Response.json({id:null,active:false}):first(url,opt);
+    });
+    await p.tap(launcher);
+    await p.waitForSelector('.sheet [data-v=review]');
+    assert.match(await p.$eval('.sheet',e=>e.textContent),/Talk to Pocket Assistant/);
+    assert.equal(await p.evaluate(()=>OpenAIVoice.active()),false);
+    await p.tap('.sheet [data-v=review]');
+    await p.waitForSelector('#oa-list .sidebar-call.connected',{visible:true});
+    assert.equal(await p.$(launcher),null);
+    await p.setViewport({width:320,height:640,isMobile:true,hasTouch:true});
+    assert.ok(await p.$eval('#oa-list',el=>el.scrollWidth<=el.clientWidth));
+    await scanVoice('Voice list call scan');
+    if(process.env.POCKET_SCREENSHOTS)await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/voice-list-call.png'});
+    await p.evaluate(id=>location.hash='#/chat/'+id,id);
+    await p.waitForSelector('#oa-slot .sidebar-call.connected',{visible:true});
+    await p.evaluate(()=>location.hash='#/');
+    await p.waitForSelector('#oa-list .sidebar-call.connected',{visible:true});
+    await p.tap('#oa-toggle');
+    await p.waitForSelector(launcher,{visible:true});
+    assert.equal(await p.evaluate(()=>writes.length),0);
+    await p.evaluate(()=>{
+      localStorage.removeItem('pc-openai-voice-context');
+      PocketTheme.setPreference('system');
+    });
+    await p.setViewport({width:390,height:844});
     await p.goto(base+'/#/chat/'+id);
     await p.waitForSelector('#box');
     assert.equal(await p.$('#oa-toggle'),null);
@@ -415,12 +468,6 @@ export async function checkOpenAIVoice(browser,base) {
     await p.waitForSelector('[data-v=talk]');
     assert.match(await p.$eval('.sheet',e=>e.textContent),/Full access is on/);
     assert.match(await p.$eval('[data-v=access]',e=>e.textContent),/Full access/);
-    const scanVoice=async label=>{
-      if(!process.env.POCKET_VOICE_SCAN)return;
-      const {spawnSync}=await import('node:child_process');
-      const result=spawnSync(process.env.POCKET_VOICE_SCAN,['detect','--cdp',new URL(browser.wsEndpoint()).port,'--target',p.url(),'--no-advisory'],{encoding:'utf8', timeout:120000});
-      console.log(label,result.status,result.stdout,result.stderr);
-    };
     const settleSheet=()=>p.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
     await settleSheet();
     await scanVoice('Voice start scan');

@@ -87,11 +87,16 @@
    assistant owns a second transcript, never the selected conversation. */
 .oa-start { color:var(--clay); min-height:44px; min-width:44px; }
 .oa-start .i { width:21px; height:21px; }
-#oa-rail #oa-assistant {
+#oa-list:not(:empty) {
+  flex:none; max-height:60dvh; overflow:auto; background:var(--surface);
+  border-bottom:1px solid var(--line);
+}
+#oa-list #oa-voice { color:var(--text); max-width:720px; margin-inline:auto; padding-inline:8px; }
+#oa-assistant {
   display:flex; width:100%; gap:10px; align-items:center; justify-content:flex-start;
   padding-inline:12px; font:inherit; font-size:14px; border-radius:0;
 }
-#oa-rail #oa-assistant:hover { background:var(--raised); }
+#oa-assistant:hover { background:var(--raised); }
 #oa-duration { font-size:13px; color:var(--dim); font-variant-numeric:tabular-nums; }
 #oa-compose { display:flex; align-items:center; gap:4px; margin:2px 4px; }
 #oa-compose input {

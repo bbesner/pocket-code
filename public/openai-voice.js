@@ -48,15 +48,17 @@ window.OpenAIVoice = (() => {
     const slot=entry && $id('oa-slot');
     const rail=$id('oa-rail');
     const sidebar=rail?.parentElement.getClientRects().length && !/^#\/vault/.test(location.hash) ? rail : null;
+    // The standalone list has neither a sidebar nor a composer on first load.
+    const assistantHost=sidebar || (!PANE && $id('oa-list'));
     const global=call?.global;
-    const parent=global ? sidebar||slot||document.body : (call && slot) || entry || document.body;
+    const parent=global ? assistantHost||slot||document.body : (call && slot) || entry || document.body;
     if (bar.parentNode !== parent) parent.insertBefore(bar,parent===entry ? entry.querySelector('.send') : null);
     bar.classList.toggle('floating',parent===document.body);
     bar.classList.toggle('sidebar-call',!!global);
     bar.classList.toggle('compact-assistant',!!global && !sidebar);
     bar.hidden = parent===document.body && (!call || !!sensitive());
-    if (sidebar && !global) {
-      if (assistantButton.parentNode!==sidebar) sidebar.append(assistantButton);
+    if (assistantHost && !global) {
+      if (assistantButton.parentNode!==assistantHost) assistantHost.append(assistantButton);
     } else assistantButton.remove();
     if (global && sidebar && entry) {
       if(localButton.parentNode!==entry)entry.insertBefore(localButton,entry.querySelector('.send'));

@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.175.3] — 2026-12-20 · build 320
+
+- On a phone, tap Pocket Assistant just below the conversation list header, even after a refresh.
+- Choose Start hands-free or Review each message without opening a conversation first.
+- The call controls stay above the list while you scroll. End the call to bring the Pocket Assistant button back.
+
 ## [1.175.2] — 2026-12-20 · build 319
 
 - Pocket Assistant asks you to pick a model, reasoning level, and workspace before starting a session.
