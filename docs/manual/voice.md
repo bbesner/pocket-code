@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.175.1
+checked: 1.175.2
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-sidebar.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js, public/split.js
 -->
 # Voice mode (beta)
@@ -9,7 +9,7 @@ sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-side
 Open Pocket directly over HTTPS. Under **Settings → Voice (beta)** turn on **Show GPT-Live 1.2 on this device**. Choose where to start and allow microphone access.
 
 - **Waveform beside Send** in New, an existing conversation or a split pane starts voice there. Your first message in New creates the conversation using its selected agent, workspace and permissions. Its call stays with it. The sidebar does not repeat the exchange.
-- **Pocket Assistant** below the conversation list starts an independent saved Codex chat. The open tab’s permissions do not affect the sidebar. It stays in the server’s home folder or the installation’s locked folder. Changing the subject never requires a folder choice. On a phone or with the list closed, choose the waveform, then **Pocket Assistant**. The assistant is shared across your Pocket devices. Changing tabs never redirects its messages to the tab you are reading. Tap the assistant name during a call to end voice and open its full history, including questions and approvals. The history starts with the first message to Codex.
+- **Pocket Assistant** below the conversation list opens an independent voice call. Quick status checks work before you save a chat. The first request that needs a saved Codex chat asks you to choose a model, reasoning level, and workspace, then review and tap **Start session**. The workspace stays with that chat when you change topics. The open tab’s permissions do not affect the sidebar. On a phone or with the list closed, choose the waveform, then **Pocket Assistant**. The assistant is shared across your Pocket devices. Changing tabs never redirects its messages to the tab you are reading. Tap the assistant name during a call to end voice and open its full history, including questions and approvals. The history starts with the first message to Codex.
 
 
 Voice requires WebRTC and a compatible Codex installation signed in with ChatGPT with GPT-Live 1.2 access. Subscription limits apply. No separate API key is needed. The old local speech service, headset and dictation button have been removed.
@@ -47,7 +47,7 @@ Starting another call in the same Pocket window ends the previous call, includin
 
 ## While a request is running
 
-If a reply takes more than a moment, Pocket acknowledges it and gives short updates while you wait. It names an activity such as a MemStem search when the agent reports it. Otherwise it gives a general update about every 20 seconds. **Skip audio** silences further automatic updates for that request. The answer can still play. Turn off **Speak replies** for silence, including the final answer.
+If a reply takes more than a moment, Pocket acknowledges it and gives short updates while you wait. It names an activity such as a MemStem search when the agent reports it. Otherwise it gives a general update about every 15 seconds. **Skip audio** silences further automatic updates for that request. The answer can still play. Turn off **Speak replies** for silence, including the final answer.
 
 In **Pocket Assistant**, ask “Are you still working?” or give a clarification such as “Include last week too.” A clarification goes only to the same active reply, with the same permissions. If it has ended or needs review, check the original reply before asking again. A new call cannot add instructions to the previous call’s work.
 
@@ -57,6 +57,7 @@ In **Pocket Assistant**, try these requests.
 - “Can you hear me?” checks that Pocket received your words. “Which sessions are running or waiting on me?” checks live status. Pocket reports unattended runs separately and identifies conversations that need an answer or approval. These checks stay in the sidebar.
 - “What’s the other session doing?” names the other running conversation if there is only one. Ask for its last reply for details.
 - “Read tab two” reads the last available answer. “Check status of tab two” checks progress. Neither posts to that tab.
+- “Start a new session to review the quotes” opens setup for a separate Codex session. Choose a model, reasoning level and workspace. Review the task and settings, then tap **Start session**. You can close setup to cancel.
 - “Ask tab two to run the tests” shows the destination and message. Tap **Send this message** to forward only the instruction. You can also use a unique conversation name. Running conversations queue the message where supported. The confirmation shows the access level. Both the call and the receiving conversation must allow Full access for the handoff to use it. If the destination or effective access changes during review, nothing is sent.
 - Type in the assistant’s own field to keep your main draft intact. **Review each message** in the sidebar requires the Send button. When the assistant needs a decision, Pocket pauses the microphone. If spoken replies are on, it announces the review without reading the request. Tap the assistant name to review it in the chat.
 

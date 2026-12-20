@@ -1,9 +1,8 @@
 {
-  "version": "1.175.1",
-  "assetV": 318,
+  "version": "1.175.2",
+  "assetV": 319,
   "notes": [
-    "Pocket Assistant checks live session status and lists unattended runs separately from your conversations.",
-    "Ask which sessions are waiting on you to hear which conversations need an answer or approval.",
-    "Pocket acknowledges voice lookups before checking and gives a brief update about every 15 seconds during longer work."
+    "Pocket Assistant asks you to pick a model, reasoning level, and workspace before starting a session.",
+    "Say “Start a new session to” and describe the work. Review your choices and tap Start session to launch it."
   ]
 }

@@ -379,6 +379,9 @@ export async function checkOpenAIVoice(browser,base) {
       tb.prefs.approvalMode='review'; // The visible chat cannot cap a separate call.
       window.fetch=async(url,opt)=>{
         if(url==='/api/approval-policy')return Response.json({defaultMode:'full',allowFullAccess:true});
+        if(url==='/api/codex/models')return Response.json({models:[{id:'gpt-6-astra',label:'GPT-6 Astra',efforts:['medium','high']}]});
+        if(url==='/api/projects')return Response.json({projects:['/srv/warehouse','/srv/truck']});
+
         if(url==='/api/voice/conversations')return window.failVoiceStatus ? Response.json({}, {status:503}) :
           Response.json({sessions:window.freshVoiceRows||[]});
         if(url==='/api/openai-voice'){
@@ -467,11 +470,33 @@ export async function checkOpenAIVoice(browser,base) {
     await p.evaluate(()=>{window.failVoiceStatus=false;});
     await p.evaluate(()=>{allSessions=oldRows;});
     await speak('What did we decide about the truck?');
+    await p.waitForSelector('#voice-launch',{visible:true});
+    assert.equal(await p.$eval('#voice-launch select[name=model]',e=>e.value),'');
+    assert.equal(await p.$eval('#voice-launch select[name=workspace] option:nth-child(2)',e=>e.value),'/srv/truck');
+    await p.keyboard.press('Escape');
+    assert.equal(await p.evaluate(()=>writes.length),baseline,'cancel leaves the sidebar unsaved');
+    await p.waitForFunction(()=>track.enabled);
+    await speak('What did we decide about the truck?');
+    await p.waitForSelector('#voice-launch',{visible:true});
+    await settleSheet();
+    await scanVoice('Voice launch scan');
+    await p.select('#voice-launch select[name=model]','gpt-6-astra');
+    await p.select('#voice-launch select[name=effort]','high');
+    await p.select('#voice-launch select[name=workspace]','/srv/truck');
+    await p.click('#voice-launch [type=submit]');
+    await p.waitForSelector('#voice-launch-start',{visible:true});
+    assert.match(await p.$eval('#voice-launch-summary',e=>e.textContent),/GPT-6 Astra · High · \/srv\/truck/);
+    assert.equal(await p.evaluate(()=>writes.length),baseline,'review does not start a session');
+    await p.click('#voice-launch-start');
     await p.waitForFunction(()=>said.includes('Sidebar answer only.'));
     assert.equal(await p.$eval('#box',b=>b.value),'Preserve this draft');
     assert.equal(await p.evaluate(()=>writes.length),baseline+1);
     assert.equal(await p.evaluate(()=>writes.at(-1)[0]),'/api/new');
     assert.equal(await p.evaluate(()=>writes.at(-1)[1].approvalMode),'full');
+    assert.deepEqual(await p.evaluate(()=>{
+      const {model,effort,cwd,confirmStart}=writes.at(-1)[1];
+      return [model,effort,cwd,confirmStart];
+    }),['gpt-6-astra','high','/srv/truck',true]);
     assert.ok(await p.$('.composer-entry #oa-here'));
     assert.doesNotMatch(await p.$eval('#msgs',e=>e.textContent),/the truck|Sidebar answer/);
     await p.click('#oa-expand');
@@ -596,6 +621,19 @@ export async function checkOpenAIVoice(browser,base) {
     await p.click('[data-v=review]');
     await p.waitForSelector('.sidebar-call.connected');
     await p.waitForFunction(()=>document.querySelector('#oa-lines').innerText.includes('Sidebar answer only.'));
+    await speak('Start a new session to review the warehouse.');
+    await p.waitForFunction(()=>document.querySelector('#oa-compose input').value.includes('review the warehouse'));
+    await p.click('#oa-compose button');
+    await p.waitForSelector('#voice-launch',{visible:true});
+    assert.match(await p.$eval('.voice-launch-sheet h2',e=>e.textContent),/Start a new session/);
+    assert.ok(await p.$eval('.voice-launch-sheet',el=>el.scrollWidth<=el.clientWidth));
+    await p.select('#voice-launch select[name=model]','gpt-6-astra');
+    await p.select('#voice-launch select[name=effort]','medium');
+    await p.select('#voice-launch select[name=workspace]','/srv/warehouse');
+    await p.click('#voice-launch [type=submit]');
+    assert.equal(await p.evaluate(()=>writes.length),baseline+3,'a separate session still needs Start');
+    await p.click('.voice-launch-sheet .sheet-close');
+    await p.waitForFunction(()=>track.enabled);
     await speak('Review before posting.');
     await p.waitForFunction(()=>document.querySelector('#oa-compose input').value==='Review before posting.');
     await speak('Send it');

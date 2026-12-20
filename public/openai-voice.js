@@ -419,12 +419,12 @@ window.OpenAIVoice = (() => {
     paint();
     if (call.remote) call.remote.enabled = false;
   }
-  // Only this fixed notice may play when a newly pending decision has
-  // already disabled the mic. Never put approval text on the audio channel.
-  const reviewNotice=Symbol('review');
+  // Only fixed notices play over a paused microphone. Keep review details on screen.
+  const reviewNotice=Symbol('review'), launchNotice=Symbol('launch');
   function say(text,progressAudio=false) {
-    const notice=text===reviewNotice;
-    if(notice)text='Open Pocket Assistant to review a request. The microphone is paused.';
+    const notice=text===reviewNotice || text===launchNotice;
+    if(text===reviewNotice)text='Open Pocket Assistant to review a request. The microphone is paused.';
+    if(text===launchNotice)text='Choose the model, reasoning level, and workspace on screen, then confirm to start.';
     if (!call?.id || (call.paused && !notice) || !Voice.speakLive() || locked() || sensitive() || !text) return;
     if (privateText(text)) return status('Sensitive text kept on screen');
     const c = call;
@@ -615,6 +615,7 @@ window.OpenAIVoice = (() => {
         if(announce)say(reviewNotice);
       },
       pause:()=>pause(true),
+      pauseLaunch:()=>{pause(true);say(launchNotice);},
       resume:()=>{ if(!c.muted)pause(false); },
       say:text=>say(VoiceText.reply(text,Voice.liveLength()))
     });

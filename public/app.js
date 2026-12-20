@@ -272,7 +272,7 @@ function markPendingPicks() {
 function sentPicks(id) { if (tb?.key === id && tb.prefs.pending) { tb.prefs.pending = undefined; setPrefs(id, tb.prefs); } }
 
 let closeCurrentSheet = null, sheetReturnFocus = null;
-function mountSheet(scrim, sh, trigger = document.activeElement) {
+function mountSheet(scrim, sh, trigger = document.activeElement, onClose) {
   const previousSheet = document.querySelector('.sheet[role=dialog]');
   const parentSettings = !sh.classList.contains('settings-sheet') && (previousSheet?._settingsReturn || previousSheet?._settingsParent);
   // A replacement sheet inherits the original, still-connected opener.
@@ -297,6 +297,7 @@ function mountSheet(scrim, sh, trigger = document.activeElement) {
     const target = [trigger, $('#chatmore'), $('#railsettings'), $('#settings'), $('#box'), $('#first')]
       .find(el => el?.isConnected && el.getClientRects().length && !el.disabled);
     target?.focus({preventScroll:true});
+    onClose?.();
   };
   // Closed <details> content keeps layout boxes in newer Chrome (content-visibility), so rects alone
   // would count hidden links as tabbable and the trap would let focus escape past the last summary.

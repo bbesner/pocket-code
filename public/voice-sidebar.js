@@ -3,7 +3,7 @@
 'use strict';
 function voiceSidebar(ui) {
   let id=ui.assistantId, busy=false, pending=null, poll, last='', loaded=false;
-  let focus='', activity='', syncing=0, sending=false, checking=0;
+  let focus='', activity='', syncing=0, sending=false, checking=0, launching=false, closeLaunch;
   const valid=()=>ui.alive() && !document.hidden;
   const blocked=s=>s?.kind==='input' && (s.card?.t!=='choices'||s.questions||s.approvals);
   const get=path=>api(path,{signal:AbortSignal.timeout(20000)});
@@ -152,6 +152,103 @@ function voiceSidebar(ui) {
       }
     },{note:text});
   }
+  async function confirmLaunch(text, assistant, voiceFocus) {
+    if(launching)return;
+    launching=true;
+    const approvalMode=ui.assistantMode(id);
+    const name=assistant?'Pocket Assistant':'a new session';
+    ui.acknowledge('To continue, we’ll need to start '+name+'. I’ll load the model, reasoning, and workspace choices for you to confirm.');
+    let detach;
+    try {
+      const [{models}, {projects, locked}]=await Promise.all([get('/codex/models'),get('/projects')]);
+      if(!valid() || !ui.ready())return;
+      const choices=models.filter(m=>m.efforts?.length);
+      if(!choices.length || !projects.length)return show('Session setup is unavailable. Try again when the model and workspace lists are ready.');
+      const words=ui.normal(text).split(' ');
+      const match=path=>ui.normal(projName(path)).split(' ').filter(w=>w.length>2 && words.includes(w)).length;
+      const folders=[...new Set(projects)].map(path=>({path,score:match(path)})).sort((a,b)=>b.score-a.score);
+      const caption=value=>value==='xhigh'?'Extra high':value.charAt(0).toUpperCase()+value.slice(1);
+      const options=(rows, prompt)=>'<option value="">'+esc(prompt)+'</option>'+
+        rows.map(([value,label])=>'<option value="'+esc(value)+'">'+esc(label)+'</option>').join('');
+      const scrim=document.createElement('div'); scrim.className='scrim';
+      const sh=document.createElement('div'); sh.className='sheet voice-launch-sheet';
+      sh.innerHTML=`<h2>Start ${name}</h2><p class="sheet-help sheet-note">${esc(text)}</p>
+        <form id="voice-launch">
+          <label class="voice-field">Model<select name="model" required>${options(choices.map(m=>[m.id,m.label||m.id]),'Choose a model')}</select></label>
+          <label class="voice-field">Reasoning level<select name="effort" required disabled>${options([],'Choose a reasoning level')}</select></label>
+          <label class="voice-field">Workspace<select name="workspace" required>${options([
+            ...folders.map(({path})=>[path,path]),...(!locked?[['custom','Enter a workspace path']]:[])
+          ],'Choose a workspace')}</select></label>
+          <label class="voice-field" hidden>Workspace path<input name="cwd" data-no-autofocus spellcheck="false" placeholder="/path/to/workspace" disabled></label>
+          <button type="submit" class="primary">Review session</button>
+        </form>
+        <div id="voice-launch-review" hidden>
+          <p class="sheet-help" id="voice-launch-summary"></p>
+          <button type="button" class="primary" id="voice-launch-start">Start session</button>
+          <button type="button" class="chip" id="voice-launch-back">Back</button>
+        </div>`;
+      const form=sh.querySelector('form'), {model,effort,workspace,cwd}=form.elements;
+      const review=sh.querySelector('#voice-launch-review'), start=sh.querySelector('#voice-launch-start');
+      let picks, confirmed=false;
+      model.onchange=()=>{
+        const choice=choices.find(m=>m.id===model.value);
+        effort.innerHTML=options((choice?.efforts||[]).map(e=>[e,caption(e)]),'Choose a reasoning level');
+        effort.disabled=!choice;
+      };
+      workspace.onchange=()=>{
+        const custom=workspace.value==='custom';
+        cwd.closest('label').hidden=!custom;
+        cwd.disabled=!custom;
+        cwd.required=custom;
+      };
+      form.onsubmit=ev=>{
+        ev.preventDefault();
+        const directory=workspace.value==='custom'?cwd.value.trim():workspace.value;
+        if(!directory.startsWith('/')){
+          cwd.setCustomValidity('Enter an absolute workspace path.');
+          cwd.reportValidity();
+          return;
+        }
+        picks={model:model.value,effort:effort.value,cwd:directory};
+        sh.querySelector('#voice-launch-summary').textContent=
+          model.selectedOptions[0].text+' · '+caption(picks.effort)+' · '+picks.cwd;
+        form.hidden=true;
+        review.hidden=false;
+        start.focus();
+      };
+      cwd.oninput=()=>cwd.setCustomValidity('');
+      sh.querySelector('#voice-launch-back').onclick=()=>{
+        review.hidden=true;
+        form.hidden=false;
+        model.focus();
+      };
+      const closed=new Promise(resolve=>{
+        closeLaunch=detach=mountSheet(scrim,sh,document.activeElement,()=>resolve(confirmed?picks:null));
+        start.onclick=()=>{
+          if(!valid() || confirmed || !picks)return;
+          confirmed=true;
+          detach();
+        };
+      });
+      ui.pauseLaunch();
+      const selected=await closed;
+      closeLaunch=null;
+      if(!valid())return;
+      ui.resume();
+      if(!selected)return;
+      if(ui.assistantMode(id)!==approvalMode || (approvalMode==='full')!==ui.full)
+        return ui.end('Permissions changed. Start voice again.');
+      if(assistant){
+        await deliver(text,voiceFocus,selected);
+      }else{
+        ui.acknowledge('I’ll start the session with those choices.');
+        const r=await post('/new',{...selected,text,provider:'codex',voiceLaunch:true,approvalMode,confirmStart:true});
+        if(valid() && r.id){ui.end();location.hash=tabHref(r.id);}
+      }
+    }catch(e){
+      if(valid())show(e.status?e.message:detach?'Check the conversation list before trying again.':'Could not load the session choices.');
+    }finally{launching=false;}
+  }
   // Handle conversation checks even while a reply is pending. Match the
   // whole utterance so that a real request after a greeting is never lost.
   function quick(text) {
@@ -230,6 +327,12 @@ function voiceSidebar(ui) {
     if(id && ui.visible(id))return ui.end('Use the waveform in Pocket Assistant.');
     ui.line('You',text);
     const request=text.replace(/^(?:(?:could|would|can) you )?(?:please )?/i,'').trim();
+    const launch=request.match(/^(?:(?:okay|ok|so|please|go ahead and|let[’']s)[, ]+)*(?:start|create|open|launch|kick off) (?:a )?new (?:work )?(?:session|conversation)\b[,. ]*(.*)$/i);
+    if(launch){
+      const task=launch[1].replace(/^(?:to|for|and)\s+/i,'').trim();
+      if(!task || /^[?!.]+$/.test(task))return show('What should the new session work on? Say “Start a new session to” and describe the work.');
+      return confirmLaunch(task,false);
+    }
     const switchTo=request.match(/^(?:open (?:conversation|session) |switch (?:over )?to )(.+?)[.?!]*$/i);
     if(switchTo){
       const match=find(switchTo[1].replace(/^about /i,''));
@@ -268,6 +371,10 @@ function voiceSidebar(ui) {
     if(pending && pending.focus!==(ref?.row.id || focus))
       return show('I’m still working on the first request. Wait for it to finish before discussing another tab.');
     if(ref)focus=ref.row.id;
+    if(!id)return confirmLaunch(text,true,focus);
+    return deliver(text,focus);
+  }
+  async function deliver(text,voiceFocus,selected) {
     const approvalMode=ui.assistantMode(id);
     if((approvalMode==='full')!==ui.full)return ui.end('Permissions changed. Start voice again.');
     const parent=pending, clientMessageId=crypto.randomUUID();
@@ -278,13 +385,13 @@ function voiceSidebar(ui) {
     if(!parent)ui.started();
     try {
       const r=await post(id?'/session/'+encodeURIComponent(id)+'/message':'/new',
-        {text,voiceSidebar:true,approvalMode,clientMessageId,...(!id?{provider:'codex'}:{}),
-         ...(parent?{voiceParent:parent.id}:focus?{voiceFocus:focus}:{})});
+        {text,voiceSidebar:true,approvalMode,clientMessageId,...(!id?{...selected,provider:'codex',confirmStart:true}:{}),
+         ...(parent?{voiceParent:parent.id}:voiceFocus?{voiceFocus}:{})});
       if(!valid())return;
       if(!id)id=r.id;
       if(!id || (parent && !r.steered))throw Error();
       ui.history(id);
-      pending=parent || {id:clientMessageId,texts:[],focus};
+      pending=parent || {id:clientMessageId,texts:[],focus:voiceFocus};
       pending.texts.push(text);
       if(parent && ui.ready())ui.inform('Got it. I’ll include that.');
       poll=setTimeout(sync,650);
@@ -296,5 +403,5 @@ function voiceSidebar(ui) {
       }else ui.end(e.status?e.message:'Delivery uncertain. Check Pocket Assistant before repeating.');
     } finally {sending=false;}
   }
-  return {sync,send,open,read:()=>last,close:()=>clearTimeout(poll)};
+  return {sync,send,open,read:()=>last,close:()=>{clearTimeout(poll);closeLaunch?.();}};
 }
