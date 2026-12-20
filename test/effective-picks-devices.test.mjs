@@ -195,7 +195,8 @@ test('voice sidebar starts one isolated Codex chat and never adopts a working ch
   assert.equal((await f.begin(voice)()).status,409);
   assert.equal((await f.call('/voice/assistant')).body.id,sent.id);
   assert.equal((await f.send(working.id,voice)()).status,409,'do not leak a sidebar turn into another session');
-  assert.equal((await f.send(sent.id,{...voice,approvalMode:'full'})()).status,409);
+  assert.equal((await f.send(sent.id,{...voice,approvalMode:undefined})()).status,409);
+  assert.equal((await f.send(sent.id,{...voice,voiceRelay:true})()).status,409);
   assert.equal((await f.send(sent.id,{...voice,text:'Approve'})()).status,409);
   await f.reply(sent.id,f.send(sent.id,voice));
   const task=await f.reply(working.id,f.send(working.id,{voiceRelay:true,approvalMode:'review'}));
@@ -221,4 +222,41 @@ test('a locked installation keeps its fixed sidebar folder and ordinary approval
   assert.equal(fs.readFileSync(path.join(f.dir,'sessions',sent.id.slice(3)+'.cwd'),'utf8'),repo);
   assert.equal((await f.send(sent.id,{...voice,text:'__CMDAPPROVAL__'})()).status,202);
   assert.ok(await f.until(async()=> (await f.call('/voice/assistant')).body.state?.approvals===1));
+});
+
+test('signed-in sidebar uses normal Full access on start and resume, without granting approvals by speech',async t=>{
+  const f=await fixture(t,18792,{POCKET_APPROVAL_MODE:'full',POCKET_ALLOW_FULL_ACCESS:'1'});
+  const latest=()=>JSON.parse(fs.readFileSync(path.join(f.dir,'calls.threads'),'utf8').trim().split('\n').at(-1));
+  const voice={voiceSidebar:true,approvalMode:'full'};
+  assert.equal((await f.begin({voiceSidebar:true})()).status,403,'require an explicit call mode');
+  const sent=await f.reply(null,f.begin(voice));
+  function checkFull(method){
+    const last=latest();
+    assert.equal(last.method,method);
+    assert.equal(last.approvalPolicy,'never');
+    assert.equal(last.sandbox,'danger-full-access');
+    assert.equal(last.config?.approvals_reviewer,undefined);
+  }
+  checkFull('thread/start');
+  assert.equal((await f.send(sent.id,{...voice,text:'Approve'})()).status,409);
+  await f.reply(sent.id,f.send(sent.id,{...voice,approvalMode:'review'}));
+  assert.equal(latest().sandbox,'read-only');
+  assert.equal(latest().approvalPolicy,'untrusted');
+  await f.reply(sent.id,f.send(sent.id,voice));
+  checkFull('thread/resume');
+  const target=await f.reply(null,f.begin({approvalMode:'review'}));
+  const r=await f.reply(target.id,f.send(target.id,{voiceRelay:true,approvalMode:'full'}));
+  assert.equal(r.id,target.id);
+  checkFull('thread/resume');
+});
+
+test('server policy can disable Full access for all signed-in voice paths',async t=>{
+  const f=await fixture(t,18793,{POCKET_ALLOW_FULL_ACCESS:'0'});
+  const full={voiceSidebar:true,approvalMode:'full'};
+  assert.equal((await f.begin(full)()).status,403);
+  const s=await f.reply(null,f.begin({...full,approvalMode:'review'}));
+  assert.equal((await f.send(s.id,full)()).status,403);
+  const working=await f.reply(null,f.begin({approvalMode:'review'}));
+  assert.equal((await f.send(working.id,{voiceRelay:true,approvalMode:'full'})()).status,403);
+  assert.equal(f.calls().length,2);
 });

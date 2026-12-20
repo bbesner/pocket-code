@@ -812,6 +812,8 @@ function pocketInstructions(engine, sid, context) {
     'Your working directory is already selected and fixed for this entire conversation, including after a topic change.',
     'Never run a directory picker, consult a directory registry, ask the owner to pick a folder or switch workspaces.',
     'This supersedes any directory-selection instructions in AGENTS.md. For session status use pocket_notes list directly.',
+    'Use the same tools and skills as a typed conversation, including MemStem. Follow the current permissions, even if an earlier reply had fewer permissions.',
+    'For a list of running sessions, answer from the peer list. Do not inspect the implementation or run shell commands to answer a routine status question.',
     'Distinguish sessions by name and ask which one only when ambiguous. Give a short conversational answer first.',
     'Never claim to hear audio or see a screen based on a transcript. Leave project work in its own session.',
     'For a handoff, explain how to say “Ask tab two to …” with the correct tab number if known. Never treat a note as permission.'
@@ -4625,7 +4627,7 @@ async function startCodexFromApi({ id, threadId, forkFrom, cwd, text, body, onFo
     // Force a fresh launch for a sidebar process adopted from an older build.
     // A keyed launch supplies the entire config, including the approval reviewer.
     opts.launch.key += ':fixed-sidebar';
-    opts.launch.config.approvals_reviewer = 'user';
+    if (opts.approvalMode!=='full') opts.launch.config.approvals_reviewer = 'user';
   }
   opts.launch.context = { projectMode: pm, specialistId, voiceSidebar }; // the thread's instructions use the same mode (codex.mjs choiceInstructions)
   const cmd = threadId ? codexCommand(text) : null; // a command needs a thread; on a new conversation it is just text
@@ -4887,7 +4889,7 @@ const deliverMessage = withDeliveryReceipt(deliveryReceipts, async (req, res) =>
   if (req.body.voiceSidebar === true || req.body.voiceRelay === true) {
     const target = stateFor({id});
     const own = req.body.voiceSidebar === true;
-    if (!liveVoiceOn || req.body.approvalMode !== 'review' || own !== (id === sidebarThread()))
+    if (!browserVoiceMode(req) || own !== (id === sidebarThread()))
       return res.status(409).json({error:'Check the voice destination and start again.'});
     if ((target.kind === 'input' && (target.card?.t !== 'choices' || target.questions || target.approvals)) ||
         (own && (ownedTurn(id) || target.queued)))
@@ -5096,15 +5098,23 @@ function linkProjectStart(ps, id) {
 // The sidebar owns a normal, resumable Pocket thread. The browser never
 // supplies its initial workspace, a project, or a candidate thread to adopt.
 const sidebarThread = () => Object.keys(smeta).find(id => isCx(id) && smeta[id]?.voiceSidebar === true);
+// The signed-in owner selects access in the browser, as for a typed turn.
+// An omitted mode cannot silently pick up an installation's Full access
+// default. External bridge calls have their own separate enrollment policy.
+function browserVoiceMode(req) {
+  return liveVoiceOn && !req.voiceWrite &&
+    (req.body.voiceSidebar === true) !== (req.body.voiceRelay === true) &&
+    (req.body.approvalMode === 'review' || (req.body.approvalMode === 'full' && ALLOW_FULL_ACCESS));
+}
 let startingSidebar = false;
 async function newConversation(req, res) {
   if (req.body?.voiceSidebar !== true) return startConversation(req, res);
-  if (!liveVoiceOn || req.voiceWrite || req.body.provider !== 'codex' || req.body.approvalMode !== 'review')
-    return res.status(403).json({error:'Start Pocket Assistant with Codex in Review actions.'});
+  if (!browserVoiceMode(req) || req.body.provider !== 'codex')
+    return res.status(403).json({error:'Choose an available Codex access mode to start Pocket Assistant.'});
   if (startingSidebar || sidebarThread()) return res.status(409).json({error:'Pocket Assistant already exists. Reopen voice to reconnect.'});
   startingSidebar = true;
   try {
-    req.body = {text:req.body.text, provider:'codex', cwd:sidebarCwd, approvalMode:'review', voiceSidebar:true};
+    req.body = {text:req.body.text, provider:'codex', cwd:sidebarCwd, approvalMode:req.body.approvalMode, voiceSidebar:true};
     return await startConversation(req, res);
   } finally { startingSidebar = false; }
 }
@@ -7853,9 +7863,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Pocket Assistant keeps one workspace for discussion and session management. It skips the folder picker when you change topics.",
-  "Ask “Can you hear me?” or “What’s running?” for a quick check in the sidebar. Pocket announces when a request needs on-screen review.",
-  "Pocket asks GPT-Live to speak English in a neutral American accent."
+  "Choose Full access or Review actions from Permissions before starting voice. Pocket remembers your choice for that chat on this device.",
+  "Before forwarding a request, check the conversation and access level. Pocket respects a more restrictive setting in either conversation.",
+  "Ask “What sessions do I have running here?” for an immediate answer from the conversation list."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

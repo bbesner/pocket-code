@@ -2,13 +2,13 @@
    explicit, reviewed handoffs write to a different conversation. */
 'use strict';
 function voiceSidebar(ui) {
-  let id, busy=false, pending='', poll, last='', loaded=false;
+  let id=ui.assistantId, busy=false, pending='', poll, last='', loaded=false;
   const valid=()=>ui.alive() && !document.hidden;
   const blocked=s=>s?.kind==='input' && (s.card?.t!=='choices'||s.questions||s.approvals);
   const get=path=>api(path,{signal:AbortSignal.timeout(20000)});
   const session=key=>get('/session/'+encodeURIComponent(key));
   const post=(path,body)=>api(path,{method:'POST',body:JSON.stringify({
-    ...body, approvalMode:'review',clientMessageId:crypto.randomUUID()
+    ...body,clientMessageId:crypto.randomUUID()
   }),signal:AbortSignal.timeout(45000)});
   const answer=m=>m?.role==='assistant' ? (m.blocks||[]).filter(b=>b.t==='text').map(b=>b.text).join('\n').trim() : '';
   function show(text,speak=true) {
@@ -32,7 +32,7 @@ function voiceSidebar(ui) {
     try {
       const d=await get('/voice/assistant');
       if(!valid())return;
-      if(id && d.id!==id) return ui.end('Pocket Assistant changed. Start voice again.');
+      if(d.id!==id) return ui.end('Pocket Assistant changed. Start voice again.');
       id=d.id;
       ui.history(id);
       if(id && ui.visible(id))return ui.end('Pocket Assistant is already open. Use its waveform.');
@@ -97,13 +97,17 @@ function voiceSidebar(ui) {
     const reply=read && (s.messages||[]).map(answer).filter(Boolean).at(-1);
     show(row.title+'. '+(read ? (reply ? VoiceText.full(reply,1150) : 'No reply yet.') : s.state?.label || (s.active?'Working.':'Idle.')));
   }
+  // The call's starting permissions are a ceiling. A reviewed handoff
+  // must also respect the destination's own lower permission setting.
+  const relayMode=key=>ui.full && ui.assistantMode(id)==='full' ? nextApprovalMode(getPrefs(key)) : 'review';
   function forward(row,text,label) {
     if(ui.privateText(text)||ui.decision(text)||/^\//.test(text))return show('Open the conversation to send that yourself.');
     // A human click, never a transcription or a generated tool result, confirms the exact target.
     ui.pause();
+    const approvalMode=relayMode(row.id);
     let done=false;
     sheet('Send to '+row.title+'?',[
-      ['send','Send this message','Review actions. A running conversation queues it if supported.'],
+      ['send','Send this message',permissionLabel(approvalMode)+'. A running conversation queues it if supported.'],
       ['cancel','Cancel','Keep it out of the conversation.']
     ],'',async choice=>{
       if(!valid() || done)return;
@@ -111,7 +115,8 @@ function voiceSidebar(ui) {
       if(choice!=='send')return ui.resume();
       if(find(label)?.id!==row.id)return show('The destination changed. Nothing sent. Resume the mic to try again.',false);
       try {
-        const r=await post('/session/'+encodeURIComponent(row.id)+'/message',{text,voiceRelay:true});
+        if(relayMode(row.id)!==approvalMode)return show('Permissions changed. Nothing sent. Resume the mic to try again.',false);
+        const r=await post('/session/'+encodeURIComponent(row.id)+'/message',{text,voiceRelay:true,approvalMode});
         if(!valid())return;
         ui.resume();
         show((r.paused?'Saved in the paused queue for ':r.queued||r.afterJobs?'Queued for ':'Sent to ')+row.title+'.');
@@ -131,7 +136,7 @@ function voiceSidebar(ui) {
       'I received this message. Say “Read the last reply” to hear the last answer.';
     const request=q.replace(/(?: can you hear me(?: now)?| why didn t you (?:respond|answer)(?: when i asked a question)?)+$/,'')
       .replace(/^(?:please |(?:could|would|can) you (?:please )?(?:tell me )?)/,'');
-    const list=/^(?:what(?: s| is) running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) (?:do i have running|are running))(?: (?:in pocket code|right now|now))*$/;
+    const list=/^(?:what(?: s| is) running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) (?:(?:do )?i have running|are running))(?: (?:here|in pocket(?: code)?|right now|now))*$/;
     const side=/^(?:(?:we have|i have|there s) (?:a|an) (?:side|other|second) (?:session|conversation)(?: that s)? running(?: right now)? (?:can you )?(?:tell me )?what it(?: s| is) doing|what(?: s| is) (?:the |my )?(?:other|side|second|running) (?:session|conversation) doing(?: right now)?)$/;
     const other=side.test(request);
     if(!list.test(request)&&!other)return '';
@@ -176,11 +181,13 @@ function voiceSidebar(ui) {
       return;
     }
     if(busy||pending)return show('Pocket Assistant is working. You can still check or message a tab.');
+    const approvalMode=ui.assistantMode(id);
+    if((approvalMode==='full')!==ui.full)return ui.end('Permissions changed. Start voice again.');
     busy=true;
     ui.status('Waiting for Pocket Assistant');
     try {
       const r=await post(id?'/session/'+encodeURIComponent(id)+'/message':'/new',
-        {text,voiceSidebar:true,...(!id?{provider:'codex'}:{})});
+        {text,voiceSidebar:true,approvalMode,...(!id?{provider:'codex'}:{})});
       if(!valid())return;
       if(!id)id=r.id;
       if(!id)throw Error();

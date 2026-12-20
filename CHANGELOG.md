@@ -3,6 +3,12 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.174.2] — 2026-12-20 · build 316
+
+- Choose Full access or Review actions from Permissions before starting voice. Pocket remembers your choice for that chat on this device.
+- Before forwarding a request, check the conversation and access level. Pocket respects a more restrictive setting in either conversation.
+- Ask “What sessions do I have running here?” for an immediate answer from the conversation list.
+
 ## [1.174.1] — 2026-12-19 · build 315
 
 - Pocket Assistant keeps one workspace for discussion and session management. It skips the folder picker when you change topics.
