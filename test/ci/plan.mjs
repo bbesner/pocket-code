@@ -16,7 +16,7 @@ const measured = (() => { try { return JSON.parse(fs.readFileSync(path.join(impo
 // Longest first, each to the shard with the least so far: the same answer every time for the same names and weights.
 // apart(name) gives the things a file must not share with another file in its shard (for the unit tests, the fixed
 // ports it listens on): a shard that already holds one of them is passed over.
-export function deal(names, weights = {}, n, apart = () => []) {
+export function deal(names, weights = {}, n, apart = () => [], longestFirst = false) {
   if (!Number.isInteger(n) || n < 1) throw new Error('shards must be a whole number above 0');
   const known = names.map(x => weights[x]).filter(Number.isFinite).sort((a, b) => a - b);
   const middle = known.length ? known[Math.floor(known.length / 2)] : 1;
@@ -28,9 +28,11 @@ export function deal(names, weights = {}, n, apart = () => []) {
     if (!least) throw new Error(`${x} shares a fixed port with a file in every one of the ${n} shards (${mine.join(', ')}): give one of them its own port`);
     least.names.push(x); least.seconds += weight(x); for (const k of mine) least.held.add(k);
   }
-  // Within a shard, the order the files have on disk (for the live scripts, the order package.json runs them in).
+  // Within a shard, the order the names came in (the order package.json runs the live scripts in, the order
+  // browser.mjs runs its stages in). The unit shards keep the dealing order instead, longest first: a shard runs
+  // several files at once, and its longest file should be among the first to start.
   const at = new Map(names.map((x, i) => [x, i]));
-  return shards.map(s => ({ names: s.names.sort((a, b) => at.get(a) - at.get(b)), seconds: Math.round(s.seconds) }));
+  return shards.map(s => ({ names: longestFirst ? s.names : s.names.sort((a, b) => at.get(a) - at.get(b)), seconds: Math.round(s.seconds) }));
 }
 
 // The unit tests start servers on ports written into the files, and a shard runs several files at once: two files that
@@ -43,7 +45,7 @@ export function fixedPorts(file) {
 }
 
 export const unitFiles = () => fs.readdirSync(path.join(repo, 'test')).filter(f => f.endsWith('.test.mjs')).sort().map(f => 'test/' + f);
-export const unitShards = (n = UNIT_SHARDS) => deal(unitFiles(), measured.unit, n, fixedPorts);
+export const unitShards = (n = UNIT_SHARDS) => deal(unitFiles(), measured.unit, n, fixedPorts, true);
 
 // `node test/a.mjs && node test/b.mjs && …`: anything else in that script is refused, so nothing is passed over in silence.
 export function liveScripts() {
@@ -65,10 +67,17 @@ export const APP_STAGES = ['links', 'main', 'model-selection', 'ui-regressions:1
 // test/ui-regressions.mjs is the longest stage by far, so its checks run as three slices. A slice begins at the check
 // named here and runs to the next one; ui-regressions.mjs fails unless it meets each name once, in this order.
 export const UI_SLICES = [
-  'Context ring: fills with context use, explains itself on hover and opens the session usage',
-  'Offered models (1.52): Settings → Agents lists the catalog, a policy-blocked model is marked and cannot be turned on, a change saves and narrows the picker, the last model stays on, the server list comes back, at 1440 and 390',
+  '1.20 Settings: generated titles switch on and off, choose a model, and say why one is unavailable',
+  'Projects (1.29): off by default, then the list, card, steps, reminders, finish and resume, tracking from a session, tabs, split pane, rail switch, settings and the phone',
 ];
-export const appParts = (n = APP_PARTS) => deal(APP_STAGES, measured.app, n);
+// A stage written for what an earlier stage leaves behind stays on that stage's runner, after it. cleanup-ui.mjs reads
+// the settings as the last UI checks leave them (Projects switched on, among others) and has no switch to run alone.
+export const APP_AFTER = { cleanup: 'ui-regressions:3' };
+export function appParts(n = APP_PARTS) {
+  const w = measured.app || {}, heads = APP_STAGES.filter(s => !APP_AFTER[s]), weights = {};
+  for (const h of heads) if (Number.isFinite(w[h])) weights[h] = APP_STAGES.filter(s => APP_AFTER[s] === h).reduce((sum, s) => sum + (Number.isFinite(w[s]) ? w[s] : 0), w[h]);
+  return deal(heads, weights, n).map(p => ({ names: APP_STAGES.filter(s => p.names.includes(APP_AFTER[s] ?? s)), seconds: p.seconds }));
+}
 // The stages POCKET_BROWSER_PART=<k>/<n> runs.
 export const appPart = text => { const [k, n] = shardArg(text, APP_PARTS); return appParts(n)[k - 1].names; };
 

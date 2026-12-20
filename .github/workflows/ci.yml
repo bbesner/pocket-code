@@ -14,7 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 # The checks run side by side on separate runners, so a change waits for the slowest part and not for the sum.
-# `validate` at the end is the one result to read: it passes only when every part passed.
+# test/ci/plan.mjs deals the tests to the runners by measured time (test/ci/README.md).
+# `validate` at the end is the one result to read: it passes only when every part passed and, between them, the
+# runners ran every test exactly once.
 jobs:
   metadata:
     name: release metadata, manual, Inbox Watch, Voice Bridge
@@ -78,13 +80,14 @@ jobs:
           retention-days: 7
 
   browser:
-    name: browser (${{ matrix.part }})
+    name: browser (${{ matrix.kind }} ${{ matrix.part }} of 4)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [app, live]
+        kind: [app, live]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -92,19 +95,35 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # app: the stages of `npm run test:browser:app` (test/browser.mjs) that test/ci/plan.mjs deals to this part.
+      # live: the scripts of `npm run test:browser:live` it deals to this part, one after another, stopping at a failure.
       - name: Browser and accessibility tests
         shell: bash
+        env:
+          POCKET_CI_OUT: ${{ runner.temp }}/pocket-ci
         run: |
           export PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)"
           test -x "$PUPPETEER_EXECUTABLE_PATH"
           export POCKET_SCREENSHOTS="$RUNNER_TEMP/pocket-browser"
-          npm run test:browser:${{ matrix.part }}
+          if [ "${{ matrix.kind }}" = app ]; then
+            POCKET_BROWSER_PART="${{ matrix.part }}/4" node test/browser.mjs
+          else
+            node test/ci/live-part.mjs "${{ matrix.part }}/4"
+          fi
       - name: Browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pocket-browser-evidence-${{ matrix.part }}
+          name: pocket-browser-evidence-${{ matrix.kind }}-${{ matrix.part }}
           path: ${{ runner.temp }}/pocket-browser
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: What this part ran
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocket-ci-${{ matrix.kind }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/pocket-ci
           if-no-files-found: ignore
           retention-days: 7
 
@@ -120,3 +139,12 @@ jobs:
         run: |
           echo "metadata, tests, browser: $RESULTS"
           for r in $RESULTS; do test "$r" = success; done
+      # The tests are dealt to many runners. Each one recorded what it ran; together that must be every test file,
+      # every live script, every stage of test/browser.mjs and every UI check in this checkout, once each.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: pocket-ci-*
+          path: ${{ runner.temp }}/pocket-ci
+      - name: Everything ran exactly once
+        run: node test/ci/verify.mjs "$RUNNER_TEMP/pocket-ci"

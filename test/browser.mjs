@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 import {createHash} from 'node:crypto';
 import {runUIRegressions} from './ui-regressions.mjs';
-import {APP_STAGES,UI_SLICES,appPart} from './ci/plan.mjs'; // the GitHub checks' plan: which runner runs which stage
+import {APP_STAGES,APP_PARTS,UI_SLICES,appPart,shardArg} from './ci/plan.mjs'; // the GitHub checks' plan: which runner runs which stage
 import {captureDocs} from './docs-screenshots.mjs';
 import {ProjectStore} from '../projects.mjs';
 import {DocumentStore,linkKeyFrom,mimeOf} from '../documents.mjs';
@@ -605,7 +605,7 @@ try{
  // The GitHub checks run the stages below on several runners at once: POCKET_BROWSER_PART=2/4 runs the stages that
  // test/ci/plan.mjs deals to part 2 and passes over the others. Each stage also runs alone on the starting fixture (the
  // POCKET_*_ONLY switches above). Without the variable every stage runs, in order, as it always has.
- const part=process.env.POCKET_BROWSER_PART?appPart(process.env.POCKET_BROWSER_PART):null,staged=[],stageSeconds={};
+ const part=process.env.POCKET_BROWSER_PART?appPart(process.env.POCKET_BROWSER_PART):null,staged=[],stageSeconds={},partBegan=Date.now();
  const wanted=name=>{staged.push(name);return !part||part.includes(name);};
  const stage=async(name,fn)=>{if(!wanted(name))return;const t=Date.now();await fn();stageSeconds[name]=Math.round((Date.now()-t)/100)/10;console.log(`stage ${name}: ${stageSeconds[name]} s`);};
  if(part)console.log(`part ${process.env.POCKET_BROWSER_PART}: ${part.join(', ')}`);
@@ -1140,7 +1140,10 @@ try{
  await stage('model-selection',async()=>{const {runModelSelectionRegressions} = await import('./model-selection-browser.mjs');await runModelSelectionRegressions({browser,base,rows,out,received});});
  // ui-regressions.mjs runs once, with the slices of its checks this part has (all three when every stage runs).
  const uiSlices=[1,2,3].filter(k=>wanted('ui-regressions:'+k));let ui=null;
- if(uiSlices.length){const t=Date.now();ui=await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,conversations,pinOrders,slices:part?uiSlices:null,sliceStarts:UI_SLICES});const s=Math.round((Date.now()-t)/100)/10;for(const k of uiSlices)stageSeconds['ui-regressions:'+k]=uiSlices.length>1?null:s;console.log(`stage ui-regressions (${uiSlices.join(', ')}): ${s} s`);}
+ // Its checks are written for the fixture as the main stage leaves it. Where that matters and this part did not run
+ // the main stage, put it that way here: the queued instruction the fixture starts with is gone (main removes it).
+ if(uiSlices.length&&part&&!part.includes('main'))queueRows.length=0;
+ if(uiSlices.length){const t=Date.now();ui=await runUIRegressions({browser,base,rows,out,setMode:patch=>Object.assign(uiModes,patch),getMode:()=>uiModes,settingsState:()=>fixtureSettings,vaultFixture,received,conversations,pinOrders,slices:part?uiSlices:null,sliceStarts:UI_SLICES});const s=Math.round((Date.now()-t)/100)/10;for(const k of uiSlices)stageSeconds['ui-regressions:'+k]=ui.sliceSeconds[k]??0;console.log(`stage ui-regressions (${uiSlices.join(', ')}): ${s} s`);}
  await stage('ui-test-fixes',()=>startingFixture(async()=>{ // the 1.124.5 UI test's fixes: the layout sweep's, then the flow tests' (lanes b and a)
   const {runUiTestFixes}=await import('./ui-test-fixes-browser.mjs');await runUiTestFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});
   await (await import('./ui-flows-b-browser.mjs')).runFlowsBFixes({browser,base,rows,out,settingsState:()=>fixtureSettings,coord:coordFixture});
@@ -1170,6 +1173,8 @@ try{
  if(scans.length)fs.writeFileSync(path.join(out,'design-scan.json'),JSON.stringify(scans,null,2));
  assert.deepEqual(staged,APP_STAGES,'the stages here and APP_STAGES in test/ci/plan.mjs must be the same, in the same order');
  // What this run covered, for the check that the parts together ran every stage and every check once (test/ci/verify.mjs).
- fs.writeFileSync(path.join(out,'browser-stages.json'),JSON.stringify({kind:'app',part:process.env.POCKET_BROWSER_PART||null,stages:Object.keys(stageSeconds),seconds:stageSeconds,ui:ui?{checks:ui.checks,scans:ui.scans,seconds:ui.seconds}:null},null,1));
+ const ran={kind:'app',planned:part||APP_STAGES,stages:Object.keys(stageSeconds),seconds:stageSeconds,wall:Math.round((Date.now()-partBegan)/100)/10,ui:ui?{all:ui.all,tops:ui.tops,checks:ui.checks,scans:ui.scans,seconds:ui.seconds}:null};
+ fs.writeFileSync(path.join(out,'browser-stages.json'),JSON.stringify(ran,null,1));
+ if(part&&process.env.POCKET_CI_OUT){const [k,n]=shardArg(process.env.POCKET_BROWSER_PART,APP_PARTS);fs.mkdirSync(process.env.POCKET_CI_OUT,{recursive:true});fs.writeFileSync(path.join(process.env.POCKET_CI_OUT,`app-${k}-of-${n}.json`),JSON.stringify({...ran,part:k,of:n},null,1));}
  console.log(JSON.stringify({ok:true,viewports:[360,390,768,1440],dispatches,receiptReplay:true,newSessionRecovery:true,draftAndAttachmentRecovery:true,dialogFocus:true,staleStatus:true,markdownSafety:true,results:true,queueEditing:true,skillLauncher:true,screenshots:out}));
 }catch(e){if(e.docsOnly){}else{console.error('Page errors:',errors);console.error('Page URL:',p.url());throw e;}}finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
