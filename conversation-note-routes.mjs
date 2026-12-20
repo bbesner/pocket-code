@@ -49,7 +49,9 @@ export function conversationNoteRoutes({ notes, caller, sameOrigin, validId, exi
     });
     const history = notes.history(id);
     const recent = new Set([...history.slice(-30), ...history.filter(n => read.some(row => row.id === n.id))]);
-    res.json({ id, peers: agent ? matches.slice(0, 50) : matches, totalPeers: matches.length, notes: (agent ? [...recent] : history).map(n => ({
+    const activityCounts = { running: 0, unattended: 0, input: 0 };
+    for (const peer of matches) if (Object.hasOwn(activityCounts, peer.activity)) activityCounts[peer.activity]++;
+    res.json({ id, peers: agent ? matches.slice(0, 50) : matches, totalPeers: matches.length, activityCounts, notes: (agent ? [...recent] : history).map(n => ({
       ...n, source: describe(n.from), recipient: describe(n.to),
     })) });
   }));

@@ -3,6 +3,11 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.175.1] — 2026-12-20 · build 318
+
+- Pocket Assistant checks live session status. It lists unattended runs separately and identifies conversations waiting for an answer or approval.
+- Pocket acknowledges voice lookups before checking and gives a brief update about every 15 seconds during longer work.
+
 ## [1.175.0] — 2026-12-20 · build 317
 
 - Pocket acknowledges longer voice requests and gives spoken progress updates. Ask “Are you still working?” for an update.

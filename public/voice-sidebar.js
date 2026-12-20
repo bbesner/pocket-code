@@ -3,7 +3,7 @@
 'use strict';
 function voiceSidebar(ui) {
   let id=ui.assistantId, busy=false, pending=null, poll, last='', loaded=false;
-  let focus='', activity='', syncing=0, sending=false;
+  let focus='', activity='', syncing=0, sending=false, checking=0;
   const valid=()=>ui.alive() && !document.hidden;
   const blocked=s=>s?.kind==='input' && (s.card?.t!=='choices'||s.questions||s.approvals);
   const get=path=>api(path,{signal:AbortSignal.timeout(20000)});
@@ -155,7 +155,7 @@ function voiceSidebar(ui) {
   // Handle conversation checks even while a reply is pending. Match the
   // whole utterance so that a real request after a greeting is never lost.
   function quick(text) {
-    const q=ui.normal(text).replace(/^(?:(?:ok|okay|so|yeah|well|hey|pocket) )+/,'');
+    const q=ui.normal(text).replace(/^(?:(?:ok|okay|so|yeah|well|hey|pocket|um|uh) )+/,'');
     const heard=/^(?:can you (?:still )?hear me(?: (?:now|right now))?|are you (?:there|listening)|hello|hi)$/;
     if(heard.test(q) || /^(?:good (?:morning|afternoon|evening) )?(?:i m testing to see )?(?:how is this working )?can you hear me$/.test(q))return 'Yes, I can hear you.';
     if(/^(?:what (?:are you doing|s happening|s the status)|(?:are you )?still (?:there|working|checking)|any (?:updates?|progress)|how s it going)(?: now| on that)?$/.test(q))
@@ -164,20 +164,55 @@ function voiceSidebar(ui) {
     if(missed.test(q))return busy||pending?'Pocket Assistant is still working on your last request.':
       'I received this message. Say “Read the last reply” to hear the last answer.';
     const request=q.replace(/(?: can you hear me(?: now)?| why didn t you (?:respond|answer)(?: when i asked a question)?)+$/,'')
-      .replace(/^(?:please |(?:could|would|can) you (?:please )?(?:tell me )?)/,'');
-    const list=/^(?:what(?: s| is) running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) (?:(?:do )?i have running|are running))(?: (?:here|in pocket(?: code)?|right now|now))*$/;
+      .replace(/^(?:(?:please|i d like to know if you can|(?:could|would|can) you|tell me) )+/,'');
+    const list=/^(?:what(?: s| is) running|(?:list|show)(?: my)? running (?:sessions|conversations)|(?:what|which|how many) (?:sessions|conversations) (?:(?:do )?i have running|are (?:currently )?running))(?: (?:here|in pocket(?: code)?|right now|now))*$/;
     const side=/^(?:(?:we have|i have|there s) (?:a|an) (?:side|other|second) (?:session|conversation)(?: that s)? running(?: right now)? (?:can you )?(?:tell me )?what it(?: s| is) doing|what(?: s| is) (?:the |my )?(?:other|side|second|running) (?:session|conversation) doing(?: right now)?)$/;
+    const needs=/^(?:(?:what(?: s| is)|(?:is there )?anything|(?:any|which|what) (?:sessions|conversations)(?: (?:are|that are))?) (?:currently )?(?:waiting|pending) (?:on|for) me|(?:what needs my attention|what needs me|anything need me|does anything need me))(?: (?:here|in (?:this session|pocket(?: code)?)|right now|now))*$/;
+    const both=/^(?:(?:what s the status|what is the status|what the status is) of (?:any )?(?:other )?(?:sessions?|conversations?) (?:that (?:is|are) )?|what(?: s| is) |which (?:sessions|conversations) are )(?:currently )?running (?:or|and) waiting (?:on|for) me(?: (?:right )?now)?$/;
     const other=side.test(request);
-    if(!list.test(request)&&!other)return '';
-    const rows=allSessions.filter(s=>s.state?.kind==='running' && s.id!==id && !isViewId(s.id));
-    const prefix=q.includes('can you hear me')?'Yes, I can hear you. ':'';
-    if(!rows.length)return prefix+'No other running conversations in the list.';
-    const names=rows.slice(0,5).map(r=>ui.privateText(r.title||'')?'Private conversation':(r.title||'Untitled').slice(0,120));
-    if(other && rows.length===1){
-      const tab=orderedOpenSessions().findIndex(s=>s.id===rows[0].id)+1;
-      return prefix+'The running session is '+names[0]+'.'+(tab?' Say “Read tab '+tab+'” to hear its last reply.':'');
+    const combined=both.test(request);
+    const running=combined||other||list.test(request), waiting=combined||needs.test(request);
+    if(running||waiting)return {running,waiting,other,current:request.includes('in this session'),heard:q.includes('can you hear me')};
+    return '';
+  }
+  async function checkConversations(query) {
+    const check=++checking;
+    ui.acknowledge((query.heard?'Yes, I can hear you. ':'')+'I’ll check the current session status.');
+    try {
+      const d=await api('/voice/conversations',
+        {cache:'no-store',signal:AbortSignal.timeout(8000)});
+      if(!valid() || check!==checking)return;
+      if(!Array.isArray(d.sessions))throw Error();
+      const rows=d.sessions.filter(s=>!isViewId(s.id) && (query.current?s.id===id:s.id!==id));
+      const unattended=rows.filter(s=>s.activity==='unattended');
+      const conversations=rows.filter(s=>s.activity==='running');
+      const waiting=rows.filter(s=>s.activity==='input');
+      const title=s=>ui.privateText(s.title||'')?'Private conversation':(s.title||'Untitled').slice(0,120);
+      const names=list=>list.slice(0,5).map(title).join('. ')+(list.length>5?'. The rest are in the conversation list':'');
+      const lines=[];
+      if(query.running){
+        if(conversations.length) {
+          lines.push(conversations.length+' other '+(conversations.length===1?'conversation is':'conversations are')+' running. '+names(conversations)+'.');
+          if(query.other && conversations.length===1){
+            const row=conversations[0], tab=orderedOpenSessions().findIndex(s=>s.id===row.id)+1;
+            if(row.wait && !ui.privateText(row.wait))lines.push(row.wait+'.');
+            if(tab)lines.push('Say “Read tab '+tab+'” to hear the last reply.');
+          }
+        }else lines.push('No other conversations are running.');
+        if(unattended.length)lines.push('Separately, '+unattended.length+' unattended '+(unattended.length===1?'run is':'runs are')+' active. '+names(unattended)+'.');
+      }
+      if(query.waiting){
+        if(!waiting.length)lines.push(query.current?'Nothing in Pocket Assistant needs your input.':'No other conversations need your input.');
+        else if(query.current)lines.push('Pocket Assistant needs your input. Open the conversation to review it.');
+        else lines.push(waiting.length+' '+(waiting.length===1?'conversation needs':'conversations need')+' your input. '+names(waiting)+'.');
+      }
+      if(d.partial)lines.unshift('Part of the conversation list is unavailable.');
+      const reply=lines.join(' ');
+      ui.line('Pocket',reply);
+      ui.inform(reply);
+    }catch{
+      if(valid() && check===checking)show('I couldn’t confirm the current session status. Try again in a moment.');
     }
-    return prefix+rows.length+' running. '+names.join('. ')+(other?'. Say which tab to check.':'');
   }
   async function send(text) {
     if(!valid()||!text||!ui.ready())return;
@@ -185,8 +220,10 @@ function voiceSidebar(ui) {
     const local=quick(text);
     if(local){
       ui.line('You',text);
-      ui.line('Pocket',local);
-      ui.inform(local);
+      if(typeof local==='string') {
+        ui.line('Pocket',local);
+        ui.inform(local);
+      }else await checkConversations(local);
       return;
     }
     if(!loaded)return show('Still opening Pocket Assistant. Please repeat that in a moment.');
@@ -207,6 +244,7 @@ function voiceSidebar(ui) {
       if(!row||row.id===id)return show('Use one open tab number or a unique conversation name.');
       if(relay)return forward(row,relay[2].trim(),relay[1].trim());
       focus=row.id;
+      ui.acknowledge('I’ll check that conversation.');
       try {await inspect(row,/^read/i.test(request));}catch{show('Could not read that conversation.');}
       return;
     }
@@ -220,6 +258,7 @@ function voiceSidebar(ui) {
         /^(?:can you (?:tell me )?)?(?:where (?:do we stand|are we|did we leave off|we stand)|what s (?:happening|going on|the latest)|catch me up|give me an update) (?:on|in|with) (?:the )?(?:tab(?: session)?|session)(?: number)? \w+(?: project)?$/.test(topic);
       if(recap){
         focus=ref.row.id;
+        ui.acknowledge('I’ll check that conversation.');
         try {await inspect(ref.row,true,true);}catch{show('Could not read that conversation.');}
         return;
       }
@@ -235,8 +274,8 @@ function voiceSidebar(ui) {
     sending=busy=true;
     clearTimeout(poll);
     ++syncing;
-    if(!parent)ui.started();
     ui.status('Waiting for Pocket Assistant');
+    if(!parent)ui.started();
     try {
       const r=await post(id?'/session/'+encodeURIComponent(id)+'/message':'/new',
         {text,voiceSidebar:true,approvalMode,clientMessageId,...(!id?{provider:'codex'}:{}),

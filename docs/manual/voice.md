@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.175.0
+checked: 1.175.1
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-sidebar.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js, public/split.js
 -->
 # Voice mode (beta)
@@ -54,13 +54,15 @@ In **Pocket Assistant**, ask “Are you still working?” or give a clarificatio
 In **Pocket Assistant**, try these requests.
 
 - “Where do we stand on tab one?” gives a recap from the latest available reply. For further discussion, Pocket keeps the referenced conversation ID while the tab remains open on this device. It never automatically sends the discussion there.
-- “Can you hear me?” checks that Pocket received your words. “How many sessions are running?” checks the conversation list. These quick checks stay in the sidebar.
+- “Can you hear me?” checks that Pocket received your words. “Which sessions are running or waiting on me?” checks live status. Pocket reports unattended runs separately and identifies conversations that need an answer or approval. These checks stay in the sidebar.
 - “What’s the other session doing?” names the other running conversation if there is only one. Ask for its last reply for details.
 - “Read tab two” reads the last available answer. “Check status of tab two” checks progress. Neither posts to that tab.
 - “Ask tab two to run the tests” shows the destination and message. Tap **Send this message** to forward only the instruction. You can also use a unique conversation name. Running conversations queue the message where supported. The confirmation shows the access level. Both the call and the receiving conversation must allow Full access for the handoff to use it. If the destination or effective access changes during review, nothing is sent.
 - Type in the assistant’s own field to keep your main draft intact. **Review each message** in the sidebar requires the Send button. When the assistant needs a decision, Pocket pauses the microphone. If spoken replies are on, it announces the review without reading the request. Tap the assistant name to review it in the chat.
 
 The sidebar shows recent exchanges. Status checks and handoff confirmations are temporary. A confirmed handoff appears in the target conversation. Other questions and replies are saved in the Pocket Assistant conversation. An assistant call ends if you open that same chat.
+
+Pocket acknowledges a lookup before it starts. For longer requests, it announces recognized tool activity and gives a short progress update about every 15 seconds while it can speak.
 
 The clock shows elapsed connected time, including waiting. It does not measure subscription usage. See **Settings → Usage** for the plan estimate. Voice disconnects after two quiet minutes by default. The agent keeps working. Start voice again when you return. Turn off **Disconnect after two quiet minutes** under Voice to keep the connection open longer. Active playback and video sharing keep the call awake.
 

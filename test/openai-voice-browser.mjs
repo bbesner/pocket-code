@@ -379,6 +379,17 @@ export async function checkOpenAIVoice(browser,base) {
       tb.prefs.approvalMode='review'; // The visible chat cannot cap a separate call.
       window.fetch=async(url,opt)=>{
         if(url==='/api/approval-policy')return Response.json({defaultMode:'full',allowFullAccess:true});
+        if(url==='/api/voice/conversations')return window.failVoiceStatus ? Response.json({}, {status:503}) :
+          Response.json({sessions:window.freshVoiceRows||[]});
+        if(url==='/api/openai-voice'){
+          const op=JSON.parse(opt.body);
+          if(op.op==='say' && /^I’ll check |^Yes, I can hear you\. I’ll check /.test(op.text)){
+            setTimeout(()=>{
+              voiceDC.onmessage({data:JSON.stringify({type:'output_transcript.added',item:{text:op.text}})});
+              voiceDC.onmessage({data:JSON.stringify({type:'turn.done'})});
+            },50);
+          }
+        }
         if(url==='/api/voice/assistant')return Response.json({id:assistantMessages.length?assistantId:null,active:!!(window.waitingReview || window.workingVoice),activity:window.testActivity,
           state:window.waitingReview?{kind:'input',approvals:1}:undefined});
         if(url==='/api/session/'+encodeURIComponent(assistantId))
@@ -425,7 +436,12 @@ export async function checkOpenAIVoice(browser,base) {
     await p.waitForFunction(()=>document.querySelector('#oa-status').textContent==='Hands-free');
     await p.evaluate(()=>{
       window.oldRows=allSessions;
-      allSessions=[{id:chatId,title:'Warehouse inventory',state:{kind:'running'}}];
+      allSessions=[{id:chatId,title:'Outdated list',state:{kind:'running'}}];
+      window.freshVoiceRows=[
+        {id:chatId,title:'Warehouse inventory',activity:'running'},
+        {id:'scheduled-job',title:'Overnight inventory',activity:'unattended'},
+        {id:'approval-needed',title:'Review the quote',activity:'input'}
+      ];
       said.length=0;
     });
     await speak('Can you hear me right now?');
@@ -437,6 +453,18 @@ export async function checkOpenAIVoice(browser,base) {
     await speak('Can you tell me what sessions I have running here Can you hear me');
     await p.waitForFunction(()=>said.at(-1)?.includes('Warehouse inventory'));
     assert.equal(await p.evaluate(()=>writes.length),baseline);
+    await p.evaluate(()=>{said.length=0;});
+    await speak('Okay, well, can you tell me what the status is of any other session that is running or waiting on me');
+    await p.waitForFunction(()=>said.at(-1)?.includes('Review the quote'));
+    const statusReplies=await p.evaluate(()=>said);
+    assert.equal(statusReplies[0],'I’ll check the current session status.');
+    assert.match(statusReplies.at(-1),/1 other conversation is running. Warehouse inventory. Separately, 1 unattended run is active. Overnight inventory. 1 conversation needs your input. Review the quote./);
+    assert.doesNotMatch(statusReplies.at(-1),/Outdated list/);
+    assert.equal(await p.evaluate(()=>writes.length),baseline);
+    await p.evaluate(()=>{window.failVoiceStatus=true;});
+    await speak('How many sessions are currently running in Pocket Code?');
+    await p.waitForFunction(()=>said.at(-1)?.includes('couldn’t confirm the current session status'));
+    await p.evaluate(()=>{window.failVoiceStatus=false;});
     await p.evaluate(()=>{allSessions=oldRows;});
     await speak('What did we decide about the truck?');
     await p.waitForFunction(()=>said.includes('Sidebar answer only.'));
@@ -475,7 +503,7 @@ export async function checkOpenAIVoice(browser,base) {
     await p.waitForFunction(n=>writes.length===n+2,{},baseline);
     assert.equal(await p.evaluate(()=>writes.at(-1)[0]==='/api/session/'+encodeURIComponent(assistantId)+'/message'),true);
     assert.equal(await p.evaluate(()=>writes.at(-1)[1].voiceFocus===firstTab),true);
-    await p.waitForFunction(()=>said.includes('I’m on it. I’ll check now.'));
+    await p.waitForFunction(()=>said.includes('I’ll check that now.'));
     const finishSpeech=()=>p.evaluate(()=>{
       voiceDC.onmessage({data:JSON.stringify({type:'output_transcript.added',item:{text:said.at(-1)}})});
       voiceDC.onmessage({data:JSON.stringify({type:'turn.done'})});
@@ -488,7 +516,7 @@ export async function checkOpenAIVoice(browser,base) {
     });
     await p.waitForFunction(()=>said.includes('I’m searching MemStem.'));
     await finishSpeech();
-    await p.evaluate(()=>{Date.now=()=>realNow()+31000;});
+    await p.evaluate(()=>{Date.now=()=>realNow()+25000;});
     await p.waitForFunction(()=>said.at(-1)?.includes('still working on that'));
     await speak('Are you still working?');
     await p.waitForFunction(()=>said.filter(t=>t==='I’m searching MemStem.').length===2);
@@ -595,5 +623,8 @@ export async function checkOpenAIVoice(browser,base) {
       await p.screenshot({path:process.env.POCKET_SCREENSHOTS+'/live-settings.png'});
     }
     assert.deepEqual(errors,[]);
+  } catch (error) {
+    console.error('Voice fixture', await p.evaluate(()=>({said:said.slice(-5), lines:document.querySelector('#oa-lines')?.innerText, writes:writes.length})).catch(()=>null));
+    throw error;
   } finally { await context.close(); }
 }
