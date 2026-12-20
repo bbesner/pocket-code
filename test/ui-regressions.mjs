@@ -17,7 +17,7 @@ const require=createRequire(import.meta.url);
 const axePath=require.resolve('axe-core/axe.min.js');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
-export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()=>({}),settingsState=()=>({}),vaultFixture={},received=[],conversations=new Map(),pinOrders=[]}) {
+export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()=>({}),settingsState=()=>({}),vaultFixture={},received=[],conversations=new Map(),pinOrders=[],slices=null,sliceStarts=[]}) {
  const context=await browser.createBrowserContext(),page=await context.newPage();
  // Preserve the established dark-mode colour assertions. theme-browser covers
  // every palette and live switching independently, including fresh System users.
@@ -26,7 +26,15 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
  const errors=[],checks=[],scans=[];
  page.on('pageerror',e=>errors.push(e.message));
  const idle=rows[4].id;
- const check=async(name,fn)=>{if(process.env.POCKET_CHECK&&!name.includes(process.env.POCKET_CHECK))return;if(!process.env.POCKET_KEEP_GOING){await fn();checks.push(name);return;}try{await fn();checks.push(name);}catch(e){process.exitCode=1;console.log('KEEP-GOING FAIL: '+name+'\n  '+String(e.message).split('\n').slice(0,8).join('\n  ')+'\n  at '+String(e.stack).split('\n').filter(l=>l.includes('ui-regressions.mjs')).slice(0,2).join(' | '));}}; // POCKET_CHECK=<substring> runs one check while iterating on it; POCKET_KEEP_GOING=1 logs a failure and runs the rest (a later check can fail from an earlier one's state)
+ // The GitHub checks run this file's checks in slices, on several runners at once (test/ci/plan.mjs, UI_SLICES): a slice
+ // begins at the check named in sliceStarts, and with slices given only the checks of those slices run. Each start must
+ // be met once, in order, or the run fails: the slices then hold every check exactly once between them. A check that
+ // runs inside another check (two do) is part of it: it is in no slice of its own and runs when the outer one does.
+ let slice=1,depth=0;const seconds={},all=[],tops=[],sliceSeconds={};
+ const timed=async(name,fn)=>{const t=Date.now(),top=!depth;depth++;try{await fn();}finally{depth--;}seconds[name]=Math.round((Date.now()-t)/100)/10;checks.push(name);if(top){tops.push(name);sliceSeconds[slice]=Math.round(((sliceSeconds[slice]||0)+seconds[name])*10)/10;}};
+ const check=async(name,fn)=>{const starts=sliceStarts.indexOf(name);if(starts>=0){assert.equal(depth,0,'UI_SLICES in test/ci/plan.mjs: "'+name+'" runs inside another check, so a slice cannot begin there');assert.equal(starts+1,slice,'UI_SLICES in test/ci/plan.mjs: "'+name+'" is met out of order or twice');slice++;}
+  if(!depth){all.push(name);if(slices&&!slices.includes(slice))return;}
+  if(process.env.POCKET_CHECK&&!name.includes(process.env.POCKET_CHECK))return;if(!process.env.POCKET_KEEP_GOING){await timed(name,fn);return;}try{await timed(name,fn);}catch(e){process.exitCode=1;console.log('KEEP-GOING FAIL: '+name+'\n  '+String(e.message).split('\n').slice(0,8).join('\n  ')+'\n  at '+String(e.stack).split('\n').filter(l=>l.includes('ui-regressions.mjs')).slice(0,2).join(' | '));}}; // POCKET_CHECK=<substring> runs one check while iterating on it; POCKET_KEEP_GOING=1 logs a failure and runs the rest (a later check can fail from an earlier one's state)
  const chat=async()=>{await page.goto(base+'/#/chat/'+idle);await page.waitForSelector('#box');};
  // Hash-only navigation keeps the old view for a moment; wait for the requested conversation to be loaded.
  const openChat=async id=>{await page.goto(base+'/#/chat/'+id);await page.waitForFunction(id=>chatId===id&&document.querySelector('#ctitle')?.textContent!=='Conversation'&&document.querySelector('#box'),{},id);await page.evaluate(()=>besideCheck);}; // 1.164.1: a fixture's changed setting is drawn once the check beside the open is back
@@ -958,6 +966,9 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     // The live list carries the estimate: both marks arrive with the next poll.
     rows[3].cache={at:Date.now()-125*min,ttlMs:60*min,cached:300000};rows[4].cache={at:Date.now()-55*min,ttlMs:60*min,cached:640000};
     await page.waitForFunction(()=>document.querySelectorAll('#open-sessions .tab-cache').length===2,{timeout:12000});
+    // The pointer still rests on the ring it clicked, and the ring's hover tip opens again when the conversation is redrawn under it.
+    // Whether it is still up at the scan depended on what ran before this check (a longer transcript scrolls and closes it), so leave the ring first.
+    await page.mouse.move(720,450);await page.waitForFunction(()=>document.getElementById('tip').hidden);
     await scan('cache-tabs-desktop');await page.screenshot({path:path.join(out,'cache-tabs-desktop.png'),clip:{x:0,y:0,width:1440,height:160}});
    }finally{setMode({cache:null});delete rows[3].cache;delete rows[4].cache;}
   });
@@ -3379,8 +3390,10 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    }finally{setMode({sessionDelay:0,streamDone:false});convo.splice(kept);if(vp)await page.setViewport(vp);await page.goto(base+'/#/');}
   });
 
-  fs.writeFileSync(path.join(out,'ui-regressions.json'),JSON.stringify({checks,scans,errors},null,2));
-  console.log(JSON.stringify({uiRegressions:checks.length,accessibilityScans:scans.length,ok:true}));
+  assert.equal(slice,sliceStarts.length+1,'UI_SLICES in test/ci/plan.mjs names a check that is not here: '+JSON.stringify(sliceStarts[slice-1]));
+  fs.writeFileSync(path.join(out,'ui-regressions.json'),JSON.stringify({checks,scans,errors,seconds,...(slices?{slices}:{})},null,2));
+  console.log(JSON.stringify({uiRegressions:checks.length,accessibilityScans:scans.length,...(slices?{slices}:{}),ok:true}));
+  return {all,tops,checks:[...checks],scans:scans.map(x=>x.name),seconds,sliceSeconds};
  } catch(e) {
   await page.screenshot({path:path.join(out,'ui-regression-failure.png')});
   fs.writeFileSync(path.join(out,'ui-regressions.json'),JSON.stringify({checks,scans,errors,error:e.message},null,2));throw e;

@@ -343,7 +343,12 @@ function sendMsg(msg, sender = { id: EXT_ID }) {
     let done = false; const sr = v => { if (!done) { done = true; resolve(v); } };
     const rets = chrome.runtime.onMessage.emit(msg, sender, sr);
     for (const r of rets) if (r && typeof r.then === 'function') r.then(v => { if (v !== undefined) sr(v); }, e => sr({ ok: false, error: String(e) }));
-    realST(() => sr(undefined), 3000).unref();
+    // As in Chrome: a message that no listener keeps open (none returned true or a promise) has no answer coming, and
+    // its sender gets undefined. Such a message is given a quarter of a second for anything it wrongly started to
+    // show in the assertions that follow; only a message a listener kept open is waited for the full 3 s. (Every
+    // refused message used to wait the 3 s: 59 of them made three tests take 177 s on GitHub.)
+    const keptOpen = rets.some(r => r === true || (r && typeof r.then === 'function'));
+    realST(() => sr(undefined), keptOpen ? 3000 : 250).unref();
   });
 }
 const allowingMsg = (o = {}) => ({ kind: 'use', token: crypto.randomUUID(), tabId: 5, site: 'example.com', pattern: P5, session: 'S1', conversation: 'Conv', ...o });

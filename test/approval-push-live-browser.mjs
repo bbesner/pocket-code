@@ -489,7 +489,11 @@ try {
   assert.equal(await p.$('.approvals-sheet'), null);
 
   console.log('F9: a record longer than one listing reads, every row of it recent, says older answers are not listed');
-  const pad = JSON.stringify({ at: new Date().toISOString(), event: 'decision', sessionId: 'pad', requestId: 'p'.repeat(200), kind: 'command', decision: 'deny', source: 'notification', device: 'd' }) + '\n';
+  // The record's length is what matters here: over the 4 MB one listing reads, all of it recent. Each row carries its
+  // bulk in a field the listing does not read, so the page lists a few hundred rows of the usual shape and not 13,000:
+  // axe, in both themes, spent over two minutes of this test on those identical rows. (A listing of many thousands of
+  // rows is read in approval-push-routes.test.mjs.)
+  const pad = JSON.stringify({ at: new Date().toISOString(), event: 'decision', sessionId: 'pad', requestId: 'p'.repeat(200), kind: 'command', decision: 'deny', source: 'notification', device: 'd', bulk: 'x'.repeat(16000) }) + '\n';
   fs.appendFileSync(decisions, pad.repeat(Math.ceil(4.2 * 1024 * 1024 / pad.length)));
   await p.evaluate(() => settingsSheet({ category: 'usage' }));
   await p.waitForSelector('#s-answers-usage [data-answers-older]');
