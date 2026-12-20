@@ -1,9 +1,9 @@
 {
-  "version": "1.174.1",
-  "assetV": 315,
+  "version": "1.174.2",
+  "assetV": 316,
   "notes": [
-    "Pocket Assistant keeps one workspace for discussion and session management. It skips the folder picker when you change topics.",
-    "Ask “Can you hear me?” or “What’s running?” for a quick check in the sidebar. Pocket announces when a request needs on-screen review.",
-    "Pocket asks GPT-Live to speak English in a neutral American accent."
+    "Choose Full access or Review actions from Permissions before starting voice. Pocket remembers your choice for that chat on this device.",
+    "Before forwarding a request, check the conversation and access level. Pocket respects a more restrictive setting in either conversation.",
+    "Ask “What sessions do I have running here?” for an immediate answer from the conversation list."
   ]
 }

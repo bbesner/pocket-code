@@ -472,12 +472,35 @@ window.OpenAIVoice = (() => {
     return window===top || Boolean(window.frameElement?.closest('#panes .split-pane:not([hidden])')?.getClientRects().length);
   }
   const showingAssistant=id=>chatId===id || (typeof splitPanes!=='undefined' && splitPanes.some(p=>p.id===id));
-  function start(global) {
+  // Resolve the assistant's own saved setting before showing the call
+  // warning. Never borrow permissions from whichever chat is visible.
+  const sidebarAccess=id=>nextApprovalMode(getPrefs(id || SIDE));
+  function setVoiceAccess(key,mode){
+    const prefs={...getPrefs(key),approvalMode:mode,approvalModeSource:'user'};
+    setPrefs(key,prefs);
+    if(tb?.key===key){tb.prefs=prefs;renderToolbar();}
+  }
+  let openingAssistant=false;
+  async function start(global) {
     if (locked() || !paneVisible())return;
     if (sensitive()) return toast('Finish the on-screen review or leave the Vault first.');
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return toast('Open Pocket over HTTPS in a WebRTC browser.');
     const how=Voice.cues()?'Cue words. Start with “Pocket” and end with “send it.”':'Open conversation. Send automatically after a pause.';
-    const full=!global && nextApprovalMode()==='full', id=localTarget(), hash=location.hash;
+    const id=localTarget(), hash=location.hash;
+    let assistantId=null;
+    if(global){
+      if(openingAssistant)return;
+      openingAssistant=true;
+      try {
+        const assistant=await api('/voice/assistant',{signal:AbortSignal.timeout(8000)});
+        assistantId=assistant.id;
+      } catch {return toast('Could not check Pocket Assistant access. Try again.');}
+      finally {openingAssistant=false;}
+      if(location.hash!==hash || !login || !enabled() || locked() || sensitive() || !paneVisible() || document.hidden)return;
+    }
+    const access=global?sidebarAccess(assistantId):nextApprovalMode();
+    const full=access==='full';
+    const prefKey=global ? assistantId || SIDE : tb?.key;
     const dest=destination(global);
     const options=[
       ['talk','Start hands-free',how+' Say “Stop talking” to skip audio.'],
@@ -487,28 +510,51 @@ window.OpenAIVoice = (() => {
       options.push(['video','Hands-free with video test',how+' Choose a camera or screen to stream to OpenAI. Live may miss details. Say “Look now” to upload and send one image to your agent.']);
       if(!PANE && !assistantButton.isConnected)options.push(['sidebar','Pocket Assistant','Start a separate conversation that can work across tabs.']);
     }
+    if(prefKey && approvalPolicy.allowFullAccess)options.push(['access','Permissions · '+permissionLabel(access),'Change tool access for this chat on this device.']);
     const title=global?'Pocket Assistant':id===NEW_KEY?'New conversation':allSessions.find(row=>row.id===id)?.title || 'this conversation';
     sheet('Talk to '+title,options,'',async mode=>{
       if(mode==='sidebar')return start(true);
       if (!enabled() || !login || location.hash!==hash || !paneVisible())return;
       if(!global && (!id||id!==localTarget()||dest!==destination(global)))return;
+      if(mode==='access'){
+        const provider=global?'codex':tb?.provider;
+        return sheet('Permissions for '+title,approvalModeChoices(provider),access,pick=>{
+          if(!login || !enabled() || location.hash!==hash || !paneVisible() || (!global && prefKey!==tb?.key))return;
+          if(pick==='full' && !approvalPolicy.allowFullAccess)return;
+          setVoiceAccess(prefKey,pick);
+          start(global);
+        });
+      }
       // Same-window split panes share one microphone. Never take a call from another device.
       const windows=[top,...[...top.document.querySelectorAll('#panes .split-pane iframe')].map(f=>f.contentWindow)];
       const closing=windows.map(w=>w?.OpenAIVoice).filter(v=>v?.active()).map(v=>v.end());
       if(closing.length)await Promise.allSettled(closing);
       if(location.hash!==hash || !login || !enabled() || !paneVisible() || dest!==destination(global))return;
-      connect(mode!=='review',full,mode==='video',global);
-    },{note:(global?'Separate saved Codex chat. Use “Read tab two” or “Ask tab two to …”. ':'Only this conversation receives your speech. ')+
+      if(global && (sidebarAccess(assistantId)==='full')!==full)return toast('Permissions changed. Start voice again.');
+      connect(mode!=='review',full,mode==='video',global,assistantId);
+    },{note:(global?'Separate saved Codex chat. ':'Only this conversation receives your speech. ')+
       (full?'Full access is on. Nearby speech could run commands.':'Review actions is on. Nearby speech can send requests.')+' OpenAI receives audio and spoken replies. Starting here ends any other call in this window.'});
   }
-  async function connect(talk,full,video,global) {
+  async function connect(talk,full,video,global,assistantId) {
     if (call || locked() || sensitive() || document.hidden) return;
     const c = call = {global,origin:global?SIDE:localTarget(),lines:[],audio:new Audio(),seq:0,talk,full,cues:talk && Voice.cues(),idle:Voice.autoEnd()};
     if(global)c.side=voiceSidebar({
+      assistantId, full, assistantMode:sidebarAccess,
       alive:()=>call===c,ready:()=>call===c && !c.paused && !sensitive() && !locked(),
       visible:showingAssistant,
       line:logLine,
-      history:id=>{c.history=id;$id('oa-destination').disabled=!id;},
+      history:id=>{
+        // The first sidebar message creates the chat. Carry only an explicit
+        // device choice into it, never a foreground chat's preferences.
+        if(id && !assistantId && !c.history){
+          const initial=getPrefs(SIDE);
+          if(initial.approvalModeSource==='user' && !getPrefs(id).approvalMode){
+            setVoiceAccess(id,initial.approvalMode);
+            localStorage.removeItem('pc-prefs-'+SIDE);
+          }
+        }
+        c.history=id;$id('oa-destination').disabled=!id;
+      },
       status,normal,privateText,decision,end,
       inform:text=>say(text),
       review:()=>{
