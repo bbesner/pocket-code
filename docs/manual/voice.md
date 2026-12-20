@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.174.2
+checked: 1.175.0
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-sidebar.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js, public/split.js
 -->
 # Voice mode (beta)
@@ -45,8 +45,15 @@ The bars below the mic show sound reaching your browser. They do not confirm tra
 
 Starting another call in the same Pocket window ends the previous call, including in a split pane. An agent already working continues. Switching to a different conversation ends a local call. To keep talking while you browse, start in **Pocket Assistant**. Say “switch to tab two” or, in Cue words mode, “Pocket, tab two, send it.” Numbers follow the current tab order. Changing tabs clears unfinished speech. In a local call, “New Claude session” opens a new destination explicitly.
 
+## While a request is running
+
+If a reply takes more than a moment, Pocket acknowledges it and gives short updates while you wait. It names an activity such as a MemStem search when the agent reports it. Otherwise it gives a general update about every 20 seconds. **Skip audio** silences further automatic updates for that request. The answer can still play. Turn off **Speak replies** for silence, including the final answer.
+
+In **Pocket Assistant**, ask “Are you still working?” or give a clarification such as “Include last week too.” A clarification goes only to the same active reply, with the same permissions. If it has ended or needs review, check the original reply before asking again. A new call cannot add instructions to the previous call’s work.
+
 In **Pocket Assistant**, try these requests.
 
+- “Where do we stand on tab one?” gives a recap from the latest available reply. For further discussion, Pocket keeps the referenced conversation ID while the tab remains open on this device. It never automatically sends the discussion there.
 - “Can you hear me?” checks that Pocket received your words. “How many sessions are running?” checks the conversation list. These quick checks stay in the sidebar.
 - “What’s the other session doing?” names the other running conversation if there is only one. Ask for its last reply for details.
 - “Read tab two” reads the last available answer. “Check status of tab two” checks progress. Neither posts to that tab.

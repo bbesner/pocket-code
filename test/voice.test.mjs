@@ -12,6 +12,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ctx = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(repo, 'public/voice-text.js'), 'utf8'), ctx);
 const V = ctx.VoiceText;
 
+test('only named activity codes have spoken descriptions',()=>{
+  assert.match(V.activity('memory'),/searching MemStem/);
+  assert.match(V.activity('sessions'),/sessions/);
+  assert.equal(V.activity('search user supplied private text'),'');
+  assert.equal(V.activity('__proto__'),'');
+});
+
 test('spoken text drops code, tables, URLs and long paths; summaries stay short', () => {
   const md = '**Done.** The root cause was an off-by-one in `vec_compact.py`, so the table never compacted.\n\n' +
     'I changed `/home/u/projects/memstem/src/memstem/search.py` and added a test. All 142 tests pass in 1.7.3.\n\n' +

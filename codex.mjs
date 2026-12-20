@@ -1302,6 +1302,7 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
   // 1.124.4: a turn the marker does not record is not sent. A restart adopted the session as idle, its idle close ended the
   // process mid-reply, and meanwhile a new message was accepted for a thread that was mid-turn. Nothing has started: the
   // turn ends without its reply hooks (no outcome, push or count) and the process stays, idle.
+  if (launch?.context?.voiceSidebar) turn.voiceRequestId=launch.context.voiceRequestId;
   if (!turn.recorded) {
     const why = s.metaFailed?.code || s.metaFailed?.message || 'unknown error';
     turn.onFinish = null;
@@ -1319,7 +1320,7 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
       : action?.kind === 'review' ? await s.conn.request('review/start', { threadId: turn.threadId, target: action.target, delivery: 'inline' }, 120_000)
       : await s.conn.request('turn/start', {
       threadId:turn.threadId,input,
-      collaborationMode:{mode:executionMode==='plan'?'plan':'default',settings:{model:turn.effectiveModel,reasoning_effort:turn.effectiveEffort,developer_instructions:null}},
+      collaborationMode:{mode:executionMode==='plan'?'plan':'default',settings:{model:turn.effectiveModel,reasoning_effort:turn.effectiveEffort,developer_instructions:launch?.context?.sidebarTurn || null}},
       ...(model?{model}:{}),...(effort?{effort}:{}),
     },120_000);
     notes?.delivered();
@@ -1365,6 +1366,22 @@ function promptWithAttachments(text, attachments) {
     + attachments.join('\n') + '\n]';
 }
 
+// Announce only activities established by tool metadata, never arguments,
+// command text, tool results, model reasoning or a guess from the prompt.
+function voiceActivity(item) {
+  switch (item?.type) {
+    case 'mcpToolCall':
+      if (item.server==='memstem' && ['memstem_search','memstem_get','memstem_list_skills','memstem_get_skill'].includes(item.tool)) return 'memory';
+      if (item.server==='pocket_notes' && item.tool==='list') return 'sessions';
+      return 'tool';
+    case 'webSearch': return 'web';
+    case 'commandExecution': return 'command';
+    case 'fileChange': return 'edit';
+    case 'dynamicToolCall': return 'tool';
+    default: return '';
+  }
+}
+
 // The streaming channel. `item/agentMessage/delta` is the word-by-word feed; completed
 // items become finished bubbles; `turn/completed` closes the turn out with usage.
 function onTurnNotify(turn, method, params) {
@@ -1393,6 +1410,10 @@ function onTurnNotify(turn, method, params) {
       const it = params.item;
       const started = it?.startedAtMs || Date.now();
       const thisTurn = !params.turnId || !turn.turnId || params.turnId === turn.turnId;
+      if (thisTurn && turn.voiceRequestId) {
+        const kind=voiceActivity(it);
+        if(kind && it.id)turn.voiceActivity={kind,id:it.id};
+      }
       if (thisTurn && it?.type === 'sleep') startWait(turn, it.id, timerWait(it.durationMs), started);
       if (thisTurn && it?.type === 'commandExecution') startWait(turn, it.id, commandWait(it.command), started);
       if (thisTurn && it?.type === 'collabAgentToolCall' && it.tool === 'wait') startWait(turn, it.id, { label: 'Waiting for an agent' }, started);
@@ -1414,6 +1435,10 @@ function onTurnNotify(turn, method, params) {
       if (it.type === 'agentMessage' && it.phase === 'final_answer') turn.beforeFinal = new Set(turn.inFlightItems);
       const wasRunning = turn.beforeFinal?.delete(it.id);
       turn.inFlightItems?.delete(it.id);
+      if (it.id && turn.voiceActivity?.id===it.id) {
+        turn.voiceActivity=turn.voiceActivity.kind==='memory' && it.status==='completed' && !it.error
+          ? {kind:'memoryDone'} : undefined;
+      }
       const succeeded = it.status === 'completed' && (it.type !== 'commandExecution' || it.exitCode === 0) && !it.error;
       if (msg) turn.emit({ type: 'assistant', msg: { ...forClient(msg), ...(wasRunning && succeeded ? { endBookkeeping: true } : {}) } });
       break;

@@ -91,6 +91,19 @@ const VoiceText = (() => {
     if (s.length > max) s = s.slice(0, max).replace(/\s+\S*$/, '') + '.';
     return s;
   }
-  return { speakable, sentences, summary, full, reply, intent, stepText, oneLine };
+  // Fixed phrases only. Tool inputs and outputs may contain private data.
+  function activity(code) {
+    switch(code) {
+      case 'memory': return 'I’m searching MemStem.';
+      case 'memoryDone': return 'MemStem has responded. I’m checking the results.';
+      case 'sessions': return 'I’m checking your Pocket sessions.';
+      case 'web': return 'I’m searching the web.';
+      case 'command': return 'I’m running a command.';
+      case 'edit': return 'I’m updating files.';
+      case 'tool': return 'I’m waiting for a tool to respond.';
+      default: return '';
+    }
+  }
+  return { activity, speakable, sentences, summary, full, reply, intent, stepText, oneLine };
 })();
 globalThis.VoiceText = VoiceText;

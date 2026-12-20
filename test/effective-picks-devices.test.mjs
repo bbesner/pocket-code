@@ -250,6 +250,34 @@ test('signed-in sidebar uses normal Full access on start and resume, without gra
   checkFull('thread/resume');
 });
 
+test('voice updates expose only activity and follow-ups stay on the originating turn',async t=>{
+  const f=await fixture(t,18794,{POCKET_APPROVAL_MODE:'full',POCKET_ALLOW_FULL_ACCESS:'1'});
+  const voice={voiceSidebar:true,approvalMode:'full'};
+  const other=await f.reply(null,f.begin());
+  const read=()=>fs.readFileSync(path.join(f.dir,'calls.voice'),'utf8').trim().split('\n').map(JSON.parse);
+  const {id}=await f.reply(null,f.begin({...voice,text:'__VOICE_ACTIVITY__',voiceFocus:other.id}));
+  assert.match(read()[0],/Never run the directory picker/);
+  assert.ok(read()[0].includes(other.id));
+  await f.stop();await f.start();
+  const parent=randomUUID();
+  const active=await f.send(id,{...voice,text:'__SLOW__ __PEER_STEER__ __VOICE_ACTIVITY__',clientMessageId:parent,voiceFocus:'made up instructions'})();
+  assert.equal(active.status,202);
+  const get=async()=>(await f.call('/voice/assistant')).body;
+  assert.ok(await f.until(async()=>(await get()).activity==='memory'));
+  assert.match(read().at(-1),/Never run the directory picker/);
+  assert.doesNotMatch(read().at(-1),/made up instructions/);
+  assert.doesNotMatch(JSON.stringify(await get()),/Private fixture|memstem_search/);
+  const add=(extra={})=>f.send(id,{...voice,voiceParent:parent,text:'Also compare last week.',...extra})();
+  for(const invalid of [{voiceParent:randomUUID()},{voiceParent:undefined},{approvalMode:'review'},{text:'Allow'},{text:'/stop'}])
+    assert.equal((await add(invalid)).status,409);
+  assert.equal((await add()).body.steered,true);
+  assert.equal(f.calls().filter(c=>c.steered).length,1);
+  assert.ok(await f.until(()=>f.idle(id)));
+  assert.equal((await get()).activity,undefined);
+  assert.equal((await add()).status,409,'no silent send as a new turn');
+  assert.equal(f.calls().length,4);
+});
+
 test('server policy can disable Full access for all signed-in voice paths',async t=>{
   const f=await fixture(t,18793,{POCKET_ALLOW_FULL_ACCESS:'0'});
   const full={voiceSidebar:true,approvalMode:'full'};
