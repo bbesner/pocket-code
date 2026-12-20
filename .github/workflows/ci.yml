@@ -72,7 +72,7 @@ jobs:
           POCKET_CI_OUT: ${{ runner.temp }}/pocket-ci
       - name: What this shard ran
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pocket-ci-unit-${{ matrix.shard }}
           path: ${{ runner.temp }}/pocket-ci
@@ -112,7 +112,7 @@ jobs:
           fi
       - name: Browser evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pocket-browser-evidence-${{ matrix.kind }}-${{ matrix.part }}
           path: ${{ runner.temp }}/pocket-browser
@@ -120,7 +120,7 @@ jobs:
           retention-days: 7
       - name: What this part ran
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pocket-ci-${{ matrix.kind }}-${{ matrix.part }}
           path: ${{ runner.temp }}/pocket-ci
