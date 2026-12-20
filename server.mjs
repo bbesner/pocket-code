@@ -7912,7 +7912,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
   "Pocket Assistant asks you to pick a model, reasoning level, and workspace before starting a session.",
-  "Say “Start a new session to” and describe the work. Review your choices and tap Start session to launch it."
+  "Say “Start a new session to” and describe the work. Pocket suggests workspaces that match the request.",
+  "Review the task and settings, then tap Start session to launch it."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
