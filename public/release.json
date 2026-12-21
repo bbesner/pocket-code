@@ -1,9 +1,7 @@
 {
-  "version": "1.176.0",
-  "assetV": 321,
+  "version": "1.177.0",
+  "assetV": 322,
   "notes": [
-    "Settings → Features: every feature now has a real on/off switch at the right of its row. The switch is the only thing that turns a feature on or off.",
-    "Tapping a feature's name opens its own settings page, the same way the rows on the main Settings list do. It no longer switches the feature.",
-    "A feature with no page of its own shows its name and its switch, with no arrow."
+    "In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check."
   ]
 }

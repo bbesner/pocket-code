@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.174.0
+checked: 1.177.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -217,7 +217,7 @@ Not shown in Assistant mode. Everything here is for all your devices.
 
 | Control | What it does | Default | Stored |
 |---|---|---|---|
-| **Models offered in the picker** | Which Claude models people can pick when starting a conversation. Tap a model to offer it or stop offering it, on every device. At least one stays on. A model blocked by this computer's Claude Code managed settings is marked and cannot be turned on. **Use the server's list** goes back to the list set on the server | Every Claude model, or the list in `POCKET_CLAUDE_MODELS` | Server |
+| **Models offered in the picker** | Tap **Check for new models** to refresh the Claude list immediately when discovery is enabled. Tap a model to offer it or stop offering it, on every device. At least one stays on. A model blocked by this computer's Claude Code managed settings is marked and cannot be turned on. **Use the server's list** goes back to the list set on the server | Every Claude model, or the list in `POCKET_CLAUDE_MODELS` | Server |
 | **Long conversations and helpers** | Every reply re-reads the whole conversation, so long conversations use the most of your plan. A token is about three quarters of a word. Four controls, below | See below | Server |
 | **Actions that run without asking** | In **Review actions**, an agent asks before each action. The actions listed here run without asking. See below | None, unless `POCKET_TRUSTED_ACTIONS` lists some | Server |
 

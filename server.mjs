@@ -5600,7 +5600,7 @@ function claudeModelSettings() {
   return { ...offer, env: ENV_CLAUDE_MODELS, saved: Array.isArray(settings.offeredClaudeModels),
     policy: { dir: MANAGED_DIR, files: p.files, limits: Boolean(modelPolicy()), error: p.error },
     pocketDefault: { configured: POCKET_DEFAULTS.claude.model || null, used: claudePocketModel() || null, label: claudeDefaultLabel() },
-    found: { checkedAt: claudeFound.checkedAt, error: claudeFound.error, added: claudeFound.added.map(m => m.id) } }; // 1.91: the daily Anthropic model-list check
+    found: { enabled: process.env.POCKET_CLAUDE_DISCOVERY !== '0', checkedAt: claudeFound.checkedAt, error: claudeFound.error, added: claudeFound.added.map(m => m.id) } }; // 1.91: the daily Anthropic model-list check
 }
 // server-wide options (titleSync). One tenant per install, so no per-user scoping.
 app.get('/api/settings', requireAuth, async (_req, res) => {
@@ -7911,9 +7911,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Settings → Features: every feature now has a real on/off switch at the right of its row. The switch is the only thing that turns a feature on or off.",
-  "Tapping a feature's name opens its own settings page, the same way the rows on the main Settings list do. It no longer switches the feature.",
-  "A feature with no page of its own shows its name and its switch, with no arrow."
+  "In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -11545,7 +11543,18 @@ const server = app.listen(PORT, '127.0.0.1', () => { log(`pocket-claude listenin
 // daily; a newer Claude model joins the picker and replaces its family's older one. POCKET_CLAUDE_DISCOVERY=0 turns
 // that check off.
 if (CODEX_ON) setTimeout(() => codex.codexModels().catch(() => { }), 5000).unref();
-async function refreshClaudeCatalog() {
+let catalogCheck;
+function refreshClaudeCatalog() {
+  return catalogCheck ??= checkClaudeCatalog().finally(() => { catalogCheck = null; });
+}
+app.post('/api/claude/models/refresh', requireAuth, async (_req, res) => {
+  if (process.env.POCKET_CLAUDE_DISCOVERY === '0') return res.status(403).json({ error: 'Claude model checks are disabled on this server.' });
+  await refreshClaudeCatalog();
+  if (claudeFound.error) return res.status(502).json({ error: claudeFound.error === 'no Claude sign-in on this computer'
+    ? 'Sign in to Claude Code on this server and try again.' : 'Could not check Anthropic’s model list. Try again later.' });
+  res.json(claudeModelSettings());
+});
+async function checkClaudeCatalog() {
   const at = new Date().toISOString();
   try {
     const cred = readClaudeCredential(process.env, HOME);

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.162.0
+checked: 1.177.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -299,14 +299,16 @@ a usage limit** on the conversation's row and under its header.
 ### Models in the picker
 
 **Only the newest version of each model is shown.** For Claude that is the newest Fable, Opus, Sonnet
-and Haiku (today Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5); for Codex, the newest of each family
+and Haiku (for example Fable 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5); for Codex, the newest of each family
 Codex lists (GPT-6.1 Sol, not GPT-6 Sol beside it). An older version is left out of the model panel and of
 Settings, and anything that still names it runs the newest version instead, without a notice: a
 conversation started on GPT-6 Sol, a saved prompt on Sonnet 5, and the Pocket default in
 `POCKET_CLAUDE_MODEL` or `POCKET_CODEX_MODEL` (**Default** names the version it really runs). The only
 exception is a newer Claude version this computer's Claude Code policy blocks: then the older one stays.
 
-**New models appear without a Pocket update.** Codex's list is what the installed Codex CLI
+**New models appear without a Pocket update.** In Settings → Agents → Models offered in the picker, tap **Check for new models** to refresh Claude immediately. The button is hidden when discovery is disabled. Your saved choices and policy still apply.
+
+Codex's list is what the installed Codex CLI
 reports, read again whenever the model panel opens. For Claude, Pocket reads Anthropic's model list a couple
 of minutes after it starts and then once a day, with the sign-in Claude Code already has on this
 computer (`~/.claude/.credentials.json`, or `ANTHROPIC_API_KEY`). A model newer than every model of

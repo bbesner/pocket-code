@@ -1441,6 +1441,9 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     assert.equal(r[0].sub,"Blocked by this computer's Claude Code policy");
     assert.match(await page.$eval('#s-models-note',e=>e.textContent),/The picker offers every model\. .*policy blocks one, so it is never offered/);
     assert.equal(await page.$eval('#s-models-reset',e=>e.hidden),true);
+    await clickControl(page,'#s-models-check');
+    await page.waitForFunction(()=>document.querySelector('#s-models-note').textContent.startsWith('No new Claude models.'));
+    assert.deepEqual(await rows(),r);
     // The blocked row explains itself and changes nothing.
     await clickControl(page,'[data-offer-model="claude-fable-5-1[1m]"]');
     await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes("Fable 5.1: Blocked by this computer's Claude Code policy"));

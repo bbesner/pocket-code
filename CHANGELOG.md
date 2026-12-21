@@ -3,6 +3,10 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.177.0] — 2026-12-21 · build 322
+
+- In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check.
+
 ## [1.176.0] — 2026-12-21 · build 321
 
 - **Settings → Features: a real switch on every row.** Each feature now has an on/off switch at the right of its row, and the switch is the only thing that turns the feature on or off. Before, tapping the feature's name switched it, and the only sign of its state was a small dot beside the name.
