@@ -6,6 +6,8 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 ## [1.177.0] — 2026-12-21 · build 322
 
 - In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check.
+- Pocket names any new models it finds or tells you when the list is already current.
+- Your saved choices and Claude Code restrictions still apply after the refresh.
 
 ## [1.176.0] — 2026-12-21 · build 321
 
