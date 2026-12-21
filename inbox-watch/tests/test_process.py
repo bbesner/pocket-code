@@ -852,6 +852,63 @@ def test_bounded_mail_batches_resume_after_partial_success():
     assert accepted == [m["id"] for m in messages]
 
 
+def test_answer_then_resolve_is_archived_by_the_check_that_reads_the_answer():
+    """1.175.4, through run(): the owner answers a thread and presses Resolved; the next check finds the thread changed. Its
+    first label pass cannot tell whose mail that is and leaves the label; the check reads the mail; its end-of-run pass
+    archives the thread they answered and leaves in the inbox the one where someone else wrote."""
+    def check():
+        pocket, mailed = run_setup()
+        ago = lambda m: E.iso(E.now_utc() - E.dt.timedelta(minutes=m))  # noqa: E731
+        link = "https://mail.google.com/mail/u/0/#all/"
+        labels = {GATE: {"L1", "INBOX"}, INVOICE: {"L1", "INBOX"}}
+
+        class LabelMail(E.gmail_client):
+            def label_access(self):
+                return None
+
+            def label_id(self, name, create=True):
+                return "L1"
+
+            def labelled_threads(self, label_id, cap):
+                return {t for t, ls in labels.items() if label_id in ls}
+
+            def label_thread(self, tid, add=(), remove=()):
+                labels[tid] = (labels.get(tid, set()) | set(add)) - set(remove)
+
+            def label_threads(self, changes):
+                for tid, add, remove in changes:
+                    self.label_thread(tid, add, remove)
+                return {c[0] for c in changes}
+
+            def thread_label_ids(self, tid):
+                return set(labels.get(tid, set()))
+        E.gmail_client = LabelMail
+        E.decide = lambda store, archive, gmail, batch, until, related=None: [E.validate_story_fields(
+            {"thread_id": b["thread_id"], "action": "ignore", "issue_key": "gate" if b["thread_id"] == GATE else "inv-7", "confidence": 0.9}, set()) for b in batch]
+        pocket.inbox_open = lambda: []  # both entries were finished two minutes ago
+        pocket.inbox_finished = lambda: [{"id": f"e{i}", "gmail": link + t, "state": "resolved", "actedAt": ago(2)} for i, t in enumerate((GATE, INVOICE))]
+        s = E.Store(E.DB_PATH)
+        s.set("label_baseline", ago(600))
+        run = s.db.execute("insert into runs(started_at) values(?)", (ago(61),)).lastrowid  # the check that put them on the list
+        for t in (GATE, INVOICE):
+            s.record_decision(run, t, {"issue_key": t, "action": "notify"})
+            s.db.execute("insert into label_sync(thread_id,state,at) values(?,?,?)", (t, "synced", ago(59)))
+        s.db.execute("update decisions set created_at=?", (ago(60),))
+        s.commit()
+        s.db.close()
+        a = E.Archive()  # what reading the threads puts in the mail archive: the owner answered one, the sender wrote on the other
+        a.add([{"message_id": f"r-{t}", "thread_id": t, "ts": int(NOW) - 180, "date": "", "sender": "x", "recipients": "", "subject": MAIL[t][0],
+                "labels": "[]", "from_owner": int(t == GATE), "body": "", "addressed": "to"} for t in (GATE, INVOICE)])
+        a.db.commit()
+        a.db.close()
+        mailed.extend([GATE, INVOICE])
+        assert E.run(False, False) == 0
+        assert labels[GATE] == set(), f"answered and resolved: archived by the same check: {labels[GATE]}"
+        assert labels[INVOICE] == {"INBOX"}, f"someone else wrote: the label comes off, the thread stays: {labels[INVOICE]}"
+        assert pocket.entries() == [], "nothing new went on the list"
+    with_run_fakes(check)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

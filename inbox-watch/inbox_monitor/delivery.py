@@ -300,6 +300,19 @@ class PocketPush(Delivery):
         items = d if isinstance(d, list) else d.get("entries", []) if isinstance(d, dict) else []
         return [e for e in items if isinstance(e, dict) and e.get("state") in ("new", "opened") and e.get("source", self.source) == self.source]
 
+    def inbox_finished(self) -> list[dict]:
+        """1.175.4: this watcher's entries that are off the owner's list (resolved, not useful, dismissed), each with `actedAt`,
+        when that was decided: the Gmail label sync counts a finished thread's new mail from that moment."""
+        if not self.inbox:
+            return []
+        out = []
+        for state in ("all", "dismissed"):
+            d = self._json(self._node("pocket-inbox.mjs", ["list", "--state", state, "--json"]), "pocket-inbox list")
+            items = d if isinstance(d, list) else d.get("entries", []) if isinstance(d, dict) else []
+            out += [e for e in items if isinstance(e, dict) and e.get("state") in ("resolved", "not_useful", "dismissed")
+                    and e.get("source", self.source) == self.source]
+        return out
+
     def inbox_worked(self, since: str) -> list[dict]:
         """1.109: this watcher's alerts since `since` that the owner started a conversation from (an entry's `sessions`), whatever
         became of the entry afterwards: working on it and then dismissing it is the usual order."""
