@@ -1131,7 +1131,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       <p class="title-note" id="s-models-lead">Which Claude models people can pick when starting a conversation. Turn off any this Pocket shouldn't offer; at least one stays on. Models your organization blocks are marked.</p>
       <div class="model-offer-list" id="s-models-list" aria-busy="true">${CLAUDE_CATALOG.map(([id, label, sub]) => `<button class="opt" data-offer-model="${esc(id)}" aria-pressed="false" aria-disabled="true"><span class="dot"></span><span>${esc(label)}<span class="sub">${esc(sub)}</span></span></button>`).join('')}</div>
       <p class="title-note" id="s-models-note" role="status">Loading the model list…</p>
-      <span class="vault-set-actions"><button class="chip" id="s-models-reset" hidden>Use the server's list</button></span></div>
+      <span class="vault-set-actions"><button class="chip" id="s-models-check" disabled>Check for new models</button><button class="chip" id="s-models-reset" hidden>Use the server's list</button></span></div>
     <div class="title-settings model-offer" id="s-context" role="group" aria-labelledby="s-context-h" aria-describedby="s-context-lead">
       <p class="vault-set-head" id="s-context-h">Long conversations and helpers</p>
       <p class="title-note" id="s-context-lead">Every reply re-reads the whole conversation, so long conversations use the most of your plan. Compacting replaces the older part with a summary; a handoff carries on in a fresh conversation with a short briefing. Helpers (subagents) are extra agents a conversation starts for side jobs like searching. A token is about three quarters of a word.</p>
@@ -1414,6 +1414,30 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
   };
   // 1.52: which Claude models the picker offers (instance-wide). A model this computer's Claude Code policy
   // blocks stays listed, marked and not offered, so the owner sees why it is missing from the picker.
+  const checkModels = sh.querySelector('#s-models-check');
+  checkModels.onclick = async () => {
+    const list = sh.querySelector('#s-models-list'), note = sh.querySelector('#s-models-note');
+    checkModels.disabled = list.inert = sh.querySelector('#s-models-reset').disabled = true;
+    checkModels.textContent = 'Checking…';
+    const previous = new Set(srv.claudeModels.models.map(m => m.id));
+    try {
+      const cm = await api('/claude/models/refresh', { method: 'POST', body: '{}', signal: AbortSignal.timeout(20000) });
+      srv.claudeModels = cm;
+      claudeModelsLoaded = false;
+      await loadClaudeModels();
+      renderToolbar();
+      if (!sh.isConnected) return;
+      paintModelOffer();
+      paintRouter();
+      const added = cm.models.filter(m => !previous.has(m.id)).map(m => m.label);
+      note.textContent = (added.length ? 'Found ' + added.join(', ') + '. ' : 'No new Claude models. ') + note.textContent;
+    } catch (err) {
+      note.textContent = err.message || 'Could not check for new models. Try again.';
+    } finally {
+      checkModels.textContent = 'Check for new models';
+      checkModels.disabled = list.inert = sh.querySelector('#s-models-reset').disabled = false;
+    }
+  };
   const paintModelOffer = () => {
     const cm = srv?.claudeModels, list = sh.querySelector('#s-models-list'), note = sh.querySelector('#s-models-note');
     if (!cm || !list) return;
@@ -1429,6 +1453,8 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       !on ? 'No model can be offered, so the picker shows only Default.' : '',
       cm.pocketDefault?.configured && !cm.pocketDefault.used ? `The server's default model is not offered, so Default uses Claude Code's own (${cm.pocketDefault.label}).` : '',
     ].filter(Boolean).join(' ');
+    checkModels.hidden = cm.found?.enabled === false;
+    checkModels.disabled = false;
     sh.querySelector('#s-models-reset').hidden = !cm.saved;
   };
   // 1.92: the context limit and subagent model for every engine that supports them (context-policy.mjs on the server).
@@ -1470,6 +1496,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
   sh.querySelector('#s-context-workers').onchange = e => saveContext({ workers: { model: e.target.value } });
   sh.querySelector('#s-context-effort').onchange = e => saveContext({ workers: { effort: e.target.value || null } });
   const saveModelOffer = async (value, done) => {
+    checkModels.disabled = true;
     const list = sh.querySelector('#s-models-list'); list.setAttribute('aria-busy', 'true');
     try {
       srv = await api('/settings', { method: 'POST', body: JSON.stringify({ offeredClaudeModels: value }), signal: AbortSignal.timeout(8000) });

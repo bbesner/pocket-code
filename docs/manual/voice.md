@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.175.3
+checked: 1.177.0
 sources: openai-voice.mjs, server.mjs, public/openai-voice.js, public/voice-sidebar.js, public/openai-voice.css, public/voice.js, public/voice-text.js, public/workspace.js, public/split.js
 -->
 # Voice mode (beta)

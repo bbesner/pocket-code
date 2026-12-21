@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.164.0
+checked: 1.177.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -108,7 +108,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 
 `/model` and `/effort` open the same panel (`/effort` focuses the effort choices). Each agent remembers its own last model and effort (`pc-engine-pick-<agent>` in the browser). Choices are saved per conversation on this browser. Only the newest version of each model family is offered, and new models appear without a Pocket update: Codex's list is read from the CLI each time the panel opens, and Pocket reads Anthropic's list once a day (`POCKET_CLAUDE_DISCOVERY=0` turns that off). A Pocket-only default can be set with `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL` and `POCKET_CODEX_EFFORT`.
 
-**Where to control it.** The chip itself. **Settings → Agents → Models offered in the picker** chooses which Claude models are offered (Developer mode only); `POCKET_CLAUDE_MODELS` presets it, and Claude Code's managed settings (`availableModels`, `deniedModels`) apply on top.
+**Where to control it.** The chip itself. **Settings → Agents → Models offered in the picker** lets you check for new Claude models and choose which are offered (Developer mode only); `POCKET_CLAUDE_MODELS` presets it, and Claude Code's managed settings (`availableModels`, `deniedModels`) apply on top.
 
 **Limits and gotchas.** Assistant mode has no chip: Automatic model choice picks the model there. On a Claude conversation, changing the model, effort or permissions between replies closes its process; the next reply starts a new one that resumes. A model the picker stopped offering runs on Default, and a toast says so.
 

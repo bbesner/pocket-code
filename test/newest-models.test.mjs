@@ -103,20 +103,24 @@ test('HTTP Claude: a newer model in Anthropic\'s list joins the picker, replaces
   // The fake HOME has no Claude sign-in yet: the check records that and adds nothing.
   assert.ok(await s.until(()=>fs.existsSync(path.join(s.dir,'data','claude-models.json'))));
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir,'data','claude-models.json'),'utf8')).error,'no Claude sign-in on this computer');assert.equal(hits,0);
-  await s.stop();
+  assert.equal((await s.call('/claude/models/refresh',{})).status,502);
   fs.mkdirSync(path.join(s.dir,'.claude'));fs.writeFileSync(path.join(s.dir,'.claude','.credentials.json'),JSON.stringify({claudeAiOauth:{accessToken:'tok',expiresAt:Date.now()+3600000}}));
-  fs.rmSync(path.join(s.dir,'data','claude-models.json'));
-  await s.start();
-  assert.ok(await s.until(async()=>(await s.call('/claude/models')).body.models.some(m=>m.id==='claude-opus-6[1m]')));
+  const fresh=await s.call('/claude/models/refresh',{});
+  assert.equal(fresh.status,200);
+  assert.ok(fresh.body.models.some(m=>m.id==='claude-opus-6[1m]' && m.offered));
   assert.deepEqual(auth,['Bearer tok','oauth-2025-04-20']);
   const m=(await s.call('/claude/models')).body;
   assert.deepEqual(m.models.map(x=>x.id),['claude-fable-5-1[1m]','claude-opus-6[1m]','claude-sonnet-5-7','claude-haiku-5-5']);
   assert.equal(m.defaultLabel,'Opus 6','POCKET_CLAUDE_MODEL=Opus 5.5 follows its family to Opus 6');
   assert.equal(m.replaced['claude-opus-5-5[1m]'],'claude-opus-6[1m]');
   assert.match(s.logs(),/claude catalog: Opus 6 \(claude-opus-6\[1m\]\) is new/);
+  assert.equal((await s.call('/claude/models/refresh',{})).body.pocketDefault.label,'Opus 6');
+  assert.equal(hits,2);
   // Kept: a restart with the check off still offers it, and a turn on Opus 5.5 runs Opus 6.
   await s.stop();
   env.POCKET_CLAUDE_DISCOVERY='0';await s.start();
+  assert.equal((await s.call('/claude/models/refresh',{})).status,403);
+  assert.equal(hits,2);
   const again=(await s.call('/claude/models')).body;assert.ok(again.models.some(x=>x.id==='claude-opus-6[1m]'));
   const r=await s.call('/new',{cwd:repo,text:'old pick',model:'claude-opus-5-5[1m]',clientMessageId:randomUUID()});
   assert.equal(r.status,202);assert.equal(r.body.modelFallback,undefined);
