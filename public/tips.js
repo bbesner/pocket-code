@@ -43,7 +43,7 @@ function tipText(el){
 }
 function tipTarget(node){
  const el=node?.closest?.('button,a[href],[role="separator"]');
- if(!el||el.closest('.tip,.sheet .opt')||el.disabled)return null;
+ if(!el||el.closest('.tip,.sheet .opt,.feature-open')||el.disabled)return null; // a Features row's words sit over its button
  return tipText(el)?el:null;
 }
 function showTip(el){

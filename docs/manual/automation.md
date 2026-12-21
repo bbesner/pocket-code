@@ -172,7 +172,7 @@ Pocket keeps the green Complete card off while this conversation has an outstand
 
 ### Turn it on
 
-Check-backs are **off** until you turn them on. Open **Settings → Features** and turn on **Check-backs**. The **›** beside it opens the Check-backs page, with the other settings. Until then no agent is told it can check back, no check-back is set or run, and none of the screens below shows. The one exception is the push switch **Check-backs and job results**: it is always in **Settings → Notifications**, because it also carries the limit notice ([One notice per reason per day](#one-notice-per-reason-per-day)).
+Check-backs are **off** until you turn them on. Open **Settings → Features** and turn on **Check-backs** with its switch. Tapping its name opens the Check-backs page, with the other settings. Until then no agent is told it can check back, no check-back is set or run, and none of the screens below shows. The one exception is the push switch **Check-backs and job results**: it is always in **Settings → Notifications**, because it also carries the limit notice ([One notice per reason per day](#one-notice-per-reason-per-day)).
 
 While the switch is on, Pocket tells each Claude Code and Codex conversation it starts that it can check back, and installs the `pocket-checkback` skill for them. The agents already running pick this up at their next message. Turning check-backs off removes both. Check-backs that are still waiting are kept, not run.
 
@@ -267,7 +267,7 @@ Pocket sends one push for everything a pass marks missed: *Check-back missed · 
 
 ### Settings
 
-**Settings → Features → Check-backs** (the **›** beside the switch). All apply to the whole install. The **Check-backs** switch itself is in the Features list; **Show check-backs in Tasks** is on the Tasks page. **Reset to defaults** on the page puts these back. **Check-backs** is Off by default, so when it was on the reset turns it off and says so: *Back to the defaults. Check-backs are off.* The waiting ones are kept and don't run until you turn it on again. With **Check-backs** off, the rest of the page is dimmed, under the note *These apply when Check-backs is on.* It keeps its values and can still be changed. A value outside its range is refused with a message that names the range, and the old value stays. Check-backs have no **No limit** buttons.
+**Settings → Features → Check-backs** (tap the name; the switch beside it turns check-backs on or off). All apply to the whole install. The **Check-backs** switch itself is in the Features list; **Show check-backs in Tasks** is on the Tasks page. **Reset to defaults** on the page puts these back. **Check-backs** is Off by default, so when it was on the reset turns it off and says so: *Back to the defaults. Check-backs are off.* The waiting ones are kept and don't run until you turn it on again. With **Check-backs** off, the rest of the page is dimmed, under the note *These apply when Check-backs is on.* It keeps its values and can still be changed. A value outside its range is refused with a message that names the range, and the old value stays. Check-backs have no **No limit** buttons.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -306,7 +306,7 @@ The script supplies data, never orders. It can't choose the folder, the agent, t
 
 ### Turn job keys on
 
-Job keys are **off** until you turn them on. Open **Settings → Features** and turn on **Job keys**. The **›** beside it opens the Job keys page. While it is off, every call with a job key is refused (the keys are kept), and a conversation can't ask for one. The page shows only a note, *Job keys are off. Turn them on in Features.* A call that comes from outside this server gets the same answer as before job keys existed.
+Job keys are **off** until you turn them on. Open **Settings → Features** and turn on **Job keys** with its switch. Tapping its name opens the Job keys page. While it is off, every call with a job key is refused (the keys are kept), and a conversation can't ask for one. The page shows only a note, *Job keys are off. Turn them on in Features.* A call that comes from outside this server gets the same answer as before job keys existed.
 
 While it is on, the page reads from top to bottom:
 
@@ -314,7 +314,7 @@ While it is on, the page reads from top to bottom:
 2. The list of your keys, with **New job key**. Each key is one row, with its name, folder, agent and model, access (**Ask first** or **Full access**), state (**On**, **Off** or **Running**) and the time of its last run (*Last run 2:30 PM*, or *Never ran*). With no keys yet, the list says what a job key is and offers the same button.
 3. **Advanced**, closed. It holds the settings you rarely change ([Job settings](#job-settings)).
 
-While the switch is on and a request waits, the count shows on the **Features** entry in Settings, on the **›** beside **Job keys**, and on the **Job keys** heading.
+While the switch is on and a request waits, the count shows on the **Features** entry in Settings, on the **Job keys** row there, and on the **Job keys** heading.
 
 ### Make a key
 
@@ -638,7 +638,7 @@ A key can only use an agent this server runs. If the agent is later turned off, 
 
 ### Job settings
 
-**Settings → Features → Job keys** (the **›** beside the switch). All apply to the whole install. The **Job keys** switch is in the Features list, and **Show job keys in Tasks** is on the Tasks page. **Access**, **Job may add its own instructions**, **Runs per hour**, **Runs per day**, **Runs at once** and **Push when a job finishes** are the defaults a new key starts with; each key then keeps its own copy, which you can change on its sheet, and changing a default never changes a key that exists. The rest are under **Advanced**, below the key list. **Reset to defaults** on the page puts these back. **Job keys** is Off by default, so a reset turns it off; keys are kept. With **Job keys** off, the page shows only a note. A value outside its range is refused with a message that names the range, and the old value stays. A limit in this group set to **No limit** shows a warning at the top of the page, for example *Runs per hour has no limit.*
+**Settings → Features → Job keys** (tap the name; the switch beside it turns job keys on or off). All apply to the whole install. The **Job keys** switch is in the Features list, and **Show job keys in Tasks** is on the Tasks page. **Access**, **Job may add its own instructions**, **Runs per hour**, **Runs per day**, **Runs at once** and **Push when a job finishes** are the defaults a new key starts with; each key then keeps its own copy, which you can change on its sheet, and changing a default never changes a key that exists. The rest are under **Advanced**, below the key list. **Reset to defaults** on the page puts these back. **Job keys** is Off by default, so a reset turns it off; keys are kept. With **Job keys** off, the page shows only a note. A value outside its range is refused with a message that names the range, and the old value stays. A limit in this group set to **No limit** shows a warning at the top of the page, for example *Runs per hour has no limit.*
 
 | Setting | Default | Range |
 |---|---|---|

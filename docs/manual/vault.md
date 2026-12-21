@@ -20,10 +20,10 @@ The **Vault** switch's description tells you its state:
 | Description | What it means |
 |---|---|
 | Off. Turning it on creates this install's encryption key… | No key and no store yet. Tapping it sets everything up. |
-| This Vault's key is missing on this server… | A `vault.enc` exists but no key is set. Use **Restore key…** (on the Vault page, which the **›** beside the switch opens). |
+| This Vault's key is missing on this server… | A `vault.enc` exists but no key is set. Use **Restore key…** (on the Vault page, which opens when you tap **Vault** in Settings → Features). |
 | Off. The Vault cannot be opened: … | A key is set but does not open the store. The switch stays disabled until the right key is in place. |
 
-The **›** beside the switch opens the Vault page with the rest of the Vault's settings. In Assistant mode that page shows only **Restore key…**, when the key is missing; the other Vault settings stay in Developer mode. When Assistant mode is locked, ask the person who runs the install.
+Tapping **Vault** in the list opens the Vault page with the rest of the Vault's settings. In Assistant mode that page shows only **Restore key…**, when the key is missing; the other Vault settings stay in Developer mode. When Assistant mode is locked, ask the person who runs the install.
 
 ## Use it
 

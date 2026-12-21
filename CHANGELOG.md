@@ -3,6 +3,16 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.176.0] — 2026-12-21 · build 321
+
+- **Settings → Features: a real switch on every row.** Each feature now has an on/off switch at the right of its row, and the switch is the only thing that turns the feature on or off. Before, tapping the feature's name switched it, and the only sign of its state was a small dot beside the name.
+- **Tapping a feature's name opens its own settings.** The name and the line under it open the feature's page, the way the rows on the main Settings list do, with the same arrow at the end. Before, only a small arrow at the far right opened the page, so it was easy to miss that a feature had more settings, and easy to switch a feature off while trying to open it.
+- A feature with nothing to open (Coordination, or Inbox Watch while it is off) shows its name and its switch and no arrow. Tapping its name does nothing.
+- The line at the top of the list now reads *Tap a feature to open its settings. Its switch turns it on or off.*
+- Not changed: what each switch does, where its setting is stored, and the switches on the other Settings pages.
+- Migration: none.
+- Tests: `test/ui-regressions.mjs` (the 1.81 Features check: every row's switch is named for its feature, is at least 44px and sits right of the words; tapping the words of a feature with no page changes nothing; tapping the words of one with a page opens it without switching it on). Requested by a colleague.
+
 ## [1.175.4] — 2026-12-21 · build 320
 
 - **Inbox Watch: your own reply no longer keeps a finished thread in your Gmail inbox.** Since 1.77.9, finishing an entry archives its thread unless mail came in after the Pocket Inbox label went on. The watcher counted a reply you wrote yourself as that mail, so the usual order (answer, then press Resolved) left the thread in the inbox with only the label gone. On one install 18 of 26 entries finished in six days stayed in the inbox, 11 of them for this reason alone. Your own replies never count now.

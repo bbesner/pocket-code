@@ -15,7 +15,7 @@ Tasks is off until you switch it on for the whole instance:
 
 While Tasks is on, Pocket installs the `pocket-tasks` skill for Claude Code and Codex and tells the agents it runs when to create and offer tasks (see [For agents](#for-agents)). Turning it off hides Tasks, refuses `pocket-tasks` and stops due tasks from being announced; your tasks stay on disk.
 
-When Assistant mode is locked, ask the person who runs the install. The **›** beside **Tasks** opens the Tasks page, with the two switches that list check-backs and job keys in Tasks.
+When Assistant mode is locked, ask the person who runs the install. Tapping **Tasks** in **Settings → Features** opens the Tasks page, with the two switches that list check-backs and job keys in Tasks.
 
 ## Use it
 

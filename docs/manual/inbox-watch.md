@@ -320,7 +320,7 @@ watcher reports it again within a minute (1.124.5), so the chip does not stay on
 
 ### Change the schedule, rules and models
 
-**Schedule** in the Inbox, or the **›** beside the **Inbox Watch** switch in **Settings → Features** (shown while Inbox Watch is on), opens the Inbox Watch sheet. Its first line says what is in force, for example
+**Schedule** in the Inbox, or tapping **Inbox Watch** in **Settings → Features** (while Inbox Watch is on), opens the Inbox Watch sheet. Its first line says what is in force, for example
 *Checking every 5 minutes now (Work hours). Last check 9:14 AM, next about 9:19 AM.* **Save** sends the whole sheet;
 the watcher picks it up within a minute, and the line says *Your last change reaches the watcher within a minute*
 until it has. **Use the config file's settings** hands control back to `config.toml`.
@@ -362,7 +362,7 @@ until it has. **Use the config file's settings** hands control back to `config.t
 - **Cost, last 7 days** (Developer mode): checks, skipped mail, model calls, tokens and dollars per day. It is also on
   **Settings → Usage** (**Inbox Watch cost**), which opens this sheet.
 
-In Assistant mode the sheet opens from **Schedule** in the Inbox, or from the **›** beside **Inbox Watch** in Settings, and shows no models, first pass or costs.
+In Assistant mode the sheet opens from **Schedule** in the Inbox, or from tapping **Inbox Watch** in Settings → Features, and shows no models, first pass or costs.
 
 ### Keep the Inbox tidy
 

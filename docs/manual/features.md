@@ -551,7 +551,7 @@ Enable **Settings → Voice (beta)** on this device. GPT-Live 1.2 handles speech
 
 ## Settings map
 
-Settings opens on a list. At the top are **Search settings** (it finds any row on a page this mode shows, up to 30 results) and the **Layout** switch (Developer mode or Assistant mode, for all your devices). Below are ten pages; a feature's own page opens from the **›** beside its switch in **Features** and has a back button named **Features**. The same names, order and headings are used in both modes; Assistant mode leaves out the rows marked Developer mode. [Settings](settings.md) has the full table of controls with defaults and where each is stored; this map does not repeat it.
+Settings opens on a list. At the top are **Search settings** (it finds any row on a page this mode shows, up to 30 results) and the **Layout** switch (Developer mode or Assistant mode, for all your devices). Below are ten pages; a feature's own page opens when you tap its name in **Features** and has a back button named **Features**. The same names, order and headings are used in both modes; Assistant mode leaves out the rows marked Developer mode. [Settings](settings.md) has the full table of controls with defaults and where each is stored; this map does not repeat it.
 
 | Page | Rows (Developer mode unless noted) |
 |---|---|
@@ -562,7 +562,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Voice (beta)** | GPT-Live 1.2, Speak replies, spoken length, hands-free mode, send delay and tap confirmation in review mode |
 | **Accounts & sign-in** | Claude and Codex accounts, Connectors, Sign in with Cloudflare Access (Developer mode), Sign out |
 | **Agents** (Developer mode) | Open agents (when Pocket Agents is enabled), Models offered in the picker, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
-| **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Connected browsers (Developer mode) and Automatic model choice, each with a **›** |
+| **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Connected browsers (Developer mode) and Automatic model choice. Tapping a name opens that feature's page (**›**) |
 | **Features → Projects** | Open projects (this device) |
 | **Features → Files** | Keep files from replies, Files button, Open files and links |
 | **Features → Tasks** | Show check-backs in Tasks, Show job keys in Tasks |

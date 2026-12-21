@@ -19,7 +19,7 @@ While Files is off, nothing in the library is served, including public and share
 
 When Assistant mode is locked, ask the person who runs the install.
 
-The **›** beside **Files** opens the Files page, which has three more choices (Developer mode):
+Tapping **Files** in that list opens the Files page, which has three more choices (Developer mode):
 
 | Setting | Scope | What it does |
 |---|---|---|

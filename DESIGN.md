@@ -51,6 +51,30 @@ section below describes the earlier, reversed colours.
 5, 6, 8, 9, 10, 12, 14 and 16px; text from 11 to 17px in half steps). Each is locally reasoned, and changing them all
 at once is a redesign, so they are listed here and left. New work uses 14px for surfaces and 10px for chips.
 
+## Features rows: the name opens, the switch switches (1.176, colleague request)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 5; existing tokens, one new
+control. Read: an owner who taps a feature's name expecting it to open, as every row on the Settings list does, and
+was switching the feature off without noticing. The earlier row (1.124.9) was one full-width `.opt` that toggled, with
+its state in a 20px dot and a dim **›** button beside it.
+
+- **Two targets, two jobs.** A row is the feature's name and its one-line state on the left and a switch on the right.
+  Where the feature has a page, one button (`.feature-open`) lies under the words and carries the Settings list's
+  chevron at its right end; tapping anywhere on the words opens the page. A 28px `--line` hairline separates it from
+  the switch. The words never turn a feature on or off.
+- **The switch.** The feature's own button, 48px tall and 74px wide, with its `.dot` drawn as a 46 by 28px track and a
+  16px thumb. Off: a 2px `--faint` outline with a `--faint` thumb at the left. On: a `--clay` track with an
+  `--on-accent` thumb at the right, so the state reads from the thumb's position as well as the colour. Clay, not
+  green, because these are the same switches as the `.opt` dots on every other Settings page, which are clay when on.
+  Disabled is 55% opacity. The thumb slides in 120ms ease-out, and not at all under reduced motion.
+- **No page, no button.** A feature with nothing to open (Coordination; Inbox Watch while it is off; a page that shows
+  nothing in this mode) has no `.feature-open` and no chevron or hairline: the words are plain text beside the switch.
+- **Names.** The switch's accessible name is the feature's name and it stays a pressed/not-pressed button. The row
+  button is named "<feature> settings" and described by the state line. Hover tooltips skip the row button, since its
+  words are on it.
+- **Scope.** The Features list only. The `.opt` dot switches on the other Settings pages are unchanged: there the whole
+  row is the switch and nothing else shares it, so there was nothing to mistake.
+
 ## Tab reorder (1.112)
 
 Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 7; existing tokens, no new colour,

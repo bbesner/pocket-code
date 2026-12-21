@@ -898,15 +898,29 @@ function organizeSettings(sh, {category='',scrollTop=0}={}) {
   ['f-bridge','Connected browsers','',[[ALL,['!#s-bridge-page']]],'features'],
  ];
  const pickAll=sel=>{if(sel.startsWith('!')){if(am)return [];sel=sel.slice(1);}const field=sel.startsWith('^');return [...sh.querySelectorAll(field?sel.slice(1):sel)].map(el=>field?el.closest('.title-settings'):el).filter(Boolean);},pick=sel=>pickAll(sel)[0]||null;
- // Features: each switch, with a › beside it that opens the feature's page (Inbox Watch: its own sheet).
+ // Features (1.176): a row is the feature's words, which open its page (Inbox Watch: its own sheet), and a switch at
+ // the right that is the only thing that turns it on or off. The switch is the feature's own button, drawn as a switch
+ // by the stylesheet; its words are copied beside it and kept current, because some switches are redrawn when they load.
  const list=document.createElement('div');list.id='s-features-list';list.className='features-list';
  const lead=sh.querySelector('#s-features-lead');
- if(lead)list.append(lead);else{const p=document.createElement('p');p.className='title-note features-lead';p.textContent='Turn parts of Pocket on or off. › opens a feature’s own settings.';list.append(p);}
+ if(lead)list.append(lead);else{const p=document.createElement('p');p.className='title-note features-lead';p.textContent='Tap a feature to open its settings. Its switch turns it on or off.';list.append(p);}
  for(const [sel,page,name] of SETTINGS_FEATURES){
   if(locked&&!['f-checkbacks','f-jobs','f-answers'].includes(page))continue; // a locked Pocket's switches are the server's; its lead says what is on
   const sw=pick(sel);if(!sw)continue;
-  const row=document.createElement('div');row.className='feature-row';row.dataset.feature=page||sel.replace(/^!?#s-/,'');row.append(sw);
-  if(page){const open=document.createElement('button');open.type='button';open.className='icon feature-open';open.dataset.settingsCategory=page;open.setAttribute('aria-label',name+' settings');open.innerHTML=IC.back;row.append(open);}
+  const row=document.createElement('div');row.className='feature-row';row.dataset.feature=page||sel.replace(/^!?#s-/,'');
+  const text=document.createElement('div');text.className='feature-text';text.innerHTML='<span class="feature-name"></span><span class="sub"></span>';
+  const nameEl=text.firstChild,subEl=text.lastChild;subEl.id='s-feature-'+row.dataset.feature+'-sub';
+  if(page){const open=document.createElement('button');open.type='button';open.className='feature-open';open.dataset.settingsCategory=page;open.setAttribute('aria-label',name+' settings');open.setAttribute('aria-describedby',subEl.id);open.innerHTML=IC.back;row.append(open);}
+  row.append(text,sw);
+  const words=()=>{
+   const b=sw.matches('button')?sw:sw.querySelector('button.opt'),w=b?.querySelector(':scope > span:not(.dot)');if(!w)return;
+   const c=w.cloneNode(true);c.querySelectorAll('.sub').forEach(x=>x.remove());
+   const label=c.textContent.replace(/\s+/g,' ').trim(),sub=w.querySelector('.sub')?.textContent||'';
+   if(nameEl.textContent!==label)nameEl.textContent=label;
+   if(subEl.textContent!==sub)subEl.textContent=sub;
+   if(label&&b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label); // the switch is named for its feature; the words beside it say the rest
+  };
+  words();new MutationObserver(words).observe(sw,{childList:true,subtree:true,characterData:true});
   list.append(row);
  }
  sh.append(list);
