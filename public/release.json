@@ -1,9 +1,9 @@
 {
-  "version": "1.175.4",
-  "assetV": 320,
+  "version": "1.176.0",
+  "assetV": 321,
   "notes": [
-    "Inbox Watch: finishing an entry now archives its email in Gmail even when you answered it first. Your own replies no longer keep a finished thread in your inbox.",
-    "Mail that Inbox Watch had already read when you finished the entry no longer keeps the thread in your inbox either. A reply from someone else that had not been read yet still does, and so does a star.",
-    "Fixed: an entry that got its Gmail label at the start of a check could be dismissed by that same check when it also sent a new alert."
+    "Settings → Features: every feature now has a real on/off switch at the right of its row. The switch is the only thing that turns a feature on or off.",
+    "Tapping a feature's name opens its own settings page, the same way the rows on the main Settings list do. It no longer switches the feature.",
+    "A feature with no page of its own shows its name and its switch, with no arrow."
   ]
 }

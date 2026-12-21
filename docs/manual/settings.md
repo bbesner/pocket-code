@@ -262,8 +262,10 @@ environment variable until you choose **Use the server's list**. Rule syntax and
 
 ## Features
 
-For all your devices. Turn parts of Pocket on or off. Each feature has its switch in this list, and
-a **›** beside it that opens the feature's own page. The switches apply to the whole install.
+For all your devices. Turn parts of Pocket on or off. Each feature has a row in this list: its name,
+a line saying what it does, and a switch at the right. The switch is the only thing that turns the
+feature on or off. Tapping the name opens the feature's own page, and a **›** after the name shows
+that it has one. The switches apply to the whole install.
 
 | Feature | What it is | Its page (**›**) |
 |---|---|---|
@@ -279,8 +281,8 @@ a **›** beside it that opens the feature's own page. The switches apply to the
 | **Connected browsers** (Developer mode) | Connects the Pocket for Chrome browser extension, so its toolbar button shows what is waiting in Pocket, it can attach a page to a conversation or make a start card or a task of it, and you can give a conversation control of Chrome. See [Connected browsers](browser-bridge.md) | Its page: what Pocket controls now, when control that goes unused or waits for a first message is taken back, connect a browser (the token is shown once) and disconnect connected browsers |
 | **Automatic model choice** | A small, fast model reads each new request you type and picks the lightest of four levels that will do it well, so quick questions do not use your strongest model. Works in Assistant mode only | [Automatic model choice page](#automatic-model-choice-page) |
 
-All switches are Off by default and are stored on the server. **›** shows only while the feature has
-something to open: the Inbox Watch **›** appears while Inbox Watch is on, and a page that shows
+All switches are Off by default and are stored on the server. A name opens a page, and shows its
+**›**, only while the feature has something to open: the Inbox Watch **›** appears while Inbox Watch is on, and a page that shows
 nothing in this mode (the Vault in Assistant mode, until its key needs restoring) has none. A
 switch that is on in Assistant mode shows what it is for: *Switch on what you want to use. Each one
 adds its own place beside your conversations.*
@@ -330,7 +332,7 @@ applies only while its feature is on.
 
 ### Inbox Watch sheet
 
-The **›** beside **Inbox Watch** opens its existing settings sheet: the schedule, quiet hours, the
+Tapping **Inbox Watch** in the list opens its existing settings sheet: the schedule, quiet hours, the
 models, your rules, the digest and look-ahead. It shows while Inbox Watch is on. **Schedule** beside
 the Inbox's search box opens the same sheet, as does **Inbox Watch cost** on [Usage](#usage). Three rows have new names: **Skip routine mail first**
 (was First pass), **Who decides it's routine** (was Classifier) and **Skip only when at least** (was

@@ -15,7 +15,7 @@ A connected browser holds a device token. The token can read a short status, rea
 Connected browsers is off until you turn it on, and it is in Developer mode only:
 
 1. Open **Settings → Features**.
-2. Turn on **Connected browsers**, then open its page with **›**.
+2. Turn on **Connected browsers** with its switch, then tap its name to open its page.
 
 The page says what connecting does, then has five groups: **Under Pocket’s control now** (see "Under Pocket’s control now" below), **Control that goes unused** (see "Control that goes unused" below), **Control that waits for a first message** (see "Chrome on a new conversation" below), **Connect a browser** and **Connected browsers**.
 

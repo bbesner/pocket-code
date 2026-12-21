@@ -17,7 +17,7 @@ The switch applies to every device and to agent conversations. While it is on, P
 
 When Assistant mode is locked, ask the person who runs the install.
 
-**Open projects** on the Projects page (the **›** beside the switch; Developer mode, this device only) chooses how a project opens when you click it: **As a tab, like a conversation**, **Beside the conversation**, or **In a new browser window**.
+**Open projects** on the Projects page (tap **Projects** in Settings → Features; Developer mode, this device only) chooses how a project opens when you click it: **As a tab, like a conversation**, **Beside the conversation**, or **In a new browser window**.
 
 ## Use it
 

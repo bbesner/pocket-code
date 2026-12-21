@@ -167,7 +167,7 @@ Off by default. With it on, you can answer an agent's action approval from its n
 
 **Turn it on**
 
-1. Open **Settings → Features** and turn on **Answer approvals from notifications**. Its **›** opens the page **Answers
+1. Open **Settings → Features** and turn on **Answer approvals from notifications** with its switch. Tapping its name opens the page **Answers
    from notifications**, where every setting is ([Settings](settings.md#answers-from-notifications-page)).
 2. On each device that should answer, open **Settings → Notifications**. Under **This device only**, check that **Push
    to this device** and **Action approvals** are on. While the feature is on, a device with **Action approvals** off gets

@@ -2844,21 +2844,34 @@ a.job-run:hover { background: var(--raised); }
 #c-model > span { max-width: 22em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 520px) { #c-model > span { max-width: 15em; } }
 
-/* 1.124.9: Settings, reorganized. Features lists each switch with a › to its own page; Search settings heads the index. */
+/* 1.124.9: Settings, reorganized. Search settings heads the index.
+   1.176: a Features row is the feature's words and a switch. Where the feature has a page, the words are covered by
+   one button (.feature-open, with the index rows' chevron) that opens it. The switch at the right is the feature's own
+   button with its dot drawn as a track and thumb, and it is the only thing that turns the feature on or off. */
 .features-list { display: flex; flex-direction: column; }
 .features-lead { margin: 0 14px 6px; }
-.feature-row { display: flex; align-items: stretch; gap: 4px; }
+.feature-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .feature-row[hidden] { display: none; }
-.feature-row > :first-child { flex: 1; min-width: 0; }
-.feature-row > .automation-host .automation-switch { padding: 0; border-top: 0; }
-.feature-row > .automation-host .automation-row { padding: 0; }
-.feature-row > .automation-host .automation-row .opt.automation-bool { margin: 0; width: 100%; padding: 14px; font-size: 16.5px; }
-.feature-row > .automation-host > .opt { margin: 0; }
-.feature-open { flex: none; width: 48px; min-height: 44px; align-self: center; height: 48px; border-radius: 12px; color: var(--dim); }
-.feature-open > .i { transform: rotate(180deg); }
-.feature-open .job-requests-badge { position: absolute; margin: -18px 0 0 18px; }
-.feature-open { position: relative; }
-.model-offer > .feature-row #s-router-on, .features-list #s-router-on { margin: 0; padding: 14px; font-size: 16.5px; }
+.feature-open { grid-area: 1 / 1; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 72px; padding: 0 12px; border-radius: 12px; color: var(--dim); }
+.feature-open[hidden] { display: none; }
+.feature-open:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.feature-open > .i { transform: rotate(180deg); flex: none; }
+.feature-text { grid-area: 1 / 1; min-width: 0; padding: 14px; font-size: 16.5px; pointer-events: none; }
+.feature-open:not([hidden]) + .feature-text { padding-right: 44px; }
+.feature-name { display: block; }
+.feature-text .sub { display: block; margin-top: 2px; font-size: 13.5px; color: var(--faint); overflow-wrap: anywhere; }
+.feature-row > .automation-host, .feature-row > .automation-host > .automation-switch, .feature-row > .automation-host .automation-row { display: contents; }
+.feature-row > .opt, .feature-row > .automation-host .opt { grid-area: 1 / 2; position: relative; width: auto; min-height: 48px; margin: 0; padding: 10px 14px; gap: 0; border-radius: 12px; }
+.feature-row > .opt > span:not(.dot), .feature-row > .automation-host .opt > span:not(.dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.feature-row > .opt .dot, .feature-row > .automation-host .opt .dot { position: relative; width: 46px; height: 28px; border-radius: 14px; background: none; transition: background-color .12s ease-out, border-color .12s ease-out; }
+.feature-row > .opt .dot::after, .feature-row > .automation-host .opt .dot::after { content: ''; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--faint); transition: transform .12s ease-out; }
+.feature-row > .opt .dot.on, .feature-row > .automation-host .opt .dot.on { border-color: var(--clay); background: var(--clay); }
+.feature-row > .opt .dot.on::after, .feature-row > .automation-host .opt .dot.on::after { background: var(--on-accent); transform: translateX(18px); }
+.feature-row > .opt:disabled, .feature-row > .automation-host .opt:disabled { opacity: .55; cursor: default; }
+.feature-open:not([hidden]) ~ .opt::before, .feature-open:not([hidden]) ~ .automation-host .opt::before { content: ''; position: absolute; left: 0; top: 50%; width: 1px; height: 28px; margin-top: -14px; background: var(--line); }
+.feature-row .vault-field-error { grid-column: 1 / -1; margin: 0 14px 8px; }
+@media (prefers-reduced-motion: reduce) { .feature-row .opt .dot, .feature-row .opt .dot::after { transition: none; } }
+.model-offer > .feature-row #s-router-on { margin: 0; padding: 14px; font-size: 16.5px; }
 .automation-host > .automation-group:first-child > .vault-set-head:first-child { display: none; } /* the page's own heading names it */
 #s-tasks-auto, #s-auto-usage, #s-answers-usage { padding-top: 0; }
 #s-tasks-auto > .automation-switch { padding: 0; border-top: 0; }

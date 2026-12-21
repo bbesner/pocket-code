@@ -2945,6 +2945,21 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
      assert.deepEqual(await page.$$eval('#s-features-list .feature-open',es=>es.filter(e=>e.getClientRects().length).map(e=>e.dataset.settingsCategory)),['f-tasks','f-vault','f-checkbacks','f-jobs'],'a › only where its page has something in Assistant mode (1.124.9; 1.125: the Vault page holds Default order)');
      assert.equal(await page.$eval('#s-features-note',e=>e.textContent),'Switch on what you want to use. Each one adds its own place beside your conversations.');
      assert.equal(await shown('.feature-open[data-settings-category=inbox]'),false,'no › for Inbox Watch while it is off');assert.equal(await shown('#s-trusted'),false,'only Automatic model choice comes along, not the rest of Agents & instance');
+     // 1.176: a row is the feature's words and a switch. The words open the feature's page where it has one, and never
+     // turn the feature on or off; the switch is at least 44px, drawn as a track, and named for the feature.
+     await page.waitForSelector('#s-projects:not([disabled])');
+     for(const r of await page.$$eval('#s-features-list .feature-row',rs=>rs.filter(r=>r.getClientRects().length).map(r=>{const b=r.querySelector('button.opt[aria-pressed]'),d=b.querySelector('.dot').getBoundingClientRect(),x=b.getBoundingClientRect(),t=r.querySelector('.feature-text').getBoundingClientRect();return {feature:r.dataset.feature,name:r.querySelector('.feature-name').textContent,label:b.getAttribute('aria-label'),sub:r.querySelector('.feature-text .sub').textContent,own:b.querySelector('.sub').textContent,track:d.width>=d.height*1.5,target:x.width>=44&&x.height>=44,right:x.left>=t.left+120,words:b.querySelector('span:not(.dot)').getBoundingClientRect().width<=1};}))){
+      assert.ok(r.name&&r.name===r.label,r.feature+': the switch is named for the feature beside it at '+w);assert.ok(r.sub&&r.sub===r.own,r.feature+': the words beside the switch say what the switch says');
+      assert.ok(r.track&&r.target&&r.right&&r.words,r.feature+': a 44px switch at the right of its words, drawn as a track, at '+w+' '+JSON.stringify(r));
+     }
+     const wordsOf=async f=>{const b=await page.$eval(`.feature-row[data-feature="${f}"] .feature-text`,e=>{e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.left+40,y:r.top+r.height/2};});await page.mouse.click(b.x,b.y);};
+     await wordsOf('f-projects');await pause(300);
+     assert.equal(settings.projects,false,'tapping the words of a feature with no page changes nothing');assert.equal(await page.$eval('#s-projects',e=>e.getAttribute('aria-pressed')),'false');assert.equal(await page.$eval('.sheet h2',e=>e.textContent.trim()),'Features');
+     await wordsOf('f-tasks');await page.waitForFunction(()=>document.querySelector('.sheet h2')?.textContent.trim()==='Tasks');
+     assert.equal(settings.tasks,false,'tapping the words opens the feature\'s page and does not switch it on');
+     await page.click('#settings-back');await page.waitForFunction(()=>document.querySelector('.sheet h2')?.textContent.trim()==='Features');
+     assert.equal(await page.evaluate(()=>document.activeElement?.dataset.settingsCategory),'f-tasks','back from the page, focus is on the row that opened it');
+     await page.mouse.move(2,2);
      for(const t of ['light','dark']){await theme(t);await scan(`assistant-features-${w}-${t}`);await page.screenshot({path:path.join(out,`assistant-features-${w}-${t}.png`)});}
      await theme('system');
      if(w===390){
@@ -3303,7 +3318,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.settings-sheet'));settings.inbox=true;
     await page.goto(base+'/#/all');await page.evaluate(()=>settingsSheet({category:'features'}));await page.waitForSelector('.feature-open[data-settings-category=inbox]:not([hidden])',{visible:true});
     // 1.124.9: the › beside the Inbox Watch switch opens its sheet (1.81 #182: never loose above the pages)
-    assert.deepEqual(await page.$eval('.feature-open[data-settings-category=inbox]',e=>({panel:e.closest('[data-settings-panel]')?.dataset.settingsPanel,switch:e.previousElementSibling?.id})),{panel:'features',switch:'s-inbox'},'Inbox Watch settings sit beside its switch');
+    assert.deepEqual(await page.$eval('.feature-open[data-settings-category=inbox]',e=>({panel:e.closest('[data-settings-panel]')?.dataset.settingsPanel,switch:e.parentElement.querySelector('button.opt')?.id})),{panel:'features',switch:'s-inbox'},'Inbox Watch settings sit in the row of its switch');
     await clickControl(page,'.feature-open[data-settings-category=inbox]');await page.waitForSelector('.watch-sheet #w-save');assert.ok(await page.$('.watch-sheet .sheet-back'),'Back to Settings');
     await page.keyboard.press('Escape');
     settings.assistantMode=true;await page.setViewport({width:390,height:844});await page.goto(base+'/#/inbox');await page.reload();await page.waitForSelector('#inbox-watch');
