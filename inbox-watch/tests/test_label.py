@@ -343,6 +343,197 @@ def test_finished_entry_archives_its_thread():
     assert states(store) == {}
 
 
+class Finishing(FakePocket):
+    """A Pocket that also says when each entry was finished (1.175.4)."""
+
+    def __init__(self):
+        super().__init__()
+        self.finished = []
+
+    def inbox_finished(self):
+        return list(self.finished)
+
+    def finish(self, eid, minutes_ago, state="resolved", **more):
+        e = next(x for x in self.entries if x["id"] == eid)
+        self.entries = [x for x in self.entries if x["id"] != eid]
+        self.finished.append({**e, "state": state, "actedAt": ago(minutes_ago).replace("+00:00", ".412Z"), **more})
+
+
+def ago(minutes):
+    return E.iso(E.now_utc() - E.dt.timedelta(minutes=minutes))
+
+
+def read(store, tid, minutes_ago, started=None, action="ignore"):
+    """A check that read the thread: it started `started` minutes ago and recorded its decision `minutes_ago` ago."""
+    run = store.db.execute("insert into runs(started_at) values(?)", (ago(minutes_ago + 1 if started is None else started),)).lastrowid
+    store.record_decision(run, tid, {"issue_key": tid, "action": action})
+    store.db.execute("update decisions set created_at=? where run_id=?", (ago(minutes_ago), run))
+    store.commit()
+
+
+def mail(archive, tid, minutes_ago, owner=False):
+    n = archive.db.execute("select count(*) from mail").fetchone()[0]
+    archive.add([{"message_id": f"m{n}", "thread_id": tid, "ts": int(E.now_utc().timestamp()) - minutes_ago * 60, "date": "", "sender": "alex@example.com" if owner else "pat@vendor.example",
+                  "recipients": "", "subject": "Quote", "labels": "[]", "from_owner": int(owner), "body": "", "addressed": "to"}])
+    archive.db.commit()
+
+
+def finishing(threads):
+    """Entries on the list 60 minutes ago, each from a message someone sent and a check read then, and labelled since."""
+    store, g, _ = setup()
+    p = Finishing()
+    E.DELIVERIES = [p]
+    archive = E.Archive(Path(E.DB_PATH).parent / "mail.sqlite")
+    E.label_sync(store, g, bring_in=True, dry_run=False)
+    for i, tid in enumerate(threads):
+        mail(archive, tid, 62)
+        read(store, tid, 60, action="notify")
+        p.entry(f"e{i + 1}", tid)
+        g.labels[tid] = {"INBOX"}
+    E.label_sync(store, g, bring_in=False, dry_run=False)
+    store.db.execute("update label_sync set at=?", (ago(59),))
+    store.commit()
+    assert all(g.labels[t] == {"INBOX", "L1"} for t in threads)
+    return store, g, p, archive
+
+
+def test_own_replies_and_mail_read_before_finishing_do_not_keep_a_thread():
+    """1.175.4 (2026-12-21, a colleague's install: 18 of 26 finished entries stayed in his Gmail inbox, 11 of them only
+    because he had answered). New mail is counted from when the owner finished the entry, and never their own."""
+    store, g, p, archive = finishing((A, B, Z))
+    mail(archive, A, 30, owner=True)  # A: they answered, resolved, and the check read the answer afterwards
+    p.finish("e1", 25)
+    read(store, A, 20)
+    mail(archive, B, 30)  # B: a reply came in, a check read it (the entry was before them), then they resolved
+    read(store, B, 28, action="update")
+    p.finish("e2", 20)
+    mail(archive, Z, 30)  # Z: a reply came in before they resolved, but no check had read it yet
+    p.finish("e3", 25)
+    read(store, Z, 20)
+    E.label_sync(store, g, bring_in=True, dry_run=False, archive=archive)
+    assert g.labels[A] == set(), f"only their own reply since: archived: {g.labels[A]}"
+    assert g.labels[B] == set(), f"the reply was read before they finished: archived: {g.labels[B]}"
+    assert g.labels[Z] == {"INBOX"}, f"a reply nobody had read when they finished: stays in the inbox: {g.labels[Z]}"
+    assert states(store) == {}
+
+
+def test_what_cannot_be_told_keeps_the_thread_in_the_inbox():
+    """1.175.4: the reading of the mail is only trusted when it is complete."""
+    store, g, p, archive = finishing((A, B, Z))
+    mail(archive, A, 10, owner=True)
+    for eid in ("e1", "e2", "e3"):
+        p.finish(eid, 25)
+    read(store, A, 8)
+    read(store, B, 8)  # read after they finished, and the archive holds no mail to say whose it was
+    store.queue_alert("z|held", issue_key="z", thread_id=Z, kind="notify", priority="normal", text="News", subject="Quote",
+                      sender="pat@vendor.example", status="held")  # an alert on Z waits for the morning
+    store.commit()
+    E.label_sync(store, g, bring_in=True, dry_run=False, archive=archive)
+    assert g.labels[A] == set(), g.labels[A]
+    assert g.labels[B] == {"INBOX"}, "a later read nothing explains: stays"
+    assert g.labels[Z] == {"INBOX"}, "an alert that has not reached them: stays"
+    store, g, p, archive = finishing((A,))
+    mail(archive, A, 10, owner=True)
+    p.finish("e1", 25)
+    read(store, A, 8)
+    E.label_sync(store, g, bring_in=True, dry_run=False)  # no mail archive to ask: the later read counts as mail
+    assert g.labels[A] == {"INBOX"}, g.labels[A]
+    # Pocket cannot say when: the bar is where the label went on, as before, and their own reply still does not count
+    store, g, p, archive = finishing((A, B))
+    mail(archive, A, 30, owner=True)
+    read(store, A, 28)
+    mail(archive, B, 30)
+    read(store, B, 28)
+    p.finish("e1", 20)
+    p.finish("e2", 20)
+    p.inbox_finished = lambda: (_ for _ in ()).throw(RuntimeError("Pocket did not answer"))
+    E.label_sync(store, g, bring_in=True, dry_run=False, archive=archive)
+    assert g.labels[A] == set() and g.labels[B] == {"INBOX"}, (g.labels[A], g.labels[B])
+
+
+def test_a_finished_thread_with_unread_mail_waits_for_the_check_to_read_it():
+    """1.175.4: answer, then press Resolved, and the next check finds the thread changed before it has read whose mail
+    that is. The label waits; the end-of-run pass decides once the mail is read. With the judge down it waits 30 minutes."""
+    store, g, p, archive = finishing((A, B, Z))
+    mail(archive, A, 3, owner=True)
+    mail(archive, B, 3)
+    for eid in ("e1", "e2", "e3"):
+        p.finish(eid, 2)
+    for t in (A, B):
+        store.db.execute("insert into backlog(thread_id,added_at) values(?,?)", (t, E.iso()))
+    store.db.execute("insert into backlog(thread_id,added_at) values(?,?)", (Z, ago(45)))  # unread for 45 minutes: the judge is down
+    store.commit()
+    E.label_sync(store, g, bring_in=True, dry_run=False, fresh={A, B}, archive=archive)
+    assert g.labels[A] == g.labels[B] == {"INBOX", "L1"} and E.LABEL_DEFERRED == {A, B}, (g.labels, E.LABEL_DEFERRED)
+    assert g.labels[Z] == {"INBOX"}, "waited long enough: the label comes off and the thread stays"
+    E.label_sync(store, g, bring_in=False, dry_run=False, archive=archive)  # the judge did not get to them
+    assert g.labels[A] == g.labels[B] == {"INBOX", "L1"} and E.LABEL_DEFERRED == {A, B}
+    for t in (A, B):  # the check reads both
+        read(store, t, 0, started=1)
+    store.db.execute("delete from backlog")
+    store.commit()
+    E.label_sync(store, g, bring_in=False, dry_run=False, archive=archive)
+    assert g.labels[A] == set(), f"it was their own reply: archived: {g.labels[A]}"
+    assert g.labels[B] == {"INBOX"}, f"someone else's reply: label off, stays in the inbox: {g.labels[B]}"
+    assert states(store) == {} and E.LABEL_DEFERRED == set()
+    # archive = false: nothing to decide, so nothing waits
+    store, g, p, archive = finishing((A,))
+    E.CFG.gmail_label["archive"] = False
+    p.finish("e1", 2)
+    E.label_sync(store, g, bring_in=True, dry_run=False, fresh={A}, archive=archive)
+    assert g.labels[A] == {"INBOX"} and E.LABEL_DEFERRED == set()
+    E.CFG.gmail_label.pop("archive")
+    # a thread this check found changed but will not read (a baseline run keeps no backlog) does not wait: it stays
+    store, g, p, archive = finishing((A,))
+    p.finish("e1", 2)
+    E.label_sync(store, g, bring_in=True, dry_run=False, fresh={A}, archive=archive)
+    assert g.labels[A] == {"INBOX"} and E.LABEL_DEFERRED == set()
+
+
+def test_the_tidys_finish_does_not_move_the_bar():
+    """1.175.4: mail counts as seen when the owner finished the entry with it before them. When the tidy took the entry off,
+    nobody was looking: the bar stays where the label went on. Their own reply still never counts."""
+    store, g, p, archive = finishing((A, B))
+    mail(archive, A, 30)  # a reply, read, and then the tidy resolved the entry
+    read(store, A, 28, action="update")
+    mail(archive, B, 30, owner=True)
+    read(store, B, 28, action="update")
+    for eid in ("e1", "e2"):
+        p.finish(eid, 20, id=eid)
+        store.db.execute("insert into tidy_log(at,entry_id,issue_key,title,verdict,reason,evidence,acted) values(?,?,?,?,?,?,?,1)",
+                         (ago(20), eid, eid, "Quote", "resolved", "answered", "[]"))
+    store.commit()
+    assert E.finish_times(store, p) == {}
+    E.label_sync(store, g, bring_in=True, dry_run=False, archive=archive)
+    assert g.labels[A] == {"INBOX"}, f"a reply the owner never pressed anything on: stays: {g.labels[A]}"
+    assert g.labels[B] == set(), f"only their own reply: archived: {g.labels[B]}"
+    # the owner restores e1 and resolves it themselves later: that finish is theirs
+    p.finished[0]["actedAt"] = ago(5)
+    assert E.finish_times(store, p) == {A: E._iso_utc(ago(5))}
+    # an entry merged into another follows the entry it went into
+    p.finished = [{"id": "e1", "gmail": f"https://mail.google.com/mail/u/0/#all/{A}", "state": "dismissed", "actedAt": ago(40), "mergedInto": "e9"},
+                  {"id": "e9", "gmail": f"https://mail.google.com/mail/u/0/#all/{Z}", "state": "resolved", "actedAt": ago(10)}]
+    assert E.finish_times(store, p) == {A: E._iso_utc(ago(10)), Z: E._iso_utc(ago(10))}
+
+
+def test_a_label_the_first_pass_added_is_not_read_as_taken_off():
+    """1.175.4: the end-of-run pass reads the first pass's search as Gmail's side. An entry the first pass labelled (one
+    restored in Pocket) was missing from it, read as "the owner took the label off", and was dismissed whenever the same
+    check also sent an alert. A label the first pass took off is not there either."""
+    store, g, p = setup()
+    E.label_sync(store, g, bring_in=True, dry_run=False)
+    p.entry("e1", A)
+    p.entry("e2", B)
+    g.labels[A], g.labels[B] = {"INBOX"}, {"INBOX"}
+    E.label_sync(store, g, bring_in=True, dry_run=False)
+    assert g.labels[A] == {"INBOX", "L1"} and E.LABEL_SEEN == {A, B}
+    E.label_sync(store, g, bring_in=False, dry_run=False)  # this check sent an alert: the end-of-run pass
+    assert p.acted == [] and states(store) == {A: "synced", B: "synced"}, (p.acted, states(store))
+    p.entries = [e for e in p.entries if e["id"] != "e2"]  # e2 finished: the next check's first pass takes its label off
+    E.label_sync(store, g, bring_in=True, dry_run=False)
+    assert E.LABEL_SEEN == {A} and "L1" not in g.labels[B]
+
+
 def test_finished_starred_thread_stays_in_the_inbox():
     """1.110.2: a starred thread loses the label but is not archived (2026-11-17: a starred email archived on Dismiss
     vanished from the owner's Gmail section for starred mail in the inbox). The star is read only for threads that would

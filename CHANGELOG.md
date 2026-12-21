@@ -3,6 +3,17 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.175.4] — 2026-12-21 · build 320
+
+- **Inbox Watch: your own reply no longer keeps a finished thread in your Gmail inbox.** Since 1.77.9, finishing an entry archives its thread unless mail came in after the Pocket Inbox label went on. The watcher counted a reply you wrote yourself as that mail, so the usual order (answer, then press Resolved) left the thread in the inbox with only the label gone. On one install 18 of 26 entries finished in six days stayed in the inbox, 11 of them for this reason alone. Your own replies never count now.
+- **New mail is counted from when you finished the entry.** A reply the watcher had already read when you pressed Resolved, Not useful or Dismiss was part of what you decided on, so it no longer keeps the thread in the inbox. A reply from someone else that had not been read yet still does, even if it arrived before you pressed the button, and so does one that arrives afterwards. When the watcher cannot tell (the entry's finish time is unknown, a later read has no mail on record, an alert on the thread is still waiting to reach you), the thread stays in the inbox. The star rule (1.110.2) is unchanged.
+- When the next check finds new mail on a thread you just finished, the label stays on until that check has read the mail, then comes off with the right answer (archived, or left in the inbox). If the mail cannot be read, the label comes off after 30 minutes and the thread stays.
+- An entry the tidy took off the list keeps the earlier bar (when the label went on), because nobody was looking at it. Your own replies do not count there either.
+- **Fixed: an entry labelled at the start of a check could be dismissed by the same check.** When a check added the Gmail label to an entry (one you restored, or an alert that went out as the check began) and then sent a new alert, its closing label pass read the fresh label as taken off in Gmail and dismissed the entry.
+- Not changed: installs with `archive = false` under `[gmail_label]` (the label alone comes off, every time).
+- Migration: none. Threads finished before this release are not touched.
+- Tests: `inbox-watch/tests/test_label.py` (`test_own_replies_and_mail_read_before_finishing_do_not_keep_a_thread`, `test_what_cannot_be_told_keeps_the_thread_in_the_inbox`, `test_a_finished_thread_with_unread_mail_waits_for_the_check_to_read_it`, `test_the_tidys_finish_does_not_move_the_bar`, `test_a_label_the_first_pass_added_is_not_read_as_taken_off`) and `inbox-watch/tests/test_process.py` (`test_answer_then_resolve_is_archived_by_the_check_that_reads_the_answer`, through the whole check). All fail on 1.175.3. Requested by a colleague.
+
 ## [1.175.3] — 2026-12-20 · build 320
 
 - On a phone, tap Pocket Assistant just below the conversation list header, even after a refresh.

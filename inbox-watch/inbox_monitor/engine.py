@@ -286,6 +286,8 @@ LABEL_CAP = 300  # labelled threads read per sync
 LABEL_ACCESS_S = 6 * 3600  # how long a "can it write the label?" answer is trusted
 LABEL_RETRY_S = 30 * 60  # a thread labelled in Gmail and still unjudged after this long is brought in again
 LABEL_SEEN: set[str] | None = None  # the labelled threads this check's first sync found; the end-of-run pass reuses them
+LABEL_DEFER_S = 30 * 60  # 1.175.4: how long a finished entry's label waits for the thread's unread mail to be read
+LABEL_DEFERRED: set[str] = set()  # finished threads whose label waits for that; the end-of-run pass decides them
 THREAD_ID_RX = re.compile(r"[0-9a-f]{12,20}")
 # 1.166: a sender a Gmail filter is made for. One plain address; nothing that means something in a Gmail search.
 SENDER_RX = re.compile(r"[a-z0-9_][a-z0-9._+-]{0,63}@[a-z0-9](?:[a-z0-9.-]{0,180}[a-z0-9])?\.[a-z]{2,24}")
@@ -2165,8 +2167,11 @@ def pending_skims(store: Store) -> list[dict]:
 #   on the list, not labelled ..................... synced before: the owner took the label off in Gmail -> dismiss the entry;
 #                                                    otherwise -> add the label
 #   labelled, not on the list ..................... synced before: finished in Pocket -> remove the label, and archive the
-#                                                    thread unless mail came in after the label went on (1.77.9) or it is
-#                                                    starred (1.110.2);
+#                                                    thread (1.77.9) unless it is starred (1.110.2) or holds mail from
+#                                                    someone else that the watcher had not read when the owner finished
+#                                                    the entry (1.175.4: the owner's own replies never count, and mail
+#                                                    read before they finished was before them). A thread with mail
+#                                                    still unread keeps the label until it is read (LABEL_DEFER_S);
 #                                                    unknown: the owner labelled it in Gmail -> judge it (and keep it in INBOX);
 #                                                    still unjudged after LABEL_RETRY_S -> judge it again (1.113.1);
 #                                                    a filter's label on Promotions/spam/trash ("dropped") -> remove the label
@@ -2196,15 +2201,65 @@ def label_archive() -> bool:
     return bool((CFG.gmail_label or {}).get("archive", True))
 
 
-def mail_since(store: Store, tid: str, since: str | None, fresh: set[str]) -> bool:
-    """Did the thread get mail after `since` (when its label went on)? A thread this check found changed or still waiting
-    in the backlog has; so has one judged or first-passed since then (both mail sources count new messages only, never
-    label changes). Unknown `since` reads as yes: never archive what may hold mail the owner has not seen."""
+def mail_since(store: Store, tid: str, since: str | None, fresh: set[str], archive: Archive | None = None) -> bool:
+    """Does the thread hold mail the owner has not had before them? `since` is when they finished its entry in Pocket, or,
+    where nobody pressed anything (the tidy, an entry Pocket no longer has), when its label went on.
+    Yes: a thread this check found changed or still waiting in the backlog (not read yet), or one with an alert that has
+    not reached the owner. Otherwise only a thread read after `since` can (both mail sources count new messages only,
+    never label changes), and then it is the mail that decides (1.175.4): everything that arrived before the last read
+    at or before `since` was before the owner when they finished, and what they wrote themselves is never news to them.
+    So yes only when someone else wrote after that read. Whatever cannot be told reads as yes (no `since`, no mail archive
+    to ask, no read on record before `since`, a later read with no mail on record to explain it): never archive what may
+    hold mail the owner has not seen."""
     if tid in fresh or not since:
         return True
-    q = ("select 1 from backlog where thread_id=? union all select 1 from decisions where thread_id=? and created_at>? "
-         "union all select 1 from firstpass_log where thread_id=? and at>? limit 1")
-    return store.db.execute(q, (tid, tid, since, tid, since)).fetchone() is not None
+    db, since = store.db, _iso_utc(since)
+    if not since or db.execute("select 1 from backlog where thread_id=? union all select 1 from alerts where thread_id=? and kind='notify' "
+                               "and status in ('queued','held') limit 1", (tid, tid)).fetchone():
+        return True
+    if db.execute("select 1 from decisions where thread_id=? and created_at>? union all select 1 from firstpass_log where thread_id=? "
+                  "and at>? limit 1", (tid, since, tid, since)).fetchone() is None:
+        return False
+    if archive is None:
+        return True
+    # the start of the run that last read the thread by `since`: mail that arrived while that run worked is not counted as read
+    read = db.execute("select max(started_at) from runs where id in (select run_id from decisions where thread_id=? and created_at<=? "
+                      "union select run_id from firstpass_log where thread_id=? and at<=?)", (tid, since, tid, since)).fetchone()[0]
+    if not _iso_utc(read):
+        return True
+    later = archive.db.execute("select from_owner from mail where thread_id=? and ts>=?",
+                               (tid, int(dt.datetime.fromisoformat(_iso_utc(read)).timestamp()))).fetchall()
+    return not later or any(not r["from_owner"] for r in later)
+
+
+def finish_times(store: Store, d) -> dict[str, str]:
+    """1.175.4: thread -> when the owner finished its entry in Pocket (their own press, or a conversation acting for them).
+    The newest finish of the thread's entries decides; an entry merged into another follows the entry it went into. Left
+    out: a thread whose newest finish was the tidy's (nobody was looking at the entry) and anything Pocket cannot tell;
+    for those the bar stays where the label went on."""
+    get = getattr(d, "inbox_finished", None)
+    if get is None:
+        return {}
+    try:
+        entries = [e for e in get() if isinstance(e, dict)]
+    except Exception as ex:  # noqa: BLE001 - never a reason for the sync to fail: the older bar applies
+        log(f"label: finished entries not read ({str(ex)[:160]}); new mail is counted from when the label went on")
+        return {}
+    tidied = {r[0]: _iso_utc(r[1]) for r in store.db.execute(
+        "select entry_id, max(at) from tidy_log where acted=1 and verdict!='open' group by entry_id")}
+    by_id = {e.get("id"): e for e in entries}
+    newest: dict[str, tuple[str, bool]] = {}
+    for e in entries:
+        m = GMAIL_THREAD_RX.search(e.get("gmail") or "")
+        if e.get("mergedInto"):
+            e = by_id.get(e["mergedInto"]) or {}
+        at = _iso_utc(e.get("actedAt"))
+        if not m or not at:
+            continue
+        owner = not (e.get("id") in tidied and at <= tidied[e["id"]])
+        if m.group(1) not in newest or at > newest[m.group(1)][0]:
+            newest[m.group(1)] = (at, owner)
+    return {t: at for t, (at, owner) in newest.items() if owner}
 
 
 def thread_starred(gmail, tid: str) -> bool:
@@ -2520,17 +2575,19 @@ def take_mute_requests(store: Store, gmail, dry_run: bool) -> int:
 
 
 def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool = False, fresh: set[str] = frozenset(),
-               sent: set[str] = frozenset()) -> set[str]:
+               sent: set[str] = frozenset(), archive: Archive | None = None) -> set[str]:
     """One pass of the table above. Returns the threads the owner labelled in Gmail that this check should judge
-    (only when bring_in; the end-of-run pass reuses the first pass's search and just labels the alerts this run sent).
-    `fresh`: the threads this check found with new mail; a finished entry's thread among them keeps its place in INBOX.
+    (only when bring_in; the end-of-run pass reuses the first pass's search: it labels the alerts this run sent and
+    decides the finished threads the first pass left waiting for their mail to be read).
+    `fresh`: the threads this check found with new mail, not read yet.
     `sent` (1.165): the threads take_label_requests labelled a moment ago; they count as labelled whether or not Gmail's
     search shows them yet, and as the owner's even on the first sync.
+    `archive` (1.175.4): the mail archive, to tell whose mail a finished thread got (mail_since).
     A mail source may ask for syncs no closer than `label_sync_min_s` (the connector: each search is a model call);
     Check now forces one. Never fails the check."""
     g = globals()
     if bring_in:
-        g["LABEL_SEEN"] = None
+        g["LABEL_SEEN"], g["LABEL_DEFERRED"] = None, set()
     elif LABEL_SEEN is None:
         return set()
     if not label_on() or MODE.replay:
@@ -2574,6 +2631,7 @@ def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool =
     known, since = {r["thread_id"]: r["state"] for r in rows}, {r["thread_id"]: r["at"] for r in rows}
     baseline = not store.get("label_baseline")
     adds, removes, brings, dismiss, kept, dropped, retry = [], [], [], [], set(), set(), set()
+    hosts: dict[str, str] = {}  # a folded thread -> the thread whose entry it followed
     waiting = {r["thread_id"] for r in store.db.execute("select thread_id from backlog")}
     stale = iso(now_utc() - dt.timedelta(seconds=LABEL_RETRY_S))
     for tid, ids in listed.items():
@@ -2598,6 +2656,7 @@ def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool =
                 mark_label(store, tid, None)  # the alert it joined never reached the list: judged afresh at the next sync
             elif host and host not in listed and not baseline:
                 removes.append(tid)  # the entry it joined was finished in Pocket
+                hosts[tid] = host
             continue  # "" while the alert waits to go out; in step while its entry is listed
         if state == "dropped":
             if not baseline:
@@ -2619,16 +2678,28 @@ def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool =
     for tid in set(known) - labelled - set(listed):  # gone from both sides
         if known[tid] not in INCOMING:
             mark_label(store, tid, None)
-    archive = {t for t in removes if t not in kept and t not in dropped and label_archive() and not mail_since(store, t, since.get(t), set(fresh))}
-    starred = {t for t in archive if thread_starred(gmail, t)}  # read last, and only for threads that would be archived
-    archive -= starred
-    changes = ([(t, [label, "INBOX"] if label_in_inbox() else [label], []) for t in adds] + [(t, [], [label, "INBOX"] if t in archive else [label]) for t in removes]
+    # 1.175.4: new mail is counted from when the owner finished the entry (a folded thread: the entry it followed), and by
+    # whose mail it was. A thread whose mail waits to be read cannot be told yet: it keeps the label until a check has read
+    # it (the end-of-run pass decides). One that has waited LABEL_DEFER_S (the judge is down) loses the label and stays.
+    closing = [t for t in removes if t not in kept and t not in dropped] if label_archive() else []
+    finished = finish_times(store, d) if closing else {}
+    recent = iso(now_utc() - dt.timedelta(seconds=LABEL_DEFER_S))
+    deferred = {r["thread_id"] for r in store.db.execute("select thread_id, added_at from backlog") if _iso_utc(r["added_at"]) > recent} & set(closing)
+    g["LABEL_DEFERRED"] = deferred
+    removes = [t for t in removes if t not in deferred]
+    filed = {t for t in closing if t not in deferred
+             and not mail_since(store, t, finished.get(hosts.get(t, t)) or since.get(t), set(fresh), archive)}
+    starred = {t for t in filed if thread_starred(gmail, t)}  # read last, and only for threads that would be archived
+    filed -= starred
+    changes = ([(t, [label, "INBOX"] if label_in_inbox() else [label], []) for t in adds] + [(t, [], [label, "INBOX"] if t in filed else [label]) for t in removes]
                + [(t, ["INBOX"], []) for t in brings])
     if dry_run:
         for t, a, r in changes:
             log(f"label [dry-run]: thread {t} +{a} -{r}")
         for t, ids in dismiss:
             log(f"label [dry-run]: would dismiss {ids} (label taken off thread {t})")
+        for t in sorted(deferred):
+            log(f"label [dry-run]: thread {t} keeps the label until its new mail is read")
         return set()
     ok: set[str] = set()
     if changes:
@@ -2637,6 +2708,10 @@ def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool =
         except Exception as ex:  # noqa: BLE001 - what did not go through is tried again at the next sync
             log(f"label changes failed: {str(ex)[:200]}")
             label_refused(store, ex)
+    # 1.175.4: the end-of-run pass reads LABEL_SEEN as Gmail's side, so it follows what this pass wrote. Before, an entry
+    # this pass labelled (one restored in Pocket, say) read there as "the owner took the label off" and was dismissed
+    # whenever the same check also sent an alert.
+    g["LABEL_SEEN"] = (labelled | {t for t in adds if t in ok}) - {t for t in removes if t in ok}
     for t in adds:
         if t in ok:
             mark_label(store, t, "synced")
@@ -2664,9 +2739,11 @@ def label_sync(store: Store, gmail, bring_in: bool, dry_run: bool, force: bool =
         store.set("label_baseline", iso())
     store.commit()
     failed = len(changes) - len(ok)
+    if deferred:
+        log(f"label {name!r}: {len(deferred)} finished thread(s) keep the label until their new mail is read")
     if changes or dismiss or baseline:
         log(f"label {name!r}: {len([t for t in adds if t in ok])} added, {len([t for t in removes if t in ok])} removed "
-            f"({len([t for t in archive if t in ok])} archived{f', {len(starred)} starred kept in the inbox' if starred else ''}"
+            f"({len([t for t in filed if t in ok])} archived{f', {len(starred)} starred kept in the inbox' if starred else ''}"
             f"{f', {len([t for t in kept if t in ok])} taken in by another entry' if kept else ''}"
             f"{f', {len([t for t in dropped if t in ok])} never on the list' if dropped else ''}), {dismissed} dismissed "
             f"in Pocket, {len(incoming)} new from Gmail{f', {failed} not changed (next sync tries again)' if failed else ''}"
@@ -3812,7 +3889,8 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
             filter_status(store, gmail)  # asked of Gmail now and then, so Pocket knows whether to offer the button
             take_mute_requests(store, gmail, dry_run)
         sent = set() if baseline_only else take_label_requests(store, gmail, dry_run)
-        added = label_sync(store, gmail, bring_in=not baseline_only, dry_run=dry_run, force=bool(request or sent), fresh=set(threads), sent=sent)
+        added = label_sync(store, gmail, bring_in=not baseline_only, dry_run=dry_run, force=bool(request or sent), fresh=set(threads), sent=sent,
+                           archive=archive)
         if added - set(threads):
             log(f"label: {len(added - set(threads))} thread(s) added in Gmail join the check")
         threads = set(threads) | added
@@ -3846,8 +3924,9 @@ def run(dry_run: bool, baseline_only: bool, why: str = "", request: str | None =
                 tidy(store, archive, dry_run)
             except Exception as ex:  # noqa: BLE001 - a failed tidy never fails the check
                 log(f"tidy failed: {ex}")
-        if notified:
-            label_sync(store, gmail, bring_in=False, dry_run=dry_run)  # the alerts this run sent get the label now
+        if notified or LABEL_DEFERRED:
+            # the alerts this run sent get the label now; a finished thread that waited for its mail to be read is decided
+            label_sync(store, gmail, bring_in=False, dry_run=dry_run, archive=archive)
         learn_safely(store, dry_run)
         if not dry_run:
             sync_memory(store)

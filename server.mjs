@@ -7911,9 +7911,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "On a phone, tap Pocket Assistant just below the conversation list header, even after a refresh.",
-  "Choose Start hands-free or Review each message without opening a conversation first.",
-  "The call controls stay above the list while you scroll. End the call to bring the Pocket Assistant button back."
+  "Inbox Watch: finishing an entry now archives its email in Gmail even when you answered it first. Your own replies no longer keep a finished thread in your inbox.",
+  "Mail that Inbox Watch had already read when you finished the entry no longer keeps the thread in your inbox either. A reply from someone else that had not been read yet still does, and so does a star.",
+  "Fixed: an entry that got its Gmail label at the start of a check could be dismissed by that same check when it also sent a new alert."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

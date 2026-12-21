@@ -417,9 +417,14 @@ in step, both ways, at every check:
   in lost it) is judged again after 30 minutes.
 - Take the label off in Gmail and the entry is dismissed in Pocket.
 - Finish an entry in Pocket (resolved, not useful, dismissed, or tidied) and the label comes off and the thread is
-  archived. A thread that got new mail after the label went on keeps its place in the inbox, so a reply you have not
-  seen never disappears. So does a thread you starred (1.110.2): the star means you are keeping it in view, so only the
-  label comes off. When the watcher cannot tell whether a thread is starred, it leaves the thread in the inbox.
+  archived. A thread keeps its place in the inbox when someone else wrote on it and the watcher had not read that mail
+  yet when you finished the entry, so a reply you have not seen never disappears (1.175.4). Your own replies never keep
+  a thread in the inbox, and neither does mail the watcher had already read when you finished. When the next check
+  finds new mail on a thread you just finished, the label stays on until the check has read it (30 minutes at most).
+  For an entry the tidy took off, mail from someone else since the label went on keeps the thread in the inbox. So does
+  a thread you starred (1.110.2): the star means you are keeping it in view, so only the label comes off. When the
+  watcher cannot tell whether a thread is starred, or whose mail it got, it leaves the thread in the inbox.
+  `archive = false` under `[gmail_label]` turns archiving off: the label alone comes off.
 - Restore puts the label back; the thread stays where it is.
 - One thread per entry carries the label (1.113). When an entry takes in another thread, through a later alert on its
   story or a duplicate merged into it, that thread loses the label and stays in your inbox. Label it again yourself and
