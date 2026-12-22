@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {SelfUpdate} from '../self-update.mjs';
 import {freePort} from './free-port.mjs';
 
@@ -17,14 +17,14 @@ const HEAD='a'.repeat(40);
 test('1.123: self-update is off unless the owner opted in, and says why an opted-in install cannot use it',t=>{
   const d=tmp(t);
   const off=new SelfUpdate({checkout:d,dataDir:d,env:{pm_id:'3'},port:1});
-  assert.deepEqual(off.snapshot(),{enabled:false,available:false,reason:null,job:null});
+  assert.deepEqual(off.snapshot(),{enabled:false,available:false,reason:null,job:null,pending:null,stopped:null});
   assert.throws(()=>off.begin({from:'1.0.0',to:'1.1.0',head:HEAD}),/whoever manages this server/);
   const noPm2=new SelfUpdate({checkout:d,dataDir:d,env:{POCKET_SELF_UPDATE:'1'},port:1});
   assert.match(noPm2.snapshot().reason,/not running under PM2/);
   const noGit=new SelfUpdate({checkout:d,dataDir:d,env:{POCKET_SELF_UPDATE:'1',pm_id:'3'},port:1});
   assert.match(noGit.snapshot().reason,/not a git checkout/);
   fs.mkdirSync(path.join(d,'.git'));
-  assert.deepEqual(noGit.snapshot(),{enabled:true,available:true,reason:null,job:null});
+  assert.deepEqual(noGit.snapshot(),{enabled:true,available:true,reason:null,job:null,pending:null,stopped:null});
 });
 
 test('1.123: begin refuses work in progress, bad versions and running replies, and gives the script no secrets',t=>{
@@ -421,4 +421,89 @@ test('1.157.10: the daemon passes POCKET_UPDATE_BACKUPS to the script only when 
       assert.ok(seen,'the script was started');assert.equal(seen.POCKET_UPDATE_BACKUPS,expected,String(value));
     }
   }finally{fs.rmSync(d,{recursive:true,force:true});}
+});
+
+// 1.180: an update asked for while a CLI upgrade or a reply runs waits for them (plan, advance) instead of being refused.
+const waiter=(t,over={})=>{
+  const d=tmp(t);fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'.git','HEAD'),HEAD+'\n');
+  const clock={now:Date.parse('2026-12-22T15:00:00Z')},calls=[];
+  const su=new SelfUpdate({checkout:d,dataDir:d,env:{POCKET_SELF_UPDATE:'1',pm_id:'1',PATH:'/usr/bin:/bin',HOME:d},port:1,now:()=>clock.now,spawner:(bin,args)=>{calls.push(args);return {on(){},unref(){}};},...over});
+  return {su,clock,calls,d};
+};
+test('1.180: a planned update waits for the CLI upgrade it follows, then for replies, then starts once',t=>{
+  const {su,calls}=waiter(t);
+  const s=su.plan({from:'1.0.0',to:'1.1.0',cliJob:'job-1'});
+  assert.deepEqual(s.pending,{to:'1.1.0',waitingFor:null,busy:0,since:s.pending.since});assert.equal(s.stopped,null);
+  assert.equal(su.advance({busy:0,cli:{id:'job-1',running:true,phase:'installing'}}),false);
+  assert.equal(su.snapshot().pending.waitingFor,'cli');
+  assert.equal(su.advance({busy:2,cli:{id:'job-1',running:false,phase:'complete'}}),false);
+  assert.deepEqual([su.snapshot().pending.waitingFor,su.snapshot().pending.busy],['replies',2]);
+  assert.equal(calls.length,0,'nothing starts while a reply runs');
+  assert.equal(su.advance({busy:0,cli:{id:'job-1',running:false,phase:'complete'}}),true);
+  assert.equal(calls.length,1);assert.equal(su.snapshot().pending,null);assert.equal(su.job().phase,'queued');
+  assert.equal(su.advance({busy:0,cli:null}),false,'a second tick starts nothing');assert.equal(calls.length,1);
+});
+test('1.180: a planned update does not run after a CLI upgrade that failed, was replaced, or while a check runs',t=>{
+  for(const [cli,want] of [[{id:'job-1',running:false,phase:'failed'},/did not finish, so Pocket Code was not updated\. It stays on 1\.0\.0/],[{id:'other',running:true,phase:'installing'},/is gone, so Pocket Code was not updated/],[null,/is gone/]]){
+    const {su,calls}=waiter(t);su.plan({from:'1.0.0',to:'1.1.0',cliJob:'job-1'});
+    assert.equal(su.advance({busy:0,cli}),false);
+    const s=su.snapshot();assert.equal(s.pending,null);assert.match(s.stopped.error,want);assert.equal(s.stopped.to,'1.1.0');assert.equal(calls.length,0);
+  }
+  // With no CLI upgrade of its own, it still waits for one that runs, and for a release check.
+  const {su,calls}=waiter(t);su.plan({from:'1.0.0',to:'1.1.0'});
+  su.advance({busy:0,cli:{id:'x',running:true,phase:'testing'}});assert.equal(su.snapshot().pending.waitingFor,'cli');
+  su.advance({busy:0,cli:null,checking:true});assert.equal(su.snapshot().pending.waitingFor,'cli');assert.equal(calls.length,0);
+  assert.equal(su.advance({busy:0,cli:{id:'x',running:false,phase:'failed'}}),true,'another upgrade that failed does not hold it');assert.equal(calls.length,1);
+});
+test('1.180: replies that keep running stop the wait after the limit, with the reason kept for an hour; Cancel takes it back',t=>{
+  const {su,clock,calls}=waiter(t,{planWait:10*60000});
+  su.plan({from:'1.0.0',to:'1.1.0'});
+  su.advance({busy:1});clock.now+=10*60000;assert.equal(su.advance({busy:3}),false);assert.equal(su.snapshot().pending.busy,3,'at the limit it still waits');
+  clock.now+=1;assert.equal(su.advance({busy:1}),false);
+  let s=su.snapshot();assert.equal(s.pending,null);
+  assert.equal(s.stopped.error,'Replies kept running for 10 minutes, so Pocket Code was not updated. It stays on 1.0.0. Update it again when they finish.');
+  clock.now+=60*60000+1;assert.equal(su.snapshot().stopped,null,'the reason goes after an hour');
+  assert.equal(calls.length,0);
+  // Cancel, and the guards plan shares with begin.
+  su.plan({from:'1.0.0',to:'1.1.0'});assert.throws(()=>su.plan({from:'1.0.0',to:'1.1.0'}),/already waiting to start/);
+  assert.equal(su.cancel(),true);assert.equal(su.cancel(),false);assert.equal(su.snapshot().pending,null);
+  assert.equal(su.advance({busy:0}),false);assert.equal(calls.length,0,'a cancelled update never starts');
+  assert.throws(()=>su.plan({from:'1.0.0',to:'nope'}),/No newer/);
+  const off=new SelfUpdate({checkout:os.tmpdir(),dataDir:os.tmpdir(),env:{pm_id:'1'},port:1});
+  assert.throws(()=>off.plan({from:'1.0.0',to:'1.1.0'}),/whoever manages this server/);
+  // An update that starts replaces what was waiting or stopped.
+  su.plan({from:'1.0.0',to:'1.1.0'});su.begin({from:'1.0.0',to:'1.1.0',head:HEAD});
+  s=su.snapshot();assert.equal(s.pending,null);assert.equal(s.stopped,null);assert.equal(calls.length,1);
+  assert.throws(()=>su.plan({from:'1.0.0',to:'1.1.0'}),/already running/);
+});
+test('1.180: a start that fails after waiting is said on the row, not thrown at the timer',t=>{
+  const {su}=waiter(t,{spawner:()=>{throw new Error('fork failed');}});
+  su.plan({from:'1.0.0',to:'1.1.0'});
+  assert.equal(su.advance({busy:0}),false);
+  assert.equal(su.snapshot().stopped.error,'Could not start the update. Nothing was changed.');assert.equal(su.job().phase,'failed');
+});
+test('1.180: job() passes on how many replies the script waits for, only while it waits',t=>{
+  const d=tmp(t),file=path.join(d,'pocket-self-update.json'),now=Date.now();
+  const su=new SelfUpdate({checkout:d,dataDir:d,env:{POCKET_SELF_UPDATE:'1',pm_id:'1'},port:1});
+  const put=j=>fs.writeFileSync(file,JSON.stringify({id:'x',from:'1.0.0',to:'1.1.0',startedAt:now,updatedAt:now,...j}));
+  put({phase:'waiting',busy:2});assert.deepEqual([su.job().running,su.job().busy],[true,2]);
+  put({phase:'waiting',busy:'2'});assert.equal('busy' in su.job(),false);
+  put({phase:'restarting',busy:2});assert.equal('busy' in su.job(),false);
+});
+test('1.180: while replies run before the restart the script says waiting and how many, then restarting, and leaves no count behind',{timeout:120000},async t=>{
+  const port=await freePort(),{dir,st,env,served}=await setup(t,{port});
+  const status=path.join(dir,'data','pocket-self-update.json');
+  fs.writeFileSync(status,JSON.stringify({id:'t',from:'1.0.0',to:'1.1.0',phase:'queued'}));
+  fs.writeFileSync(path.join(st,'busy'),'2');
+  const child=spawn('bash',[path.join(repo,'scripts','pocket-self-update.sh'),dir,'1.1.0',sh(dir,'rev-parse','HEAD'),'0',String(port),status,process.execPath,'test/pocket','1.0.0'],{env,stdio:['ignore','pipe','pipe']});
+  let out='';child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>out+=b);
+  const done=new Promise(r=>child.on('close',r));
+  const seen=[];let exited=false;done.then(()=>exited=true);
+  while(!exited){try{const j=JSON.parse(fs.readFileSync(status,'utf8'));const mark=j.phase+(j.busy?':'+j.busy:'');if(seen.at(-1)!==mark)seen.push(mark);}catch{}await new Promise(r=>setTimeout(r,50));}
+  assert.equal(await done,0,out);
+  const job=JSON.parse(fs.readFileSync(status,'utf8'));
+  assert.equal(job.phase,'complete',out);assert.equal('busy' in job,false,'no count is left on a finished job');
+  assert.ok(seen.includes('waiting:2'),'the progress file said waiting for 2: '+seen.join(' > '));
+  assert.ok(seen.indexOf('restarting')>seen.indexOf('waiting:2'),'restarting follows the wait: '+seen.join(' > '));
+  assert.match(out,/waiting for 2 replies to finish/);assert.equal(await served(),'1.1.0');
 });

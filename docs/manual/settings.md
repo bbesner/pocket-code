@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.179.0
+checked: 1.180.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -542,11 +542,21 @@ server upgrades it, and the notice goes away once the server runs that release. 
 server restart is what moves a checked-out new version into use, so the row reports the running
 version, not the files on disk.
 
+**What still needs you** (1.180). Every row with a newer release carries an amber **Update available** mark: Pocket Code, each CLI and each browser running an older Pocket for Chrome. A conversation still running an earlier CLI is marked **Restart pending**. The mark comes off a row while Pocket is installing it. A line above the buttons, which stays in view while you scroll, names what is left (*Still to update: Codex and Pocket for Chrome. 2 conversations are still on an earlier CLI.*) and turns green when nothing is: *Nothing left to do. Everything here is up to date.* So the **Upgrade selected** button going away no longer means everything is done; that line does.
+
 **Pocket for Chrome** appears in Updates only while a paired extension is checking in. Pocket checks its published extension version on connection and reuses the result for a day. An older browser gets an update notice. Choose **Check now** to check again. See [Update the Chrome extension](browser-bridge.md#update-the-chrome-extension).
 
 **Update from Pocket** (1.123). When the person who owns the server lets Pocket install its own
-releases (`POCKET_SELF_UPDATE=1` in `.env`, then a restart), the row has an **Update to …** button
-instead of the link to the upgrade steps. Pocket asks you to confirm, then does what an operator does:
+releases (`POCKET_SELF_UPDATE=1` in `.env`, then a restart), the row has an **Update to …** checkbox
+instead of the link to the upgrade steps. Since 1.180 it is ticked like the CLIs' and **Upgrade selected** installs
+everything ticked in one press (before, it was a separate button). Pocket Code always goes last: once the CLI
+upgrades have finished and no reply is running. Until then the row says what it is waiting for (*Waiting for the CLI
+upgrade to finish* or *Waiting for 2 replies to finish before Pocket Code can update*) and has **Cancel update**,
+which changes nothing. If a CLI upgrade fails, or replies are still running after 30 minutes, Pocket Code is not
+updated and the row says so; tick it and upgrade again. A waiting update is not kept across a restart of Pocket.
+While the update runs, the row shows its steps, *Check · Back up · Install · Restart*, with the current one marked,
+and a line under them saying what is happening; after installing, if a reply started meanwhile, it says how many it
+is waiting for before the restart. Pocket asks you to confirm, then does what an operator does:
 it checks that the Pocket Code folder is unchanged and on `main` (or on a release), that the release is
 on `main`, and that no reply is running; backs up its private data to `~/backups` (since 1.157.10 it keeps the two newest of these backups and removes older
 ones; `POCKET_UPDATE_BACKUPS` in `.env` changes the number, `0` keeps every one; since 1.172.2 the backup leaves out the
@@ -563,11 +573,10 @@ changes nothing. If the new packages fail to install and the old ones cannot be 
 says so: Pocket keeps running, but run `npm ci` in its folder on the server before it next restarts. If the update
 itself was stopped (the server restarted under it) after it began installing, the row says so 20 minutes later, and that
 Pocket's files may have moved and its packages may be missing: run `npm ci` in its folder on the server before Pocket
-restarts (1.124.5). The button is not offered when Pocket cannot restart itself (it is not running under PM2, the folder
-is not a git checkout, or `flock` or GNU tar is missing from the server); the row then says why. While a reply or a side
-chat is answering, or a CLI update check or upgrade runs, the button is still shown, but after you
-confirm nothing changes and the sheet says why, for example *Replies are running. Update when they finish, so the
-restart does not cut them short.* It needs at least 5 GB free on the server for the backup, and `flock` and GNU tar on the server (on a Mac, from Homebrew); the row says which is missing.
+restarts (1.124.5). The checkbox is not offered when Pocket cannot restart itself (it is not running under PM2, the folder
+is not a git checkout, or `flock` or GNU tar is missing from the server); the row then says why. Before 1.180, pressing
+the button while a reply or a side chat was answering, or while a CLI check or upgrade ran, changed nothing and said
+*Replies are running. Update when they finish*; now the update waits for them, as above. It needs at least 5 GB free on the server for the backup, and `flock` and GNU tar on the server (on a Mac, from Homebrew); the row says which is missing.
 
 The review shows installed and available CLI versions and links to each publisher's release notes.
 Select any combination of Claude Code, Codex and Antigravity CLI, then choose **Upgrade selected**.
@@ -582,7 +591,8 @@ These checks send no model prompts and do not test every connector or conversati
 keeps its current process. Existing conversations switch on their next turn once no work is pending;
 Claude background jobs prevent the switch. The review and notice show how many conversations
 still use an earlier installation, separately for Claude Code and Codex. The review names each
-conversation and says whether it is idle or working. **Switch now** releases an idle old process;
+conversation, marks it **Restart pending** and says whether it is idle or working. Nothing has to be done
+for an idle one: it switches by itself on its next turn. **Switch now** releases an idle old process;
 its next turn starts on the selected CLI. **Stop work & switch** interrupts a working conversation,
 so its current reply can be incomplete; Pocket asks before stopping it. The next turn opens the
 selected CLI. A Pocket service restart keeps existing CLI processes and is not needed for this.

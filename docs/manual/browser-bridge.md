@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.179.0
+checked: 1.180.0
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js, chrome-extension/gmail-block.js, chrome-extension/gmail-trackers.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -36,7 +36,7 @@ Leaving the page, closing Settings or turning Connected browsers off also clears
 
 ## Update the Chrome extension
 
-When a connected browser checks in, Pocket compares its Pocket for Chrome with the one in the latest published Pocket Code release. If there is a newer one, choose **Review** in the update notice, or open **Settings → Help & updates → Updates**. Each browser that is online is listed by name, with the version it runs.
+When a connected browser checks in, Pocket compares its Pocket for Chrome with the one in the latest published Pocket Code release. If there is a newer one, choose **Review** in the update notice, or open **Settings → Help & updates → Updates**. Each browser that is online is listed by name, with the version it runs. One that runs an older version has an amber **Update available** mark beside its name (1.180), and the line above the buttons counts Pocket for Chrome among what is still to update until every listed browser is current.
 
 Chrome runs the extension from a folder on that computer, so an update has three steps: find that folder, put the new files in it, reload. **Show the steps** opens them with pictures of Chrome's own buttons. They are already open when nothing else has an update. Do all of it on the computer named in the row.
 

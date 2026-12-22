@@ -53,3 +53,51 @@ test('selected binaries survive restart; existing Claude and Codex processes are
   const current=metas(key).find(m=>m.cliBin===path.join(runtime,key+'.mjs'));assert.ok(current,key+' wrote the selected binary to process metadata');assert.notEqual(current.pid,previous[key].pid,'next turn uses a new process');assert.equal(current.cliBin,path.join(runtime,key+'.mjs'));
  }
 });
+
+// 1.180: Pocket Code chosen with the CLIs, or asked for while a reply runs, waits instead of being refused; Cancel takes it
+// back. The server runs from a stand-in checkout (links to this one's files beside a .git that only names a commit), the
+// release (99.0.0) does not exist and the update is cancelled before it could start, so nothing can be installed anywhere.
+test('1.180: a Pocket Code update asked for while a reply runs waits and says for how many, and Cancel takes it back',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cli-updates-wait-')),repo=path.resolve(import.meta.dirname,'..'),secret='test-only-signing',exp=String(Date.now()+3600000);
+ const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(POCKET|VAPID|CODEX|CLAUDE)_/.test(k)));
+ fs.mkdirSync(path.join(dir,'cli-runtimes'),{recursive:true});
+ fs.writeFileSync(path.join(dir,'cli-runtimes','state.json'),JSON.stringify({providers:{},job:null,pocket:{latest:'99.0.0',checkedAt:Date.now()}}));
+ const app=path.join(dir,'app');fs.mkdirSync(path.join(app,'.git'),{recursive:true});fs.writeFileSync(path.join(app,'.git','HEAD'),'a'.repeat(40)+'\n');
+ for(const f of fs.readdirSync(repo))if(f!=='.git')fs.symlinkSync(path.join(repo,f),path.join(app,f));
+ const child=spawn(process.execPath,['--preserve-symlinks','--preserve-symlinks-main','server.mjs'],{cwd:app,env:{...env,pm_id:'7',PORT:'0',POCKET_ENV_FILE:'',POCKET_SELF_UPDATE:'1',POCKET_PASSWORD:'test-only',POCKET_SECRET:secret,POCKET_SKILLS:'0',POCKET_AUTO_TITLES:'0',POCKET_CODEX:'0',POCKET_DOCUMENTS_DIR:path.join(dir,'documents'),POCKET_DATA_DIR:dir,POCKET_SESSION_ROOT:path.join(dir,'sessions'),POCKET_TEST_CALLS:path.join(dir,'calls'),CLAUDE_BIN:path.join(repo,'test/fake-claude.mjs')},stdio:['ignore','pipe','pipe']});
+ let output='';child.stdout.on('data',d=>output+=d);child.stderr.on('data',d=>output+=d);
+ const post=(p,body,extra={})=>fetch(base+p,{method:'POST',headers:{...headers,...extra},body:JSON.stringify(body)});
+ let base,headers;
+ t.after(async()=>{try{await post('/pocket/cancel',{});}catch{}if(child.exitCode===null){child.kill();await once(child,'exit');}
+  try{for(const f of fs.readdirSync(path.join(dir,'turnlogs')).filter(f=>f.endsWith('.runner.json'))){const m=JSON.parse(fs.readFileSync(path.join(dir,'turnlogs',f),'utf8'));for(const pid of [m.pid,m.keeperPid]){try{process.kill(-pid,'SIGKILL');}catch{}}}}catch{}
+  fs.rmSync(dir,{recursive:true,force:true});});
+ for(let i=0;i<200&&!output.includes('listening on');i++)await new Promise(r=>setTimeout(r,30));
+ const port=output.match(/listening on 127\.0\.0\.1:(\d+)/)?.[1];assert.ok(port,output);base='http://127.0.0.1:'+port+'/api/cli-updates';
+ headers={cookie:'pc_auth='+exp+'.'+createHmac('sha256',secret).update(exp).digest('hex'),'content-type':'application/json'};
+ const view=async()=>(await(await fetch(base,{headers})).json()).pocket;
+ let pk=await view();assert.equal(pk.available,true);assert.equal(pk.latest,'99.0.0');assert.deepEqual([pk.self.enabled,pk.self.pending,pk.self.stopped],[true,null,null]);
+ // Cancel is the owner's, like every other update action.
+ assert.equal((await post('/pocket/cancel',{},{origin:'https://outside.test'})).status,403);
+ assert.equal((await fetch(base+'/pocket/cancel',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
+ // A release other than the one found is refused before any CLI is touched; a restore never takes Pocket Code with it.
+ for(const body of [{selections:[{key:'claude',version:'1.2.3'}],pocket:'98.0.0'},{selections:[{key:'claude',version:'1.2.3'}],pocket:'99.0.0',rollback:true}]){
+  const r=await post('/upgrade',body);assert.equal(r.status,409);assert.match((await r.json()).error,/No newer Pocket Code release/);}
+ // A CLI selection that cannot be installed refuses the whole request, and Pocket Code is not left waiting.
+ const bad=await post('/upgrade',{selections:[{key:'claude',version:'1.2.3'}],pocket:'99.0.0'});assert.equal(bad.status,409);
+ assert.equal((await view()).self.pending,null,'nothing waits after a refused request');
+ // A reply that is running: the update waits for it.
+ const made=await fetch('http://127.0.0.1:'+port+'/api/new',{method:'POST',headers,body:JSON.stringify({cwd:dir,provider:'claude',text:'__HANG__ working',clientMessageId:crypto.randomUUID()})});assert.ok(made.ok,await made.clone().text());
+ const busy=async()=>(await(await fetch('http://127.0.0.1:'+port+'/api/health',{headers})).json()).busy;
+ for(let i=0;i<200&&!(await busy());i++)await new Promise(r=>setTimeout(r,30));
+ assert.equal(await busy(),1,output.slice(-800));
+ const refused=await post('/pocket',{version:'99.0.0'});assert.equal(refused.status,409,'without wait it is refused, as before');assert.match((await refused.json()).error,/Replies are running/);
+ const waited=await post('/pocket',{version:'99.0.0',wait:true});assert.equal(waited.status,202,await waited.clone().text());
+ const self=(await waited.json()).pocket.self;assert.equal(self.pending.to,'99.0.0');assert.equal(self.pending.waitingFor,'replies');assert.equal(self.pending.busy,1);assert.equal(self.job,null,'nothing started');
+ assert.equal((await post('/pocket',{version:'99.0.0',wait:true})).status,409,'one waiting update at a time');
+ const blocked=await post('/upgrade',{selections:[{key:'claude',version:'1.2.3'}]});assert.equal(blocked.status,409);assert.match((await blocked.json()).error,/waiting to update/);
+ await new Promise(r=>setTimeout(r,3500)); // a tick of the timer: still waiting, still nothing started
+ pk=await view();assert.equal(pk.self.pending?.waitingFor,'replies',JSON.stringify(pk.self)+output.slice(-800));assert.equal(pk.self.job,null);
+ const cancelled=await post('/pocket/cancel',{});assert.equal(cancelled.status,200);
+ const after=(await cancelled.json()).pocket.self;assert.equal(after.pending,null);assert.equal(after.stopped,null);assert.equal(after.job,null);
+ assert.equal(fs.existsSync(path.join(dir,'pocket-self-update.json')),false,'no update was started');
+});

@@ -7911,9 +7911,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Tasks: a task or project reminder that is a day or more late now reads Past due in red. One that came due today still reads Due in amber.",
-  "The Tasks count has a second, smaller red number: how many of the due items are past due. Its tooltip says both, for example \"Tasks, 4 due, 3 past due\".",
-  "The To do heading, the workspace headings, the phone's Tasks chip and the Tasks tab say the past-due count too."
+  "Updates marks what still needs you: an amber Update available on each row, Restart pending on conversations still on an earlier CLI, and a line above the buttons that says what is left.",
+  "On installs that update themselves, Upgrade selected now installs Pocket Code with the CLIs. It goes last, waits for running replies, and shows each step."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -8001,10 +8000,27 @@ app.get('/api/cli-updates',requireAuth,async(_req,res)=>{
 app.post('/api/cli-updates/pocket',requireAuth,cliUpdateAction,(req,res)=>{
   const pk=cliUpdates.pocketSnapshot();
   if(!pk.available||req.body?.version!==pk.latest)return res.status(409).json({error:'No newer Pocket Code release was found. Check again.'});
-  const busy=repliesRunning();
-  try{selfUpdate.begin({from:pk.installed,to:pk.latest,busy,otherJob:cliUpdates.busy||cliUpdates.checking});const s=cliUpdates.snapshot();s.pocket.self=selfUpdate.snapshot();res.status(202).json(s);}
+  const busy=repliesRunning(),otherJob=cliUpdates.busy||cliUpdates.checking;
+  try{
+    if(selfUpdate.pending)return res.status(409).json({error:'A Pocket Code update is already waiting to start.'});
+    // 1.180: with wait, an update that a running reply or CLI upgrade would have refused waits for them instead.
+    if(req.body?.wait===true&&(busy>0||otherJob)){selfUpdate.plan({from:pk.installed,to:pk.latest});advancePocketUpdate();}
+    else selfUpdate.begin({from:pk.installed,to:pk.latest,busy,otherJob});
+    const s=cliUpdates.snapshot();s.pocket.self=selfUpdate.snapshot();res.status(202).json(s);}
   catch(e){res.status(e.status||503).json({error:e.status?e.message:'Could not start the update. Try again.'});}
 });
+// 1.180: take back an update that is still waiting to start. One that has started cannot be stopped from here.
+app.post('/api/cli-updates/pocket/cancel',requireAuth,cliUpdateAction,(_req,res)=>{
+  selfUpdate.cancel();
+  const s=cliUpdates.snapshot();s.pocket.self=selfUpdate.snapshot();res.json(s);
+});
+// A waiting update starts once the CLI upgrade it follows has finished and no reply is running (self-update.mjs, advance).
+function advancePocketUpdate(){
+  if(!selfUpdate.pending)return;
+  try{if(selfUpdate.advance({busy:repliesRunning(),cli:cliUpdates.state.job,checking:cliUpdates.checking}))log(`pocket update: started after waiting`);}
+  catch(e){log(`pocket update: could not advance the waiting update: ${e.message}`);}
+}
+setInterval(advancePocketUpdate,3000).unref();
 app.post('/api/cli-updates/check',requireAuth,cliUpdateAction,async(_req,res)=>{
   try{
     await Promise.all([cliUpdates.check(), onlineChromeInstalls().length ? chromeUpdates.check(true) : null]);
@@ -8013,7 +8029,22 @@ app.post('/api/cli-updates/check',requireAuth,cliUpdateAction,async(_req,res)=>{
 });
 app.post('/api/cli-updates/upgrade',requireAuth,cliUpdateAction,(req,res)=>{
   if(selfUpdate.job()?.running)return res.status(409).json({error:'Pocket Code is updating itself. Try again when it has restarted.'});
-  try{res.status(202).json(cliUpdates.begin(req.body?.selections,{rollback:req.body?.rollback===true}));}catch(e){res.status(e.status||503).json({error:e.status?e.message:'Could not start the upgrade. Try again.'});}
+  if(selfUpdate.pending)return res.status(409).json({error:'Pocket Code is waiting to update. Cancel that first, or try again when it has restarted.'});
+  // 1.180: `pocket` (the release shown) adds Pocket Code to the same request. It is planned first, so a release that can
+  // no longer be installed refuses the whole request before any CLI is touched, and it starts after the CLIs have
+  // finished and no reply is running. A restore never takes Pocket Code with it.
+  const {selections,pocket}=req.body||{},rollback=req.body?.rollback===true,withPocket=pocket!==undefined;
+  try{
+    if(withPocket){
+      const pk=cliUpdates.pocketSnapshot();
+      if(rollback||!pk.available||pocket!==pk.latest)return res.status(409).json({error:'No newer Pocket Code release was found. Check again.'});
+      selfUpdate.plan({from:pk.installed,to:pk.latest});
+    }
+    let s;
+    try{s=cliUpdates.begin(selections,{rollback});}catch(e){if(withPocket)selfUpdate.cancel();throw e;}
+    if(withPocket){selfUpdate.pending.cliJob=s.job.id;advancePocketUpdate();s.pocket.self=selfUpdate.snapshot();}
+    res.status(202).json(s);
+  }catch(e){res.status(e.status||503).json({error:e.status?e.message:'Could not start the upgrade. Try again.'});}
 });
 app.post('/api/cli-updates/switch',requireAuth,cliUpdateAction,(req,res)=>{
   const {key,id,interrupt}=req.body||{};
