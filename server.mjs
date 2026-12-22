@@ -7911,7 +7911,9 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check."
+  "Tasks: a task or project reminder that is a day or more late now reads Past due in red. One that came due today still reads Due in amber.",
+  "The Tasks count has a second, smaller red number: how many of the due items are past due. Its tooltip says both, for example \"Tasks, 4 due, 3 past due\".",
+  "The To do heading, the workspace headings, the phone's Tasks chip and the Tasks tab say the past-due count too."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

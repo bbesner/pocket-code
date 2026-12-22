@@ -191,6 +191,7 @@
   "test/session-approvals-live-browser.mjs": 3.5,
   "test/specialists-live-browser.mjs": 24.6,
   "test/task-similar-live-browser.mjs": 3.1,
+  "test/tasks-late-live-browser.mjs": 5,
   "test/update-notice-live-browser.mjs": 23,
   "test/voice-agent-live-browser.mjs": 13.9
  },

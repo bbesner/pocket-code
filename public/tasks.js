@@ -37,7 +37,15 @@ const taskDueCount=()=>tasksSnap?.dueCount||0;
 const dueReminders=()=>typeof projectsOn==='function'&&projectsOn()&&typeof boardSnap!=='undefined'&&boardSnap?boardSnap.scheduled.filter(r=>r.projectStatus!=='done'):[];
 const dueTotal=()=>taskDueCount()+(tasksOn()?dueReminders().filter(r=>r.due).length:0);
 const taskViewTitle=()=>'Tasks';
-const taskWhen=t=>t.dueAt?(t.due?'Due ':'')+fmtDue(t.dueAt):'';
+// 1.179 (colleague request): past due. A due item whose day, on this device, is before today. It reads "Past due" in
+// --err where one that came due today reads "Due" in --warn, and the Tasks count carries how many as a second, smaller number.
+const dayStart=ms=>{const d=new Date(ms);d.setHours(0,0,0,0);return d.getTime();};
+const isLate=(x,now=Date.now())=>Boolean(x?.due&&x.dueAt)&&dayStart(Date.parse(x.dueAt))<dayStart(now);
+const lateTotal=()=>tasksSnap?tasksSnap.tasks.filter(x=>isLate(x)).length+(tasksOn()?dueReminders().filter(r=>isLate(r)).length:0):0;
+const dueLead=x=>x.due?(isLate(x)?'Past due ':'Due '):'';
+const dueClass=x=>x.due?(isLate(x)?'due-label late':'due-label'):'';
+const dueWordsHTML=(due,late)=>`${due} due${late?` <span class="late-count">(${late} past due)</span>`:''}`;
+const taskWhen=t=>t.dueAt?dueLead(t)+fmtDue(t.dueAt):'';
 // The app icon's count (1.50): due tasks and reminders together, on browsers that support it, unless this device turned it off.
 const iconBadgeOn=()=>readLocal('pc-icon-badge',true)!==false;
 function paintAppBadge(){
@@ -92,16 +100,16 @@ function paintTasksView(){
 // ws (1.125): the search words, marked in the row's text and its conversation.
 function taskRowHTML(t,ws=[]){
  const where=t.session?ListTools.mark(t.sessionTitle||sessionName(t.session),ws):'';
- const facts=[t.dueAt?`<span class="${t.due?'due-label':''}">${esc(taskWhen(t))}</span>`:'',where?`<span>${where}</span>`:'',t.summary?'<span>With context</span>':''].filter(Boolean).join('<span aria-hidden="true">·</span>');
- return `<div class="session-item task-item ${t.done?'finished':''} ${t.due?'due':''}" data-item="${esc(t.id)}">
+ const facts=[t.dueAt?`<span class="${dueClass(t)}">${esc(taskWhen(t))}</span>`:'',where?`<span>${where}</span>`:'',t.summary?'<span>With context</span>':''].filter(Boolean).join('<span aria-hidden="true">·</span>');
+ return `<div class="session-item task-item ${t.done?'finished':''} ${t.due?'due':''}${isLate(t)?' late':''}" data-item="${esc(t.id)}">
   <button class="task-check" data-task-check="${esc(t.id)}" aria-label="${t.done?'Reopen':'Mark done'}: ${esc(t.text)}" aria-pressed="${t.done}">${t.done?IC.tick:IC.task}</button>
   <button class="row" data-task-open="${esc(t.id)}"><span class="body"><span class="title">${ListTools.mark(t.text,ws)}</span>${facts?`<span class="session-status">${facts}</span>`:''}</span></button>
   <button class="session-more icon" data-task-more="${esc(t.id)}" aria-label="Options for ${esc(t.text)}">${IC.more}</button></div>`;
 }
 // A project reminder in the list (1.50): the hourglass opens its options (Remind later, Dismiss), the row opens the card.
 function reminderRowHTML(r,ws=[]){
- const facts=[`<span class="${r.due?'due-label':''}">${r.due?'Due ':''}${esc(fmtDue(r.dueAt))}</span>`,`<span>${ListTools.mark(r.projectName,ws)}</span>`,r.taskText&&r.taskText!==r.label?`<span>${ListTools.mark(r.taskText,ws)}</span>`:''].filter(Boolean).join('<span aria-hidden="true">·</span>');
- return `<div class="session-item task-item reminder-item ${r.due?'due':''}" data-item="${esc(r.id)}">
+ const facts=[`<span class="${dueClass(r)}">${dueLead(r)}${esc(fmtDue(r.dueAt))}</span>`,`<span>${ListTools.mark(r.projectName,ws)}</span>`,r.taskText&&r.taskText!==r.label?`<span>${ListTools.mark(r.taskText,ws)}</span>`:''].filter(Boolean).join('<span aria-hidden="true">·</span>');
+ return `<div class="session-item task-item reminder-item ${r.due?'due':''}${isLate(r)?' late':''}" data-item="${esc(r.id)}">
   <button class="task-check" data-reminder-more="${esc(r.project)}/${esc(r.id)}" aria-label="Reminder options: ${esc(r.label)}">${IC.hourglass}</button>
   <a class="row" href="${viewHref('projects/'+r.project)}" data-reminder-open="${esc(r.project)}"><span class="body"><span class="title">${ListTools.mark(r.label,ws)}</span><span class="session-status">${facts}</span></span></a>
   <button class="session-more icon" data-reminder-more="${esc(r.project)}/${esc(r.id)}" aria-label="Options for reminder ${esc(r.label)}">${IC.more}</button></div>`;
@@ -135,18 +143,18 @@ function todoGroups(ws=[]){
  if(o==='due'){
   const dated=open.filter(t=>t.dueAt).map(t=>({at:Date.parse(t.dueAt),html:row(t)})),rs=rems.map(r=>({at:Date.parse(r.dueAt),html:reminderRowHTML(r,ws)}));
   const rows=[...dated,...rs].sort((a,b)=>a.at-b.at).map(x=>x.html).concat(open.filter(t=>!t.dueAt).sort(byDue).map(row));
-  return rows.length?[{head:'',due:0,rows}]:[];
+  return rows.length?[{head:'',due:0,late:0,rows}]:[];
  }
- const remGroup=rems.length?[{head:'Project reminders',due:rems.filter(r=>r.due).length,rows:rems.slice().sort((a,b)=>Date.parse(a.dueAt)-Date.parse(b.dueAt)).map(r=>reminderRowHTML(r,ws))}]:[];
+ const remGroup=rems.length?[{head:'Project reminders',due:rems.filter(r=>r.due).length,late:rems.filter(r=>isLate(r)).length,rows:rems.slice().sort((a,b)=>Date.parse(a.dueAt)-Date.parse(b.dueAt)).map(r=>reminderRowHTML(r,ws))}]:[];
  if(o==='workspace'){
   const by=new Map();for(const t of open){const k=t.directory?projName(t.directory):'';if(!by.has(k))by.set(k,[]);by.get(k).push(t);}
   const keys=[...by.keys()].sort((a,b)=>!a?1:!b?-1:byText(a,b)); // No workspace last
-  return keys.map(k=>({head:k||'No workspace',due:by.get(k).filter(t=>t.due).length,rows:by.get(k).sort(byDue).map(row)})).concat(remGroup);
+  return keys.map(k=>({head:k||'No workspace',due:by.get(k).filter(t=>t.due).length,late:by.get(k).filter(t=>isLate(t)).length,rows:by.get(k).sort(byDue).map(row)})).concat(remGroup);
  }
  const cmp=o==='new'?(a,b)=>Date.parse(b.created)-Date.parse(a.created):o==='old'?(a,b)=>Date.parse(a.created)-Date.parse(b.created):(a,b)=>byText(a.text,b.text);
- return (open.length?[{head:'',due:0,rows:open.sort(cmp).map(row)}]:[]).concat(remGroup);
+ return (open.length?[{head:'',due:0,late:0,rows:open.sort(cmp).map(row)}]:[]).concat(remGroup);
 }
-const groupHeadHTML=g=>g.head?`<h3 class="list-group-head">${esc(g.head)} <span>${g.rows.length}${g.due?` · ${g.due} due`:''}</span></h3>`:'';
+const groupHeadHTML=g=>g.head?`<h3 class="list-group-head">${esc(g.head)} <span>${g.rows.length}${g.due?` · ${dueWordsHTML(g.due,g.late)}`:''}</span></h3>`:'';
 const groupsHTML=groups=>groups.map(g=>groupHeadHTML(g)+g.rows.join('')).join('');
 const doneMatches=ws=>tasksSnap.tasks.filter(t=>t.done&&(!ws.length||ListTools.matches(taskSearchText(t),ws)));
 // Open tasks and project reminders in one order (kept for callers from before 1.125): the rows of every group.
@@ -159,7 +167,7 @@ function taskBodyHTML(){
  if(ws.length&&!count&&!done.length)return `<p class="sheet-help project-empty" role="status">No tasks match “${esc(taskQuery.trim())}”.</p>`;
  const any=count||done.length||tasksSnap.tasks.length||dueReminders().length;
  if(!any)return `<p class="sheet-help project-empty">No tasks yet. Add one here, from a conversation's Add task chip, or by telling an agent "create a task to …". A task can carry a date and the context of the conversation it came from, and Start opens a new conversation with it.${withProjects?' Project reminders appear here too, when a project has one.':''}</p>${checkbacks}`;
- return `${count?`<section class="session-group project-group"><h2>To do <span>${count}${!ws.length&&due?` · ${due} due`:''}</span></h2>${groupsHTML(groups)}</section>`:ws.length?'':'<p class="sheet-help project-empty">Nothing to do. Add a task here, or from a conversation with Add task.</p>'}
+ return `${count?`<section class="session-group project-group"><h2>To do <span>${count}${!ws.length&&due?` · ${dueWordsHTML(due,lateTotal())}`:''}</span></h2>${groupsHTML(groups)}</section>`:ws.length?'':'<p class="sheet-help project-empty">Nothing to do. Add a task here, or from a conversation with Add task.</p>'}
   ${checkbacks}${done.length?`<details class="session-group project-group settings-details"${ws.length?' open':''}><summary><h2>Done <span>${done.length}</span></h2></summary>${done.map(t=>taskRowHTML(t,ws)).join('')}</details>`:''}`;
 }
 function taskListHTML(){
@@ -187,7 +195,7 @@ function repaintDue(){paintTasksView();paintRailTasks();paintTaskBadges();}
 function taskSheet(id){
  const t=taskById(id);if(!t)return;
  const scrim=document.createElement('div');scrim.className='scrim';const sh=document.createElement('div');sh.className='sheet task-sheet';
- const facts=[t.dueAt?`<span class="${t.due?'due-label':''}">${esc(taskWhen(t))}</span>`:'<span>No date</span>',t.session?`<span>From ${esc(t.sessionTitle||sessionName(t.session))}</span>`:'',t.directory?`<span>${esc(projName(t.directory))}</span>`:'',`<span>Added ${esc(rel(Date.parse(t.created)))}${t.by==='cli'?' by an agent':''}${t.done?' · Done '+esc(rel(Date.parse(t.doneAt))):''}</span>`].filter(Boolean).join('');
+ const facts=[t.dueAt?`<span class="${dueClass(t)}">${esc(taskWhen(t))}</span>`:'<span>No date</span>',t.session?`<span>From ${esc(t.sessionTitle||sessionName(t.session))}</span>`:'',t.directory?`<span>${esc(projName(t.directory))}</span>`:'',`<span>Added ${esc(rel(Date.parse(t.created)))}${t.by==='cli'?' by an agent':''}${t.done?' · Done '+esc(rel(Date.parse(t.doneAt))):''}</span>`].filter(Boolean).join('');
  sh.innerHTML=`<h2>Task</h2><p class="task-text">${esc(t.text)}</p><div class="task-facts">${facts}</div>
   ${t.summary?`<div class="task-summary"><h3>Context</h3>${esc(t.summary)}</div>`:''}
   ${t.done?'':`<button class="opt" data-start>${IC.plus}<span>Start<span class="sub">A new conversation with this task as its first message, ready to send</span></span></button>`}
@@ -365,11 +373,17 @@ function paintRailTasks(){
 function paintTaskBadges(){
  const due=dueTotal(); // 1.50: tasks and project reminders together; the Projects segment stops counting while Tasks is on
  paintChatTask();
- document.querySelectorAll('[data-tasks-badge]').forEach(el=>{el.textContent=due?String(due):'';el.hidden=!due;});
- document.querySelectorAll('[data-tasks-home]').forEach(el=>{el.textContent='Tasks'+(due?' · '+due+' due':'');el.classList.toggle('due',due>0);});
+ const late=due?lateTotal():0,words=due?`Tasks, ${due} due${late?`, ${late} past due`:''}`:'Tasks'; // 1.179: the second, smaller count
+ document.querySelectorAll('[data-tasks-badge]').forEach(el=>{
+  el.textContent=due?String(due):'';
+  const set=el.closest('[data-tasks-badges]'),seg=el.closest('button');(set||el).hidden=!due;
+  const l=set?.querySelector('[data-tasks-late]');if(l){l.textContent=late?String(late):'';l.hidden=!late;}
+  if(seg){seg.title=words;seg.setAttribute('aria-label',words);} // the counts in words, for a pointer and a screen reader
+ });
+ document.querySelectorAll('[data-tasks-home]').forEach(el=>{el.innerHTML='Tasks'+(due?' · '+dueWordsHTML(due,late):'');el.classList.toggle('due',due>0);});
  paintAppBadge();
 }
 const dueWords=n=>n===1?'One item is due':n+' items are due';
-const taskTabState=()=>{const due=dueTotal();return due?{kind:'due',label:dueReminders().length?dueWords(due):due===1?'A task is due':due+' tasks are due'}:null;};
+const taskTabState=()=>{const due=dueTotal();const late=due?lateTotal():0;return due?{kind:'due',label:(dueReminders().length?dueWords(due):due===1?'A task is due':due+' tasks are due')+(late?`, ${late} past due`:'')}:null;};
 function tasksTick(){if(!tasksOn()||document.visibilityState!=='visible'||!(taskView||railView()==='tasks'||document.querySelector('[data-tasks-home],[data-tasks-badge]')))return;loadTasks(true).then(()=>{paintTasksView();paintRailTasks();paintTaskBadges();if(typeof paintOpenSessions==='function')paintOpenSessions();}).catch(()=>{});}
 setInterval(tasksTick,30000);onListsStale(tasksTick);

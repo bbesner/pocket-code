@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.179.0] — 2026-12-22 · build 324
+
+- Tasks: a task or project reminder that is a day or more late now reads Past due in red. One that came due today still reads Due in amber.
+- The Tasks count has a second, smaller red number: how many of the due items are past due. Its tooltip says both, for example "Tasks, 4 due, 3 past due".
+- The To do heading, the workspace headings, the phone's Tasks chip and the Tasks tab say the past-due count too.
+- "Past due" means the due date is before today on the device you are looking at. Nothing changes in how tasks are announced, sorted or counted on the app icon.
+
 ## [1.177.0] — 2026-12-21 · build 322
 
 - In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check.

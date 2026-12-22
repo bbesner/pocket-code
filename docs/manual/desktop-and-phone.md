@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.177.0
+checked: 1.179.0
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -31,7 +31,7 @@ Its head holds:
   chats. With five or more entries, each shows its icon over its name while the rail is at least
   300 px wide; on a narrower rail only the pressed entry shows its name. **Agents** carries a live
   count of running background agent runs (mirrored on each running agent's row), and **Projects**,
-  **Tasks**, **Vault** and **Inbox** carry counts (due reminders and tasks, Vault requests waiting,
+  **Tasks**, **Vault** and **Inbox** carry counts (due reminders and tasks, with a smaller red number for the past-due ones; Vault requests waiting,
   unread Inbox items) on every view. Selecting an agent opens its dashboard in a side pane when space
   allows (or a separate browser tab via the arrow beside its name or on a narrow screen).
 - In Chats, **Search chats** shares the toolbar where space allows. **All**, **Active**, **Attention**
@@ -142,7 +142,7 @@ Below 900 px Pocket shows one thing at a time.
 - **Home** is the conversation list (in Assistant mode, the message box). Its header has the bell
   (**Notifications off for this device** or **on**), **More** (**⋯**: **Pause all** and **Unattended work settings**, see
   [Automation](automation.md#pause-all)) and Settings; **Your conversations** has chips to the
-  Projects, Files, Tasks, Vault and Inbox libraries that are on, with their counts (**Tasks · 2 due**,
+  Projects, Files, Tasks, Vault and Inbox libraries that are on, with their counts (**Tasks · 2 due**, or **Tasks · 2 due (1 past due)**,
   **Vault · 1 waiting**, **Inbox · 3 new**), and **Refresh**. The round **+** starts
   a conversation.
 - **In a conversation** the header has Back, the title (tap it for **Conversation options**), the
