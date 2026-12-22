@@ -121,7 +121,7 @@ function chromeUpdateView(root) {
     const el = document.createElement('div');
     el.className = 'cli-update-row';
     const id = 'chrome-steps-' + (rows.size + 1), name = esc(d.name);
-    el.innerHTML = `<b>${name}</b><p data-version></p><p data-done role="status" aria-live="polite" hidden></p>
+    el.innerHTML = `<b>${name}</b> <span class="update-badge" data-badge hidden>Update available</span><p data-version></p><p data-done role="status" aria-live="polite" hidden></p>
       <div data-guide hidden><p class="title-note">${desktop
         ? `Chrome runs the extension from a folder on ${name}. The new version goes into that folder, then Chrome reloads it. Do all three steps on ${name}.`
         : `This update is done on ${name}, not on a phone. Open Pocket in Chrome there, then <b>Settings → Help &amp; updates → Updates</b>. It shows the steps.`}</p>
@@ -152,6 +152,7 @@ function chromeUpdateView(root) {
       : d.installed === chrome.latest ? 'Up to date' : 'Newer than the published release';
     say(row.$('[data-version]'), `Installed: ${d.installed || 'Earlier than 0.4'} · ${status}`);
     row.$('[data-guide]').hidden = !d.available;
+    row.$('[data-badge]').hidden = !d.available; // 1.178: the same amber mark as the other rows
     if (d.available) {
       row.finished = false;
       const zip = row.$('[data-zip]');

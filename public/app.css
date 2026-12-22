@@ -2474,7 +2474,7 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .cli-updates-sheet { max-width: 640px; }
 .cli-update-row { padding: 18px 0; border-bottom: 1px solid var(--line); }
 .cli-update-row h3 { margin: 0 0 8px; font-size: 17px; }
-.cli-update-row p { margin: 8px 0; overflow-wrap: anywhere; }
+.cli-update-row p { margin: 8px 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .cli-update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .cli-update-actions .chip, .cli-update-actions .primary { min-height: 44px; }
 .cli-update-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
@@ -2485,6 +2485,26 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .cli-older-session b, .cli-older-session .title-note { display: block; }
 .cli-older-session .title-note { margin-top: 3px; }
 .cli-older-session .chip { flex: 0 0 auto; min-height: 44px; }
+/* 1.178: what still needs the owner is marked in amber, the colour that already means waiting on you. Always words. */
+.update-badge { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--warn); color: var(--on-warn); font-size: 12px; font-weight: 650; line-height: 20px; letter-spacing: 0; white-space: nowrap; vertical-align: 2px; }
+.cli-older-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; }
+.cli-older-meta .update-badge { margin-left: 0; vertical-align: 0; }
+.cli-older-session .cli-older-meta .title-note { display: inline; margin-top: 0; }
+.cli-older-session .chip.set { border-color: var(--clay); }
+/* The Pocket Code update's own steps: done, now, still to come. The ember marks the one running; nothing else moves. */
+.update-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 14px 0 6px; padding: 0; list-style: none; font-size: 14px; color: var(--dim); }
+.update-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.update-steps li.done { color: var(--ok); }
+.update-steps li.done .i { width: 14px; height: 14px; stroke-width: 2.2; }
+.update-steps li.now { color: var(--text); font-weight: 650; }
+.update-steps .ember { width: 8px; height: 8px; }
+.cli-update-row p.update-now { margin: 8px 0; font-size: 15px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
+/* What is left, above the buttons where it stays in view. An amber dot while something is; green words when nothing is. */
+#cli-left { grid-column: 1 / -1; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--text); text-wrap: pretty; }
+#cli-left:empty { display: none; }
+#cli-left::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
+#cli-left.done { color: var(--ok); }
+#cli-left.done::before { background: var(--ok); }
 @media (max-width: 430px) { .cli-older-session { align-items: stretch; flex-direction: column; } .cli-older-session .chip { align-self: flex-start; } }
 #cli-job { margin: 18px 0 12px; }
 /* 1.164: the Pocket for Chrome update, as steps. Pictures are Chrome's own page, so they stay white in both themes. */

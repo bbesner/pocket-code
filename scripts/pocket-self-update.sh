@@ -13,16 +13,17 @@ tries=${POCKET_SELF_UPDATE_TRIES:-45} settle=${POCKET_SELF_UPDATE_SETTLE:-10} be
 [ "$idle" -ge 1 ] 2>/dev/null || idle=1 # the wait loop below says `restarting` and reads the PID, so it runs at least once
 branch='' prev='' moved=0 old_pid=''
 
-# say <phase> [error] [backup dir]: rewrite the progress file atomically. 1.124.4: it returns the writer's status (it returned
+# say <phase> [error] [backup dir] [replies running]: rewrite the progress file atomically. 1.124.4: it returns the writer's status (it returned
 # echo's, so a progress write that failed went unnoticed and the job sat at its last phase); each call says what a failure does.
 say() {
   local rc
   "$node" -e '
-const fs=require("fs");const [f,phase,error,backup]=process.argv.slice(1);
+const fs=require("fs");const [f,phase,error,backup,busy]=process.argv.slice(1);
 let j={};try{j=JSON.parse(fs.readFileSync(f,"utf8"));}catch{}
 Object.assign(j,{phase,updatedAt:Date.now()});if(error)j.error=error;if(backup)j.backup=backup;
+if(/^[1-9][0-9]*$/.test(busy||""))j.busy=Number(busy);else delete j.busy;
 if(phase==="complete"||phase==="failed")j.finishedAt=Date.now();
-const t=f+".tmp";fs.writeFileSync(t,JSON.stringify(j,null,2),{mode:0o600});fs.renameSync(t,f);' "$status" "$1" "${2:-}" "${3:-}"; rc=$?
+const t=f+".tmp";fs.writeFileSync(t,JSON.stringify(j,null,2),{mode:0o600});fs.renameSync(t,f);' "$status" "$1" "${2:-}" "${3:-}" "${4:-}"; rc=$?
   echo "$(date -u +%H:%M:%S) $1${2:+: $2}"
   [ "$rc" = 0 ] || echo "$(date -u +%H:%M:%S) could not write $1 to $(basename "$status")"
   return "$rc"
@@ -178,13 +179,17 @@ npm run -s check:release -- --released || { put_back || not_back "$tag did not p
 # reply that started meanwhile sends it back to waiting, within the same limit. What is left is the time the PM2 command
 # itself takes. The checkout has moved, so a failed `restarting` write puts the running version back, as the other
 # failures before the restart do.
-n=0 said=0
+# 1.178: while replies run the progress file says `waiting` and how many, so Updates can show it; before, it read
+# `installing` for the whole wait. Written when the number changes. A failed write is not fatal: the wait goes on, and
+# the file keeps its last phase. After a `waiting`, `restarting` is said again once none is running.
+n=0 said=0 shown=''
 for _ in $(seq 1 "$idle"); do
   n=$(busy)
   if [ "$n" = 0 ]; then
-    [ "$said" = 1 ] || { say restarting || { put_back || not_back "Pocket could not write the update's progress"; fail "Pocket could not write the update's progress to its data folder, so it did not restart and stays on $from."; }; said=1; }
+    [ "$said" = 1 ] || { say restarting || { put_back || not_back "Pocket could not write the update's progress"; fail "Pocket could not write the update's progress to its data folder, so it did not restart and stays on $from."; }; said=1; shown=''; }
     old_pid=$(app_pid); n=$(busy); [ "$n" = 0 ] && break
   fi
+  if [ "$n" != "$shown" ]; then say waiting '' '' "$n" >/dev/null && { shown=$n; said=0; }; fi
   echo "$(date -u +%H:%M:%S) waiting for $n replies to finish"; sleep 2
 done
 if [ "$n" != 0 ]; then put_back || not_back 'Replies kept running while Pocket waited to restart'; fail "Replies kept running while Pocket waited to restart, so it did not restart and stays on $from. Update again when they finish."; fi

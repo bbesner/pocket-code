@@ -3,6 +3,20 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.178.0] — 2026-12-22 · build 323
+
+- **Updates: see what still needs attention.** Every row with a newer release has an amber **Update available** mark: Pocket Code, each CLI, and each browser running an older Pocket for Chrome. A line above the buttons names what is left (*Still to update: Codex and Pocket for Chrome. 2 conversations are still on an earlier CLI.*) and stays in view while you scroll. When nothing is left it turns green: *Nothing left to do. Everything here is up to date.* Before, **Upgrade selected** went away once Claude Code and Codex were done, which looked like everything was finished while Pocket Code and some conversations were still behind.
+- **Pocket Code is installed with the CLIs.** On an install that updates itself (`POCKET_SELF_UPDATE=1`), Pocket Code is a checkbox, ticked like the CLIs, and **Upgrade selected** installs everything ticked in one press. Pocket Code goes last. The separate **Update to …** button is gone.
+- **It waits instead of refusing.** If a CLI upgrade or a reply is still running, Pocket Code no longer answers *Replies are running. Update when they finish.* It waits and says what for (*Waiting for 2 replies to finish before Pocket Code can update.*), with **Cancel update** beside it. If the CLI upgrade fails, or replies are still running 30 minutes later, Pocket Code is not updated and the row says so.
+- **The update shows its steps.** While Pocket Code updates, the row shows *Check · Back up · Install · Restart* with the current step marked and a line saying what is happening. If a reply started while it installed, it says how many it is waiting for before it restarts.
+- **Conversations still on an earlier CLI are marked Restart pending**, and **Switch now** / **Stop work & switch** are outlined so they are easier to find. Nothing has to be done for an idle conversation: it still switches by itself on its next turn.
+- The notice at the top of Pocket says when Pocket Code is waiting to update, is updating, or was not updated.
+- Not changed: the update itself (the checks, the backup, the install, the restart, and going back when the new version does not start), CLI upgrades and Restore, the Pocket for Chrome steps, and installs where the server's operator updates Pocket Code (the row still links to *How to update*). Model lists are refreshed in Settings → Agents, not in Updates.
+- The update *to* this release still looks the way it did, because the version that is running does the updating. The new sheet takes over from the next release.
+- Migration: none. An update that is waiting is kept in memory only: restarting Pocket forgets it, and the row offers it again.
+- For operators: `POST /api/cli-updates/upgrade` takes `pocket: "<version>"` beside `selections`; `POST /api/cli-updates/pocket` waits when sent `wait: true` (without it, a running reply is refused as before); `POST /api/cli-updates/pocket/cancel` drops a waiting update. `pocket.self` in `GET /api/cli-updates` gains `pending` and `stopped`, and the update's job has a `waiting` phase with `busy`.
+- Tests: `test/self-update.test.mjs` (the six 1.178 tests: the wait on a CLI upgrade and on replies, starting once, the 30-minute limit, Cancel, a failed start, and the script reporting `waiting` with the number of replies), `test/cli-updates-http.test.mjs` (the routes against a running server, with a stand-in checkout so nothing can be installed), `test/self-update-contract-blind.test.mjs` (the new snapshot shape) and `test/cli-updates-browser.mjs` (marks, what is left, one press, waiting, Cancel, steps; accessibility at 390 and 1440 in both themes). Requested by a colleague.
+
 ## [1.177.0] — 2026-12-21 · build 322
 
 - In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check.

@@ -26,7 +26,7 @@ const SHA_A = 'a'.repeat(40), SHA_B = 'b'.repeat(40), SHA_C = 'c'.repeat(40), SH
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SECRET = 'fict-secret-value-0000-zz';
 const JOB_KEYS = ['backup', 'error', 'finishedAt', 'from', 'id', 'phase', 'running', 'startedAt', 'to', 'updatedAt'];
-const RUNNING_PHASES = ['queued', 'checking', 'backing-up', 'installing', 'restarting', 'rolling-back'];
+const RUNNING_PHASES = ['queued', 'checking', 'backing-up', 'installing', 'waiting', 'restarting', 'rolling-back']; // 1.178: waiting
 
 const M = {
   disabled: 'Pocket Code updates are installed by whoever manages this server.',
@@ -248,9 +248,9 @@ describe('§4 head()', () => {
 describe('§5 snapshot()', () => {
   test('exact shape; available = enabled && !reason()', () => {
     const f = fixture();
-    assert.deepEqual(f.make().snapshot(), { enabled: true, available: true, reason: null, job: null });
-    assert.deepEqual(fixture({ enabled: false, pmId: null }).make().snapshot(), { enabled: false, available: false, reason: null, job: null });
-    assert.deepEqual(fixture({ pmId: null }).make().snapshot(), { enabled: true, available: false, reason: M.pm2, job: null });
+    assert.deepEqual(f.make().snapshot(), { enabled: true, available: true, reason: null, job: null, pending: null, stopped: null });
+    assert.deepEqual(fixture({ enabled: false, pmId: null }).make().snapshot(), { enabled: false, available: false, reason: null, job: null, pending: null, stopped: null });
+    assert.deepEqual(fixture({ pmId: null }).make().snapshot(), { enabled: true, available: false, reason: M.pm2, job: null, pending: null, stopped: null });
   });
   test('calls reason() twice and job() once, no cache', () => {
     const f = fixture(); const su = f.make();

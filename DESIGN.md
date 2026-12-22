@@ -159,7 +159,8 @@ settings controls remain the visual authority. A full-width, 44px-minimum notice
 conversation surface, reserving space instead of covering controls. It never opens itself or sends
 an overnight push. Review uses the existing sheet, two separated provider rows, native checkboxes,
 publisher release links, and one **Upgrade selected** action. Progress, failures, partial success,
-and older running sessions are text, with no speculative progress bar. Each older process is named,
+and older running sessions are text, with no speculative progress bar (1.178 adds the Pocket Code
+update's own steps, below; they are the script's phases, still not an estimate). Each older process is named,
 marked idle or working, and gets one explicit switch control. Stopping work requires confirmation
 because a reply can be incomplete. Phone actions wrap; the sheet stays within 640px on desktop.
 Closing it preserves the server job.
@@ -172,8 +173,39 @@ where Chrome's button is hard to find. Pictures are captures of Chrome's own pag
 an example path and real `alt` text; never a redrawn mock-up. They stay white in both themes with a `--line` edge. One
 clay-outlined chip is the action; the ZIP is a closed `<details>`. The steps open by themselves only when nothing else has
 an update. The two-second refresh changes text in place, so focus, scroll and open sections survive it. **Upgrade
-selected** belongs to the CLIs and is hidden when none has an upgrade. An available version older than the installed one is
+selected** never updates Chrome; it is hidden when neither a CLI nor (1.178) Pocket Code can be installed from the sheet. An available version older than the installed one is
 not shown.
+
+### What still needs you in Updates (1.178, colleague request)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 5; existing tokens, no new colour,
+font or component. Read: the owner of a self-run install pressed **Upgrade selected**, saw the button go, and took that
+for done while Pocket Code and two conversations were still behind. The sheet now says what is left instead of leaving
+it to be inferred from a missing button.
+
+- **One amber mark** (`.update-badge`): `--warn` fill, `--on-warn` words, 12px/650, a 20px pill beside the row's name.
+  It says **Update available** on Pocket Code, each CLI and each browser's Pocket for Chrome, and **Restart pending**
+  on a conversation still running an earlier CLI. Amber already means *waiting on you* (the banners, 1.75.4), so it is
+  not a new colour meaning. Always words; never a bare dot. It comes off a row the moment Pocket is installing it or
+  has it queued, because then nothing is waiting on the owner. "Restart pending", not "required": an idle conversation
+  switches by itself on its next turn, and the copy under it says so.
+- **Switch now / Stop work & switch** are `chip set` (the clay outline), so the one action in that row does not read as
+  a plain label. Still 44px (36px with a fine pointer comes from the chip itself).
+- **What is left** (`#cli-left`): one 14px/600 line as the first row of the sticky action bar, with an 8px amber dot,
+  naming what is still to update and how many conversations are on an earlier CLI. When nothing is, and the last check
+  succeeded, it is green and says *Nothing left to do. Everything here is up to date.* It is a `role="status"` live
+  region and its text changes in place. Empty while everything outstanding is already being installed.
+- **Pocket Code is a checkbox** like the CLIs', ticked by default, and **Upgrade selected** installs everything ticked.
+  Pocket Code goes last. One confirm names the order and the restart. No second primary button in the sheet.
+- **Waiting** is a sentence in `--text` at 15px (`.update-now`), not a spinner: *Waiting for 2 replies to finish before
+  Pocket Code can update.* beside a plain **Cancel update** chip.
+- **Steps** (`.update-steps`): a native `<ol>`, *Check · Back up · Install · Restart*, 14px, on one line at 390px. Done
+  steps are `--ok` with the tick; the current one is `--text` 650 with the ember (`aria-current="step"`), dimmed while
+  it waits for replies; the rest are `--dim`. No bar and no percentage: the steps are the update script's real phases.
+  The sentence under them carries the detail. The row is redrawn only when its content changes, so the ember does not
+  restart and the checkbox keeps focus through the two-second refresh.
+- The notice bar says *Pocket Code is waiting to update*, *is updating* or *was not updated* ahead of the routine
+  wording, in the same bar.
 
 ### Pocket in Gmail (Pocket for Chrome 0.7.0, 0.8.0)
 

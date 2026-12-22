@@ -1,7 +1,8 @@
 {
-  "version": "1.177.0",
-  "assetV": 322,
+  "version": "1.178.0",
+  "assetV": 323,
   "notes": [
-    "In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check."
+    "Updates marks what still needs you: an amber Update available on each row, Restart pending on conversations still on an earlier CLI, and a line above the buttons that says what is left.",
+    "On installs that update themselves, Upgrade selected now installs Pocket Code with the CLIs. It goes last, waits for running replies, and shows each step."
   ]
 }

@@ -389,10 +389,19 @@ a reverted patch with a fresh asset number so those clients load it reliably.
 ### Updating from Pocket
 
 Since 1.123 the owner of an install can let Pocket install its own releases: set `POCKET_SELF_UPDATE=1`
-in `.env` and restart. The **Pocket Code** row in **Updates** then has an **Update to …** button. It is
+in `.env` and restart. The **Pocket Code** row in **Updates** then has an **Update to …** checkbox, installed
+by **Upgrade selected** with any CLIs ticked (1.178; a separate button before). It is
 for an install whose owner runs the server; on a managed install leave it unset, so only the operator updates.
 
-The button starts `scripts/pocket-self-update.sh`, detached from the daemon (through `setsid -f` on Linux)
+Since 1.178 an update asked for while a CLI upgrade or a reply is running is not refused. The daemon keeps it in
+memory and looks every three seconds: it starts once the CLI upgrade it was chosen with has completed and no reply is
+running. It is dropped, with the reason shown in the row, when that CLI upgrade fails or is replaced, when replies
+are still running 30 minutes after the CLIs finished, or when the owner presses **Cancel update**
+(`POST /api/cli-updates/pocket/cancel`). A daemon restart forgets it. `POST /api/cli-updates/pocket` waits only
+when sent `wait: true`; without it a running reply is refused as before. `POST /api/cli-updates/upgrade` takes
+`pocket: "<version>"` beside `selections` to queue the Pocket Code update behind the CLIs.
+
+Starting the update runs `scripts/pocket-self-update.sh`, detached from the daemon (through `setsid -f` on Linux)
 so it outlives the restart it causes, with only `PATH`, `HOME`, `LANG` and `PM2_HOME` in its environment.
 It follows the steps above: the origin must be `github.com/<POCKET_RELEASES_REPO or bbesner/pocket-code>`,
 the checkout on `main` (fast-forwarded) or on a detached release, tracked files unchanged and `HEAD` what it
@@ -406,7 +415,7 @@ the time in the name, and only folders with exactly that name pattern are touche
 not list back, is removed and the update stops with nothing changed (1.124.2), as it does when the private files cannot be
 listed or the archive holds none of the files listed (1.124.4). It then runs `npm ci` and `check:release --released`,
 then waits until no reply is running (`busy` from `/api/health`; a reply can start after the button was pressed) for up to
-10 minutes, putting the previous version back if replies keep running (1.124.3); it asks once more right before the
+10 minutes, putting the previous version back if replies keep running (1.124.3; since 1.178 the job's phase is `waiting` with the number of replies in `busy` during that wait, so the sheet can say it); it asks once more right before the
 restart and goes back to waiting if a reply started meanwhile (1.124.4). When `/api/health` does not answer after three
 tries a second apart, the number is unknown: the restart goes ahead and the log says so (1.124.4). Then `pm2 restart <its pm_id>` (the stored PM2 environment is kept; Pocket reads `.env` itself) and waits up
 to 90 seconds for a new process that serves the release and answers `/api/health`, and is still the same

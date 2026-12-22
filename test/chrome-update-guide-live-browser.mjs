@@ -180,7 +180,7 @@ try {
     assert.ok(await seen(page, '.chrome-steps')); assert.equal(await text(page, '[data-steps]'), 'Hide the steps');
     assert.ok(!(await text(page, '.chrome-steps')).includes('Ctrl+V'), 'the Windows keys are only for Windows');
     const rows = await page.$$eval('#chrome-update-row .cli-update-row', es => es.map(e => e.textContent.replace(/\s+/g, ' ')));
-    assert.ok(rows[1].startsWith('Travel <laptop>Installed: Earlier than 0.4 · Available: 0.6.2')); assert.ok(rows[1].includes('Open an ordinary Chrome window on Travel <laptop>.'));
+    assert.ok(rows[1].startsWith('Travel <laptop> Update availableInstalled: Earlier than 0.4 · Available: 0.6.2'), rows[1].slice(0, 90)); // 1.178: the amber mark sits beside the name assert.ok(rows[1].includes('Open an ordinary Chrome window on Travel <laptop>.'));
     assert.equal(new Set(await page.$$eval('#chrome-update-row [id]', es => es.map(e => e.id))).size, 2, 'the two sets of steps have their own ids');
     // Only the browser that went away keeps its row; one that is up to date and goes offline leaves.
     state.now.chrome.devices = [{ ...office, installed: '0.6.2', available: false }]; await says(page, '[data-done]', 'Done. Office desktop is running 0.6.2.');
