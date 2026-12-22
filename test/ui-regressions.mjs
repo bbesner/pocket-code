@@ -1341,10 +1341,11 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    const list=await page.evaluate(()=>({titles:[...document.querySelectorAll('.task-item .title')].map(e=>e.textContent),groups:[...document.querySelectorAll('.project-group h2')].map(h=>h.textContent.replace(/\s+/g,' ').trim()),due:document.querySelector('.task-item.due .due-label')?.textContent,tab:document.querySelector('.open-session.current a')?.textContent,badge:document.querySelector('[data-tasks-badge]')?.textContent,done:document.querySelector('details.project-group')?.open}));
    // 1.50: with Projects on, the open project reminders sit among the dated tasks, soonest first; the Tasks badge counts both.
    assert.deepEqual(list.titles,['Send the aisle 4 recount to purchasing','Recount aisle 4 excluding Friday delivery','Chase the revised camera quote','Chase the revised quote','Read the Lumacam firmware notes','Book the forklift service'],'due first (task, then reminder), then dated by time, then undated, finished last');
-   assert.deepEqual(list.groups,['To do 5 · 2 due','Done 1']);assert.match(list.due,/^Due /);assert.equal(list.tab,'Tasks','the list is a tab like a session');assert.equal(list.badge,'2','due tasks and reminders on the rail switch');assert.equal(list.done,false,'finished tasks start collapsed');
+   assert.deepEqual(list.groups.map(g=>g.replace(/ \(\d past due\)$/,'')),['To do 5 · 2 due','Done 1']);assert.match(list.due,/^(?:Past due|Due) /); // 1.179: a fixture an hour or more old is past due when the run is just after midnight
+   assert.equal(list.tab,'Tasks','the list is a tab like a session');assert.equal(list.badge,'2','due tasks and reminders on the rail switch');assert.equal(list.done,false,'finished tasks start collapsed');
    const rem=await page.evaluate(()=>{const r=document.querySelector('.reminder-item');return {due:r.classList.contains('due'),facts:r.querySelector('.session-status').textContent,href:r.querySelector('a.row').getAttribute('href'),icon:r.querySelector('.task-check').getAttribute('aria-label'),projectsBadge:document.querySelector('[data-projects-badge]')?.hidden,tabMark:document.querySelector('.open-session.current .tab-state')?.getAttribute('aria-label')};});
-   assert.equal(rem.due,true);assert.match(rem.facts,/^Due .*Warehouse stock report/);assert.match(rem.href,/^#\/projects\/warehouse-stock-report/);assert.match(rem.icon,/^Reminder options: Recount aisle 4/);
-   assert.equal(rem.projectsBadge,true,'the Projects segment stops counting while Tasks is on');assert.equal(rem.tabMark,'2 items are due');
+   assert.equal(rem.due,true);assert.match(rem.facts,/^(?:Past due|Due) .*Warehouse stock report/);assert.match(rem.href,/^#\/projects\/warehouse-stock-report/);assert.match(rem.icon,/^Reminder options: Recount aisle 4/);
+   assert.equal(rem.projectsBadge,true,'the Projects segment stops counting while Tasks is on');assert.match(rem.tabMark,/^2 items are due(?:, \d past due)?$/);
    await scan('tasks-list-desktop');await page.screenshot({path:path.join(out,'tasks-list-desktop.png')});
    // The reminder's hourglass opens its options; its row opens the project card; Scheduled now opens the Tasks list.
    await clickControl(page,'.reminder-item .task-check');await page.waitForSelector('.sheet [data-later]');
@@ -3090,7 +3091,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await page.waitForSelector('.rail-switch.many');
     const segs=await page.$$eval('.rail-switch button',bs=>bs.map(b=>({view:b.dataset.railView,label:b.getAttribute('aria-label'),pressed:b.getAttribute('aria-pressed'),named:b.querySelector('.rail-label').getBoundingClientRect().width>4,icon:Boolean(b.querySelector('svg')),w:b.getBoundingClientRect().width})));
     assert.deepEqual(segs.map(x=>x.view),['sessions','projects','documents','tasks','vault','inbox']);
-    assert.deepEqual(segs.map(x=>x.label),['Chats','Projects','Files','Tasks','Vault','Inbox']);
+    assert.deepEqual(segs.map(x=>x.label.replace(/^(Tasks), \d+ due(?:, \d+ past due)?$/,'$1')),['Chats','Projects','Files','Tasks','Vault','Inbox']); // 1.179: Tasks says its counts in its name while something is due
     assert.ok(segs.every(x=>x.icon),'every entry has an icon');assert.deepEqual(segs.map(x=>x.named),[true,true,true,true,true,true],'every entry shows its name at the default rail width (1.76.2)');
     // 1.76.2: the rail still lists chats, the main area shows the Inbox: Chats is pressed, Inbox carries aria-current and the clay bar
     assert.deepEqual(segs.map(x=>x.pressed),['true','false','false','false','false','false']);

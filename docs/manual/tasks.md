@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.133.2
+checked: 1.179.0
 sources: tasks.mjs, task-match.mjs, checkbacks.mjs, job-keys.mjs, public/tasks.js, public/listtools.js, public/jobs.js, scripts/pocket-tasks.mjs, scripts/owner-zone.mjs, skills/pocket-tasks/SKILL.md
 -->
 # Tasks
@@ -29,7 +29,7 @@ When Assistant mode is locked, ask the person who runs the install. Tapping **Ta
 
 With [Projects](projects.md) on as well, open project reminders appear in **To do** among the dated tasks, in time order. A reminder row names the reminder, its project and its step; it opens the project card, and its hourglass or **⋯** offers **Remind later** and **Dismiss**.
 
-The **Tasks** segment, the phone chip and the tab show how many items are due, counting due tasks and due project reminders together. The installed app's icon shows the same count unless you turn off **Settings → Notifications → Count on the app icon** on that device.
+The **Tasks** segment, the phone chip and the tab show how many items are due, counting due tasks and due project reminders together. When some of them are past due, the segment shows a second, smaller red number with how many, and its tooltip says both (*Tasks, 4 due, 3 past due*). With a name beside the icon the red number sits right after the count; when the icon stands over its name it takes the icon's other corner. The phone chip and the **To do** heading say it in words: *4 due (3 past due)*. The installed app's icon shows the due count unless you turn off **Settings → Notifications → Count on the app icon** on that device.
 
 ### Sort and search
 
@@ -41,7 +41,7 @@ The full list has **Search tasks** and **Sort** above it. In the rail, the sort 
 | **Newest added** | The most recently added task first. |
 | **Oldest added** | The task waiting longest first. |
 | **A–Z** | By the task's text. |
-| **Workspace** | A heading per workspace, with how many it holds and how many are due; tasks without a workspace come last under **No workspace**. |
+| **Workspace** | A heading per workspace, with how many it holds, how many are due and how many of those are past due; tasks without a workspace come last under **No workspace**. |
 
 In every order except **Due first**, project reminders gather in a **Project reminders** group after the tasks, soonest first.
 
@@ -113,7 +113,7 @@ A dated task is announced once, when its time arrives:
 
 With **Notice a day before** on (in **Settings → Notifications**, for the whole instance), a second notice, "Task due tomorrow", goes out 24 hours ahead. A task whose time was set less than a day ahead gets only the due announcement.
 
-A due task stays marked **Due** until you finish it or give it a new time. Giving it a new time, from **Remind later**, **Edit** or the notification's **Tomorrow**, means it is announced again at the new time.
+A due task stays marked **Due**, in amber, until you finish it or give it a new time. From the day after its date it reads **Past due**, in red, so a task you missed stands apart from one that came due today. The day is counted on the device you are looking at: a task due at 11:30 PM is past due from midnight there. Project reminders in the list follow the same rule. Nothing else changes when a task becomes past due: it is not announced again and keeps its place in the order. Giving it a new time, from **Remind later**, **Edit** or the notification's **Tomorrow**, means it is announced again at the new time.
 
 ### Open, start and finish a task
 

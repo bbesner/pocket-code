@@ -8,6 +8,41 @@ terminal green-on-black. Chat reads like a document. The machine's activity (too
 visibly *machinery*: small monospace ledger lines, dim, truthful. One living element: the
 clay ember that breathes while Claude works.
 
+## Past due in Tasks (1.179, colleague request)
+
+Pinned Operate refinement (design-studio → impeccable polish): VARIANCE 2, MOTION 1, DENSITY 7; existing tokens and
+components, no new colour, font, icon or motion. Read: the owner (and Damon, who asked) keeps a long dated list and
+could not tell a task missed days ago from one that came due this morning, because both wore the amber **Due**. The
+list and the count now say which is which without anyone reading dates.
+
+- **The rule.** Past due is a due item (task or project reminder) whose day is before today on the device showing it.
+  Due today stays amber however many hours ago its time was. It is worked out in the browser (`isLate` in
+  `public/tasks.js`); the server's `due` flag, the announcements, the order and the app icon's count are unchanged.
+- **Words first, colour second.** The row's date reads **Past due Dec 18 9:00 AM** in `--err` where a due one reads
+  **Due Dec 22 9:00 AM** in `--warn` (`.due-label.late`), at the same size and weight. `--err` gains this one meaning
+  beside "didn't finish": a date you missed. The task's sheet says the same. Nothing else on the row changes: no fill,
+  no border, no icon, so a list that is all past due is still a calm list.
+- **Counts in words.** The **To do** heading, workspace headings, the phone's Tasks chip and the tab say *4 due
+  (3 past due)*; the brackets are there because the three are among the four. Only the bracketed part is `--err`
+  (`.late-count`), at the heading's own weight.
+- **The second count.** The Tasks segment keeps its amber count of everything due and gains a smaller `--err` one for
+  the past-due part (`.badge.badge-late`, 15px against 18px, 14px against 16px on the icon; ink `--on-warn`, better
+  than 6:1 in both themes). Where the entry has its name in a row (four entries or fewer, or the pressed entry of a narrow
+  rail) the two sit side by side, 2px apart. Where the icon stands over its name (five or more entries) there is no
+  room beside the count: side by side, the pair ran past the entry's own edge into the next entry, whose top corner
+  the Vault's lock uses. So the past-due count takes the icon's other top corner, mirroring the due count, the way the Vault's
+  lock already does. The segment's `title` and `aria-label` say both in words (*Tasks, 4 due, 3 past due*), since a
+  colour and a size cannot be heard.
+- **A narrow rail of named entries.** Four named entries and one count exactly fill a 320px rail, so while the second
+  count shows the switch drops to icons-with-the-pressed-name at 343px instead of 319px (the fallback it already has).
+- **Not changed.** Project cards and the Projects list keep their amber **Due**; they were not asked about and a card
+  already shows its date. The app icon shows one number, because the system badge has no second.
+
+Rendered checks (`test/tasks-late-live-browser.mjs`): the list, the sheet and the rail at 1280 and 390, dark and light,
+with four entries and with five or more; no horizontal overflow; text and badge contrast measured; axe on the list and
+the rail head; the day boundary
+checked a minute either side of midnight.
+
 ## UI/UX test pass (1.124.5)
 
 Pinned Operate audit (design-studio → impeccable): variance 3, motion 2, density 6; held to this file as written, no

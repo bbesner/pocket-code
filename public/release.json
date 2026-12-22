@@ -1,7 +1,9 @@
 {
-  "version": "1.177.0",
-  "assetV": 322,
+  "version": "1.179.0",
+  "assetV": 324,
   "notes": [
-    "In Settings → Agents, tap Check for new models to refresh the Claude picker without waiting for the daily check."
+    "Tasks: a task or project reminder that is a day or more late now reads Past due in red. One that came due today still reads Due in amber.",
+    "The Tasks count has a second, smaller red number: how many of the due items are past due. Its tooltip says both, for example \"Tasks, 4 due, 3 past due\".",
+    "The To do heading, the workspace headings, the phone's Tasks chip and the Tasks tab say the past-due count too."
   ]
 }
