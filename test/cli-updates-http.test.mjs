@@ -54,10 +54,10 @@ test('selected binaries survive restart; existing Claude and Codex processes are
  }
 });
 
-// 1.178: Pocket Code chosen with the CLIs, or asked for while a reply runs, waits instead of being refused; Cancel takes it
+// 1.180: Pocket Code chosen with the CLIs, or asked for while a reply runs, waits instead of being refused; Cancel takes it
 // back. The server runs from a stand-in checkout (links to this one's files beside a .git that only names a commit), the
 // release (99.0.0) does not exist and the update is cancelled before it could start, so nothing can be installed anywhere.
-test('1.178: a Pocket Code update asked for while a reply runs waits and says for how many, and Cancel takes it back',async t=>{
+test('1.180: a Pocket Code update asked for while a reply runs waits and says for how many, and Cancel takes it back',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cli-updates-wait-')),repo=path.resolve(import.meta.dirname,'..'),secret='test-only-signing',exp=String(Date.now()+3600000);
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(POCKET|VAPID|CODEX|CLAUDE)_/.test(k)));
  fs.mkdirSync(path.join(dir,'cli-runtimes'),{recursive:true});

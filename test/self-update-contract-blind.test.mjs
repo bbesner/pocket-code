@@ -26,7 +26,7 @@ const SHA_A = 'a'.repeat(40), SHA_B = 'b'.repeat(40), SHA_C = 'c'.repeat(40), SH
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SECRET = 'fict-secret-value-0000-zz';
 const JOB_KEYS = ['backup', 'error', 'finishedAt', 'from', 'id', 'phase', 'running', 'startedAt', 'to', 'updatedAt'];
-const RUNNING_PHASES = ['queued', 'checking', 'backing-up', 'installing', 'waiting', 'restarting', 'rolling-back']; // 1.178: waiting
+const RUNNING_PHASES = ['queued', 'checking', 'backing-up', 'installing', 'waiting', 'restarting', 'rolling-back']; // 1.180: waiting
 
 const M = {
   disabled: 'Pocket Code updates are installed by whoever manages this server.',

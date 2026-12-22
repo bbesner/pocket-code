@@ -1,10 +1,10 @@
 /* Updates: a quiet persistent notice, then an explicit review. CLIs upgrade from here. Pocket Code is announced only
    where the person who runs the server installs it; where the owner installs it (1.123) it is chosen with the CLIs and
-   goes last (1.178). Operate; existing Pocket tokens. */
+   goes last (1.180). Operate; existing Pocket tokens. */
 let cliUpdateState=null, cliUpdatePolling=false;
 const listNames=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a.at(-1):a[0]||'';
 const replies=n=>`${n} repl${n===1?'y':'ies'}`;
-// 1.178: one amber mark for anything in Updates that still needs the owner. Always words, never colour alone.
+// 1.180: one amber mark for anything in Updates that still needs the owner. Always words, never colour alone.
 const updateBadge=(on,text='Update available')=>on?` <span class="update-badge">${text}</span>`:'';
 const cliUpdateNotice=document.createElement('button');
 cliUpdateNotice.type='button';cliUpdateNotice.className='cli-update-notice';cliUpdateNotice.hidden=true;
@@ -20,7 +20,7 @@ function paintCliUpdateNotice(){
   const chromeWhere=chromeDevices.length===1?chromeDevices[0].name:chromeDevices.length+' browsers';
   const names=[...(s?.pocket?.available?['Pocket Code']:[]),...available.map(p=>p.name),...(chromeDevices.length?['Pocket for Chrome']:[])];
   const listed=listNames(names);
-  // 1.178: a Pocket Code update that is waiting, running, or that stopped while it waited, is said here too.
+  // 1.180: a Pocket Code update that is waiting, running, or that stopped while it waited, is said here too.
   const self=s?.pocket?.self;
   const pocketNow=self?.job?.running?'Pocket Code is updating. View progress':self?.pending?'Pocket Code is waiting to update. View progress':self?.stopped?'Pocket Code was not updated. View details':'';
   const text=completed?'CLI upgrade complete. View results':s?.job?.running?'CLI upgrade in progress. View progress':failed?'CLI upgrade needs attention. View details':pocketNow?pocketNow:older?`${older} conversation${older===1?'':'s'} still using an older CLI. Review`:chromeOnly?`Pocket for Chrome update available on ${chromeWhere}. Review`:names.length?`${listed} update${names.length>1?'s':''} available. Review`:'';
@@ -43,7 +43,7 @@ function pocketPhase(j,installed){
     complete:installed===j.to?`Updated to ${to}.`:`Updated to ${to}. Reload Pocket to use it.`,failed:j.error||'The update did not finish.',interrupted:j.error||'The update stopped without finishing.'};
   return t[j.phase]||j.phase;
 }
-// 1.178: the update's own steps while it runs, the current one marked. They are the script's phases, not an estimate.
+// 1.180: the update's own steps while it runs, the current one marked. They are the script's phases, not an estimate.
 const POCKET_STEPS=[['Check',['queued','checking']],['Back up',['backing-up']],['Install',['installing']],['Restart',['waiting','restarting']]];
 function pocketSteps(j){
   const at=POCKET_STEPS.findIndex(([,phases])=>phases.includes(j.phase));
@@ -51,7 +51,7 @@ function pocketSteps(j){
   return `<ol class="update-steps" aria-label="Update steps">${POCKET_STEPS.map(([name],i)=>i<at?`<li class="done">${IC.tick}<span>${name}</span><span class="vh"> done</span></li>`
     :i===at?`<li class="now" aria-current="step"><span class="ember${j.phase==='waiting'?' dim':''}"></span><span>${name}</span></li>`:`<li><span>${name}</span></li>`).join('')}</ol>`;
 }
-// 1.178: what is still to do, for the line that stays above the buttons. Nothing is claimed after a check that failed.
+// 1.180: what is still to do, for the line that stays above the buttons. Nothing is claimed after a check that failed.
 function updatesLeft(s){
   const self=s.pocket?.self,inJob=new Set(s.job?.running?(s.job.selections||[]).map(x=>x.key):[]);
   const names=s.providers.filter(p=>p.available&&!inJob.has(p.key)).map(p=>p.name);
@@ -80,7 +80,7 @@ async function openCliUpdates(){
   const selected=()=>state?.providers.filter(p=>selection.has(p.key)&&p.available&&p.canUpgrade)||[];
   const pocketPick=()=>pocketOffer&&pocketChosen;
   const buttons=()=>{
-    // 1.164: Upgrade selected is not the way to update Chrome. 1.178: it covers the CLIs and, where the owner installs it,
+    // 1.164: Upgrade selected is not the way to update Chrome. 1.180: it covers the CLIs and, where the owner installs it,
     // Pocket Code. With neither to install it is not shown.
     sh.querySelector('#cli-upgrade').hidden=!state?.job?.running&&!state?.providers.some(p=>p.available&&p.canUpgrade)&&!pocketOffer;
     sh.querySelector('#cli-upgrade').disabled=busy||state?.job?.running||state?.checking||!(selected().length||pocketPick());sh.querySelector('#cli-check').disabled=busy||state?.job?.running||state?.checking||(state?.enabled===false&&!state?.pocket?.enabled);};
@@ -92,7 +92,7 @@ async function openCliUpdates(){
     const pk=s.pocket,self=pk?.self,pj=self?.job,own=!!self?.enabled,pend=self?.pending;
     pocketRestart=!!pj?.running; // the daemon goes away during the update; a failed poll then is expected, not an error
     // 1.123: with POCKET_SELF_UPDATE=1 the owner installs the release here; otherwise the operator does, as before.
-    // 1.178: it is a checkbox like the CLIs', installed by Upgrade selected. While it waits for a CLI upgrade or for
+    // 1.180: it is a checkbox like the CLIs', installed by Upgrade selected. While it waits for a CLI upgrade or for
     // replies the row says what it waits for and offers Cancel; while it runs the row shows the steps.
     pocketOffer=!!(pk?.available&&own&&self.available&&!pj?.running&&!pend);
     const waitText=!pend?'':pend.waitingFor==='replies'&&pend.busy?`Waiting for ${replies(pend.busy)} to finish before Pocket Code can update.`
@@ -166,7 +166,7 @@ async function openCliUpdates(){
   async function act(url,body){busy=true;sh.querySelectorAll(lockable).forEach(el=>el.disabled=true);buttons();sh.querySelector('#cli-update-error').textContent='';
     try{const s=await api(url,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(url==='/cli-updates/check'?105000:60000)});if(sh.isConnected){if(Array.isArray(s.providers))render(withView(s));else sh.querySelector('#cli-job').textContent=s.message||'';}}catch(e){if(sh.isConnected)sh.querySelector('#cli-update-error').textContent=e.message;}finally{busy=false;if(state){sh.querySelectorAll(lockable).forEach(el=>el.disabled=!!state.job?.running||!!state.checking);}buttons();}}
   sh.querySelector('#cli-check').onclick=()=>act('/cli-updates/check',{});
-  // 1.178: one press installs everything ticked. Pocket Code restarts Pocket, so it is confirmed, and it goes last.
+  // 1.180: one press installs everything ticked. Pocket Code restarts Pocket, so it is confirmed, and it goes last.
   sh.querySelector('#cli-upgrade').onclick=async()=>{
     const clis=selected(),pk=state?.pocket,withPocket=pocketPick();
     const after=`Pocket backs up its data, installs the release and restarts. Open conversations reconnect in about a minute; if the new version does not start, Pocket goes back to ${pk?.installed}.`;

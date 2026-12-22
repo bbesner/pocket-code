@@ -1516,6 +1516,13 @@ html.assistant .status-in-header:not(.compact-header) header.bar h1 .tag:not(:em
 .rail-switch button + button::before { content: ""; position: absolute; left: -2.5px; top: 50%; width: 1px; height: 14px; transform: translateY(-50%); background: color-mix(in srgb, var(--faint) 55%, transparent); pointer-events: none; }
 .badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11.5px; font-weight: 650; color: var(--on-warn); background: var(--warn); }
 .badge[hidden] { display: none; }
+/* 1.179: past due. The Tasks count is a pair: everything due in the amber badge, and a smaller --err one for what is a
+   day or more late (beside it where the name has a row, on the icon's other corner where it does not). "Past due" in
+   the list wears the same --err: the words say it, the colour repeats it. */
+.badge-set { display: inline-flex; align-items: center; gap: 2px; }
+.badge-set[hidden] { display: none; }
+.badge.badge-late { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; font-size: 10.5px; background: var(--err); }
+.due-label.late, .task-sheet .task-facts .due-label.late, .late-count, .session-group h2 .late-count, .list-group-head .late-count { color: var(--err); }
 .project-head-actions, .rail-project-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rail-project-actions { padding: 10px 14px 4px; }
 .rail-open-library { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2263,11 +2270,18 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .rail-switch.many button + button::before { left: -1.5px; }
 /* A narrow rail does the same whatever the count, and the narrowest keeps icons only (the rail is an inline-size container). */
 @container (max-width: 319px) { .rail-switch button:not([aria-pressed="true"]) .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } .rail-switch button { gap: 2px; } }
+/* 1.179: the second Tasks count needs its width, so a rail of four named entries drops to icons a little sooner while it shows. */
+@container (max-width: 343px) { .rail-switch:not(.many):has([data-tasks-late]:not([hidden])) button:not([aria-pressed="true"]) .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 @container (max-width: 239px) { .rail-switch button[aria-pressed="true"] .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 /* With five or more entries a count sits on the icon's corner instead of beside it, so six entries with three counts
    fit beside the rail's buttons in a 320px rail (the head's container-query sizing does the rest). */
 .rail-switch.many .badge { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 11px; }
 .rail-switch.many button[aria-pressed="true"] .badge { position: static; margin-left: 2px; min-width: 18px; height: 18px; font-size: 11.5px; }
+/* 1.179: on the icon's corner two counts do not fit side by side (the next entry's icon, and the Vault's lock, are right
+   there), so the past-due count takes the icon's other corner and the due count stays where it was. */
+.rail-switch.many button:not([aria-pressed="true"]) .badge-set:not([hidden]) { display: contents; }
+.rail-switch.many button:not([aria-pressed="true"]) .badge-late { top: 2px; right: auto; left: 1px; min-width: 14px; height: 14px; padding: 0 3.5px; font-size: 10.5px; }
+.rail-switch.many button[aria-pressed="true"] .badge-set .badge-late { margin-left: 0; min-width: 15px; height: 15px; padding: 0 4px; font-size: 10.5px; }
 /* 1.76.2: with five or more entries every entry names itself, its icon over a caption, and the switch takes the
    head's first row (the rail's buttons wrap to the second). Below 300px of rail (a 320px rail keeps its names even beside a Windows scrollbar) it falls back to icons with only the
    pressed entry named. The clay bar marks what the main area shows when that is not the rail's list. Asked for by a colleague. */
@@ -2282,6 +2296,8 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
   .rail-switch.many button + button::before { display: none; }
   .rail-switch.many button .rail-label, .rail-switch.many button:not([aria-pressed="true"]) .rail-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: 11px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap; }
   .rail-switch.many .badge, .rail-switch.many button[aria-pressed="true"] .badge { position: absolute; top: 1px; left: calc(50% + 5px); right: auto; margin: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 11px; }
+  .rail-switch.many button .badge-set:not([hidden]) { display: contents; }
+  .rail-switch.many button:not([aria-pressed="true"]) .badge-late, .rail-switch.many button[aria-pressed="true"] .badge-set .badge-late { top: 2px; left: auto; right: calc(50% + 5px); margin: 0; min-width: 14px; height: 14px; padding: 0 3.5px; font-size: 10.5px; }
   .rail-switch.many [data-rail-view="vault"] .vault-lock-glyph { position: absolute; top: 3px; right: calc(50% + 8px); margin: 0; }
   .rail-switch.many button[aria-current="page"]:not([aria-pressed="true"])::after { bottom: 1px; }
 }
@@ -2485,7 +2501,7 @@ html.assistant .assistant-home .recent-starts { display: none; } /* the home's o
 .cli-older-session b, .cli-older-session .title-note { display: block; }
 .cli-older-session .title-note { margin-top: 3px; }
 .cli-older-session .chip { flex: 0 0 auto; min-height: 44px; }
-/* 1.178: what still needs the owner is marked in amber, the colour that already means waiting on you. Always words. */
+/* 1.180: what still needs the owner is marked in amber, the colour that already means waiting on you. Always words. */
 .update-badge { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--warn); color: var(--on-warn); font-size: 12px; font-weight: 650; line-height: 20px; letter-spacing: 0; white-space: nowrap; vertical-align: 2px; }
 .cli-older-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; }
 .cli-older-meta .update-badge { margin-left: 0; vertical-align: 0; }

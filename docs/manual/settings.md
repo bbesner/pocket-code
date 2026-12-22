@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.178.0
+checked: 1.180.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -542,13 +542,13 @@ server upgrades it, and the notice goes away once the server runs that release. 
 server restart is what moves a checked-out new version into use, so the row reports the running
 version, not the files on disk.
 
-**What still needs you** (1.178). Every row with a newer release carries an amber **Update available** mark: Pocket Code, each CLI and each browser running an older Pocket for Chrome. A conversation still running an earlier CLI is marked **Restart pending**. The mark comes off a row while Pocket is installing it. A line above the buttons, which stays in view while you scroll, names what is left (*Still to update: Codex and Pocket for Chrome. 2 conversations are still on an earlier CLI.*) and turns green when nothing is: *Nothing left to do. Everything here is up to date.* So the **Upgrade selected** button going away no longer means everything is done; that line does.
+**What still needs you** (1.180). Every row with a newer release carries an amber **Update available** mark: Pocket Code, each CLI and each browser running an older Pocket for Chrome. A conversation still running an earlier CLI is marked **Restart pending**. The mark comes off a row while Pocket is installing it. A line above the buttons, which stays in view while you scroll, names what is left (*Still to update: Codex and Pocket for Chrome. 2 conversations are still on an earlier CLI.*) and turns green when nothing is: *Nothing left to do. Everything here is up to date.* So the **Upgrade selected** button going away no longer means everything is done; that line does.
 
 **Pocket for Chrome** appears in Updates only while a paired extension is checking in. Pocket checks its published extension version on connection and reuses the result for a day. An older browser gets an update notice. Choose **Check now** to check again. See [Update the Chrome extension](browser-bridge.md#update-the-chrome-extension).
 
 **Update from Pocket** (1.123). When the person who owns the server lets Pocket install its own
 releases (`POCKET_SELF_UPDATE=1` in `.env`, then a restart), the row has an **Update to …** checkbox
-instead of the link to the upgrade steps. Since 1.178 it is ticked like the CLIs' and **Upgrade selected** installs
+instead of the link to the upgrade steps. Since 1.180 it is ticked like the CLIs' and **Upgrade selected** installs
 everything ticked in one press (before, it was a separate button). Pocket Code always goes last: once the CLI
 upgrades have finished and no reply is running. Until then the row says what it is waiting for (*Waiting for the CLI
 upgrade to finish* or *Waiting for 2 replies to finish before Pocket Code can update*) and has **Cancel update**,
@@ -574,7 +574,7 @@ says so: Pocket keeps running, but run `npm ci` in its folder on the server befo
 itself was stopped (the server restarted under it) after it began installing, the row says so 20 minutes later, and that
 Pocket's files may have moved and its packages may be missing: run `npm ci` in its folder on the server before Pocket
 restarts (1.124.5). The checkbox is not offered when Pocket cannot restart itself (it is not running under PM2, the folder
-is not a git checkout, or `flock` or GNU tar is missing from the server); the row then says why. Before 1.178, pressing
+is not a git checkout, or `flock` or GNU tar is missing from the server); the row then says why. Before 1.180, pressing
 the button while a reply or a side chat was answering, or while a CLI check or upgrade ran, changed nothing and said
 *Replies are running. Update when they finish*; now the update waits for them, as above. It needs at least 5 GB free on the server for the backup, and `flock` and GNU tar on the server (on a Mac, from Homebrew); the row says which is missing.
 

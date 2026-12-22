@@ -8003,13 +8003,13 @@ app.post('/api/cli-updates/pocket',requireAuth,cliUpdateAction,(req,res)=>{
   const busy=repliesRunning(),otherJob=cliUpdates.busy||cliUpdates.checking;
   try{
     if(selfUpdate.pending)return res.status(409).json({error:'A Pocket Code update is already waiting to start.'});
-    // 1.178: with wait, an update that a running reply or CLI upgrade would have refused waits for them instead.
+    // 1.180: with wait, an update that a running reply or CLI upgrade would have refused waits for them instead.
     if(req.body?.wait===true&&(busy>0||otherJob)){selfUpdate.plan({from:pk.installed,to:pk.latest});advancePocketUpdate();}
     else selfUpdate.begin({from:pk.installed,to:pk.latest,busy,otherJob});
     const s=cliUpdates.snapshot();s.pocket.self=selfUpdate.snapshot();res.status(202).json(s);}
   catch(e){res.status(e.status||503).json({error:e.status?e.message:'Could not start the update. Try again.'});}
 });
-// 1.178: take back an update that is still waiting to start. One that has started cannot be stopped from here.
+// 1.180: take back an update that is still waiting to start. One that has started cannot be stopped from here.
 app.post('/api/cli-updates/pocket/cancel',requireAuth,cliUpdateAction,(_req,res)=>{
   selfUpdate.cancel();
   const s=cliUpdates.snapshot();s.pocket.self=selfUpdate.snapshot();res.json(s);
@@ -8030,7 +8030,7 @@ app.post('/api/cli-updates/check',requireAuth,cliUpdateAction,async(_req,res)=>{
 app.post('/api/cli-updates/upgrade',requireAuth,cliUpdateAction,(req,res)=>{
   if(selfUpdate.job()?.running)return res.status(409).json({error:'Pocket Code is updating itself. Try again when it has restarted.'});
   if(selfUpdate.pending)return res.status(409).json({error:'Pocket Code is waiting to update. Cancel that first, or try again when it has restarted.'});
-  // 1.178: `pocket` (the release shown) adds Pocket Code to the same request. It is planned first, so a release that can
+  // 1.180: `pocket` (the release shown) adds Pocket Code to the same request. It is planned first, so a release that can
   // no longer be installed refuses the whole request before any CLI is touched, and it starts after the CLIs have
   // finished and no reply is running. A restore never takes Pocket Code with it.
   const {selections,pocket}=req.body||{},rollback=req.body?.rollback===true,withPocket=pocket!==undefined;

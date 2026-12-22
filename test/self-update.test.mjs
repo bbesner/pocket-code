@@ -423,14 +423,14 @@ test('1.157.10: the daemon passes POCKET_UPDATE_BACKUPS to the script only when 
   }finally{fs.rmSync(d,{recursive:true,force:true});}
 });
 
-// 1.178: an update asked for while a CLI upgrade or a reply runs waits for them (plan, advance) instead of being refused.
+// 1.180: an update asked for while a CLI upgrade or a reply runs waits for them (plan, advance) instead of being refused.
 const waiter=(t,over={})=>{
   const d=tmp(t);fs.mkdirSync(path.join(d,'.git'));fs.writeFileSync(path.join(d,'.git','HEAD'),HEAD+'\n');
   const clock={now:Date.parse('2026-12-22T15:00:00Z')},calls=[];
   const su=new SelfUpdate({checkout:d,dataDir:d,env:{POCKET_SELF_UPDATE:'1',pm_id:'1',PATH:'/usr/bin:/bin',HOME:d},port:1,now:()=>clock.now,spawner:(bin,args)=>{calls.push(args);return {on(){},unref(){}};},...over});
   return {su,clock,calls,d};
 };
-test('1.178: a planned update waits for the CLI upgrade it follows, then for replies, then starts once',t=>{
+test('1.180: a planned update waits for the CLI upgrade it follows, then for replies, then starts once',t=>{
   const {su,calls}=waiter(t);
   const s=su.plan({from:'1.0.0',to:'1.1.0',cliJob:'job-1'});
   assert.deepEqual(s.pending,{to:'1.1.0',waitingFor:null,busy:0,since:s.pending.since});assert.equal(s.stopped,null);
@@ -443,7 +443,7 @@ test('1.178: a planned update waits for the CLI upgrade it follows, then for rep
   assert.equal(calls.length,1);assert.equal(su.snapshot().pending,null);assert.equal(su.job().phase,'queued');
   assert.equal(su.advance({busy:0,cli:null}),false,'a second tick starts nothing');assert.equal(calls.length,1);
 });
-test('1.178: a planned update does not run after a CLI upgrade that failed, was replaced, or while a check runs',t=>{
+test('1.180: a planned update does not run after a CLI upgrade that failed, was replaced, or while a check runs',t=>{
   for(const [cli,want] of [[{id:'job-1',running:false,phase:'failed'},/did not finish, so Pocket Code was not updated\. It stays on 1\.0\.0/],[{id:'other',running:true,phase:'installing'},/is gone, so Pocket Code was not updated/],[null,/is gone/]]){
     const {su,calls}=waiter(t);su.plan({from:'1.0.0',to:'1.1.0',cliJob:'job-1'});
     assert.equal(su.advance({busy:0,cli}),false);
@@ -455,7 +455,7 @@ test('1.178: a planned update does not run after a CLI upgrade that failed, was 
   su.advance({busy:0,cli:null,checking:true});assert.equal(su.snapshot().pending.waitingFor,'cli');assert.equal(calls.length,0);
   assert.equal(su.advance({busy:0,cli:{id:'x',running:false,phase:'failed'}}),true,'another upgrade that failed does not hold it');assert.equal(calls.length,1);
 });
-test('1.178: replies that keep running stop the wait after the limit, with the reason kept for an hour; Cancel takes it back',t=>{
+test('1.180: replies that keep running stop the wait after the limit, with the reason kept for an hour; Cancel takes it back',t=>{
   const {su,clock,calls}=waiter(t,{planWait:10*60000});
   su.plan({from:'1.0.0',to:'1.1.0'});
   su.advance({busy:1});clock.now+=10*60000;assert.equal(su.advance({busy:3}),false);assert.equal(su.snapshot().pending.busy,3,'at the limit it still waits');
@@ -476,13 +476,13 @@ test('1.178: replies that keep running stop the wait after the limit, with the r
   s=su.snapshot();assert.equal(s.pending,null);assert.equal(s.stopped,null);assert.equal(calls.length,1);
   assert.throws(()=>su.plan({from:'1.0.0',to:'1.1.0'}),/already running/);
 });
-test('1.178: a start that fails after waiting is said on the row, not thrown at the timer',t=>{
+test('1.180: a start that fails after waiting is said on the row, not thrown at the timer',t=>{
   const {su}=waiter(t,{spawner:()=>{throw new Error('fork failed');}});
   su.plan({from:'1.0.0',to:'1.1.0'});
   assert.equal(su.advance({busy:0}),false);
   assert.equal(su.snapshot().stopped.error,'Could not start the update. Nothing was changed.');assert.equal(su.job().phase,'failed');
 });
-test('1.178: job() passes on how many replies the script waits for, only while it waits',t=>{
+test('1.180: job() passes on how many replies the script waits for, only while it waits',t=>{
   const d=tmp(t),file=path.join(d,'pocket-self-update.json'),now=Date.now();
   const su=new SelfUpdate({checkout:d,dataDir:d,env:{POCKET_SELF_UPDATE:'1',pm_id:'1'},port:1});
   const put=j=>fs.writeFileSync(file,JSON.stringify({id:'x',from:'1.0.0',to:'1.1.0',startedAt:now,updatedAt:now,...j}));
@@ -490,7 +490,7 @@ test('1.178: job() passes on how many replies the script waits for, only while i
   put({phase:'waiting',busy:'2'});assert.equal('busy' in su.job(),false);
   put({phase:'restarting',busy:2});assert.equal('busy' in su.job(),false);
 });
-test('1.178: while replies run before the restart the script says waiting and how many, then restarting, and leaves no count behind',{timeout:120000},async t=>{
+test('1.180: while replies run before the restart the script says waiting and how many, then restarting, and leaves no count behind',{timeout:120000},async t=>{
   const port=await freePort(),{dir,st,env,served}=await setup(t,{port});
   const status=path.join(dir,'data','pocket-self-update.json');
   fs.writeFileSync(status,JSON.stringify({id:'t',from:'1.0.0',to:'1.1.0',phase:'queued'}));

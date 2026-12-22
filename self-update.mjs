@@ -14,7 +14,7 @@ export const SELF_UPDATE_FILE = 'pocket-self-update.json';
 export const SELF_UPDATE_LOG = 'pocket-self-update.log';
 const RUNNING = new Set(['queued', 'checking', 'backing-up', 'installing', 'waiting', 'restarting', 'rolling-back']);
 const STALE_MS = 20 * 60 * 1000; // a job that has said nothing for this long died with its server (reboot, OOM)
-// 1.178: an update asked for while replies run waits for them this long, then gives up and says so.
+// 1.180: an update asked for while replies run waits for them this long, then gives up and says so.
 const PLAN_WAIT_MS = 30 * 60 * 1000;
 const STOPPED_MS = 60 * 60 * 1000; // how long the reason a waiting update stopped stays on the Pocket Code row
 const START_MS = 2 * 60 * 1000; // a queued job whose script has not taken its lock by then did not start (1.124.4)
@@ -38,7 +38,7 @@ export class SelfUpdate {
     this.file = path.join(dataDir, SELF_UPDATE_FILE);
     this.log = path.join(dataDir, SELF_UPDATE_LOG);
     this.enabled = env.POCKET_SELF_UPDATE === '1';
-    this.pending = null; this.stopped = null; // 1.178: an update waiting to start, and why the last one that waited stopped
+    this.pending = null; this.stopped = null; // 1.180: an update waiting to start, and why the last one that waited stopped
     this.setsid = setsid ?? (process.platform === 'linux' && ['/usr/bin/setsid', '/bin/setsid'].some(p => fs.existsSync(p)));
   }
   // Why an opted-in install still cannot update itself; null when it can.
@@ -65,7 +65,7 @@ export class SelfUpdate {
     try { j = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { return null; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
     const out = { id: j.id, from: j.from, to: j.to, phase: j.phase, running: RUNNING.has(j.phase), startedAt: j.startedAt, updatedAt: j.updatedAt, finishedAt: j.finishedAt || null, error: j.error || null, backup: j.backup || null };
-    // 1.178: while the script waits for replies before it restarts, it says how many.
+    // 1.180: while the script waits for replies before it restarts, it says how many.
     if (j.phase === 'waiting' && Number.isInteger(j.busy) && j.busy > 0) out.busy = j.busy;
     // 1.124.3: the script touches its lock file every minute while it runs, so a long quiet step (the backup of a large data
     // folder, npm ci) is not taken for a dead job, and a second press is not let through while the first still runs.
@@ -97,7 +97,7 @@ export class SelfUpdate {
     return { enabled: this.enabled, available: this.enabled && !this.reason(), reason: this.reason(), job: this.job(),
       pending: p ? { to: p.to, waitingFor: p.waitingFor, busy: p.busy, since: p.requestedAt } : null, stopped: this.stopped ? { ...this.stopped } : null };
   }
-  // 1.178: an update asked for while a CLI upgrade or a reply is still running is kept here instead of refused, and starts
+  // 1.180: an update asked for while a CLI upgrade or a reply is still running is kept here instead of refused, and starts
   // by itself when they have finished (advance). It lives in memory only: a daemon that restarts forgets it, and the row
   // offers the update again. cliJob is the id of the CLI upgrade started with it, when there is one.
   plan({ from, to, cliJob = null }) {

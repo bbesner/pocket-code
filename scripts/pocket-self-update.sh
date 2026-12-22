@@ -179,7 +179,7 @@ npm run -s check:release -- --released || { put_back || not_back "$tag did not p
 # reply that started meanwhile sends it back to waiting, within the same limit. What is left is the time the PM2 command
 # itself takes. The checkout has moved, so a failed `restarting` write puts the running version back, as the other
 # failures before the restart do.
-# 1.178: while replies run the progress file says `waiting` and how many, so Updates can show it; before, it read
+# 1.180: while replies run the progress file says `waiting` and how many, so Updates can show it; before, it read
 # `installing` for the whole wait. Written when the number changes. A failed write is not fatal: the wait goes on, and
 # the file keeps its last phase. After a `waiting`, `restarting` is said again once none is running.
 n=0 said=0 shown=''

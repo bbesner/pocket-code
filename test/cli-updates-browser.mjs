@@ -31,7 +31,7 @@ export async function runCliUpdateRegressions({browser,base,out}){
    assert.equal(await page.$('#pocket-update-row input,#pocket-update-row button'),null,'Pocket Code is announced, not installed from the sheet');
    assert.match(await page.$eval('#cli-schedule',e=>e.textContent),/4:00 a.m. \(America\/New_York\)/);
    assert.equal(await page.$$eval('[data-cli-select]:checked',es=>es.length),2);
-   // 1.178: every row with something newer carries the same amber mark, in words, and the line above the buttons says what is left.
+   // 1.180: every row with something newer carries the same amber mark, in words, and the line above the buttons says what is left.
    assert.deepEqual(await page.$$eval('.cli-update-row h3',es=>es.map(e=>e.textContent)),['Pocket Code Update available','Claude Code Update available','Codex Update available']);
    assert.equal(await page.$eval('#cli-left',e=>e.textContent),'Still to update: Claude Code, Codex and Pocket Code (installed from the server).');
    assert.equal(await page.$eval('#cli-left',e=>e.classList.contains('done')),false);
@@ -160,7 +160,7 @@ export async function runCliUpdateRegressions({browser,base,out}){
   assert.deepEqual([...new Set(await page.evaluate(()=>window.__cliLost))],[],'nothing the GET view shows goes missing after Check now');
   assert.equal(await page.$eval('#pocket-select',e=>e.parentElement.textContent.trim()),'Update to 1.108.0');
   await page.keyboard.press('Escape');
-  // 1.178: one press installs the CLIs and Pocket Code. Pocket Code goes last and says what it waits for; Cancel takes it back.
+  // 1.180: one press installs the CLIs and Pocket Code. Pocket Code goes last and says what it waits for; Cancel takes it back.
   const axeSheet=async label=>{await page.addScriptTag({path:path.resolve('node_modules/axe-core/axe.min.js')});
    const r=await page.evaluate(async()=>axe.run('.cli-updates-sheet',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));
    assert.deepEqual(r.violations.map(x=>({id:x.id,nodes:x.nodes.map(n=>({target:n.target,summary:n.failureSummary}))})),[],label);};
@@ -231,6 +231,6 @@ export async function runCliUpdateRegressions({browser,base,out}){
    await page.evaluate(()=>pollCliUpdates());await page.waitForFunction(()=>document.querySelector('.cli-update-notice')?.textContent==='Pocket Code is updating. View progress');
   }
   await page.evaluate(t=>{if(t)document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme;},theme0);
-  assert.deepEqual(errors,[]);console.log('CLI update browser checks passed: review, explicit selection, reconnect, failure, retry, success, accessibility at 390/1440; Pocket Code self-update (choice, confirm, steps, restart, done, failure, unavailable); 1.178 marks, what is left, one press for CLIs and Pocket Code, waiting and Cancel, both themes.');
+  assert.deepEqual(errors,[]);console.log('CLI update browser checks passed: review, explicit selection, reconnect, failure, retry, success, accessibility at 390/1440; Pocket Code self-update (choice, confirm, steps, restart, done, failure, unavailable); 1.180 marks, what is left, one press for CLIs and Pocket Code, waiting and Cancel, both themes.');
  }finally{await page.close();}
 }

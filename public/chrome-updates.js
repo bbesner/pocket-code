@@ -152,7 +152,7 @@ function chromeUpdateView(root) {
       : d.installed === chrome.latest ? 'Up to date' : 'Newer than the published release';
     say(row.$('[data-version]'), `Installed: ${d.installed || 'Earlier than 0.4'} · ${status}`);
     row.$('[data-guide]').hidden = !d.available;
-    row.$('[data-badge]').hidden = !d.available; // 1.178: the same amber mark as the other rows
+    row.$('[data-badge]').hidden = !d.available; // 1.180: the same amber mark as the other rows
     if (d.available) {
       row.finished = false;
       const zip = row.$('[data-zip]');

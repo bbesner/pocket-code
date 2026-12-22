@@ -3,7 +3,7 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
-## [1.178.0] — 2026-12-22 · build 323
+## [1.180.0] — 2026-12-22 · build 325
 
 - **Updates: see what still needs attention.** Every row with a newer release has an amber **Update available** mark: Pocket Code, each CLI, and each browser running an older Pocket for Chrome. A line above the buttons names what is left (*Still to update: Codex and Pocket for Chrome. 2 conversations are still on an earlier CLI.*) and stays in view while you scroll. When nothing is left it turns green: *Nothing left to do. Everything here is up to date.* Before, **Upgrade selected** went away once Claude Code and Codex were done, which looked like everything was finished while Pocket Code and some conversations were still behind.
 - **Pocket Code is installed with the CLIs.** On an install that updates itself (`POCKET_SELF_UPDATE=1`), Pocket Code is a checkbox, ticked like the CLIs, and **Upgrade selected** installs everything ticked in one press. Pocket Code goes last. The separate **Update to …** button is gone.
@@ -15,7 +15,14 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - The update *to* this release still looks the way it did, because the version that is running does the updating. The new sheet takes over from the next release.
 - Migration: none. An update that is waiting is kept in memory only: restarting Pocket forgets it, and the row offers it again.
 - For operators: `POST /api/cli-updates/upgrade` takes `pocket: "<version>"` beside `selections`; `POST /api/cli-updates/pocket` waits when sent `wait: true` (without it, a running reply is refused as before); `POST /api/cli-updates/pocket/cancel` drops a waiting update. `pocket.self` in `GET /api/cli-updates` gains `pending` and `stopped`, and the update's job has a `waiting` phase with `busy`.
-- Tests: `test/self-update.test.mjs` (the six 1.178 tests: the wait on a CLI upgrade and on replies, starting once, the 30-minute limit, Cancel, a failed start, and the script reporting `waiting` with the number of replies), `test/cli-updates-http.test.mjs` (the routes against a running server, with a stand-in checkout so nothing can be installed), `test/self-update-contract-blind.test.mjs` (the new snapshot shape) and `test/cli-updates-browser.mjs` (marks, what is left, one press, waiting, Cancel, steps; accessibility at 390 and 1440 in both themes). Requested by a colleague.
+- Tests: `test/self-update.test.mjs` (the six 1.180 tests: the wait on a CLI upgrade and on replies, starting once, the 30-minute limit, Cancel, a failed start, and the script reporting `waiting` with the number of replies), `test/cli-updates-http.test.mjs` (the routes against a running server, with a stand-in checkout so nothing can be installed), `test/self-update-contract-blind.test.mjs` (the new snapshot shape) and `test/cli-updates-browser.mjs` (marks, what is left, one press, waiting, Cancel, steps; accessibility at 390 and 1440 in both themes). Requested by a colleague.
+
+## [1.179.0] — 2026-12-22 · build 324
+
+- Tasks: a task or project reminder that is a day or more late now reads Past due in red. One that came due today still reads Due in amber.
+- The Tasks count has a second, smaller red number: how many of the due items are past due. Its tooltip says both, for example "Tasks, 4 due, 3 past due".
+- The To do heading, the workspace headings, the phone's Tasks chip and the Tasks tab say the past-due count too.
+- "Past due" means the due date is before today on the device you are looking at. Nothing changes in how tasks are announced, sorted or counted on the app icon.
 
 ## [1.177.0] — 2026-12-21 · build 322
 
