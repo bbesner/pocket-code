@@ -115,6 +115,38 @@ test('the first Pocket Code check waits two minutes after startup; CLI catch-up 
  u.started=u.now();await u.tick();assert.equal(seen.length,0,'a server that just started stays offline');
  at+=119000;await u.tick();assert.equal(seen.length,0);at+=1000;await u.tick();assert.equal(seen.length,1);assert.equal(u.snapshot().pocket.available,true);
 });
+// 1.181: Pocket Code's own release is looked for every two hours; the CLIs keep their one check a day.
+test('1.181: the Pocket Code release is looked for every two hours, day and night, without touching the CLIs',async t=>{
+ let at=Date.parse('2026-12-22T13:26:00Z'),tag='v1.177.0',down=false;const seen=[];
+ const hub=url=>url.startsWith('https://github.com/');
+ const {u,calls,dir}=fixture(t,{now:()=>at,pocketVersion:'1.177.0',fetcher:async url=>{seen.push(url);if(hub(url)){if(down)throw Error('offline');return moved('https://github.com/bbesner/pocket-code/releases/tag/'+tag);}
+  return {ok:true,text:async()=>JSON.stringify({name:decodeURIComponent(url.split('/').at(-2)),version:'2.0.0'})};}});
+ const github=()=>seen.filter(hub).length;
+ await u.tick();assert.equal(github(),1,'the daily check');const cli=calls.length,npm=seen.length-1;
+ tag='v1.180.0';at+=2*3600000-1000;await u.tick();assert.equal(github(),1,'not before two hours');assert.equal(u.snapshot().pocket.available,false);
+ at+=1000;await u.tick();assert.equal(github(),2);assert.deepEqual([u.snapshot().pocket.latest,u.snapshot().pocket.available],['1.180.0',true]);
+ assert.equal(calls.length,cli,'no CLI is run');assert.equal(seen.length-github(),npm,'npm is not asked');assert.equal(u.snapshot().pocketHours,2);
+ await u.tick();assert.equal(github(),2,'once per two hours, not once a minute');
+ // A restart keeps the clock: it is in the saved state.
+ const again=new CliUpdates({dir,bins:u.bins,zone:u.zone,now:u.now,fetcher:u.fetcher,run:u.run,pocketVersion:'1.177.0'});await again.tick();assert.equal(github(),2,'a restart does not ask again early');
+ // An unreachable GitHub waits its turn too, keeps the release already found, and the next good answer clears the error.
+ down=true;at+=2*3600000;await u.tick();await u.tick();assert.equal(github(),3);assert.deepEqual([u.snapshot().pocket.latest,u.snapshot().pocket.available],['1.180.0',true]);assert.match(u.snapshot().pocket.error,/Could not check/);
+ down=false;at+=2*3600000;await u.tick();assert.equal(github(),4);assert.equal(u.snapshot().pocket.error,null);
+ // Before 4 a.m. the next day (03:30 EST) only Pocket Code's check is due.
+ at=Date.parse('2026-12-23T08:30:00Z');await u.tick();assert.equal(github(),5);assert.equal(calls.length,cli);
+ at-=30*24*3600000;await u.tick();assert.ok(github()>=6,'a clock set back does not stop the checks');
+});
+test('1.181: the two-hour check leaves an upgrade alone, clears only its own error, and is off with the release check',async t=>{
+ let at=Date.parse('2026-10-28T12:00:00Z'),fail=true,open,hold=null;const seen=[];
+ const {u}=fixture(t,{now:()=>at,pocketVersion:'1.0.0',fetcher:async url=>{if(!url.startsWith('https://github.com/'))return {ok:true,text:async()=>JSON.stringify({name:decodeURIComponent(url.split('/').at(-2)),version:'2.0.0'})};
+  seen.push(url);if(fail)throw Error('offline');if(hold)await hold;return moved('https://github.com/bbesner/pocket-code/releases/tag/v1.1.0');}});
+ await u.tick();assert.match(u.snapshot().checkError,/failed/);
+ fail=false;at+=2*3600000;hold=new Promise(r=>open=r);const checking=u.tick();
+ // An upgrade pressed while the check is out is accepted, and what it saves is still there when the answer comes.
+ u.begin([{key:'claude',version:'2.0.0'}]);await u.task;open();await checking;
+ assert.equal(u.snapshot().job.phase,'complete');assert.equal(u.snapshot().providers[0].installed,'2.0.0');assert.equal(u.snapshot().pocket.latest,'1.1.0');assert.equal(u.snapshot().checkError,null);
+ const off=fixture(t,{now:()=>at,pocketEnabled:false,fetcher:async url=>{assert.ok(!url.includes('github'));throw Error('x');}}).u;await off.tick();at+=3*3600000;await off.tick();
+});
 // 1.172.2: old installations are removed, and only those nothing can return to and nothing runs from.
 test('1.172.2: prune removes an old installation; the selected, the previous, one in use, a new one and anything not its own stay',async t=>{
  const logs=[];let live='';const {u,dir}=fixture(t,{running:()=>live,log:m=>logs.push(m)});

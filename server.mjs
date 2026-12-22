@@ -7911,8 +7911,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Updates marks what still needs you: an amber Update available on each row, Restart pending on conversations still on an earlier CLI, and a line above the buttons that says what is left.",
-  "On installs that update themselves, Upgrade selected now installs Pocket Code with the CLIs. It goes last, waits for running replies, and shows each step."
+  "Pocket Code looks for its own new releases every two hours instead of once a day, so the update notice appears the same morning or afternoon a release comes out.",
+  "Check again in Settings → About & updates now really checks for new releases, and names what is available. Before, it could say Up to date on a server that was behind."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.180.0
+checked: 1.181.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -513,9 +513,13 @@ No scope heading: the version rows describe this browser and the server, and the
 
 - **Keyboard shortcuts** (Developer mode): every shortcut, and what your tabs and filters remember on this device.
 - **About & updates**: the app version and build in this browser, the server's build and commit,
-  the Claude and Codex CLI versions, and the host and its uptime. The status says **Up to date**,
-  **An update is available.**, **This browser is newer than the server. Server update pending.**
-  or **Could not check for updates. Try again.** **Check again** checks once more. When the
+  the Claude and Codex CLI versions, and the host and its uptime. **Check again** asks for new
+  releases of Pocket Code and the CLIs, the same as **Check now** in **Updates** (1.181; before, it only
+  compared this browser with the server, so it could say **Up to date** on a server that was behind).
+  The status then says **Up to date** with the time of the last check, or what is available
+  (*Available: Pocket Code 1.181.0. Open Updates to review.*), or that a check failed. When this browser
+  and the server are on different builds it says that first: **An update is available.** or **This browser
+  is newer than the server. Server update pending.** Opening Settings shows what the last check found. When the
   server has a newer build, **Update available: refresh to build N** clears this browser's cached
   app and reloads.
 - **What's new**: the release notes for this build.
@@ -531,7 +535,8 @@ No scope heading: the version rows describe this browser and the server, and the
 After an update, the first load shows a toast pointing to **What's new**.
 
 **Updates** inside **About & updates** shows Pocket Code itself and manages Claude Code, Codex and, when enabled, Antigravity CLI.
-Pocket checks once a day at 4 a.m. in the owner's time zone, including daylight saving changes.
+Pocket looks for its own new release every two hours (1.181; before, once a day), and for new CLI releases once a day
+at 4 a.m. in the owner's time zone, including daylight saving changes.
 A notice appears at the top when any of them has a newer release, for example *Pocket Code update
 available. Review*.
 

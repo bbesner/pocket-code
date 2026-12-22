@@ -2034,13 +2034,16 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     loadHistory();
     det?.addEventListener('toggle', () => { if (det.open) { markSeen(); loadHistory(); } });
   };
-  const checkVersion = async () => {
+  // 1.181: Check again asks the publishers, as Updates → Check now does; opening Settings reads what the last check found.
+  // Before, both only compared this page with this server, so a server behind the latest release read "Up to date".
+  const checkVersion = async asked => {
     const check = sh.querySelector('#s-check'), status = sh.querySelector('#s-version-state'), refresh = sh.querySelector('#s-refresh');
     check.disabled = true; status.textContent = 'Checking for updates…'; refresh.hidden = true;
-    const [about, release, changelog] = await Promise.allSettled([
+    const [about, release, changelog, updates] = await Promise.allSettled([
       api('/about', {signal:AbortSignal.timeout(8000)}),
       fetch('/release.json?v=' + APP_V, {signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r => {if (!r.ok) throw Error('release unavailable');return r.json();}),
       api(sh.querySelector('#s-notes').open ? '/changelog?history=all' : '/changelog?limit=60', {signal:AbortSignal.timeout(8000)}),
+      asked ? api('/cli-updates/check', {method:'POST',body:'{}',signal:AbortSignal.timeout(105000)}) : api('/cli-updates', {signal:AbortSignal.timeout(10000)}),
     ]);
     if (!sh.isConnected) return;
     const a = about.status === 'fulfilled' && about.value && typeof about.value === 'object' ? about.value : {};
@@ -2057,7 +2060,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       <div class="arow"><span>Box</span><b>${esc(a.host || '?')} · up ${up}</b></div>`;
     const checked = about.status === 'fulfilled' && Number.isFinite(a.assetV) && a.assetV > 0;
     const newer = Math.max(checked ? a.assetV : 0, release.status === 'fulfilled' ? Number(release.value?.assetV) || 0 : 0);
-    status.textContent = !checked ? 'Could not check for updates. Try again.' : newer > APP_V ? 'An update is available.' : a.assetV < APP_V ? 'This browser is newer than the server. Server update pending.' : 'Up to date';
+    status.textContent = !checked ? 'Could not check for updates. Try again.' : newer > APP_V ? 'An update is available.' : a.assetV < APP_V ? 'This browser is newer than the server. Server update pending.' : releaseStatus(updates, asked);
     if (newer > APP_V) { refresh.hidden = false; refresh.textContent = 'Update available: refresh to build ' + newer; }
     const serverBuild = checked && a.assetV !== APP_V ? ` (server build ${a.assetV}${a.commit ? ' · ' + a.commit : ''})` : '';
     const versionLabel = `${client?.version || 'Pocket Code'} / build ${APP_V ?? '?'}${serverBuild}`;
@@ -2069,8 +2072,18 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     else notesBody.innerHTML = Array.isArray(notes) && notes.length ? '<ul>' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '<p>Release notes are unavailable. Check again to retry.</p>';
     check.disabled = false;
   };
+  // What the release checks say, once this page and this server are on the same build.
+  const releaseStatus = (r, asked) => {
+    const s = r.status === 'fulfilled' && Array.isArray(r.value?.providers) ? r.value : null, names = updateNames(s);
+    if (names.length) return `Available: ${listNames(names)}. Open Updates to review.`;
+    if (!s) return asked && r.reason?.status === 409 ? r.reason.message : 'Could not check for new releases. Try again.';
+    if (!s.enabled && !s.pocket?.enabled) return 'This page matches the server. Release checks are off on this server.';
+    if (s.checkError || s.pocket?.error) return 'Some release checks failed. Try again.';
+    const at = lastUpdateCheck(s);
+    return at ? `Up to date. Last checked ${new Date(at).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}.` : 'No release check has run yet. Tap Check again.';
+  };
   sh.querySelector('#s-cli-updates').onclick = () => openCliUpdates();
-  sh.querySelector('#s-check').onclick = checkVersion;
+  sh.querySelector('#s-check').onclick = () => checkVersion(true);
   sh.querySelector('#s-refresh').onclick = hardRefresh;
   // The sheet is already usable; these independent services update only their own rows.
   refreshPush(); loadSettings(); checkVersion();

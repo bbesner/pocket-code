@@ -144,10 +144,10 @@ checks are enabled. The shell's own CLI can still update independently. Allow sp
 download, the extracted binary and the previous version. A running reply finishes on its original
 process. The next turn reopens the conversation with the selected binary.
 
-The same daily check asks `https://github.com/bbesner/pocket-code/releases/latest` (one `HEAD`
+The daily check, and since 1.181 a separate check every two hours, asks `https://github.com/bbesner/pocket-code/releases/latest` (one `HEAD`
 request; GitHub redirects it to the latest published release, never a draft or prerelease, and it
 is not subject to the API's 60-an-hour per-IP limit) and compares that tag with the running
-daemon's `package.json` version. The first check waits two minutes after the daemon starts. A newer one puts a notice in the
+daemon's `package.json` version. The first check waits two minutes after the daemon starts. The two hours count from the last attempt, successful or not, and survive a restart (`pocket.triedAt` in `cli-runtimes/state.json`); this check runs no CLI and does not block an upgrade. A newer one puts a notice in the
 browser with links to the release notes and to [Upgrade an existing installation](#upgrade-an-existing-installation);
 nothing is downloaded or installed (unless the owner allows it, see [Updating from Pocket](#updating-from-pocket)). `POCKET_UPDATE_CHECK=0` turns that check off, and
 `POCKET_RELEASES_REPO=owner/repo` points it at a fork's releases. It runs even when

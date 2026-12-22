@@ -3,6 +3,16 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.181.0] — 2026-12-22 · build 326
+
+- **New Pocket Code releases are noticed within two hours.** Pocket now asks GitHub for its own latest release every two hours, day and night. It asked once a day at 4 a.m., so a release published later that day was not announced until the next morning. Claude Code, Codex and Antigravity CLI are still checked once a day.
+- **Check again really checks.** In Settings → About & updates, **Check again** now asks for new releases of Pocket Code and the CLIs, and names what it finds (*Available: Pocket Code 1.181.0. Open Updates to review.*). It only compared the page with the server before, so it said *Up to date* on a server that was several releases behind. *Up to date* now comes with the time of the last check, and a check that failed says so.
+- The Updates sheet says both schedules, and its last-check time includes the two-hour check.
+- Not changed: nothing installs by itself, and `POCKET_UPDATE_CHECK=0` still turns the Pocket Code release check off.
+- Migration: none. An install still on 1.180 or earlier finds this release at its next daily check, or with **Updates → Check now**.
+- For operators: `GET /api/cli-updates` gains `pocketHours`; `cli-runtimes/state.json` gains `pocket.triedAt`, the time of the last attempt.
+- Tests: `test/cli-updates.test.mjs` (the two 1.181 tests), `test/ui-regressions.mjs` (Check again finds a release, fails honestly and recovers) and `test/cli-updates-browser.mjs` (the schedule line). Reported by a colleague.
+
 ## [1.180.0] — 2026-12-22 · build 325
 
 - **Updates: see what still needs attention.** Every row with a newer release has an amber **Update available** mark: Pocket Code, each CLI, and each browser running an older Pocket for Chrome. A line above the buttons names what is left (*Still to update: Codex and Pocket for Chrome. 2 conversations are still on an earlier CLI.*) and stays in view while you scroll. When nothing is left it turns green: *Nothing left to do. Everything here is up to date.* Before, **Upgrade selected** went away once Claude Code and Codex were done, which looked like everything was finished while Pocket Code and some conversations were still behind.

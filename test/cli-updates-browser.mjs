@@ -29,7 +29,7 @@ export async function runCliUpdateRegressions({browser,base,out}){
    assert.match(await page.$eval('#pocket-update-row',e=>e.textContent),/Installed: 1\.107\.1 · Available: 1\.108\.0/);
    assert.equal(await page.$eval('#pocket-update-row a[href*="operations.md"]',e=>e.textContent),'How to update');
    assert.equal(await page.$('#pocket-update-row input,#pocket-update-row button'),null,'Pocket Code is announced, not installed from the sheet');
-   assert.match(await page.$eval('#cli-schedule',e=>e.textContent),/4:00 a.m. \(America\/New_York\)/);
+   assert.match(await page.$eval('#cli-schedule',e=>e.textContent),/^Checks for Pocket Code every 2 hours, and for the CLIs daily at 4:00 a.m. \(America\/New_York\)\./);
    assert.equal(await page.$$eval('[data-cli-select]:checked',es=>es.length),2);
    // 1.180: every row with something newer carries the same amber mark, in words, and the line above the buttons says what is left.
    assert.deepEqual(await page.$$eval('.cli-update-row h3',es=>es.map(e=>e.textContent)),['Pocket Code Update available','Claude Code Update available','Codex Update available']);

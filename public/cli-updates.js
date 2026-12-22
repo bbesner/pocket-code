@@ -66,6 +66,12 @@ function updatesLeft(s){
   return {text:done?'Nothing left to do. Everything here is up to date.':out.join(' '),done};
 }
 // 1.164: the last check can be older than the version installed since, so an earlier release is never shown as available.
+// 1.181: what the last checks found, in one place for the sheet and for About & updates.
+const updateNames=s=>[...(s?.pocket?.available?[`Pocket Code ${s.pocket.latest}`]:[]),...(s?.providers||[]).filter(p=>p.available).map(p=>`${p.name} ${p.latest}`),
+  ...(s?.chrome?.devices?.some(d=>d.available)?['Pocket for Chrome']:[])];
+const lastUpdateCheck=s=>Math.max(s?.checkedAt||0,s?.pocket?.checkedAt||0)||null;
+const updateSchedule=s=>{const daily=`daily at 4:00 a.m. (${s.timeZone})`,every=`every ${s.pocketHours||2} hours`;
+  return s.pocket?.enabled&&s.enabled?`Checks for Pocket Code ${every}, and for the CLIs ${daily}.`:s.pocket?.enabled?`Checks for Pocket Code ${every}.`:s.enabled?`Checks for the CLIs ${daily}.`:'Update checks are disabled on this server.';};
 const versionsLine=p=>{const past=p.installed&&p.latest&&p.latest.localeCompare(p.installed,'en',{numeric:true})<0;
   return `<p>Installed: <b>${esc(p.installed||'Unavailable')}</b>${past?'':` · Available: <b>${esc(p.latest||'Not checked')}</b>`}</p>`;};
 let pocketRestart=false;
@@ -86,8 +92,8 @@ async function openCliUpdates(){
     sh.querySelector('#cli-upgrade').disabled=busy||state?.job?.running||state?.checking||!(selected().length||pocketPick());sh.querySelector('#cli-check').disabled=busy||state?.job?.running||state?.checking||(state?.enabled===false&&!state?.pocket?.enabled);};
   const render=s=>{
     state=s;cliUpdateState=s;if(s.job?.phase==='complete'){try{localStorage.setItem('pc-cli-update-seen',s.job.id);}catch{}}paintCliUpdateNotice();
-    const stamp=s.checkedAt?new Date(s.checkedAt).toLocaleString(): 'Not checked yet';
-    sh.querySelector('#cli-schedule').textContent=(s.enabled||s.pocket?.enabled?`Checks daily at 4:00 a.m. (${s.timeZone}).`:'Update checks are disabled on this server.')+(s.enabled?' CLIs install only when you choose Upgrade.':' CLI update checks are disabled on this server.')+' Last check: '+stamp+'.';
+    const stamp=lastUpdateCheck(s)?new Date(lastUpdateCheck(s)).toLocaleString(): 'Not checked yet';
+    sh.querySelector('#cli-schedule').textContent=updateSchedule(s)+(s.enabled?' CLIs install only when you choose Upgrade.':' CLI update checks are disabled on this server.')+' Last check: '+stamp+'.';
     renderChrome(s.chrome,!s.pocket?.available&&!s.providers.some(p=>p.available));
     const pk=s.pocket,self=pk?.self,pj=self?.job,own=!!self?.enabled,pend=self?.pending;
     pocketRestart=!!pj?.running; // the daemon goes away during the update; a failed poll then is expected, not an error
