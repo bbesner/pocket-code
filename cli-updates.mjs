@@ -19,6 +19,8 @@ const plain = o => o && typeof o === 'object' && !Array.isArray(o);
 // 1.172.2: the folders prune() may remove are the ones this module makes, <provider>-<version>-<id>, and only after a day.
 const RUNTIME_DIR = new RegExp('^(?:' + Object.keys(PROVIDERS).join('|') + ')-\\d+\\.\\d+\\.\\d+-[A-Za-z0-9-]+$');
 const PRUNE_AGE = 24 * 3600 * 1000;
+// 1.181: Pocket Code's own release is looked for this often; the CLIs keep their one check a day.
+export const POCKET_EVERY = 2 * 3600 * 1000;
 // What the processes on this machine run from, as one text: each one's program, folder and command line. null when that
 // cannot be read, and then prune() removes nothing.
 export function runningPaths() {
@@ -47,6 +49,7 @@ function write(file, data) {
   try { fs.writeFileSync(fd,JSON.stringify(data,null,2)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp,file);
 }
+const POCKET_FAILED = 'Could not check for a new Pocket Code release. Try Check now.';
 const fail = (message, status=409) => Object.assign(new Error(message), {status});
 // No API keys, npm tokens, Pocket credentials or agent configuration reach installers/probes.
 export function cleanEnv(home=os.homedir()) {
@@ -118,7 +121,7 @@ export async function probe(provider,bin,{cwd,env,onChild}={}) {
 export class CliUpdates {
   constructor({dir,bins,zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone,enabled=true,overrides={},onActivate=()=>{},fetcher=fetch,run=runChild,test=probe,now=()=>Date.now(),persist=write,running=runningPaths,pinned=()=>'',prune=true,log=()=>{},pocketVersion=null,pocketRepo=POCKET_REPO,pocketEnabled=true,pocketDelay=120000}) {
     Object.assign(this,{bins,zone,enabled,overrides,onActivate,fetcher,run,test,now,persist,running,pinned,pruning:prune,log,pocketDelay,pocketVersion:version(pocketVersion),pocketRepo,pocketEnabled:pocketEnabled&&/^[\w.-]+\/[\w.-]+$/.test(pocketRepo)});
-    this.root=path.join(dir,'cli-runtimes');this.file=path.join(this.root,'state.json');this.busy=false;this.checking=false;this.children=new Set();
+    this.root=path.join(dir,'cli-runtimes');this.file=path.join(this.root,'state.json');this.busy=false;this.checking=false;this.pocketChecking=false;this.children=new Set();
     fs.mkdirSync(this.root,{recursive:true,mode:0o700});
     try{this.state=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!plain(this.state)||!plain(this.state.providers))throw Error();}
     catch(e){if(e.code!=='ENOENT'&&fs.existsSync(this.file))throw new Error('CLI update state is unreadable; restore it before starting Pocket.');this.state={providers:{},job:null};}
@@ -178,6 +181,21 @@ export class CliUpdates {
   }
   // Like model discovery, the first Pocket check waits after startup, so short-lived (test) servers stay offline.
   pocketDue(){return this.pocketEnabled&&(this.started==null||this.now()-this.started>=this.pocketDelay);}
+  // 1.181: whether two hours have passed since GitHub was last asked, whatever the answer was: a failed check waits its turn
+  // too, so an unreachable GitHub is not asked every minute. A time ahead of the clock (the clock was set back) counts as due.
+  pocketStale(){const r=plain(this.state.pocket)?this.state.pocket:{},at=Math.max(Number(r.triedAt)||0,Number(r.checkedAt)||0),age=this.now()-at;return age<0||age>=POCKET_EVERY;}
+  // 1.181: the release check alone, between the daily ones. It runs no CLI and does not set `checking`, so it never makes a
+  // press of Upgrade or Check now fail; the answer is merged into the state as it is when it arrives.
+  async checkPocket(){
+    if(!this.pocketEnabled||this.pocketChecking||this.checking)return;this.pocketChecking=true;
+    try{
+      let found;try{found={...await this.pocketRelease(),checkedAt:this.now(),error:null};}catch{found={error:POCKET_FAILED};}
+      const next={...this.state,pocket:{...(plain(this.state.pocket)?this.state.pocket:{}),...found,triedAt:this.now()}};
+      // The general "some checks failed" line goes when Pocket Code's was the only one that had failed.
+      if(!found.error&&next.checkError&&!Object.values(next.providers).some(r=>r?.error))next.checkError=null;
+      this.save(next);
+    }finally{this.pocketChecking=false;}
+  }
   cliActive(){return this.enabled&&Object.keys(PROVIDERS).some(k=>this.bins[k]&&!this.overrides[k]);}
   pocketSnapshot(){const r=plain(this.state.pocket)?this.state.pocket:{},installed=this.pocketVersion;
     return {key:'pocket',name:'Pocket Code',enabled:this.pocketEnabled,installed,latest:r.latest||null,available:this.pocketEnabled&&newer(r.latest,installed),
@@ -192,7 +210,7 @@ export class CliUpdates {
     const latest=version(tag.replace(/^v/,''));if(!latest)throw Error();
     return {latest,notes:base+'tag/'+encodeURIComponent(tag)};
   }
-  snapshot(){return {enabled:this.enabled,pocket:this.pocketSnapshot(),timeZone:this.timezone(),hour:4,checking:this.checking,checkedAt:this.state.checkedAt||null,checkError:this.state.checkError||null,job:this.state.job?{...this.state.job,child:undefined}:null,
+  snapshot(){return {enabled:this.enabled,pocket:this.pocketSnapshot(),timeZone:this.timezone(),hour:4,pocketHours:POCKET_EVERY/3600000,checking:this.checking,checkedAt:this.state.checkedAt||null,checkError:this.state.checkError||null,job:this.state.job?{...this.state.job,child:undefined}:null,
     providers:this.keys().map(key=>{
       const p=PROVIDERS[key],r=this.state.providers[key]||{},active=!this.overrides[key]&&r.active;
       const installed=active?.version||r.installed||null;
@@ -202,13 +220,13 @@ export class CliUpdates {
         notes:key==='codex'&&version(r.latest)?`https://github.com/openai/codex/releases/tag/rust-v${r.latest}`:p.notes,
         previous:r.previous?.version||null};
     })};}
-  async tick(){if(this.busy||this.checking||!(this.cliActive()||this.pocketDue()))return;const {day,due}=localSlot(this.now(),this.timezone());if(!due||this.state.day===day)return;
+  async tick(){if(this.busy||this.checking||!(this.cliActive()||this.pocketDue()))return;const {day,due}=localSlot(this.now(),this.timezone());if(!due||this.state.day===day){if(this.pocketDue()&&this.pocketStale())await this.checkPocket();return;}
     this.save({...this.state,pendingDay:day});await this.check();this.save({...this.state,day,pendingDay:null});this.tidy();}
   start(){if(!this.enabled&&!this.pocketEnabled)return;this.started=this.now();this.timer=setInterval(()=>this.tick().catch(()=>{}),60000);this.timer.unref();this.tick().catch(()=>{});}
   dispose(){clearInterval(this.timer);for(const child of this.children)signalGroup(child.pid,'SIGKILL');}
   async check(){if(!this.enabled&&!this.pocketEnabled)throw fail('CLI updates are disabled on this server.');if(this.checking||this.busy)throw fail('An update check or upgrade is already running.');this.checking=true;
     try{const providers=structuredClone(this.state.providers);let failed=false,pocket=plain(this.state.pocket)?{...this.state.pocket}:{};
-      if(this.pocketEnabled){try{Object.assign(pocket,await this.pocketRelease(),{checkedAt:this.now(),error:null});}catch{failed=true;pocket.error='Could not check for a new Pocket Code release. Try Check now.';}}
+      if(this.pocketEnabled){try{Object.assign(pocket,await this.pocketRelease(),{checkedAt:this.now(),error:null});}catch{failed=true;pocket.error=POCKET_FAILED;}pocket.triedAt=this.now();}
       for(const key of this.keys()){
         const row=providers[key]||{};providers[key]=row;if(!this.enabled||!this.bins[key])continue;
         row.installed=await this.installed(key);

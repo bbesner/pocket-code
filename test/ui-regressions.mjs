@@ -115,7 +115,15 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    await page.waitForFunction(()=>document.querySelector('#s-version-state').textContent.includes('Could not check'));
    assert.equal(await page.$eval('#s-refresh',e=>e.hidden),true);
    setMode({aboutFailed:false});await clickControl(page,'#s-check');
-   await page.waitForFunction(()=>document.querySelector('#s-version-state').textContent==='Up to date');
+   await page.waitForFunction(()=>document.querySelector('#s-version-state').textContent.startsWith('Up to date. Last checked '));
+   // 1.181: Check again asks for new releases. It said "Up to date" on a server three releases behind, because it only
+   // compared this page with that server.
+   setMode({newRelease:'9.9.9'});await clickControl(page,'#s-check');
+   await page.waitForFunction(()=>document.querySelector('#s-version-state').textContent==='Available: Pocket Code 9.9.9. Open Updates to review.');
+   setMode({newRelease:null,updatesFailed:true});await clickControl(page,'#s-check');
+   await page.waitForFunction(()=>document.querySelector('#s-version-state').textContent==='Could not check for new releases. Try again.');
+   setMode({updatesFailed:false});await clickControl(page,'#s-check');
+   await page.waitForFunction(()=>document.querySelector('#s-version-state').textContent.startsWith('Up to date.'));
    await clickControl(page,'#s-about > summary');
   });
   await check('Bugs & feature requests links open the GitHub issue forms with the version filled in',async()=>{
