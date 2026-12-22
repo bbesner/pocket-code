@@ -3091,7 +3091,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await page.waitForSelector('.rail-switch.many');
     const segs=await page.$$eval('.rail-switch button',bs=>bs.map(b=>({view:b.dataset.railView,label:b.getAttribute('aria-label'),pressed:b.getAttribute('aria-pressed'),named:b.querySelector('.rail-label').getBoundingClientRect().width>4,icon:Boolean(b.querySelector('svg')),w:b.getBoundingClientRect().width})));
     assert.deepEqual(segs.map(x=>x.view),['sessions','projects','documents','tasks','vault','inbox']);
-    assert.deepEqual(segs.map(x=>x.label),['Chats','Projects','Files','Tasks','Vault','Inbox']);
+    assert.deepEqual(segs.map(x=>x.label.replace(/^(Tasks), \d+ due(?:, \d+ past due)?$/,'$1')),['Chats','Projects','Files','Tasks','Vault','Inbox']); // 1.179: Tasks says its counts in its name while something is due
     assert.ok(segs.every(x=>x.icon),'every entry has an icon');assert.deepEqual(segs.map(x=>x.named),[true,true,true,true,true,true],'every entry shows its name at the default rail width (1.76.2)');
     // 1.76.2: the rail still lists chats, the main area shows the Inbox: Chats is pressed, Inbox carries aria-current and the clay bar
     assert.deepEqual(segs.map(x=>x.pressed),['true','false','false','false','false','false']);
