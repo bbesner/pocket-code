@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.181.1] — 2026-12-23 · build 326
+
+- **Your own reply no longer brings back the New mail card.** If the only new messages in a thread are yours, Inbox Watch can record what you sent without posting an alert, sending a push or adding a digest line. This also works when you start a separate thread about the same story.
+- **Signed copies from an assistant can stay quiet too.** Set both `email` and `outgoing_signature` under `[assistant]` in the watcher's config. Choose a distinctive phrase from the sign-off. The sender and signature must match, and you must be in Cc only. Direct reports and unsigned notices still get reviewed.
+- Replies from other people and delivery failures still get reviewed, even in the same check. Adding mail with the Pocket Inbox label still works, as do email triggers for agents.
+- No migration is needed. Existing alerts stay in place. This update changes the watcher and keeps frontend build 326.
+
 ## [1.181.0] — 2026-12-22 · build 326
 
 - **New Pocket Code releases are noticed within two hours.** Pocket now asks GitHub for its own latest release every two hours, day and night. It asked once a day at 4 a.m., so a release published later that day was not announced until the next morning. Claude Code, Codex and Antigravity CLI are still checked once a day.
