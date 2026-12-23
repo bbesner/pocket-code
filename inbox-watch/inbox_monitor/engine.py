@@ -44,7 +44,7 @@ from . import schedule as schedmod
 from .delivery import CITE_RX, GMAIL_THREAD_URL, cite_html, make_deliveries, start_link
 from .firstpass import FirstPass
 from .judges import make_judge
-from .addresses import self_addressed
+from .addresses import addresses, self_addressed
 from .mail_connector import ConnectorMail, MailError
 try:  # Google's client only for mail.provider = "gmail"; a connector install needs none of it
     from googleapiclient.errors import HttpError
@@ -518,7 +518,7 @@ def strip_links(text: str) -> str:
 def addressed(to: str, cc: str) -> str:
     """Where the owner's own address was on a message: "to" (written to them), "cc" (copied), or "none" (it reached the mailbox
     another way: a shared address, a list, a forward, a Bcc)."""
-    return "to" if MAILBOX in (to or "").lower() else "cc" if MAILBOX in (cc or "").lower() else "none"
+    return "to" if MAILBOX in addresses(to) else "cc" if MAILBOX in addresses(cc) else "none"
 
 
 def from_owner(labels, frm: str, to: str, cc: str) -> bool:
@@ -532,7 +532,7 @@ def from_owner(labels, frm: str, to: str, cc: str) -> bool:
 def parse_message(m: dict) -> dict:
     labels = m.get("labelIds", []) or []
     frm = header(m, "From")
-    body = strip_links(trim_quoted(body_text(m.get("payload", {}))))[:ARCHIVE_BODY_CHARS] or m.get("snippet", "")
+    body = strip_links(trim_quoted(body_text(m.get("payload", {})))) or m.get("snippet", "")
     return {
         "message_id": m["id"],
         "thread_id": m["threadId"],
@@ -970,7 +970,7 @@ class Archive:
             """insert into mail(message_id,thread_id,ts,date,sender,recipients,subject,labels,from_owner,body,addressed)
                values(:message_id,:thread_id,:ts,:date,:sender,:recipients,:subject,:labels,:from_owner,:body,:addressed)
                on conflict(message_id) do update set labels=excluded.labels where mail.labels is not excluded.labels""",
-            [{"addressed": None, **r} for r in rows])
+            [{"addressed": None, **r, "body": (r["body"] or "")[:ARCHIVE_BODY_CHARS]} for r in rows])
         self.db.commit()
 
     def known(self, ids: list[str]) -> set[str]:
@@ -981,7 +981,7 @@ class Archive:
         return out
 
     def thread(self, thread_id: str, until: int) -> list[sqlite3.Row]:
-        return self.db.execute("select * from mail where thread_id=? and ts<=? order by ts", (thread_id, until)).fetchall()
+        return self.db.execute("select rowid, * from mail where thread_id=? and ts<=? order by ts, rowid", (thread_id, until)).fetchall()
 
     def get(self, ids: list[str], until: int) -> list[sqlite3.Row]:
         if not ids:
@@ -1174,6 +1174,40 @@ def compact(r: sqlite3.Row, chars: int) -> dict:
     if chars:
         d["excerpt"] = re.sub(r"\s+", " ", r["body"] or "")[:chars]
     return d
+
+
+def outgoing_message(r: dict | sqlite3.Row) -> bool:
+    """Keep notes to self, reports from a shared address and any ambiguous copy eligible for alerts."""
+    where = r["addressed"] if "addressed" in r.keys() else None
+    if r["from_owner"] and "SENT" in json.loads(r["labels"] or "[]") and where in ("none", "cc"):
+        return True
+    if where != "cc" or not CFG.assistant_email or not CFG.outgoing_signature:
+        return False
+    recipients = addresses(r["recipients"])
+    if addresses(r["sender"]) != {CFG.assistant_email} or MAILBOX not in recipients or not recipients - {MAILBOX, CFG.assistant_email}:
+        return False
+    body = " ".join((r["body"] or "").casefold().split())
+    return f" {CFG.outgoing_signature} " in f" {body} "
+
+
+def outgoing_only(rows: list[sqlite3.Row], last_msg_id: str | None, live: dict[str, dict]) -> bool:
+    """Check the whole change since the last successful decision, before the thread is shortened for the judge.
+    A retry already has the messages in the archive. A late arrival may sort before the checkpoint by date,
+    so also check anything archived after that message. Without a checkpoint consider the whole thread."""
+    last = next((i for i, r in enumerate(rows) if r["message_id"] == last_msg_id), -1)
+    outgoing = False
+    for i, r in enumerate(rows):
+        if i <= last and ("rowid" not in r.keys() or r["rowid"] <= rows[last]["rowid"]):
+            continue
+        labels = set(json.loads(r["labels"] or "[]"))
+        if SKIP_LABELS & labels:
+            continue
+        # A long message's signature can fall beyond the archive's excerpt.
+        if not outgoing_message(live.get(r["message_id"], r)):
+            return False
+        outgoing = True
+    # A cursor reset can present the very same sent reply again.
+    return outgoing or (last >= 0 and outgoing_message(live.get(last_msg_id, rows[last])))
 
 
 def thread_bundle(rows: list[sqlite3.Row], skip: set[str] = SKIP_LABELS) -> dict | None:
@@ -2093,7 +2127,7 @@ def firstpass_eligible(store: Store, b: dict, stories: list[tuple[str, set]], co
     """Code decides what may be skipped at all; the classifier only decides among these. Never: a thread the owner wrote in,
     one already judged worth more than ignore, one linked to a story, or one that closely matches a story touched this week
     (the backtest's wrong skips were loop-closers: a payment received, a link back up, an issue RESOLVED)."""
-    if b.get("added_in_gmail") or any(m.get("from_owner") for m in b["messages"]):
+    if b.get("added_in_gmail") or b.get("outgoing_only") or any(m.get("from_owner") for m in b["messages"]):
         return False
     tid = b["thread_id"]
     if store.db.execute("select 1 from decisions where thread_id=? and action!='ignore' limit 1", (tid,)).fetchone():
@@ -2835,6 +2869,7 @@ def process(store: Store, archive: Archive, gmail: Gmail, run_id: int, thread_id
     live_mail = fetch_live and not dry_run
     active_rules = mail_rules_active() if live_mail else False
     for tid in thread_ids:
+        live = {}
         if fetch_live:
             try:
                 raw = gmail.thread_raw(tid)
@@ -2845,7 +2880,8 @@ def process(store: Store, archive: Archive, gmail: Gmail, run_id: int, thread_id
                                  and not {"SPAM", "TRASH"} & set(m.get("labelIds") or [])]
                     if new_mail:
                         stage_mail(store, new_mail, uncertain=active_rules is None)
-                archive.add([parse_message(m) for m in raw])
+                live = {m["id"]: parse_message(m) for m in raw}
+                archive.add(list(live.values()))
             except MAIL_ERRORS as e:
                 log(f"thread {tid}: {e.resp.status}")
                 if e.resp.status in (404, 403, 413):  # gone, not ours to read, or too large to read
@@ -2864,6 +2900,9 @@ def process(store: Store, archive: Archive, gmail: Gmail, run_id: int, thread_id
         # added); one a filter put on promotional mail is not the owner's choice, and comes off again (`dropped`).
         b = thread_bundle(rows, SKIP_LABELS - {"CATEGORY_PROMOTIONS"} if added.get(tid) == "incoming" else SKIP_LABELS)
         if b:
+            last = store.db.execute("select last_msg_id from threads where thread_id=?", (tid,)).fetchone()
+            if tid not in added and outgoing_only(rows, last["last_msg_id"] if last else None, live):
+                b["outgoing_only"] = True
             bundles.append(b)
         else:
             store.db.execute("delete from backlog where thread_id=?", (tid,))
@@ -2947,6 +2986,10 @@ def _process_batch(store: Store, archive: Archive, gmail: Gmail, run_id: int, ba
             if muted and th.get("added_by") == "owner":  # their own hand outranks their earlier Not useful
                 store.db.execute("update issues set not_useful_at=null where issue_key=?", (d["issue_key"],))
                 store.add_event(d["issue_key"], "feedback", f"{OWNER} added this to their list in Gmail; the earlier Not useful no longer keeps it off.", [])
+        elif th.get("outgoing_only") and d["action"] in ("notify", "digest"):
+            # Keep the fact and story link, without creating an alert or rewriting one waiting for delivery.
+            d["blocked"] = f"outgoing_only: was {d['action']}"
+            d["action"] = "update"
         elif muted and d["action"] in ("notify", "digest") and d["priority"] != "critical":
             # 1.109: Not useful is final for the story, in code: it stays off the list until the owner restores the entry or
             # labels the mail by hand. Only a critical change passes.

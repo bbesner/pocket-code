@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.181.0
+checked: 1.181.1
 sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
@@ -178,7 +178,8 @@ Choose **When** in the form:
   tick **Include mail I sent**. Inbox Watch reads the mail, so this needs Inbox Watch on, and a
   run starts after its next check; if Pocket is temporarily unreachable, the watcher retains
   pending messages in a SQLite outbox and retries in batches. Only mail from the last two days
-  that is not spam or trash counts. See [Email triggers](inbox-watch.md#email-triggers).
+  that is not spam or trash counts. These rules run even when the watcher keeps an outgoing
+  reply in the story without posting an Inbox alert. See [Email triggers](inbox-watch.md#email-triggers).
 - **When Inbox Watch sends an entry.** Choose an entry kind and words that must occur together in
   its title. The match ignores case. A retry of the same event ID can appear as a fresh Inbox card
   after 24 hours and still counts as one event for the assignment. A different event ID can queue

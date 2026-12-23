@@ -255,8 +255,14 @@ and `--why-now "…"` it can push under the owner's *Only what can't wait* setti
 `notify` puts mail on the owner's list, which is a work queue: the judge asks whether an email leaves something for the
 owner, or an assistant working for them, to do (a failure to look into, a person waiting on a reply, mail like what they
 worked on before), not whether it is urgent. One alert per story; a story followed quietly for weeks is listed once when it
-meets the test. Four things are decided or supplied by code, not left to the judge:
+meets the test. The worker applies these rules and supplies this context to the judge.
 
+- **Outgoing mail stays in the story.** If all new mail in a thread is outgoing, the worker records a `notify` or
+  `digest` as `update`, with `blocked` set to explain why. This includes the owner's Gmail Sent mail to others and,
+  optionally, copies from an assistant. Set both `email` and `outgoing_signature` under `[assistant]` in the mailbox
+  config. Use a distinctive phrase from the assistant's sign-off. Matching ignores case and differences in whitespace.
+  Only signed mail from that address with the owner in Cc and absent from To counts. Direct mail and unsigned notices
+  still get reviewed. A Gmail label applied by the owner or a filter still takes precedence.
 - **Not useful is final for a story.** `issues.not_useful_at` is set by the owner's Not useful in Pocket; from then on a
   `notify` or `digest` on that story is recorded as `update` (the decision keeps `blocked`). A `critical` decision passes;
   Restore in Pocket or a hand label in Gmail lifts it.

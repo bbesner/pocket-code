@@ -12,6 +12,9 @@ own_domains = ["example.com"]          # your companies' domains (your own sende
 
 [assistant]
 name = "your assistant"                # the persona the judge speaks as (an OpenClaw agent's name, or anything)
+# Set both to keep signed copies of mail sent on your behalf as story history. Direct mail still gets reviewed.
+# email = "sam@example.com"
+# outgoing_signature = "Sam Office Coordinator"  # distinctive text from the sign-off, ignoring case and line breaks
 
 [schedule]                             # defaults; the owner can change all of this in Pocket (Settings → Inbox Watch)
 every = 5                              # minutes between checks outside every period; 0 = none

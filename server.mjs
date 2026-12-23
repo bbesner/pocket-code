@@ -7911,8 +7911,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Pocket Code looks for its own new releases every two hours instead of once a day, so the update notice appears the same morning or afternoon a release comes out.",
-  "Check again in Settings → About & updates now really checks for new releases, and names what is available. Before, it could say Up to date on a server that was behind."
+  "Inbox Watch keeps your outgoing replies in the story without bringing back the New mail card or adding a digest line.",
+  "You can also keep signed copies from your assistant quiet. Replies from other people and delivery failures still get reviewed, even when they arrive in the same check."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.181.0 / build 326**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.181.1 / build 326**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -470,6 +470,9 @@ OpenClaw agent) to decide what deserves you. What it sends:
   links, so handling it is a sentence, not a copy and paste.
 - **A morning digest** of the rest, and a **look-ahead** at 8 a.m. and 5 p.m. of what is due
   or at risk in the next few days, as an Inbox entry with a push (and a copy in Files when Files is on).
+
+Your outgoing replies can update the story quietly. The watcher can also recognize signed copies from an assistant
+who sends mail on your behalf. See [what goes on the list](docs/manual/inbox-watch.md#what-goes-on-the-list).
 
 Quiet hours hold ordinary alerts until morning; only something critical gets through. Your
 standing preferences live in a text file the judge reads every turn, so "don't repeat my

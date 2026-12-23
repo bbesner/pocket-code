@@ -76,6 +76,8 @@ A miss on any of these is `update`, or `ignore` when the mail adds nothing.
 
 ### One entry per story
 
+When a thread has `outgoing_only: true`, the new mail is from {owner} or their assistant. Record what they did as an `update` on the matching story, even across threads. If another thread brings new information that merits an alert, put the `notify` or `digest` decision on that incoming thread.
+
 The list holds one entry per story. Look at the story before you decide. `on_list: never` means no entry for it has ever been on {owner}'s list. In `alerts_sent_to_owner`, an item marked `list entry` was on the list; one marked `digest line` only went into a morning digest and is not an entry.
 
 - **Never on the list** (`on_list: never`). Some stories have only been tracked quietly, as `update` or `digest` lines, sometimes for weeks, and their timeline is a long run of the same fact. Do not carry that run on. If the story meets the test above now, `notify` once, and say how long it has been going on and what has been tried ("the backup has failed every night since Oct 27; nobody has replied to any of the 20 notices"). Having been quiet so far is not a reason to stay quiet.
