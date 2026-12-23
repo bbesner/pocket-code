@@ -471,6 +471,9 @@ OpenClaw agent) to decide what deserves you. What it sends:
 - **A morning digest** of the rest, and a **look-ahead** at 8 a.m. and 5 p.m. of what is due
   or at risk in the next few days, as an Inbox entry with a push (and a copy in Files when Files is on).
 
+Your outgoing replies can update the story quietly. The watcher can also recognize signed copies from an assistant
+who sends mail on your behalf. See [what goes on the list](docs/manual/inbox-watch.md#what-goes-on-the-list).
+
 Quiet hours hold ordinary alerts until morning; only something critical gets through. Your
 standing preferences live in a text file the judge reads every turn, so "don't repeat my
 email" or "ignore these notices" sticks. With the **Inbox** library on (1.69), everything it sent

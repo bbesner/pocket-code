@@ -41,6 +41,8 @@ class Config:
     gmail_label: dict = field(default_factory=dict)  # [gmail_label]: the Pocket Inbox label kept in step with the Inbox (enabled, default true; name; inbox; archive, default true)
     push: dict = field(default_factory=dict)  # [push] (1.105): which alerts also push to the owner's devices (schedule.py)
     tidy: dict = field(default_factory=dict)  # [tidy]: take resolved or handled entries off the owner's Inbox  # [firstpass]: skip routine mail before the judge (firstpass.py)  # [schedule] as written: every, paused, [[schedule.period]] (see schedule.py)
+    assistant_email: str = ""             # [assistant] email: outgoing mail from this address may copy the owner
+    outgoing_signature: str = ""          # a distinctive phrase in the assistant's signature, required for those copies
 
     def quiet(self, hour: int) -> bool:
         a, b = self.quiet_hours
@@ -60,6 +62,7 @@ def load(path: str | os.PathLike) -> Config:
         raw = tomllib.load(f)
     base = p.parent
     owner = raw.get("owner", {})
+    assistant = raw.get("assistant", {})
     sched = raw.get("schedule", {})
     la = sched.get("lookahead", {"morning": [8, 12], "evening": [17, 22]})
     state_dir = _path(base, raw.get("state_dir"), base / "state")
@@ -77,7 +80,9 @@ def load(path: str | os.PathLike) -> Config:
         path=p,
         owner_name=owner.get("name") or email.split("@")[0],
         owner_email=email,
-        assistant_name=raw.get("assistant", {}).get("name", "your assistant"),
+        assistant_name=assistant.get("name", "your assistant"),
+        assistant_email=assistant.get("email", "").strip().lower(),
+        outgoing_signature=" ".join(assistant.get("outgoing_signature", "").casefold().split()),
         timezone=owner.get("timezone", "UTC"),
         quiet_hours=tuple(sched.get("quiet_hours", [22, 8])),
         digest_hour=int(sched.get("digest_hour", 8)),

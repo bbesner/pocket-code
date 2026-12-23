@@ -5,12 +5,14 @@ the owner was in To or only in Cc. A temporary ledger, a fake judge and a fake P
 
     python3 tests/test_list.py
 """
+import base64
 import json
 import sqlite3
 import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inbox_monitor import config as cfgmod  # noqa: E402
@@ -53,9 +55,9 @@ class FakePocket:
         return self.worked
 
 
-def setup():
+def setup(extra=""):
     d = Path(tempfile.mkdtemp())
-    (d / "config.toml").write_text('[owner]\nname = "Alex"\nemail = "alex@example.com"\ntimezone = "UTC"\n\n[judge]\nkind = "claude"\nmodel = "sonnet"\n')
+    (d / "config.toml").write_text('[owner]\nname = "Alex"\nemail = "alex@example.com"\ntimezone = "UTC"\n\n[judge]\nkind = "claude"\nmodel = "sonnet"\n' + extra)
     E.configure(cfgmod.load(d / "config.toml"))
     pocket = FakePocket()
     E.DELIVERIES = [pocket]
@@ -267,6 +269,95 @@ def test_a_message_says_where_the_owner_was():
     a.add([{"message_id": "m9", "thread_id": "t1", "ts": 1200, "date": "d", "sender": "pat@vendor.example", "recipients": "", "subject": "Quote",
             "labels": "[]", "from_owner": 0, "body": "a row built without it"}])
     assert [(r["message_id"], r["addressed"]) for r in a.thread("t1", 2000)] == [("m0", None), ("m1", "to"), ("m9", None)]
+
+
+ASSISTANT = '[assistant]\nemail = "Sam@EXAMPLE.com"\noutgoing_signature = "Sam  Office Coordinator"\n'
+SIGNED = "Can you check this?\r\n\r\nSam\r\nOffice Coordinator\r\nExample Co."
+
+
+def mail(mid, frm="Sam <sam@example.com>", to="pat@vendor.example", cc="Alex <alex@example.com>", body=SIGNED,
+         labels=("INBOX",), tid=B, offset=0):
+    heads = {"From": frm, "To": to, "Cc": cc, "Subject": "Service call"}
+    return {"id": mid, "threadId": tid, "labelIds": list(labels), "internalDate": str((int(NOW) - 120 + offset) * 1000),
+            "payload": {"headers": [{"name": k, "value": v} for k, v in heads.items()], "mimeType": "text/plain",
+                        "body": {"data": base64.urlsafe_b64encode(body.encode()).decode()}}}
+
+
+def test_only_recognizable_outgoing_mail_is_quiet():
+    setup()
+    assert not E.outgoing_message(E.parse_message(mail("copy"))), "assistant copies require explicit configuration"
+    setup('[assistant]\nemail = "sam@example.com"\n')
+    assert not E.outgoing_message(E.parse_message(mail("copy"))), "a shared address alone is not enough"
+    setup(ASSISTANT)
+    assert E.outgoing_message(E.parse_message(mail("copy")))
+    assert E.outgoing_message(E.parse_message(mail("sent", frm="alex@example.com", cc="", labels=["SENT"])))
+    for m in [mail("direct", to="alex@example.com"), mail("forward", cc=""), mail("only-me", to=""), mail("other-cc", cc="notalex@example.com"),
+              mail("other-sender", frm="Other <notsam@example.com>"), mail("display", frm='"sam@example.com" <pat@vendor.example>'),
+              mail("lead", body="A new customer is waiting"), mail("quoted", body="New lead\nOn Monday Pat wrote:\n" + SIGNED),
+              mail("self", frm="alex@example.com", to="alex@example.com", labels=["SENT"]),
+              mail("booking", frm="portal@example.com", to="alex@example.com", labels=["SENT"]),
+              mail("bounce", frm="mailer-daemon@example.com", to="alex@example.com"),
+              mail("unverified", frm="alex@example.com", cc="")]:
+        assert not E.outgoing_message(E.parse_message(m)), m["id"]
+
+
+def judge_mail(store, archive, messages, run_id, action="notify", fail=False):
+    """Offer a fresh alert even on the outgoing message. The worker must enforce the rule itself."""
+    tid, mid = messages[-1]["threadId"], messages[-1]["id"]
+    d = decision(tid, action, priority="critical")
+    d.update(new_fact=f"Change {run_id}", evidence=[{"message_id": mid}])
+    store.db.execute("insert or ignore into backlog(thread_id,added_at) values(?,?)", (tid, E.iso()))
+    store.commit()
+    gmail = type("Mailbox", (), {"thread_raw": lambda self, t: messages})()
+    with patch.object(E, "call_judge", return_value={"decisions": [d]}, side_effect=RuntimeError("retry") if fail else None):
+        return E.process(store, archive, gmail, run_id, [tid], int(NOW), False, fetch_live=True)
+
+
+def test_outgoing_keeps_the_story_across_threads_without_alert_or_digest():
+    store, pocket = setup(ASSISTANT)
+    archive = E.Archive()
+    assert process(store, [A], 1) == (1, 1, None)
+    key = "nas-1-backup-failing"
+    # The assistant writes on a new thread. The signature falls beyond the archived excerpt.
+    copy = mail("copy", body="Long message. " * 400 + SIGNED)
+    assert judge_mail(store, archive, [copy], 2) == (1, 0, None)
+    assert len(archive.thread(B, NOW)[0]["body"]) == E.ARCHIVE_BODY_CHARS
+    assert store.keys_for_threads([B]) == {key}
+    assert store.events(key)[-1]["kind"] == "update" and store.events(key)[-1]["fact"] == "Change 2"
+    assert json.loads(store.db.execute("select raw from decisions where run_id=2").fetchone()[0])["blocked"] == "outgoing_only: was notify"
+    sent = mail("sent", frm="alex@example.com", cc="", labels=["SENT"], offset=1)
+    assert judge_mail(store, archive, [copy, sent], 3, "digest") == (1, 0, None)
+    assert len(pocket.sent) == 1 and store.db.execute("select count(*) from alerts").fetchone()[0] == 1
+    reply = mail("reply", frm="pat@vendor.example", to="alex@example.com", body="Still broken", offset=2)
+    assert judge_mail(store, archive, [copy, sent, reply], 4) == (1, 1, None)
+    assert len(pocket.sent) == 2
+    assert judge_mail(store, archive, [reply, mail("more", offset=3)], 5) == (1, 0, None)
+    assert judge_mail(store, archive, [reply, mail("more", offset=3)], 6) == (1, 0, None), "re-reading a sent reply"
+
+
+def test_mixed_thread_in_either_order_and_after_a_retry():
+    store, pocket = setup(ASSISTANT)
+    archive = E.Archive()
+    reply = mail("reply", frm="pat@vendor.example", body="Need your help")
+    copies = [mail(f"copy{i}", offset=i+1) for i in range(E.MSGS_PER_THREAD+1)]
+    assert judge_mail(store, archive, [reply, *copies], 1, fail=True)[2]
+    assert judge_mail(store, archive, [reply, *copies], 2) == (1, 1, None), "incoming outside the judge's excerpt"
+    # An incoming message filed after the check can sort before its last message.
+    late = mail("late", frm="mailer-daemon@example.com", body="Delivery failed", offset=-1)
+    assert judge_mail(store, archive, [late, mail("copy-new", offset=60)], 3) == (1, 1, None)
+    assert judge_mail(store, archive, [mail("next", offset=61), mail("answer", frm="pat@vendor.example", offset=62)], 4) == (1, 1, None)
+
+
+def test_gmail_additions_still_win_and_failed_outbound_is_retried():
+    store, pocket = setup(ASSISTANT)
+    archive = E.Archive()
+    assert not E.firstpass_eligible(store, dict(bundle(B), outgoing_only=True), [], set())
+    assert judge_mail(store, archive, [mail("copy")], 1, fail=True)[2]
+    assert judge_mail(store, archive, [mail("copy")], 2) == (1, 0, None)
+    for i, state in enumerate(("incoming", "incoming-filter"), 3):
+        store.db.execute("insert or replace into label_sync(thread_id,state,at) values(?,?,?)", (B, state, E.iso()))
+        assert judge_mail(store, archive, [mail(f"copy{i}", offset=i)], i) == (1, 1, None)
+    assert len(pocket.sent) == 2
 
 
 if __name__ == "__main__":

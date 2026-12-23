@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.166.0
+checked: 1.181.0
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -119,6 +119,13 @@ A story gets one alert. A problem that has only been followed quietly, even for 
 test, with how long it has gone on (a line in a morning digest does not count as having been listed); after that more of the same mail updates the story without a new alert, whether or not
 you have dealt with the entry, until something about it changes what someone must do. Newsletters, receipts, routine
 reports that show nothing wrong and anything someone is visibly handling stay off. Your rules override all of this.
+
+**Your outgoing mail.** When the only change is mail you sent to someone else, the watcher can record it in the story
+without adding an alert, a *New mail* card or a digest line. To include mail an assistant sends on your behalf, set
+`email` and `outgoing_signature` under `[assistant]` in the watcher's config file. Both the sender address and the
+signature must match, and you must be in Cc only. Use a distinctive phrase from the sign-off that automated notices
+never use. Direct reports, delivery failures and replies that arrive in the same check still get reviewed. Adding
+a thread with the Pocket Inbox label in Gmail still puts it on your list.
 
 **One entry per story (1.113).** When an alert does go out on a story that already has an open entry (new or seen), it
 updates that entry instead of adding a second one. The new text comes first, and what the entry said before follows under
