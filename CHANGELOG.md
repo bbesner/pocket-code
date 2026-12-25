@@ -3,6 +3,15 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.181.2] — 2026-12-25 · build 327
+
+- **Side chat keeps what you are typing.** With side chat docked beside the conversation (a window 1280 px or wider), switching to another tab or app and coming back emptied its box, and so did showing or hiding the conversation list. Ask then had nothing to send and did nothing. The panel now stays where it is, with your text, cursor, scroll position and any note you are writing. It also no longer takes the keyboard from the message box when you come back.
+- **Text you have not sent is kept when the panel closes.** Close side chat, open Settings over it on a phone, or go to another conversation, and your text is there when you open it again. It is kept in the open page only; reloading Pocket clears it.
+- **Ask says what it is doing.** It shows *Sending…* until Pocket accepts the question, and *Type a question first.* when the box is empty. Text you add while a question is being sent stays in the box (it was erased), and pressing Enter again no longer asks twice.
+- **The button no longer stays on Stop.** If Pocket restarted during an answer, the button could stay on Stop and refuse every new question. It goes back to Ask, and your next question starts a new side chat.
+- Migration: none.
+- Tests: `test/sidechat-browser.mjs` (the 1.181.2 cases). Reported by the owner.
+
 ## [1.181.1] — 2026-12-23 · build 326
 
 - **Your own reply no longer brings back the New mail card.** If the only new messages in a thread are yours, Inbox Watch can record what you sent without posting an alert, sending a push or adding a digest line. This also works when you start a separate thread about the same story.
