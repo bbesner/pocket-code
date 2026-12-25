@@ -485,7 +485,8 @@ function workspaceMount(scrim,sh,kind){
 }
 function openDock(kind,id){if(kind==='results')return openResults(id);if(kind==='queue')return openQueue(id);if(kind==='git')return openGit(id);if(kind==='side')return SideChat.open(id);}
 // 1.78: a side chat dock stays open across conversations only where one can run (Claude, not Codex).
-function restoreDock(){if(dockKind==='queue'&&!engineHas(providerOf(chatId),'unattended'))return; // no queue on this agent
+function restoreDock(){if(dockKind==='side'&&SideChat.isOpenFor(chatId))return; // 1.181.2: the page kept it, and opening it again would take the keyboard
+ if(dockKind==='queue'&&!engineHas(providerOf(chatId),'unattended'))return; // no queue on this agent
  if(hasDockRoom()&&['results','queue','git'].includes(dockKind)||hasDockRoom()&&dockKind==='side'&&SideChat.available(chatId))openDock(dockKind,chatId);}
 async function openGit(id){
  const scrim=document.createElement('div');scrim.className='scrim';const sh=document.createElement('div');sh.className='sheet git-sheet';

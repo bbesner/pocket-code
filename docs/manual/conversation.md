@@ -408,6 +408,9 @@ How it behaves:
   this note in the panel. A long stretch of new work is trimmed to the most recent part.
 - A conversation running in another app (a terminal or an editor) is followed from its saved transcript: the side
   chat sees its steps as they are written, but not whether it is waiting on you there.
+- Text you have not sent stays in the box when you switch tabs or apps, close the panel or open another conversation
+  (1.181.2). It is kept in the open page only, so reloading Pocket clears it.
+- After you press **Ask** the footer says *Sending…* until Pocket accepts the question. You can keep typing the next one.
 - **New side chat** starts over with a fresh copy of the conversation.
 - Claude's side chat can read files and search them. It searches the web only when the conversation would do that
   without asking: in Full access, or when you trust `WebSearch`
@@ -474,7 +477,8 @@ too, so it can answer "did it get my note?".
   instruction to an agent that may be able to run commands.
 - **After this reply** needs a queue, which Antigravity and OpenRouter conversations do not have; there the button
   says why and nothing is sent. (The side chat itself is for Claude and Codex conversations.)
-- An unsent card is kept only on the device and in the panel where it was drawn; **New side chat** clears it.
+- An unsent card is kept only on the device where it was drawn. **New side chat** clears one the side chat drafted and
+  keeps one you are writing; reloading Pocket clears both.
 
 ### Branch into a new conversation
 
@@ -780,6 +784,7 @@ Variables go in the Pocket Code directory's `.env`; restart Pocket after changin
 | A worktree you expected to remove is under **Has work** | It has changes, commits Pocket can't find elsewhere, or a conversation used it in the last 14 days. The row says which. | Commit and push, or merge the pull request, then open Git again. A recently used folder moves to Ready once 14 days pass. |
 | Remove: "This worktree changed…" | Something changed after the sheet opened. | Look at the list again, and remove it from there if it's still ready. |
 | Side chat: "Send a message in the conversation first…" | The conversation has no transcript yet. | Send a first message, then ask again. |
+| Side chat: "This side chat has ended. Your next question starts a new one." | Pocket restarted while the panel was open, so the copy it was asking is gone. | Ask again. |
 | Side chat: "This side chat reached its spending cap." | One Claude side chat spent `POCKET_SIDE_CHAT_BUDGET_USD`. | **New side chat**. |
 | Side chat: "Claude AI usage limit reached" or "API Error: …" in red | Claude Code stopped the answer at a usage limit or on an error from Anthropic's API. These are its own words (1.124.2; before, the answer ended with no message). | After the limit resets, or for an API error a minute later, ask again. |
 | Side chat: "Too many side chats are answering right now." | `POCKET_SIDE_CHAT_MAX` side chats are all mid-answer. | Wait for one to finish. |

@@ -7911,8 +7911,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Inbox Watch keeps your outgoing replies in the story without bringing back the New mail card or adding a digest line.",
-  "You can also keep signed copies from your assistant quiet. Replies from other people and delivery failures still get reviewed, even when they arrive in the same check."
+  "Side chat keeps what you are typing. On a wide window, switching to another tab or app and coming back emptied its box, so Ask had nothing to send.",
+  "Ask now tells you when it is sending or when there is nothing typed, and it no longer stays on Stop after Pocket restarts in the middle of an answer."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

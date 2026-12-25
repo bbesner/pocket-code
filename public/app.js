@@ -3929,8 +3929,9 @@ async function renderChat(id, { away = false } = {}) {
     <div class="fmore" id="fmore" hidden></div></section>
     <main class="scroll">${specialistsOn()?'<div data-specialist-source></div>':''}<div class="msgs" id="msgs"></div></main>
     <section class="composerwrap" aria-label="Message composer"><div class="delivery-status" id="delivery-status" role="status" hidden></div><div class="slash" id="slash" role="listbox" aria-label="Commands and skills" tabindex="0" hidden></div><div id="oa-slot"></div><div class="composer" id="comp"></div></section>`;
+  const putBackSideChat = SideChat.hold(id); // 1.181.2
   app.innerHTML = withShell(chatCol) + '<input type="file" id="fpick" multiple hidden>';
-  wireShell();
+  wireShell(); putBackSideChat();
   if (PANE) { $('#pane-main').onclick = () => paneSay('main'); $('#pane-close').onclick = () => paneSay('close'); }
   else { $('#back').onclick = () => { location.hash = '#/'; }; $('#splitb').onclick = chooseBeside; }
   $('#session-switch').onclick = openSessionSwitcher;

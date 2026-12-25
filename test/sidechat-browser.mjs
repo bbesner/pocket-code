@@ -219,6 +219,81 @@ export async function runSideChatRegressions({browser,base,rows,out,side,convers
   await page.click('[data-side-new]');await page.waitForFunction(()=>!document.querySelector('.side-msgs').children.length);
   assert.equal(await page.$eval(own+' textarea',e=>e.value),DRAFT,'New side chat does not take a note you are writing');
   await page.keyboard.press('Escape');
+
+  // ---------- 1.181.2: what is being typed outlives the page being drawn again ----------
+  console.log('Side chat: coming back to the window, or a full redraw, keeps the docked panel, its text, cursor and note');
+  const BOX='.side-compose textarea';
+  const settled=async()=>{await page.waitForSelector('#msgs .m-asst');await page.waitForFunction(()=>tb?.key===chatId&&document.querySelector('#box'));await new Promise(r=>setTimeout(r,150));};
+  const comeBack=()=>page.evaluate(()=>{for(const state of ['hidden','visible']){Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>state});document.dispatchEvent(new Event('visibilitychange'));}});
+  const state=()=>page.evaluate(()=>{const b=document.querySelector('.side-compose textarea');return {panels:document.querySelectorAll('.side-sheet').length,same:document.querySelector('.side-sheet')===window.__side,value:b?.value,at:b?.selectionStart,focused:document.activeElement===b};});
+  const freshSide=async()=>{await openSide();if(await page.$eval('[data-side-new]',e=>!e.hidden)){await page.click('[data-side-new]');await page.waitForFunction(()=>!document.querySelector('.side-msgs').children.length);}await page.evaluate(()=>{window.__side=document.querySelector('.side-sheet');});};
+  await open(1440,id);await freshSide();
+  await page.type(BOX,'first half');
+  for(const [name,redraw] of [['come back to the window',comeBack],['full redraw',()=>page.evaluate(()=>{renderChat(chatId);})]]){
+   await redraw();
+   assert.equal(await page.$$eval('.workspace-dock.side-sheet',es=>es.length),1,name+': the panel never leaves the screen');
+   await settled();
+   assert.deepEqual(await state(),{panels:1,same:true,value:'first half',at:10,focused:true},name);
+  }
+  await page.$eval(BOX,e=>e.setSelectionRange(5,5));await comeBack();await settled();await page.keyboard.type(',');
+  assert.equal((await state()).value,'first, half','the cursor is where it was');
+  await page.focus('#box');await comeBack();await settled();
+  assert.equal((await state()).focused,false,'the side chat does not take the keyboard when it did not have it');
+  await page.click('[data-side-write]');await page.type(own+' textarea','A note I am writing');await comeBack();await settled();
+  assert.equal(await page.$eval(own+' textarea',e=>e.value+'|'+(document.activeElement===e)),'A note I am writing|true');
+  const n0=side.posts.length;
+  await page.click('.side-send');await page.waitForFunction(()=>/Side answer: first, half/.test(document.querySelector('.side-msgs').textContent));
+  assert.equal(side.posts.length,n0+1,'and Ask still asks');
+  await comeBack();await settled();
+  await page.type(BOX,'after coming back');await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>/Side answer: after coming back/.test(document.querySelector('.side-msgs').textContent),{});
+  assert.equal((await answers()).length,2,'the stream carries on in the same panel');
+
+  console.log('Side chat: another conversation and back, or a closed panel, keeps the text for the conversation it was typed in');
+  await page.type(BOX,'for this one');
+  await page.evaluate(h=>{location.hash='#/chat/'+h;},cx);await page.waitForFunction(h=>chatId===h&&tb?.key===h&&document.querySelector('.side-compose textarea')?.value==='',{},cx);
+  await page.evaluate(h=>{location.hash='#/chat/'+h;},id);await page.waitForFunction(h=>chatId===h&&document.querySelector('.side-compose textarea')?.value==='for this one',{},id);
+  assert.equal(await page.$eval(own+' textarea',e=>e.value),'A note I am writing');
+  await press('Discard',own);
+  await page.click('.dock-tabs [data-close-dock]');await page.click('#side-open');
+  assert.equal((await state()).value,'for this one');
+  await page.$eval(BOX,e=>{e.value='';});
+  await page.click('.dock-tabs [data-close-dock]');await page.click('#side-open');assert.equal((await state()).value,'','an emptied box stays empty');
+
+  console.log('Side chat: Ask says what it is doing: nothing typed, sending, typing on while it sends, refused');
+  const toastText=()=>page.$eval('#toast',e=>e.classList.contains('show')?e.textContent:'');
+  const status=()=>page.$eval('.side-status',e=>e.textContent);
+  await page.click('.side-send');assert.equal(await toastText(),'Type a question first.');assert.equal((await state()).focused,true);
+  await page.evaluate(()=>{const f=window.fetch;window.__realFetch=f;window.fetch=(u,o)=>String(u).endsWith('/side')&&o?.method==='POST'?new Promise(r=>{window.__go=fail=>r(fail?new Response(JSON.stringify({error:'Too many side chats are open.'}),{status:429,headers:{'content-type':'application/json'}}):f(u,o));}):f(u,o);});
+  let n1=side.posts.length;
+  await page.type(BOX,'slow one');await page.keyboard.press('Enter');
+  assert.equal(await status(),'Sending…');assert.equal(await page.$eval('.side-send',e=>e.disabled),true);
+  await page.keyboard.press('Enter');await page.keyboard.type(' and the next');
+  await page.evaluate(()=>window.__go());await page.waitForFunction(()=>/Side answer: slow one/.test(document.querySelector('.side-msgs').textContent));
+  assert.equal(side.posts.length,n1+1,'Enter twice asks once');assert.equal((await state()).value,'and the next','what was typed meanwhile stays');
+  await page.waitForFunction(()=>document.querySelector('.side-send').textContent==='Ask'&&!document.querySelector('.side-send').disabled);
+  await page.click('.side-send');await page.focus('#box');await page.evaluate(()=>window.__go(true));
+  await page.waitForFunction(()=>!document.querySelector('.side-send').disabled);
+  assert.equal(await toastText(),'Too many side chats are open.');assert.deepEqual([(await state()).value,(await state()).focused],['and the next',false],'a refusal keeps the question and leaves the keyboard alone');
+  await page.evaluate(()=>{window.fetch=window.__realFetch;});
+
+  console.log('Side chat: Pocket restarts while it answers: the button goes back to Ask');
+  const push=side.push;side.push=()=>{}; // the answer never comes
+  await page.click('.side-send');await page.waitForFunction(()=>document.querySelector('.side-send').textContent==='Stop');
+  side.push=push;side.id='gone';side.live=false;for(const r of side.subs)r.end();
+  await page.waitForFunction(()=>document.querySelector('.side-send').textContent==='Ask',{timeout:8000});
+  assert.match(await page.$eval('.side-msgs',e=>e.textContent),/This side chat has ended\. Your next question starts a new one\.$/);
+  await page.type(BOX,'is it back?');await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>/Side answer: is it back\?/.test(document.querySelector('.side-msgs').textContent));
+  await page.click('.dock-tabs [data-close-dock]');
+
+  console.log('Side chat: on a phone the text survives Settings opening over the sheet');
+  await open(390,id);await openSide();await page.type(BOX,'typed on a phone');
+  await page.evaluate(()=>settingsSheet());await page.waitForFunction(()=>!document.querySelector('.side-sheet'));
+  await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.sheet'));
+  await openSide();assert.equal((await state()).value,'typed on a phone');
+  await page.keyboard.press('Escape');
+
   assert.deepEqual(errors,[]);
  } finally { for(const [k,n] of kept)conversations.get(k).length=n;side.noteWorking=null;side.noteGone=false;await context.close(); }
 }

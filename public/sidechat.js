@@ -19,6 +19,16 @@ const SideChat = (() => {
   const ENDED = { idle: 'This side chat ended after a quiet spell.', 'account sign-in': 'This side chat ended because the Claude sign-in changed.',
     replaced: 'This side chat was replaced by a newer one.', limit: 'This side chat ended to make room for another.', 'daemon stopped': 'This side chat ended because Pocket restarted.' };
   const isOpen = () => Boolean(view?.sh.isConnected);
+  // 1.181.2: what was being written in a side chat that is not on screen (its sheet was closed, or you are in another
+  // conversation), until it opens again. In this page's memory only: nothing in a side chat is saved.
+  const unsent = new Map(); // conversation id -> {text, notes: [cards still being written]}
+  function putAway() {
+    if (!view) return;
+    const text = view.box.value, notes = [...view.own.children].filter(c => !c.dataset.sent);
+    if (text.trim() || notes.length) unsent.set(view.parentId, { text, notes }); else unsent.delete(view.parentId);
+  }
+  // Puts a question in front of whatever is in the box, so neither is lost if it cannot be sent.
+  function putFirst(v, text) { v.box.value = v.box.value.trim() ? text + '\n\n' + v.box.value : text; sizeBox(v.box); }
 
   function paintState() {
     if (!isOpen()) return;
@@ -26,7 +36,8 @@ const SideChat = (() => {
     v.send.textContent = v.busy ? 'Stop' : 'Ask';
     v.send.classList.toggle('side-stop', v.busy);
     v.send.setAttribute('aria-label', v.busy ? 'Stop the answer' : 'Ask in the side chat');
-    v.status.textContent = v.busy ? 'Answering…' : v.total ? `${modelName(v.model)} · ${money(v.total)} so far` : v.model ? modelName(v.model) : '';
+    v.send.disabled = v.sending;
+    v.status.textContent = v.sending ? 'Sending…' : v.busy ? 'Answering…' : v.total ? `${modelName(v.model)} · ${money(v.total)} so far` : v.model ? modelName(v.model) : '';
     v.sh.querySelector('[data-side-new]').hidden = !sides.get(v.parentId) && !v.list.querySelector('.m-user');
     v.sh.querySelector('.side-empty').hidden = Boolean(v.list.children.length || v.own.children.length);
   }
@@ -134,7 +145,7 @@ const SideChat = (() => {
     } catch (e) {
       delete card.dataset.busy;
       if (e.code === 'sent') { markSent(card, { text }); if (held && view === v) v.box.focus(); return; }
-      if (view !== v) return; // the panel closed while the note was on its way
+      if (view !== v && !card.isConnected) { noteSay(card, 'Could not send the note. Try again.', true); return; } // the panel closed while the note was on its way
       if (e.code === 'gone') {
         card.querySelector('textarea')?.remove(); card.querySelector('.side-note-text').textContent = text; card.querySelector('.side-note-text').hidden = false;
         card.dataset.gone = '1'; paintNote(card);
@@ -197,6 +208,7 @@ const SideChat = (() => {
       if (sides.get(v.parentId) === v.side) sides.delete(v.parentId);
       if (d.why !== 'closed') note((ENDED[d.why] || 'This side chat has ended.') + ' Your next question starts a new one.');
     }
+    if (['result', 'error', 'closed'].includes(d.type)) v.ends++;
     paintState(); scrollEnd();
   }
   // Replays the side chat's events from the start, then follows it (EventSource resumes after the last event it saw).
@@ -206,27 +218,53 @@ const SideChat = (() => {
     const es = new EventSource(`/api/side/${encodeURIComponent(side)}/events?from=0`);
     v.es = es;
     es.onmessage = ev => { let d; try { d = JSON.parse(ev.data); } catch { return; } onEvent(v, d); };
-    es.onerror = () => { if (view !== v || !isOpen()) es.close(); else if (es.readyState === EventSource.CLOSED) { v.es = null; if (!v.ended) { sides.delete(v.parentId); v.ended = true; paintState(); } } };
+    es.onerror = () => { if (view !== v || !isOpen()) es.close(); else if (es.readyState === EventSource.CLOSED) { v.es = null; if (!v.ended) lost(v); } };
+  }
+  // The server no longer has this side chat (Pocket restarted, or it ended unseen). An answer it was writing is not
+  // coming, so the button goes back to Ask.
+  function lost(v) {
+    const said = v.busy || v.list.children.length;
+    v.live?.remove(); v.live = null; v.liveText = ''; v.busy = false; v.ended = true;
+    if (sides.get(v.parentId) === v.side) sides.delete(v.parentId);
+    if (view !== v) return;
+    if (said) note('This side chat has ended. Your next question starts a new one.');
+    paintState(); scrollEnd();
   }
   async function ask(text) {
-    const v = view; if (!v) return;
-    text = text.trim(); if (!text) return;
+    const v = view; if (!v || v.sending) return; // the status line says Sending…
+    text = text.trim(); if (!text) { toast('Type a question first.'); return v.box.focus(); }
     if (v.busy) return toast('Wait for the answer, or stop it, before asking again.');
-    v.send.disabled = true;
+    v.sending = true; paintState();
+    const ends = v.ends;
     try {
       // 1.89 (S-2): the mode the conversation's next message would use, so a Full access conversation's side chat can search the web
       const approvalMode = typeof nextApprovalMode === 'function' && typeof getPrefs === 'function' ? nextApprovalMode(getPrefs(v.parentId)) : undefined;
       const r = await api(`/session/${v.parentId}/side`, { method: 'POST', body: JSON.stringify({ text, side: v.ended ? undefined : sides.get(v.parentId), approvalMode }) });
-      v.box.value = ''; sizeBox(v.box);
-      v.model = r.model;
-      if (r.side !== v.side || !v.es) { sides.set(v.parentId, r.side); connect(v, r.side); }
-      v.busy = true; paintState();
+      sides.set(v.parentId, r.side);
+      const now = isOpen() && view.parentId === v.parentId ? view : null; // the panel may have been closed and opened again
+      if (!now) { const kept = unsent.get(v.parentId); if (kept) kept.text = afterAsked(kept.text, text); }
+      for (const p of new Set([v, now])) if (p) { p.box.value = afterAsked(p.box.value, text); sizeBox(p.box); }
+      if (now) {
+        now.model = r.model;
+        if (r.side !== now.side || !now.es) connect(now, r.side);
+        if (now !== v || now.ends === ends) now.busy = true; // a very quick answer can be here, and finished, before this
+      }
     } catch (e) {
       if (e.code === 'secret_detected') toast('That looks like a secret, so it was not sent. Store it in the Vault and use its name instead.');
       else toast(e.message || 'Could not send to the side chat.');
-    } finally { v.send.disabled = false; if (view === v) v.box.focus(); }
+    } finally {
+      v.sending = false; paintState();
+      const at = document.activeElement; // back to the box, unless you went on to something else meanwhile
+      if (view === v && isOpen() && (!at || at === document.body || v.sh.querySelector('.side-compose').contains(at))) v.box.focus();
+    }
   }
-  async function stop() { const v = view; if (!v?.side) return; try { await api(`/side/${v.side}/stop`, { method: 'POST', body: '{}' }); } catch { } }
+  // What stays in the box once a question is accepted: anything typed after it while it was being sent.
+  function afterAsked(value, asked) { const v = value.trimStart(); return v.startsWith(asked) ? v.slice(asked.length).trimStart() : value; }
+  async function stop() {
+    const v = view; if (!v?.side) return;
+    try { await api(`/side/${v.side}/stop`, { method: 'POST', body: '{}' }); }
+    catch (e) { if (e.status === 404 && view === v) { v.busy = false; paintState(); } else if (e.message !== 'login') toast('Could not stop the answer. Try again.'); } // 404: nothing is running
+  }
   async function startOver() {
     const v = view; if (!v) return;
     const side = sides.get(v.parentId); sides.delete(v.parentId);
@@ -239,8 +277,8 @@ const SideChat = (() => {
   // question: asked at once (/btw); draft: only put in the box (moved over from Branch).
   async function open(parentId, question = '', { draft = '' } = {}) {
     if (!available(parentId)) return; // 1.81: only a missing id; Claude and Codex both have a side chat, so there is nothing to say
-    if (isOpen() && view.parentId === parentId) { if (question) ask(question); else { if (draft) { view.box.value = draft; sizeBox(view.box); } view.box.focus(); } return; }
-    view?.es?.close();
+    if (isOpen() && view.parentId === parentId) { if (question) { putFirst(view, question); ask(question); } else { if (draft) { view.box.value = draft; sizeBox(view.box); } view.box.focus(); } return; }
+    view?.es?.close(); putAway();
     const scrim = document.createElement('div'); scrim.className = 'scrim';
     const sh = document.createElement('div'); sh.className = 'sheet side-sheet';
     sh.innerHTML = `<h2>Side chat</h2>
@@ -248,8 +286,8 @@ const SideChat = (() => {
       <div class="side-scroll"><p class="side-empty">Ask why something was decided, what a file does or where the work stands. Each answer takes in what the conversation has done up to that question.</p><div class="msgs side-msgs" role="log" aria-label="Side chat messages"></div><div class="side-own"></div></div>
       <div class="side-foot"><span class="turnmeta side-status" role="status"></span><span class="side-foot-actions"><button type="button" class="chip" data-side-write>Write a note</button><button type="button" class="chip" data-side-new hidden>New side chat</button></span></div>
       <form class="composer side-compose"><textarea rows="1" aria-label="Ask in the side chat" placeholder="Ask about this conversation" enterkeyhint="send"></textarea><button class="primary side-send" type="submit">Ask</button></form>`;
-    view = { parentId, sh, list: sh.querySelector('.side-msgs'), own: sh.querySelector('.side-own'), box: sh.querySelector('textarea'), send: sh.querySelector('.side-send'), status: sh.querySelector('.side-status'), busy: false, total: 0, model: null, ended: true, live: null, es: null, side: null };
-    const v = view;
+    view = { parentId, sh, list: sh.querySelector('.side-msgs'), own: sh.querySelector('.side-own'), box: sh.querySelector('textarea'), send: sh.querySelector('.side-send'), status: sh.querySelector('.side-status'), busy: false, sending: false, ends: 0, total: 0, model: null, ended: true, live: null, es: null, side: null };
+    const v = view, kept = unsent.get(parentId); unsent.delete(parentId);
     workspaceMount(scrim, sh, 'side');
     watchClose(sh); paintButton();
     v.box.oninput = () => sizeBox(v.box);
@@ -258,8 +296,10 @@ const SideChat = (() => {
     sh.querySelector('[data-side-new]').onclick = startOver;
     sh.querySelector('[data-side-write]').onclick = writeNote;
     sh.querySelector('[data-side-branch]').onclick = () => { const text = v.box.value; close(); Branch.open(parentId, text); };
+    if (kept) { v.box.value = kept.text; for (const card of kept.notes) if (!card.dataset.sent) { v.own.append(card); paintNote(card); } }
     paintState();
-    if (question || draft) { v.box.value = question || draft; sizeBox(v.box); }
+    if (question) putFirst(v, question); else if (draft) v.box.value = draft;
+    sizeBox(v.box);
     v.box.focus();
     // This device's side chat, or one started on another device or before a reload.
     let side = sides.get(parentId);
@@ -303,9 +343,27 @@ const SideChat = (() => {
     const obs = new MutationObserver(() => { if (!sh.isConnected) { obs.disconnect(); paintButton(); } });
     obs.observe(document.body, { childList: true, subtree: true });
   }
+  // 1.181.2: drawing the page again (coming back to the window, the conversation list shown or hidden, a new connection)
+  // replaces everything in it, and took the docked panel with what was in its box. app.js calls this before it draws a
+  // conversation and calls what it returns straight after: the same panel goes back, with your text, cursor and place.
+  function hold(parentId) {
+    if (!isOpen() || view.parentId !== parentId || !view.sh.matches('.workspace-dock')) return () => { };
+    const { sh } = view, scroll = sh.querySelector('.side-scroll'), top = scroll.scrollTop;
+    const at = sh.contains(document.activeElement) ? document.activeElement : null;
+    const typing = at?.matches('textarea') ? [at.selectionStart, at.selectionEnd, at.selectionDirection, at.scrollTop] : null;
+    return () => {
+      const split = document.querySelector('.split'); if (!split) return;
+      split.append(sh); scroll.scrollTop = top;
+      if (typeof sizeMainForSplit === 'function') sizeMainForSplit();
+      if (!at) return;
+      at.focus({ preventScroll: true });
+      if (typing) { at.setSelectionRange(typing[0], typing[1], typing[2]); at.scrollTop = typing[3]; }
+    };
+  }
+  const isOpenFor = id => isOpen() && view.parentId === id;
   function toggle(parentId) { if (isOpen() && view.parentId === parentId) close(); else open(parentId); }
   matchMedia('(min-width: 900px)').addEventListener('change', () => paintButton());
-  return { open, toggle, close, isOpen, available, paintButton };
+  return { open, toggle, close, isOpen, isOpenFor, hold, available, paintButton };
 })();
 
 /* 1.79: Branch. A new, saved conversation that starts with everything in this one and carries on by itself, with this
