@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.177.0
+checked: 1.182.0
 sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -102,8 +102,8 @@ The panel has up to four sections:
 |---|---|
 | **Recent** | The last few combinations you started or sent with, up to three besides the one now set, each as agent, model and effort. One tap applies it and closes the panel. On New conversation it can switch the agent; in a conversation it lists only that conversation's agent. It appears once you have sent something, and is kept in this browser. |
 | **Agent** | New conversation only. **Claude Code**, **Codex** and, when the server has them on, **OpenRouter** and **Antigravity**. In a conversation this section says the conversation runs on that agent and to start a new conversation to use another. The choice is remembered on this browser. |
-| **Effort** | **Default**, **Max**, **X-High**, **High**, **Medium**, **Low**, with a line under them saying what the chosen level does and what effort is: how much the model thinks before it answers; more is slower and uses more of your plan. For Claude, nothing above the ceiling in this computer's Claude Code policy (`maxEffortLevel`) is offered. For Codex, **Ultra** (maximum reasoning with automatic task delegation) is listed above **Max** only when the chosen model offers it; for **Default** that is the model in `POCKET_CODEX_MODEL`, if set. Changing to a model without it sets the effort back to **Default**. For OpenRouter and Antigravity, only the levels the chosen model has (DeepSeek V4.1 Flash: **Max**, **High**, **Low**, **None**; some models also have **Minimal**); a model with no levels shows *This model has no effort setting.* and no choices, and changing to a model without the picked level sets it back to **Default**. |
-| **Model** | **Default**, then the models the picker offers (see [Models in the picker](#models-in-the-picker)). Default's line names what it runs: the Pocket default, or your CLI's own setting. In a conversation started from a [Conductor project](projects.md#conductor-mode), Default is that start's model: **this project's lead** or **this project's Solo model**. A **Search models** box shows above the list when it has more than 12 models. |
+| **Effort** | **Default**, **Max**, **X-High**, **High**, **Medium**, **Low**, with a line under them saying what the chosen level does and what effort is: how much the model thinks before it answers; more is slower and uses more of your plan. For Claude, nothing above the ceiling in this computer's Claude Code policy (`maxEffortLevel`) is offered. For Codex, **Ultra** (maximum reasoning with automatic task delegation) is listed above **Max** only when the chosen model offers it; for **Default** that is Pocket's default Codex model, if one is set. Changing to a model without it sets the effort back to **Default**. For OpenRouter and Antigravity, only the levels the chosen model has (DeepSeek V4.1 Flash: **Max**, **High**, **Low**, **None**; some models also have **Minimal**); a model with no levels shows *This model has no effort setting.* and no choices, and changing to a model without the picked level sets it back to **Default**. |
+| **Model** | **Default**, then the models the picker offers (see [Models in the picker](#models-in-the-picker)). Default's line names what it runs: the Pocket default (chosen in [Settings → Agents](settings.md#agents-developer-mode), else set on the server), or your CLI's own setting. In a conversation started from a [Conductor project](projects.md#conductor-mode), Default is that start's model: **this project's lead** or **this project's Solo model**. A **Search models** box shows above the list when it has more than 12 models. |
 
 **Each agent remembers its own last model and effort.** Switching agents on New conversation brings
 back that agent's last choice. An agent you have not used yet starts on its default model and keeps
@@ -302,8 +302,8 @@ a usage limit** on the conversation's row and under its header.
 and Haiku (for example Fable 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5); for Codex, the newest of each family
 Codex lists (GPT-6.1 Sol, not GPT-6 Sol beside it). An older version is left out of the model panel and of
 Settings, and anything that still names it runs the newest version instead, without a notice: a
-conversation started on GPT-6 Sol, a saved prompt on Sonnet 5, and the Pocket default in
-`POCKET_CLAUDE_MODEL` or `POCKET_CODEX_MODEL` (**Default** names the version it really runs). The only
+conversation started on GPT-6 Sol, a saved prompt on Sonnet 5, and the Pocket default, whether chosen in
+Settings or set in `POCKET_CLAUDE_MODEL` or `POCKET_CODEX_MODEL` (**Default** names the version it really runs). The only
 exception is a newer Claude version this computer's Claude Code policy blocks: then the older one stays.
 
 **New models appear without a Pocket update.** In Settings → Agents → Models offered in the picker, tap **Check for new models** to refresh Claude immediately. The button is hidden when discovery is disabled. Your saved choices and policy still apply.
@@ -670,8 +670,8 @@ minutes) is stopped. See [operations](../operations.md) for restarts and recover
 |---|---|
 | `POCKET_DEFAULT_CWD` | Workspace New conversation preselects. |
 | `POCKET_LOCK_CWD` | `1` starts every conversation in `POCKET_DEFAULT_CWD`. |
-| `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT` | Pocket's Default for Claude replies (the model counts only while it is offered, and follows its family forward to the newest version). Unset: the CLI's own settings. |
-| `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT` | Pocket's Default for Codex replies; the model follows its family forward (`gpt-6-sol` runs GPT-6.1 Sol once Codex lists it). `POCKET_CODEX_EFFORT` takes `low`, `medium`, `high`, `xhigh`, `max` or `ultra`; `ultra` works only with a model that offers it. |
+| `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT` | Pocket's Default for Claude replies (the model counts only while it is offered, and follows its family forward to the newest version). Unset: the CLI's own settings. A choice saved in **Settings → Agents → Default model and effort** wins over each of these. |
+| `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT` | Pocket's Default for Codex replies; the model follows its family forward (`gpt-6-sol` runs GPT-6.1 Sol once Codex lists it). `POCKET_CODEX_EFFORT` takes `low`, `medium`, `high`, `xhigh`, `max` or `ultra`; `ultra` works only with a model that offers it. A choice saved in **Settings → Agents → Default model and effort** wins over each of these. |
 | `POCKET_CLAUDE_MODELS` | Claude models offered until a list is saved in Settings. |
 | `POCKET_CLAUDE_MANAGED_DIR` | Where to read Claude Code's managed settings, if not the system folder. |
 | `POCKET_CODEX` | `0` hides Codex even when installed. |

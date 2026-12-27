@@ -1,8 +1,8 @@
 {
-  "version": "1.181.2",
-  "assetV": 327,
+  "version": "1.182.0",
+  "assetV": 328,
   "notes": [
-    "Side chat keeps what you are typing. On a wide window, switching to another tab or app and coming back emptied its box, so Ask had nothing to send.",
-    "Ask now tells you when it is sending or when there is nothing typed, and it no longer stays on Stop after Pocket restarts in the middle of an answer."
+    "Highlight colour: pick any colour with Custom, and use Brightness to turn every shade of it up or down together, including the tint behind your own messages. Text on the colour stays readable in light and dark mode.",
+    "Settings → Agents → Default model and effort: choose what Default runs for Claude Code and Codex, for every device, without editing the server's settings."
   ]
 }

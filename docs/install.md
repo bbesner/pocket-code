@@ -252,7 +252,7 @@ echo 'POCKET_CLAUDE_MODELS=claude-sonnet-5-5,claude-haiku-5-5' >> ~/pocket-code/
 echo 'POCKET_CLAUDE_MODEL=claude-sonnet-5-5' >> ~/pocket-code/.env   # optional: what Default runs
 ```
 
-The owner can change the list later in **Settings → Agents → Models offered in the picker**; once saved there, that choice wins over `.env` (**Use the server's list** goes back).
+The owner can change the list later in **Settings → Agents → Models offered in the picker**; once saved there, that choice wins over `.env` (**Use the server's list** goes back). **Default model and effort**, on the same page, does the same for what Default runs.
 To make a limit binding, put it in Claude Code's managed settings
 (`availableModels` and `deniedModels` in `managed-settings.json` or `managed-settings.d/*.json`, under
 `/etc/claude-code` on Linux or `/Library/Application Support/ClaudeCode` on macOS): Pocket
