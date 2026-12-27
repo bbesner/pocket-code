@@ -26,6 +26,7 @@ import os from 'node:os';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { LineBuffer } from './codex.mjs';
 import { descendantCpu } from './proctree.mjs';
+import { limitProcess } from './limits.mjs';
 import { ApprovalInbox } from './approvals.mjs';
 import { QuestionInbox } from './questions.mjs';
 import { textBlocks } from './choices.mjs';
@@ -128,6 +129,7 @@ export class AcpClient {
     this.stderr = '';
     this.proc = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], cwd, env });
     this.pid = this.proc.pid;
+    limitProcess(this.pid, name); // 1.183
     this.proc.stdin.on('error', () => { });
     this.proc.stderr.on('data', d => { this.stderr = (this.stderr + d).slice(-4000); });
     this.proc.stdout.on('data', d => { for (const line of this.buf.push(d.toString())) this._line(line); });

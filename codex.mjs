@@ -29,6 +29,7 @@ import {ApprovalInbox,codexApproval,codexPermissionSettings} from './approvals.m
 import {estimateWindow} from './usage.mjs';
 import {descendantCpu,signalGroup,BOOT_ID,startTime,commandLine,bootedAt,HAS_PROC} from './proctree.mjs';
 import { pipeDirs, ensurePipeDir } from './pipes.mjs';
+import { limitProcess } from './limits.mjs';
 import {CHOICE_INSTRUCTIONS,textBlocks} from './choices.mjs';
 import { rolloutState, contextUsed, cachedTokens, TTL_CODEX, TTL_CODEX_NOTE } from './codex-rollout.mjs';
 
@@ -922,6 +923,7 @@ function spawnTransport(extraEnv = {}) {
     proc = spawn(CODEX_BIN, ['app-server', '--listen', 'stdio://', ...codexNoteConfig()], { stdio: fds, detached: true, env: { ...agentEnv(process.env), ...extraEnv, ...noteEnvironment(extraEnv.POCKET_RUNNER_TOKEN, process.env.PORT || 3610) } });
     while (fds.length) fs.closeSync(fds.pop());
     proc.unref();
+    limitProcess(proc.pid, 'codex'); // 1.183
     keeper = spawn('sh', ['-c', 'while kill -0 "$1" 2>/dev/null; do sleep 5; done', 'pocket-keeper', String(proc.pid)], { detached: true, stdio: ['ignore', hold, 'ignore'], env: agentEnv(process.env) }); // 1.73.7: not the daemon's secrets
     // 1.124.4: a keeper that cannot start (the process limit, no `sh`) says so with an 'error' event a tick later; with no
     // listener that took the whole daemon down. The app-server is killed instead, and the session ends through its exit.
@@ -1009,6 +1011,7 @@ export function adoptCodexSessions(hooksFor) {
     const s = { threadId: m.threadId, voiceSidebar:m.voiceSidebar === true, cliBin:m.cliBin||(CODEX_BIN?.includes('/cli-runtimes/')?null:CODEX_BIN), approvalMode: m.approvalMode, cwd: m.cwd, model: m.model, effort: m.effort, turn: null, hooks: hooksFor(m.threadId), lastActivityAt: Date.now(), runnerToken: typeof m.runnerToken === 'string' ? m.runnerToken : null, noteTools: m.noteTools === true };
     wireSession(s, new AppServer({ name: `codex ${m.threadId}`, transport: t, onNotify: (method, params) => onSessionNotify(s, method, params), onRequest: request => onSessionRequest(s, request) }));
     codexSessions.set(s.threadId, s);
+    limitProcess(m.pid, 'codex'); // 1.183: one started before limits were turned on
     live.add(m.key);
     if (m.turn) {
       const turn = makeTurn(s, { text: m.turn.userText, executionMode: m.turn.executionMode, hooks: s.hooks, offset, autonomous: m.turn.autonomous === true, ...originOf(m.turn) }); // 1.117: origin; 1.124.4: and who started it

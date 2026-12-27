@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { signalGroup } from './proctree.mjs';
+import { limitProcess } from './limits.mjs';
 import { sinceCost } from './usage.mjs';
 
 // 1.89 (S-2): the side chat cannot ask, so a tool it may use runs unasked. Reading is unasked in either mode; WebSearch is
@@ -258,6 +259,7 @@ export class SideChats {
     const chat = Object.assign(this.make(parentId), { provider: 'claude', cwd, model: model || null, allowSearch: Boolean(allowSearch) });
     const proc = spawn(this.bin, sideChatArgs({ parentId, model, budgetUsd: this.budgetUsd, allowSearch }), { cwd, env: typeof this.env === 'function' ? this.env() : this.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     Object.assign(chat, { proc, pid: proc.pid });
+    limitProcess(proc.pid, 'side'); // 1.183
     this.chats.set(chat.id, chat);
     proc.stdin.on('error', () => { });
     readline.createInterface({ input: proc.stdout }).on('line', line => this.line(chat, line));
@@ -278,6 +280,7 @@ export class SideChats {
     const chat = Object.assign(this.make(parentId), { provider: 'codex', cwd, model: null });
     const conn = new this.codex.AppServer({ name: `side ${chat.id.slice(0, 8)}`, detached: true, onNotify: (m, p) => this.codexNote(chat, m, p) });
     Object.assign(chat, { conn, pid: conn.pid });
+    limitProcess(conn.pid, 'side'); // 1.183
     conn.onExit = code => this.exited(chat, code);
     this.chats.set(chat.id, chat);
     try {

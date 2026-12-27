@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.182.0
-sources: checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
+checked: 1.183.0
+sources: limits.mjs, checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
 
@@ -664,6 +664,13 @@ is closed first, so that reply can take a few seconds longer to start. A reply w
 no output, nothing waiting on you and no CPU use by its programs for `POCKET_STALL_MS` (default 30
 minutes) is stopped. See [operations](../operations.md) for restarts and recovery.
 
+On a Linux server Pocket can also hold what conversations run to a share of the computer (`POCKET_LIMITS=1`,
+1.183; off by default), so a render or a build in one conversation leaves Pocket and the other conversations
+responsive. All conversations share a CPU and a memory ceiling, and each has a memory ceiling of its own. Work
+over the CPU ceiling slows down. A program over a memory ceiling is stopped (it ends with "Killed" or exit 137)
+and the conversation stays open. See [operations](../operations.md#limits-on-what-conversations-run) for what is
+covered and what it needs.
+
 ### Settings and environment
 
 | Variable | Effect |
@@ -678,6 +685,8 @@ minutes) is stopped. See [operations](../operations.md) for restarts and recover
 | `CLAUDE_BIN`, `CODEX_BIN`, `CODEX_HOME` | The CLIs and Codex's home, if not found automatically. |
 | `POCKET_RETRY_BUFFER_MS` | Wait after a usage-limit reset before auto-continuing. |
 | `POCKET_APPROVAL_MODE`, `POCKET_ALLOW_FULL_ACCESS` | Default permissions, and whether Full access is allowed. |
+| `POCKET_LIMITS` | `1` holds what conversations run to shared CPU and memory limits (Linux with systemd). |
+| `POCKET_LIMIT_CPUS`, `POCKET_LIMIT_MEMORY_GB`, `POCKET_LIMIT_SESSION_MEMORY_GB` | The limits: CPUs and memory for all conversations together, and memory for one. Unset: 75% of the CPUs, 40% of the memory, and two thirds of that. |
 | `POCKET_PUBLIC_URL` | Public address used for start-link URLs. Without it, the address you last signed in from. |
 
 Files in `POCKET_DATA_DIR` (the Pocket Code directory unless set): `session-meta.json` (names, pins

@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.182.0 / build 328**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.183.0 / build 329**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -712,6 +712,9 @@ Variables that have a matching control in Settings (Assistant mode, automatic mo
 | `POCKET_SIDE_CHAT_MAX` | no | How many side chats can be open at once across all conversations; the longest-quiet one closes to make room. Default `4`. |
 | `POCKET_STALL_MS` | no | A turn with no output, no background job, nothing waiting on you and no CPU use by programs it started for this long is stopped. Milliseconds; default `1800000` (30 minutes); `0` disables the watchdog. A value that is not a number is logged and ignored. |
 | `POCKET_MAX_PROCESSES` | no | Soft target for live CLI processes (Claude Code and Codex together) kept at once. Starting one past the cap closes the longest-idle process that has no turn and no background job. Default `8`; `0` means no cap. Active work is never evicted to meet this target, so the count can exceed it. CLI and MCP processes add memory beyond the Pocket daemon. |
+| `POCKET_LIMITS` | no | Set to `1` to hold what conversations run (builds, renders, tests) to shared CPU and memory limits, apart from Pocket itself. Linux with a systemd user manager (`loginctl enable-linger`); elsewhere it does nothing. Off by default. See [operations](docs/operations.md#limits-on-what-conversations-run). |
+| `POCKET_LIMIT_CPUS`, `POCKET_LIMIT_MEMORY_GB` | no | CPUs and memory (GB) for all conversations together. Defaults: 75% of the CPUs and 40% of the memory. |
+| `POCKET_LIMIT_SESSION_MEMORY_GB` | no | Memory (GB) for one conversation and everything it starts. Default: two thirds of `POCKET_LIMIT_MEMORY_GB`. |
 | `POCKET_APPROVAL_MODE` | no | Default permissions for new turns: `review` (default) or `full`. |
 | `POCKET_TRUSTED_ACTIONS` | no | Read-only actions agents run without an approval card in Review actions (Claude Code; Codex, OpenRouter and Antigravity for commands), until a list is saved in **Settings → Agents → Actions that run without asking** (the Settings list wins once saved, even when empty). One rule per line, or comma-separated: `Bash(command:*)`, `Bash(exact command)`, `mcp__server__tool`, `mcp__server__*`, `WebSearch`, `WebFetch`, e.g. `Bash(acme-lookup:*),mcp__notes__*`. Edit/Write/NotebookEdit cannot be listed; a rule Pocket cannot use is logged and skipped. Default: none, every action asks. Claude only; a convenience, not a security boundary. See [action approvals](docs/action-approvals.md#actions-that-run-without-asking). |
 | `POCKET_ALLOW_FULL_ACCESS` | no | Set to `0` to reject Full access in both API and UI. |
