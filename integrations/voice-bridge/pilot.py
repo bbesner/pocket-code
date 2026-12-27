@@ -94,8 +94,8 @@ def verify_receipt(path, code):
 
 
 def search_excerpt(hit, summary=None):
-    # Built from the ranked hit alone: no record body is fetched. A distillation's
-    # snippet starts with its summary. Secrets and injected blocks are withheld.
+    # The hit's snippet is already cut from visible text when it began mid-record.
+    # Secrets and injected blocks are withheld.
     title = memstem_read.redact(str(hit.get("title") or "Untitled"))
     return {"title": title[:180], "excerpt": summary or memstem_read.excerpt(hit)}
 
@@ -189,9 +189,12 @@ def make_server(auth, path, writes=None):
                 if not isinstance(hits, list):
                     raise ValueError("Unexpected search response")
                 hits = memstem_read.permitted(hits, policy)[:MAX_RESULTS]
-                # With record reads on, search fetches no record body: read_memstem_record
-                # returns the full text. With reads off, a distillation keeps its whole
-                # Summary section as the excerpt, as it did before reads existed.
+                # A snippet from part-way into a record is cut again from the record's
+                # visible text, which is the only way to know what surrounds it.
+                hits = [{**hit, "snippet": memstem_read.visible_snippet(client, memstem, hit, policy, query)}
+                        if memstem_read.mid_record(hit) else hit for hit in hits]
+                # With reads off, a distillation keeps its whole Summary section as the
+                # excerpt, as it did before reads existed.
                 summaries = [None if record_reads else memstem_read.distilled_summary(client, memstem, hit, policy)
                              for hit in hits]
             anchors = memstem_read.Tokens.load(path.parent)
