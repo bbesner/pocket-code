@@ -4,9 +4,11 @@ Off unless VOICE_MEMSTEM_READ=1 (which also needs VOICE_MEMSTEM_ORIGIN). Search 
 always carry the additive reference fields. Reads go only through MemStem's native read
 by ID, page at 32 KiB of JSON, and never checkpoint the daily journal.
 
-MemStem search hits carry no match position: the snippet is always the first 240
-characters of the record body. So the bridge cannot know from a hit where a match sits
-inside a long record. For journal days and sessions, search mints a query anchor that
+MemStem search hits carry no match position. The snippet is about 240 characters from
+the part of the record that matched, with a leading "…" when that is not the start. Such
+a snippet can sit inside an injected block whose tags are out of view, or lack the
+speaker of the message, so search reads that record and cuts the excerpt from its
+visible text instead (visible_snippet). For journal days and sessions, search mints a query anchor that
 the read tool resolves against the current record by the query's words, and the read
 reports that it was located that way. Exact entry and message anchors are minted only by
 the read tool itself, from the record it has just parsed.
@@ -19,6 +21,7 @@ import json
 import os
 import re
 import secrets
+from collections import Counter
 from pathlib import Path
 from uuid import UUID
 
@@ -31,6 +34,8 @@ from voice_tools import READ, caller
 MAX_RESULTS = 3
 SEARCH_LIMIT = 8  # With a policy set, withheld hits are dropped before the top three are taken.
 EXCERPT_CHARS = 650
+SNIPPET_CHARS = 240  # The size of MemStem's own snippet.
+LEAD_IN = 60
 PAGE_BYTES = 32768
 WINDOW = 3
 PAGE_MESSAGES = 6
@@ -41,6 +46,7 @@ KEY_FILE = "memstem-read.key"
 REFUSAL = "That record is not available."
 UNAVAILABLE = "MemStem reads are unavailable. Try again."
 MARKER = "[sensitive text withheld]"
+UNCHECKED = "[withheld: the matching passage could not be checked]"
 SUMMARY_TYPES = frozenset({"distillation"})
 TYPE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -130,6 +136,8 @@ TOOL_MARK = re.compile(r"\[(?:tool_use: [^\]\n]{0,200}|tool_result)\]")
 FENCED = re.compile(r"^```([^\n`]*)\n.*?(?:^```[ \t]*$|\Z)", re.S | re.M)
 DIFF_LINE = re.compile(r"^(?:@@ |\+\+\+ |--- |diff --git )", re.M)
 CONTINUED = "This session is being continued from a previous conversation"
+WORD = re.compile(r"[^\W_]+")
+SPEAKER = re.compile(r"\*\*(User|Assistant):\*\*")
 ROLE = re.compile(r"(?:\A|\n\n)\*\*(User|Assistant):\*\* ?")
 
 
@@ -158,7 +166,7 @@ def visible_message(text):
 def parse_session(body):
     """Visible user and assistant messages, or None when the layout is not a MemStem transcript."""
     body = body.lstrip()
-    if not re.match(r"\*\*(User|Assistant):\*\*", body):
+    if not SPEAKER.match(body):
         return None
     marks = list(ROLE.finditer(body))
     messages = []
@@ -395,9 +403,61 @@ def permitted(hits, policy):
             and policy.permits(hit.get("type"), hit.get("frontmatter"))]
 
 
+def mid_record(hit):
+    """Whether the snippet needs its record to be judged: it starts part-way in, or a
+    session's does not open with a speaker."""
+    text = str(hit.get("snippet") or "").lstrip()
+    return text.startswith("…") or (hit.get("type") == "session" and not SPEAKER.match(text))
+
+
+def visible_snippet(client, origin, hit, policy, query):
+    """The best passage of the record's visible text, laid out like a MemStem snippet, or
+    None when the record cannot be read. Secrets go before the cut, so none is halved."""
+    try:
+        data = fetch(client, origin, hit["id"])
+    except (httpx2.HTTPError, ValueError):
+        return None
+    if data is None or data["type"] != hit["type"] or not policy.permits(data["type"], data["frontmatter"]):
+        return None
+    terms = query_terms(query)
+    if data["type"] != "session":
+        return passage(redact(clean(data["body"])), terms)
+    messages = parse_session(data["body"])
+    if not messages:
+        return ""
+    message = messages[best_match(terms, [message["text"] for message in messages]) or 0]
+    return f'**{message["role"].title()}:** {passage(message["text"], terms)}'
+
+
+def passage(text, terms):
+    """About 240 characters around the most distinct search words, or the opening."""
+    text = " ".join(text.split())
+    # One pass for every search word: some notes are several megabytes.
+    words = re.finditer(r"(?<![^\W_])(?:" + "|".join(map(re.escape, map(stem, terms))) + r")[^\W_]*", text, re.I)
+    hits = [(word.start(), term) for word in words for term in terms
+            if word_matches(term, word[0].casefold())] if terms else []
+    inside, right, best, at = Counter(), 0, 0, 0
+    for position, term in hits:
+        while right < len(hits) and hits[right][0] < position + SNIPPET_CHARS - LEAD_IN:
+            inside[hits[right][1]] += 1
+            right += 1
+        if len(inside) > best:
+            best, at = len(inside), position
+        inside[term] -= 1
+        if not inside[term]:
+            del inside[term]
+    start = max(0, at - LEAD_IN)
+    if start:
+        start = text.find(" ", start, at) + 1 or at
+    end = start + SNIPPET_CHARS
+    return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
+
+
 def excerpt(hit):
-    """A search excerpt from the hit alone: no record body is fetched."""
-    text = clean(str(hit.get("snippet") or ""))
+    """The snippet as a client may see it. Mid-record snippets come from visible_snippet."""
+    if hit.get("snippet") is None:
+        return UNCHECKED
+    text = clean(str(hit["snippet"]))
     truncated = text.endswith("…")
     if truncated:
         # Drop a partial last word so a cut-off token never shows half of itself.
@@ -410,7 +470,7 @@ def excerpt(hit):
             truncated = truncated and summary.end() == len(text)
             text = summary[1]
     if kind == "session":
-        if not re.match(r"\*\*(User|Assistant):\*\*", text):
+        if not SPEAKER.match(text):
             return "[withheld: not recognisable conversation text]"
         text = " ".join(TOOL_MARK.sub("", text).split())
     text = redact(text)
@@ -543,14 +603,24 @@ def span(data, low, high):
     return None if low == 0 and high == len(data) else {"start": low, "end": high, "total": len(data)}
 
 
+def stem(term):
+    return term[:max(4, len(term) - 2)]
+
+
+def word_matches(term, word):
+    return word == term or (len(term) >= 4 and word.startswith(stem(term)))
+
+
 def words_match(terms, text):
-    words = set(re.findall(r"[^\W_]+", text.casefold()))
-    score = 0
-    for term in terms:
-        stem = term[:max(4, len(term) - 2)] if len(term) >= 4 else term
-        if term in words or (len(term) >= 4 and any(word.startswith(stem) for word in words)):
-            score += 1
-    return score
+    words = set(WORD.findall(text.casefold()))
+    return sum(any(word_matches(term, word) for word in words) for term in terms)
+
+
+def best_match(terms, texts):
+    """Index of the first text with the most search words, or None when none has any."""
+    scores = [words_match(terms, text) for text in texts]
+    best = max(scores, default=0)
+    return scores.index(best) if best else None
 
 
 def digest(text):
@@ -816,9 +886,7 @@ class Record:
             center = next((unit["index"] for unit in units if unit["key"] == anchor.get("m")), None)
             how = "exact"
         elif anchor is not None and anchor.get("t") == "q" and isinstance(anchor.get("w"), list):
-            scores = [words_match(anchor["w"], unit["text"]) for unit in units]
-            best = max(scores)
-            center = scores.index(best) if best else None
+            center = best_match(anchor["w"], [unit["text"] for unit in units])
             how = "located"
         elif anchor is not None:
             refuse()

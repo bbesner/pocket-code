@@ -335,13 +335,24 @@ new one. Conversations the app started before the rule was on are yours.
 `search_memstem` results include each record's `record_id`, `type`, a short
 `source` label when the record has a plain one, and for journal days and
 sessions a `match_anchor`. `read_memstem_record` opens one of those records by
-ID. With reads on, search makes one MemStem lookup and reads no record bodies
-(a distillation's excerpt is the start of its summary; the read returns all of
-it). With reads off, search makes the same lookups as before and a distillation
-still shows its whole summary. In both cases excerpts and titles pass the same
+ID. Search makes one MemStem lookup. With reads off, a distillation shows its
+whole summary; with reads on, one matched at its start shows the start of its
+summary and the read returns the rest. In both cases excerpts and titles pass the same
 filter as reads: anything that looks like a secret, and any injected
 instruction block, is withheld, and a session snippet that is not conversation
-text is replaced by a withheld marker. A read returns:
+text is replaced by a withheld marker.
+
+MemStem 0.33.4 and later preview the part of a record that matched, so a snippet
+can start part-way in, marked by a leading `…`. It may then sit inside an injected
+block whose tags are out of view, and a session snippet no longer opens with its
+speaker. For those hits search reads the record over the same loopback service and
+cuts about 240 characters from its visible text: the best-matching message with its
+speaker for a session, the best-matching passage otherwise, or the opening when no
+search word is found. A record that cannot be read, or that the policy withholds,
+shows a withheld marker. At most three records are read per search. Earlier MemStem
+versions, and `search.snippet_mode: start`, need no record reads here.
+
+A read returns:
 
 - A note, memory or decision returns its full text. A distillation is marked
   `"text": "summary"` because it summarizes other records.
