@@ -925,6 +925,15 @@ header.bar { gap: 2px; padding-inline: 8px; }
 .accent-controls button { display:inline-flex;align-items:center;gap:8px; }
 .accent-controls button[aria-pressed="true"] { border-color:var(--clay);box-shadow:inset 0 0 0 1px var(--clay); }
 .accent-dot { width:16px;height:16px;border-radius:50%;border:1px solid var(--swatch-border);flex:none; }
+.accent-controls { position:relative; }
+/* 1.182: the browser's own colour picker sits under the Custom button, unseen, so its popup opens beside the button. */
+.accent-picker { position:absolute;right:0;bottom:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none; }
+.accent-level label { font-size:14px;color:var(--dim); }
+.accent-level input[type="range"] { flex:1 1 160px;min-width:0;max-width:280px;height:44px;margin:0;accent-color:var(--clay);cursor:pointer; }
+.accent-level input[type="range"]:focus-visible { outline:2px solid var(--clay);outline-offset:2px;border-radius:6px; }
+.accent-level output { min-width:4.5ch;text-align:left; }
+.accent-level button[hidden] { display:none; }
+@media (pointer: fine) { .accent-level input[type="range"] { height:36px; } }
 /* 1.68.1: Mode (Developer / Assistant) in Appearance: the same row as Highlight colour, the chosen option outlined in the accent. */
 .mode-settings { padding:12px 14px;border-bottom:1px solid var(--line); }
 .mode-controls button[aria-pressed="true"] { border-color:var(--clay);box-shadow:inset 0 0 0 1px var(--clay); }
@@ -2025,6 +2034,7 @@ header.bar .chat-statebar { border: 0; background: none; padding: 0; order: 10; 
 button[data-accent="clay"] .accent-dot { background: var(--accent-orange); }
 button[data-accent="blue"] .accent-dot { background: var(--accent-blue); }
 button[data-accent="purple"] .accent-dot { background: var(--accent-purple); }
+button[data-accent="custom"] .accent-dot { background: var(--accent-custom, #35A99B); }
 /* Documents retain their own canvas and colour preference inside the viewer. */
 .doc-frame { color-scheme: light; }
 /* 1.42: That looks like a secret. The paste and send sheets in the Vault's form voice: what was found and its length

@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.181.2
+checked: 1.182.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -44,7 +44,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | Feature | What it does | Default | Modes | Settings location | Details |
 |---|---|---|---|---|---|
 | [Starting conversations](#starting-conversations) | New conversation with workspace, saved prompts, Recent and start links | On | Both | None | [sessions.md](sessions.md#start-a-conversation) |
-| [Agent, model and effort chip](#agent-model-and-effort-chip) | One chip and panel for the agent, model and effort; `/model` and `/effort` | On | Developer | **Agents** (models offered) | [sessions.md](sessions.md#choose-agent-model-effort-permissions-and-mode) |
+| [Agent, model and effort chip](#agent-model-and-effort-chip) | One chip and panel for the agent, model and effort; `/model` and `/effort` | On | Developer | **Agents** (models offered, default model and effort) | [sessions.md](sessions.md#choose-agent-model-effort-permissions-and-mode) |
 | [Finding and organizing conversations](#finding-and-organizing-conversations) | Search, filters, pins, renames, titles, catch-up summary | On | Both | **Conversations** | [sessions.md](sessions.md#find-a-conversation) |
 | [The message box](#the-message-box) | Drafts, attachments, slash commands, suggested replies, secret check | On | Both | None | [conversation.md](conversation.md#send-a-message) |
 | [Results, changed files and Git](#results-changed-files-and-git) | What a reply produced and what the agent changed | On | Developer | None | [conversation.md](conversation.md#open-results-and-files-from-a-reply) |
@@ -74,7 +74,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Updates and self-update](#updates-and-self-update) | Release notice, Claude Code and Codex upgrades, Update from Pocket | Notice on; self-update off | Both | **Help & updates** | [settings.md](settings.md#help--updates) |
 | [Sign-in and Cloudflare Access](#sign-in-and-cloudflare-access) | Owner password, sign out everywhere, Access sign-in | On | Both | **Accounts & sign-in** | [getting-started.md](getting-started.md#sign-in) |
 | [Accounts](#claude-and-codex-accounts) | Which Claude and Codex accounts Pocket uses | On | Both | **Accounts & sign-in** | [settings.md](settings.md#accounts--sign-in) |
-| [Display and per-device preferences](#display-and-per-device-preferences) | Colour mode, text size, highlight colour | On | Both | **Display** | [settings.md](settings.md#display) |
+| [Display and per-device preferences](#display-and-per-device-preferences) | Colour mode, text size, highlight colour and its brightness | On | Both | **Display** | [settings.md](settings.md#display) |
 | [OpenRouter and Antigravity](#openrouter-and-antigravity) | Two more agents, off until the server turns them on | Off | Both | Environment variables | [sessions.md](sessions.md#openrouter-models) |
 
 ## Conversations and the composer
@@ -106,9 +106,9 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | **Effort** | Default, Max, X-High, High, Medium, Low (Codex adds Ultra for models that offer it; OpenRouter and Antigravity offer only the levels the model has) |
 | **Model** | Default, then the models the picker offers; a **Search models** box appears above 12 models |
 
-`/model` and `/effort` open the same panel (`/effort` focuses the effort choices). Each agent remembers its own last model and effort (`pc-engine-pick-<agent>` in the browser). Choices are saved per conversation on this browser. Only the newest version of each model family is offered, and new models appear without a Pocket update: Codex's list is read from the CLI each time the panel opens, and Pocket reads Anthropic's list once a day (`POCKET_CLAUDE_DISCOVERY=0` turns that off). A Pocket-only default can be set with `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL` and `POCKET_CODEX_EFFORT`.
+`/model` and `/effort` open the same panel (`/effort` focuses the effort choices). Each agent remembers its own last model and effort (`pc-engine-pick-<agent>` in the browser). Choices are saved per conversation on this browser. Only the newest version of each model family is offered, and new models appear without a Pocket update: Codex's list is read from the CLI each time the panel opens, and Pocket reads Anthropic's list once a day (`POCKET_CLAUDE_DISCOVERY=0` turns that off). What **Default** runs for Claude Code and Codex is chosen in **Settings → Agents → Default model and effort** (saved on the server, for every device, from the next reply); until a choice is saved there it is `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL` and `POCKET_CODEX_EFFORT`, else the CLI's own setting.
 
-**Where to control it.** The chip itself. **Settings → Agents → Models offered in the picker** lets you check for new Claude models and choose which are offered (Developer mode only); `POCKET_CLAUDE_MODELS` presets it, and Claude Code's managed settings (`availableModels`, `deniedModels`) apply on top.
+**Where to control it.** The chip itself. **Settings → Agents → Models offered in the picker** lets you check for new Claude models and choose which are offered (Developer mode only); `POCKET_CLAUDE_MODELS` presets it, and Claude Code's managed settings (`availableModels`, `deniedModels`) apply on top. **Default model and effort**, under it, sets what Default runs.
 
 **Limits and gotchas.** Assistant mode has no chip: Automatic model choice picks the model there. On a Claude conversation, changing the model, effort or permissions between replies closes its process; the next reply starts a new one that resumes. A model the picker stopped offering runs on Default, and a toast says so.
 
@@ -543,7 +543,7 @@ Enable **Settings → Voice (beta)** on this device. GPT-Live 1.2 handles speech
 
 **What it is.** How Pocket looks on this device.
 
-**How it works.** **Colour mode** (System, Light or Dark), **Chat text size** (14 to 24 px, default 17) and **Highlight colour** (Orange, Blue or Purple). They are kept in this browser's local storage (`pc-theme`, `pc-accent`, `pc-chat-text-size`) and apply to every Pocket window of the browser. Other per-device settings are on **Conversations** (Collapse steps, plain-word steps, message times), **Notifications** and **Voice (beta)**.
+**How it works.** **Colour mode** (System, Light or Dark), **Chat text size** (14 to 24 px, default 17) and **Highlight colour** (Orange, Blue, Purple or a **Custom** colour from the browser's picker, with a **Brightness** slider that turns the accent, the tint behind your own messages and the text on it up or down together; Pocket keeps text on the colour readable in light and dark mode). They are kept in this browser's local storage (`pc-theme`, `pc-accent`, `pc-accent-custom`, `pc-accent-level`, `pc-chat-text-size`) and apply to every Pocket window of the browser. Other per-device settings are on **Conversations** (Collapse steps, plain-word steps, message times), **Notifications** and **Voice (beta)**.
 
 **Where to control it.** **Settings → Display**.
 
@@ -556,12 +556,12 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | Page | Rows (Developer mode unless noted) |
 |---|---|
 | **Layout** | Developer mode or Assistant mode |
-| **Display** | Colour mode, Chat text size, Highlight colour |
+| **Display** | Colour mode, Chat text size, Highlight colour (with Custom and Brightness) |
 | **Conversations** | Collapse steps, Describe steps in plain words, Show message times (this device; Assistant mode keeps Collapse steps and Show message times); Short titles, Keep titles up to date, Catch-up summary, Model for titles and summaries, Sync names with code-server, Mark all reviewed button (all devices) |
 | **Notifications** | Completion chime, Push to this device, the six push kinds, Allow button on this device, Count on the app icon (this device); Notice a day before, Email due tasks and reminders to (all devices) |
 | **Voice (beta)** | GPT-Live 1.2, Speak replies, spoken length, hands-free mode, send delay and tap confirmation in review mode |
 | **Accounts & sign-in** | Claude and Codex accounts, Connectors, Sign in with Cloudflare Access (Developer mode), Sign out |
-| **Agents** (Developer mode) | Open agents (when Pocket Agents is enabled), Models offered in the picker, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
+| **Agents** (Developer mode) | Open agents (when Pocket Agents is enabled), Models offered in the picker, Default model and effort, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
 | **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Connected browsers (Developer mode) and Automatic model choice. Tapping a name opens that feature's page (**›**) |
 | **Features → Projects** | Open projects (this device) |
 | **Features → Files** | Keep files from replies, Files button, Open files and links |
@@ -593,7 +593,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `POCKET_TITLE_CLAUDE_MODEL`, `POCKET_TITLE_CODEX_MODEL` | Models for generated titles (defaults `haiku`, `gpt-6-luna`) | [Titles](sessions.md#titles) |
 | `POCKET_LIVE_TITLE_GAP_MS` | Minimum time between title checks (ten minutes) | [Titles](sessions.md#titles) |
 | `POCKET_CLAUDE_MODELS` | **Preset** for Models offered in the picker | [Models in the picker](sessions.md#models-in-the-picker) |
-| `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT` | Pocket-only default model and effort per agent | [Settings and environment](sessions.md#settings-and-environment) |
+| `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT` | **Preset** for Default model and effort (Settings → Agents): what Default runs for each agent | [Settings and environment](sessions.md#settings-and-environment) |
 | `POCKET_CLAUDE_DISCOVERY` | `0` stops the daily check of Anthropic's model list | [Models in the picker](sessions.md#models-in-the-picker) |
 | `POCKET_CLAUDE_MANAGED_DIR` | Where to read Claude Code's managed settings | [Models in the picker](sessions.md#models-in-the-picker) |
 | `CLAUDE_BIN`, `CODEX_BIN`, `CODEX_HOME` | Paths to the CLIs and Codex's home | [Settings and environment](sessions.md#settings-and-environment) |

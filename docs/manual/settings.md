@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.181.2
+checked: 1.182.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -43,7 +43,7 @@ A search with no match says **No setting matches** and what you typed.
 | [Notifications](#notifications) | What reaches this device, and reminders by email | Everything | Everything |
 | [Voice (beta)](#voice-beta) | Live calls and spoken replies on this device | Everything | Everything |
 | [Accounts & sign-in](#accounts--sign-in) | Claude and Codex accounts, Gmail, Calendar and Drive, signing in and out | Everything | **Claude and Codex accounts**, **Connectors** and **Sign out** |
-| [Agents](#agents) | Agent chat opening, models offered, long conversations and helpers, actions that run without asking | Everything | Agent chat opening when Pocket Agents is enabled |
+| [Agents](#agents) | Agent chat opening, models offered, default model and effort, long conversations and helpers, actions that run without asking | Everything | Agent chat opening when Pocket Agents is enabled |
 | [Features](#features) | Turn parts of Pocket on or off; each opens its own page | Everything | The same switches, fewer settings behind them |
 | [Unattended work](#unattended-work) | Pause all, and limits on work that runs while you are away | Everything | Everything |
 | [Usage](#usage) | Plan usage, what ran without you, and limits reached. Read only | Everything | Without the Inbox Watch cost |
@@ -90,7 +90,7 @@ This device only.
 |---|---|---|---|
 | **Colour mode** | Light or dark. **System** follows your phone or computer; **Light** and **Dark** fix it. Applies at once to every Pocket window and split pane of this browser | **System**; a browser that already had Pocket preferences before colour modes existed keeps **Dark** | This browser |
 | **Chat text size** | The size of conversation text on this device. **Smaller** and **Larger** step from 14 to 24 px; **Reset** returns to 17 px. Prose, headings and tables scale; controls and tool logs keep their size. A sample sentence shows the size. Also in **Conversation options** | 17 px | This browser |
-| **Highlight colour** | **Orange**, **Blue** or **Purple**: the colour of the send button, links, your own messages and anything selected | **Orange** | This browser |
+| **Highlight colour** | The colour of the send button, links, your own messages and anything selected. **Orange**, **Blue** and **Purple** are ready-made; **Custom** opens your browser's colour picker for any colour. **Brightness** has eleven steps with **Standard** in the middle, and turns every shade of the colour up or down together: the accent, the tint behind your own messages and the text on it. **Reset** goes back to Standard. Pocket adjusts a colour where text on it would be hard to read, so one choice can look different in light and dark mode, and a very light or very dark pick is shown as the nearest shade that reads | **Orange**, Brightness **Standard** | This browser |
 
 ## Conversations
 
@@ -218,6 +218,7 @@ Not shown in Assistant mode. Everything here is for all your devices.
 | Control | What it does | Default | Stored |
 |---|---|---|---|
 | **Models offered in the picker** | Tap **Check for new models** to refresh the Claude list immediately when discovery is enabled. Tap a model to offer it or stop offering it, on every device. At least one stays on. A model blocked by this computer's Claude Code managed settings is marked and cannot be turned on. **Use the server's list** goes back to the list set on the server | Every Claude model, or the list in `POCKET_CLAUDE_MODELS` | Server |
+| **Default model and effort** (1.182) | What a reply runs when its chip is left on **Default**: a model and an effort for Claude Code, and for Codex when Codex is on. The first choice in each list goes back to the server's value (`POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT`), or to the agent's own setting when the server sets none. A choice applies on every device from the next reply, with no restart. A conversation where you picked a model or effort keeps its pick, and each browser still opens a new conversation on the model and effort it last sent with: pick **Default** in the chip to follow this setting. Claude lists the models the picker offers and the efforts this computer's Claude Code policy allows; a saved model that is no longer offered falls back to the server's value. Codex lists **Ultra** only when the model Default runs offers it | The server's values | Server |
 | **Long conversations and helpers** | Every reply re-reads the whole conversation, so long conversations use the most of your plan. A token is about three quarters of a word. Four controls, below | See below | Server |
 | **Actions that run without asking** | In **Review actions**, an agent asks before each action. The actions listed here run without asking. See below | None, unless `POCKET_TRUSTED_ACTIONS` lists some | Server |
 
@@ -626,7 +627,7 @@ them.
 
 | Preference | Local storage key |
 |---|---|
-| Colour mode, highlight colour | `pc-theme`, `pc-accent` |
+| Colour mode, highlight colour (the choice, the custom colour, Brightness) | `pc-theme`, `pc-accent`, `pc-accent-custom`, `pc-accent-level` |
 | Chat text size | `pc-chat-text-size` |
 | Collapse steps, plain-word steps, message times | `pc-tools-collapsed`, `pc-plain-steps`, `pc-times` |
 | Completion chime, icon count | `pc-chime`, `pc-icon-badge` |
@@ -668,6 +669,7 @@ opens Settings. The rule for each pair:
 | **Model for titles and summaries** | `POCKET_TITLE_CLAUDE_MODEL`, `POCKET_TITLE_CODEX_MODEL` | The variables choose which model each option runs |
 | **Keep titles up to date** | `POCKET_LIVE_TITLE_GAP_MS` | The variable sets the minimum time between checks |
 | **Models offered in the picker** | `POCKET_CLAUDE_MODELS` | Settings, once a list is saved |
+| **Default model and effort** | `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT` | Settings, for each choice saved there; the variable is used for the rest |
 | **Actions that run without asking** | `POCKET_TRUSTED_ACTIONS` | Settings, once a list is saved (even an empty one) |
 | **Automatic model choice** | `POCKET_ROUTER`, `POCKET_ROUTER_KEY`, `POCKET_ROUTER_KEY_FILE`, `POCKET_ROUTER_TIMEOUT_MS`, `POCKET_ROUTER_CONTEXT` | Settings, for each part saved there; the timeout and the business description are set only by the variables |
 | **Sign in with Cloudflare Access** | `POCKET_ACCESS_TEAM`, `POCKET_ACCESS_AUD`, `POCKET_ACCESS_EMAILS` | Settings, until **Use the server's values** |

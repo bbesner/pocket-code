@@ -129,9 +129,10 @@ function bindChatTextControls(container){
  container.querySelectorAll('[data-text-larger]').forEach(el=>{el.disabled=chatTextSize===CHAT_TEXT_MAX;el.onclick=()=>setChatTextSize(chatTextSize+1);});
  container.querySelectorAll('[data-text-reset]').forEach(el=>el.onclick=()=>setChatTextSize(CHAT_TEXT_DEFAULT));
 }
-// Appearance is bootstrapped by theme.js before CSS; palettes live in app.css.
+// Appearance is bootstrapped by theme.js before CSS. The three presets live in app.css; a custom colour and
+// every Brightness step are worked out in theme.js (1.182), which keeps text on the colour readable.
 const ACCENTS={
- clay:{label:'Orange'}, blue:{label:'Blue'}, purple:{label:'Purple'}
+ clay:{label:'Orange'}, blue:{label:'Blue'}, purple:{label:'Purple'}, custom:{label:'Custom'}
 };
 const ACCENT_DEFAULT='clay';
 let accentKey=PocketTheme.accent;
@@ -142,16 +143,30 @@ function setAccent(key){
  if(!ACCENTS[key])return;
  applyAccent(key);
 }
+const accentLevelText=n=>n?`${n>0?'+':'\u2212'}${Math.abs(n)}`:'Standard';
 function accentControlsHTML(){
- const swatches=Object.entries(ACCENTS).map(([k,a])=>`<button data-accent="${k}" aria-pressed="${k===accentKey}" aria-label="${a.label}" title="${a.label}"><span class="accent-dot"></span>${a.label}</button>`).join('');
+ const swatches=Object.entries(ACCENTS).map(([k,a])=>`<button data-accent="${k}" aria-pressed="${k===accentKey}"${k==='custom'?' aria-haspopup="dialog"':''} title="${k==='custom'?'Choose your own colour':a.label}"><span class="accent-dot"></span>${a.label}</button>`).join('');
+ const max=PocketTheme.levelMax,level=PocketTheme.level;
  return `<section class="chat-text-settings accent-settings" aria-label="Highlight colour">
   <p class="chat-text-label">Highlight colour</p>
-  <div class="chat-text-controls accent-controls" role="group" aria-label="Choose highlight colour">${swatches}</div>
-  <p class="chat-text-help">The colour of the send button, links, your own messages and anything selected. Saved on this browser.</p>
+  <div class="chat-text-controls accent-controls" role="group" aria-label="Choose highlight colour">${swatches}<input type="color" class="accent-picker" data-accent-picker value="${PocketTheme.custom}" tabindex="-1" aria-label="Custom highlight colour"></div>
+  <div class="chat-text-controls accent-level"><label for="s-accent-level">Brightness</label><input type="range" id="s-accent-level" data-accent-level min="${-max}" max="${max}" step="1" value="${level}" aria-valuetext="${accentLevelText(level)}"><output for="s-accent-level" data-accent-level-text>${accentLevelText(level)}</output><button data-accent-level-reset${level?'':' hidden'}>Reset</button></div>
+  <p class="chat-text-help">The colour of the send button, links, your own messages and anything selected. Brightness turns every shade of it up or down together. Pocket adjusts a colour where text on it would be hard to read, so light and dark mode can show it differently. Saved on this browser.</p>
  </section>`;
 }
 function bindAccentControls(container){
- container.querySelectorAll('[data-accent]').forEach(el=>{el.onclick=()=>setAccent(el.dataset.accent);});
+ const picker=container.querySelector('[data-accent-picker]');
+ container.querySelectorAll('[data-accent]').forEach(el=>{el.onclick=()=>{
+  setAccent(el.dataset.accent);
+  if(el.dataset.accent!=='custom'||!picker)return;
+  // The browser's own colour picker, opened from the Custom button. Choosing in it applies as you go.
+  try{if(picker.showPicker)picker.showPicker();else picker.click();}catch{picker.click();}
+ };});
+ if(picker)picker.oninput=()=>PocketTheme.setCustom(picker.value);
+ const range=container.querySelector('[data-accent-level]');
+ if(range)range.oninput=()=>PocketTheme.setLevel(range.value);
+ const reset=container.querySelector('[data-accent-level-reset]');
+ if(reset)reset.onclick=()=>{PocketTheme.setLevel(0);range?.focus({preventScroll:true});};
 }
 function themeControlsHTML(){
  return `<section class="chat-text-settings theme-settings" aria-label="Colour mode">
@@ -164,6 +179,11 @@ function themeControlsHTML(){
 function syncAppearanceControls(){
  accentKey=PocketTheme.accent;
  document.querySelectorAll('button[data-accent]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.accent===accentKey)));
+ const level=PocketTheme.level;
+ document.querySelectorAll('[data-accent-picker]').forEach(el=>{if(el.value.toUpperCase()!==PocketTheme.custom)el.value=PocketTheme.custom;});
+ document.querySelectorAll('[data-accent-level]').forEach(el=>{if(Number(el.value)!==level)el.value=level;el.setAttribute('aria-valuetext',accentLevelText(level));});
+ document.querySelectorAll('[data-accent-level-text]').forEach(el=>{el.textContent=accentLevelText(level);});
+ document.querySelectorAll('[data-accent-level-reset]').forEach(el=>{el.hidden=!level;});
  const select=document.getElementById('s-theme');if(select)select.value=PocketTheme.preference;
 }
 window.addEventListener('pocket-appearance-change',syncAppearanceControls);
@@ -883,7 +903,7 @@ function organizeSettings(sh, {category='',scrollTop=0}={}) {
   ['notifications','Notifications','What reaches this device, and reminders by email',[[DEVICE,['#s-chime','#s-push','#s-push-kinds','#s-allow-device','#s-badge']],[ALL,['#s-ahead','#s-email-wrap']]]],
   ['voice','Voice (beta)','GPT-Live 1.2, hands-free calls and spoken replies',[[DEVICE,['#s-voice']]]],
   ['accounts','Accounts & sign-in','Claude and Codex accounts, Gmail, Calendar and Drive, signing in and out',[['',['#s-environment','#s-connectors','!#s-access','#s-signout']]]],
-  ['agents','Agents','Models offered, long conversations and helpers, actions that run without asking',[[DEVICE,['^#s-agents-open']],[ALL,['!#s-models','!#s-context','!#s-trusted','#s-voice-agents']]]],
+  ['agents','Agents','Models offered, default model and effort, long conversations and helpers, actions that run without asking',[[DEVICE,['^#s-agents-open']],[ALL,['!#s-models','!#s-defaults','!#s-context','!#s-trusted','#s-voice-agents']]]],
   ['features','Features',locked?'Which parts of Pocket are on':'Turn parts of Pocket on or off, each with its own settings',[[ALL,['#s-features-list']]]],
   ['unattended','Unattended work','Pause all, and limits on work that runs while you’re away',[[ALL,['#s-automation']]]],
   ['usage','Usage','Plan usage, what ran without you, and limits reached',[['',['#s-usage','#s-auto-usage','#s-answers-usage','!#s-usage-inbox']]]],

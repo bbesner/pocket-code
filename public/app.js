@@ -1132,6 +1132,14 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       <div class="model-offer-list" id="s-models-list" aria-busy="true">${CLAUDE_CATALOG.map(([id, label, sub]) => `<button class="opt" data-offer-model="${esc(id)}" aria-pressed="false" aria-disabled="true"><span class="dot"></span><span>${esc(label)}<span class="sub">${esc(sub)}</span></span></button>`).join('')}</div>
       <p class="title-note" id="s-models-note" role="status">Loading the model list…</p>
       <span class="vault-set-actions"><button class="chip" id="s-models-check" disabled>Check for new models</button><button class="chip" id="s-models-reset" hidden>Use the server's list</button></span></div>
+    <div class="title-settings model-offer" id="s-defaults" role="group" aria-labelledby="s-defaults-h" aria-describedby="s-defaults-lead">
+      <p class="vault-set-head" id="s-defaults-h">Default model and effort</p>
+      <p class="title-note" id="s-defaults-lead">What a reply runs on when its model or effort is left on Default, for each agent. A conversation that already has one picked keeps it.</p>
+      <label class="voice-field">Claude model<select id="s-default-claude-model" data-default="claude.model" disabled><option value="">The server's setting</option></select></label>
+      <label class="voice-field">Claude effort<select id="s-default-claude-effort" data-default="claude.effort" disabled><option value="">The server's setting</option></select></label>
+      <label class="voice-field" data-default-codex hidden>Codex model<select id="s-default-codex-model" data-default="codex.model" disabled><option value="">The server's setting</option></select></label>
+      <label class="voice-field" data-default-codex hidden>Codex effort<select id="s-default-codex-effort" data-default="codex.effort" disabled><option value="">The server's setting</option></select></label>
+      <p class="title-note" id="s-defaults-note" role="status">Loading the defaults…</p></div>
     <div class="title-settings model-offer" id="s-context" role="group" aria-labelledby="s-context-h" aria-describedby="s-context-lead">
       <p class="vault-set-head" id="s-context-h">Long conversations and helpers</p>
       <p class="title-note" id="s-context-lead">Every reply re-reads the whole conversation, so long conversations use the most of your plan. Compacting replaces the older part with a summary; a handoff carries on in a fresh conversation with a short briefing. Helpers (subagents) are extra agents a conversation starts for side jobs like searching. A token is about three quarters of a word.</p>
@@ -1457,6 +1465,47 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     checkModels.disabled = false;
     sh.querySelector('#s-models-reset').hidden = !cm.saved;
   };
+  // 1.182: the model and effort a reply left on Default runs on, for Claude and Codex (instance-wide). The first choice
+  // in each list is what the server gives when nothing is chosen here: POCKET_<AGENT>_MODEL / _EFFORT, else the agent's own.
+  const EFFORT_NAME = { ultra: 'Ultra', max: 'Max', xhigh: 'X-High', high: 'High', medium: 'Medium', low: 'Low' };
+  const paintDefaults = () => {
+    const d = srv?.defaultPicks, cm = srv?.claudeModels, note = sh.querySelector('#s-defaults-note');
+    if (!d || !cm || !note) return;
+    const focused = document.activeElement?.id;
+    const fill = (id, first, rows, value) => {
+      const el = sh.querySelector(id), list = value && !rows.some(([v]) => v === value) ? [...rows, [value, value]] : rows;
+      el.innerHTML = `<option value="">${esc(first)}</option>` + list.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
+      el.value = value || ''; el.disabled = false;
+    };
+    const own = (agent, what) => what ? `Set on the server: ${what}` : `${agent}'s own setting`;
+    fill('#s-default-claude-model', d.claude.server.model ? own('', d.claude.server.label) : `Claude Code's own setting (${d.claude.server.label})`, cm.models.filter(m => m.offered).map(m => [m.id, m.label]), d.claude.saved.model);
+    fill('#s-default-claude-effort', own('Claude Code', EFFORT_NAME[d.claude.server.effort]), d.claude.efforts.map(e => [e, EFFORT_NAME[e] || e]), d.claude.saved.effort);
+    sh.querySelectorAll('[data-default-codex]').forEach(el => { el.hidden = !d.codex.enabled; });
+    if (d.codex.enabled) {
+      const runs = d.codex.saved.model || d.codex.server.model, efforts = d.codex.models.find(m => m.id === runs)?.efforts || [];
+      fill('#s-default-codex-model', own('Codex', d.codex.server.label), d.codex.models.map(m => [m.id, m.label || m.id]), d.codex.saved.model);
+      fill('#s-default-codex-effort', own('Codex', EFFORT_NAME[d.codex.server.effort]), ['ultra', 'max', 'xhigh', 'high', 'medium', 'low'].filter(e => e !== 'ultra' || efforts.includes('ultra')).map(e => [e, EFFORT_NAME[e]]), d.codex.saved.effort);
+    }
+    if (focused) sh.querySelector('#' + CSS.escape(focused))?.focus({ preventScroll: true });
+    const chosen = [d.claude.saved.model, d.claude.saved.effort, d.codex.saved.model, d.codex.saved.effort].some(Boolean);
+    note.textContent = [
+      chosen ? 'Chosen here, for every device. Replies left on Default use it from the next one.' : 'Nothing is chosen here, so Default follows the server.',
+      'A browser that last sent with a specific model starts new conversations on that model; pick Default there to follow this.',
+      d.codex.enabled && !d.codex.models.length ? 'Codex has not listed its models yet. Open this page again in a moment.' : '',
+    ].filter(Boolean).join(' ');
+  };
+  const saveDefault = async el => {
+    const [agent, key] = el.dataset.default.split('.'), selects = [...sh.querySelectorAll('[data-default]')];
+    selects.forEach(x => { x.disabled = true; });
+    try {
+      srv = await api('/settings', { method: 'POST', body: JSON.stringify({ agentDefaults: { [agent]: { [key]: el.value || null } } }), signal: AbortSignal.timeout(8000) });
+      claudeModelsLoaded = false; CODEX_MODELS = CODEX_MODELS.slice(0, 1); // the picker's Default names what it runs: read both lists again
+      Promise.all([loadClaudeModels(), loadCodexModels()]).then(() => renderToolbar());
+      toast('Saved. Replies left on Default use it from the next one');
+    } catch (err) { toast(err.message || 'Could not save the default'); }
+    finally { if (sh.isConnected) { selects.forEach(x => { x.disabled = false; }); paintDefaults(); } }
+  };
+  sh.querySelectorAll('[data-default]').forEach(el => { el.onchange = () => saveDefault(el); });
   // 1.92: the context limit and subagent model for every engine that supports them (context-policy.mjs on the server).
   const paintContext = () => {
     const cp = srv?.contextPolicy, lim = sh.querySelector('#s-context-limit'), wk = sh.querySelector('#s-context-workers'), ef = sh.querySelector('#s-context-effort'), note = sh.querySelector('#s-context-note');
@@ -1503,7 +1552,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       claudeModelsLoaded = false; loadClaudeModels().then(() => renderToolbar());
       toast(done);
     } catch (err) { toast(err.message || 'Could not save the model list'); }
-    finally { list.removeAttribute('aria-busy'); if (sh.isConnected) paintModelOffer(); }
+    finally { list.removeAttribute('aria-busy'); if (sh.isConnected) { paintModelOffer(); paintDefaults(); } }
   };
   // 1.67: automatic model choice. Each level's model list is the models this Pocket offers (Settings above and the
   // managed policy), strongest first; effort stops at the policy's ceiling. "Automatic" follows the newest offered
@@ -1923,13 +1972,13 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     try {
       srv = await api('/settings', {signal:AbortSignal.timeout(8000)});
       if (!sh.isConnected) return;
-      paintTitles(); paintNotifySettings(); paintModelOffer(); paintContext(); paintTrusted(); paintRouter(); paintAccess(); paintProjectsSetting(); paintDocumentsSetting(); paintTasksSetting(); paintOrderSettings(); paintCoordSetting(); paintInboxSetting(); paintVaultSetting(); paintSecretsSetting(); paintFeaturesNote(); Bridge.fromSettings(srv);
+      paintTitles(); paintNotifySettings(); paintModelOffer(); paintDefaults(); paintContext(); paintTrusted(); paintRouter(); paintAccess(); paintProjectsSetting(); paintDocumentsSetting(); paintTasksSetting(); paintOrderSettings(); paintCoordSetting(); paintInboxSetting(); paintVaultSetting(); paintSecretsSetting(); paintFeaturesNote(); Bridge.fromSettings(srv);
       btn.disabled = false; btn.setAttribute('aria-pressed', String(Boolean(srv.titleSync)));
       btn.querySelector('.dot').classList.toggle('on', Boolean(srv.titleSync));
       paintSyncState();
       paintReviewAll();
     } catch {
-      if (sh.isConnected) { sh.querySelector('#s-sync-state').textContent = 'Could not load this setting.'; sh.querySelector('#s-review-all-state').textContent = 'Could not load this setting.'; sh.querySelector('#s-titles-state').textContent = 'Could not load this setting.'; sh.querySelector('#s-context-note').textContent = 'Could not load this setting.'; sh.querySelector('#s-models-note').textContent = 'Could not load the model list.'; sh.querySelector('#s-trusted-note').textContent = 'Could not load the list.'; retry.hidden = false; }
+      if (sh.isConnected) { sh.querySelector('#s-sync-state').textContent = 'Could not load this setting.'; sh.querySelector('#s-review-all-state').textContent = 'Could not load this setting.'; sh.querySelector('#s-titles-state').textContent = 'Could not load this setting.'; sh.querySelector('#s-context-note').textContent = 'Could not load this setting.'; sh.querySelector('#s-defaults-note').textContent = 'Could not load this setting.'; sh.querySelector('#s-models-note').textContent = 'Could not load the model list.'; sh.querySelector('#s-trusted-note').textContent = 'Could not load the list.'; retry.hidden = false; }
     }
   };
   sh.querySelector('#s-sync-retry').onclick = loadSettings;

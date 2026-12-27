@@ -1645,6 +1645,9 @@ export const codexSuccessor = id => (id && latestCodexModels(knownModels).replac
 export const codexNewestSol = () => latestCodexModels(knownModels).models.find(m => codexVersionOf(m.id)?.family === 'gpt|sol')?.id || null;
 // Project mode (project-mode.mjs): the newest GPT Astra the last model list had, the lead of a Conductor conversation; null when none.
 export const codexNewestAstra = () => latestCodexModels(knownModels).models.find(m => codexVersionOf(m.id)?.family === 'gpt|astra')?.id || null;
+// 1.182: the newest version of each family in the last model list (empty before Codex has listed its models), for
+// Settings → Agents → Default model and effort.
+export const codexKnownModels = () => latestCodexModels(knownModels).models;
 // The label the last model list gave an id (the id itself when the list does not name it).
 export const codexModelLabel = id => id ? knownModels.find(m => m.id === id)?.label || id : null;
 // 1.92: Codex's own default model (top-level `model` in config.toml), for a conversation started on Default.

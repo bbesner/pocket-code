@@ -284,11 +284,11 @@ const isOffered = id => claudeOffer().offered.includes(id);
 const maxEffort = () => managedPolicy().maxEffortLevel || null;
 // POCKET_CLAUDE_MODEL counts only while it is offered; otherwise Default is the CLI's own default.
 // 1.91: it follows its family forward, so POCKET_CLAUDE_MODEL=claude-opus-5-5[1m] runs the newest Opus once there is one.
-const claudePocketModel = () => { const want = POCKET_DEFAULTS.claude.model; if (!want) return undefined; const id = successorOf(want, modelPolicy()) || want; return isOffered(id) ? id : undefined; };
+const claudeResolve = want => { if (!want) return undefined; const id = successorOf(want, modelPolicy()) || want; return isOffered(id) ? id : undefined; };
+const claudePocketModel = () => claudeResolve(savedDefault('claude', 'model')) ?? claudeResolve(POCKET_DEFAULTS.claude.model); // a saved default that is no longer offered falls back to the server's
 // Human label for whatever the CLI's own default is ('opus[1m]', 'claude-fable-5-1', …): a managed
 // `model` outranks ~/.claude/settings.json. Read per request so a settings change shows without a restart.
-function claudeDefaultLabel() {
-  const pocket = claudePocketModel();
+function claudeDefaultLabel(pocket = claudePocketModel()) {
   if (pocket) return CLAUDE_MODELS.find(m => m.id === pocket).label;
   let raw = managedPolicy().model;
   if (!raw) try { raw = JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'settings.json'), 'utf8')).model; } catch { }
@@ -402,6 +402,12 @@ const POCKET_DEFAULTS = {
 };
 for (const [name, ok] of [['POCKET_CLAUDE_MODEL', POCKET_DEFAULTS.claude.model], ['POCKET_CLAUDE_EFFORT', POCKET_DEFAULTS.claude.effort], ['POCKET_CODEX_MODEL', POCKET_DEFAULTS.codex.model], ['POCKET_CODEX_EFFORT', POCKET_DEFAULTS.codex.effort]])
   if (process.env[name] && !ok) console.warn(`${name}=${process.env[name]} is not a supported value; using the CLI default`);
+// 1.182: Settings → Agents → Default model and effort (Claude and Codex). A choice saved there outranks the
+// POCKET_<AGENT>_MODEL / _EFFORT value above, one field at a time; a field left unsaved keeps the server's value.
+// Read per turn, so a change needs no restart. The other agents have no saved defaults.
+const DEFAULT_AGENTS = ['claude', 'codex'];
+const savedDefault = (provider, key) => { const v = settings.agentDefaults?.[provider]?.[key]; return typeof v === 'string' && v ? v : undefined; };
+const pocketDefault = provider => ({ model: savedDefault(provider, 'model') ?? POCKET_DEFAULTS[provider].model, effort: savedDefault(provider, 'effort') ?? POCKET_DEFAULTS[provider].effort });
 // The per-engine model-compatibility check now lives in engines.mjs (the engine registry),
 // so a third engine is a registry entry, not another branch here. `provider` is the engine id.
 const validateModel = (provider, model) => validateModelForEngine(provider, model);
@@ -421,13 +427,13 @@ const withDefaults = (provider, opts) => {
       modelFallback = { requested: asked, label: known?.label || asked, used: model || 'default', usedLabel: claudeDefaultLabel(),
         reason: !known ? 'unknown' : !policyAllows(asked, modelPolicy()) ? 'policy' : 'not-offered' };
     } else if (!asked) model = claudePocketModel();
-    const effort = opts.effort || POCKET_DEFAULTS[provider].effort;
+    const effort = opts.effort || pocketDefault(provider).effort;
     return { ...opts, model, effort: EFFORTS.has(effort) ? capEffort(effort, maxEffort()) : effort, modelFallback }; // 1.62: never above the policy's ceiling
   }
-  let model = opts.model && opts.model !== 'default' ? opts.model : POCKET_DEFAULTS[provider].model;
+  let model = opts.model && opts.model !== 'default' ? opts.model : pocketDefault(provider).model;
   if (provider === 'codex') model = codex.codexSuccessor(model); // 1.91: GPT-6 Sol runs as GPT-6.1 Sol once Codex lists it
   validateModel(provider, model);
-  return { ...opts, model, effort: opts.effort || POCKET_DEFAULTS[provider].effort };
+  return { ...opts, model, effort: opts.effort || pocketDefault(provider).effort };
 };
 // 1.161.1: the model and effort a conversation runs on are kept with the conversation (session meta `effective`), not
 // only in one browser's saved picks, so every app shows what the reply actually ran on and a reply sent on Default does
@@ -578,7 +584,7 @@ const pinRank = id => Number.isFinite(smeta[id]?.pinOrder) ? smeta[id].pinOrder 
 // Claude Code itself — read the CLI/code-server's custom-title/ai-title records from the
 // transcript and write renames back as custom-title lines (their own rename mechanism).
 const SETTINGS_FILE = path.join(DATA_DIR, 'pocket-settings.json');
-const SETTINGS_DEFAULTS = { contextPolicy: null, handoffOffer: null, titleSync: false, projects: false, documents: false, tasks: false, inbox: false, coordination: false, bridge: false, bridgeHeldMinutes: 60, bridgeIdleMinutes: 60, ownerTimezone: '', vault: false, vaultAutoLockMinutes: 0, vaultAccess: 'once', secretGuard: true, markAllReviewed: true, remindAhead: 0, notifyEmail: '', offeredClaudeModels: null, trustedActions: null, tasksOrder: null, vaultOrder: null }; // 1.125: tasksOrder, vaultOrder (null = the list's own default) // 1.116: markAllReviewed (false hides the bar in Attention and New); 1.50: remindAhead (hours, 0 or 24), notifyEmail; 1.52: offeredClaudeModels (null = the server default); 1.56: trustedActions (null = the server default)
+const SETTINGS_DEFAULTS = { contextPolicy: null, handoffOffer: null, titleSync: false, projects: false, documents: false, tasks: false, inbox: false, coordination: false, bridge: false, bridgeHeldMinutes: 60, bridgeIdleMinutes: 60, ownerTimezone: '', vault: false, vaultAutoLockMinutes: 0, vaultAccess: 'once', secretGuard: true, markAllReviewed: true, remindAhead: 0, notifyEmail: '', offeredClaudeModels: null, agentDefaults: null, trustedActions: null, tasksOrder: null, vaultOrder: null }; // 1.125: tasksOrder, vaultOrder (null = the list's own default) // 1.116: markAllReviewed (false hides the bar in Attention and New); 1.50: remindAhead (hours, 0 or 24), notifyEmail; 1.52: offeredClaudeModels (null = the server default); 1.56: trustedActions (null = the server default)
 const TASK_ORDERS = ['due', 'new', 'old', 'name', 'workspace'], VAULT_ORDERS = ['new', 'name', 'who', 'used', 'kind', 'expiry']; // 1.125: the first is each list's default
 const listOrder = () => ({ tasks: TASK_ORDERS.includes(settings.tasksOrder) ? settings.tasksOrder : 'due', vault: VAULT_ORDERS.includes(settings.vaultOrder) ? settings.vaultOrder : 'new', vaultChosen: VAULT_ORDERS.includes(settings.vaultOrder) });
 const loadSettings = () => ({ ...SETTINGS_DEFAULTS, ...readStore(SETTINGS_FILE, { log }) }); // 1.124.3: one that does not parse is kept aside and logged
@@ -5599,13 +5605,50 @@ function claudeModelSettings() {
   const p = managedPolicy(), offer = claudeOffer();
   return { ...offer, env: ENV_CLAUDE_MODELS, saved: Array.isArray(settings.offeredClaudeModels),
     policy: { dir: MANAGED_DIR, files: p.files, limits: Boolean(modelPolicy()), error: p.error },
-    pocketDefault: { configured: POCKET_DEFAULTS.claude.model || null, used: claudePocketModel() || null, label: claudeDefaultLabel() },
+    pocketDefault: { configured: pocketDefault('claude').model || null, used: claudePocketModel() || null, label: claudeDefaultLabel() },
     found: { enabled: process.env.POCKET_CLAUDE_DISCOVERY !== '0', checkedAt: claudeFound.checkedAt, error: claudeFound.error, added: claudeFound.added.map(m => m.id) } }; // 1.91: the daily Anthropic model-list check
+}
+// 1.182: Settings → Agents → Default model and effort. `saved` is what was chosen here (null = not chosen), `server`
+// what POCKET_<AGENT>_MODEL / _EFFORT give when nothing is chosen, with the label of the model a reply would really run.
+function agentDefaultSettings() {
+  const saved = p => ({ model: savedDefault(p, 'model') || null, effort: savedDefault(p, 'effort') || null });
+  const envClaude = claudeResolve(POCKET_DEFAULTS.claude.model), envCodex = codex.codexSuccessor(POCKET_DEFAULTS.codex.model) || null;
+  return {
+    claude: { saved: saved('claude'), server: { model: envClaude || null, label: claudeDefaultLabel(envClaude), effort: POCKET_DEFAULTS.claude.effort || null },
+      efforts: ['max', 'xhigh', 'high', 'medium', 'low'].filter(e => capEffort(e, maxEffort()) === e) },
+    codex: { enabled: CODEX_ON, saved: saved('codex'), server: { model: envCodex, label: codex.codexModelLabel(envCodex), effort: POCKET_DEFAULTS.codex.effort || null },
+      models: CODEX_ON ? codex.codexKnownModels().map(({ id, label, efforts }) => ({ id, label, efforts: efforts || [] })) : [] },
+  };
+}
+// Checks a Settings patch for the saved defaults against what is there now. Returns { value } (null = nothing saved) or { error }.
+function cleanAgentDefaults(patch) {
+  if (patch === null) return { value: null };
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(k => !DEFAULT_AGENTS.includes(k))) return { error: 'Choose a default for Claude or Codex.' };
+  const out = Object.fromEntries(DEFAULT_AGENTS.map(p => [p, { model: savedDefault(p, 'model') || null, effort: savedDefault(p, 'effort') || null }]));
+  for (const p of DEFAULT_AGENTS) {
+    const one = patch[p]; if (one === undefined) continue;
+    if (!one || typeof one !== 'object' || Array.isArray(one) || Object.keys(one).some(k => k !== 'model' && k !== 'effort')) return { error: 'Choose a model or an effort.' };
+    for (const k of ['model', 'effort']) if (k in one) { if (one[k] !== null && (typeof one[k] !== 'string' || !one[k])) return { error: 'Choose a model or an effort.' }; out[p][k] = one[k]; }
+  }
+  const cm = out.claude.model, ce = out.claude.effort, xm = out.codex.model, xe = out.codex.effort;
+  if (patch.claude && cm !== null && !(CATALOG_IDS.has(cm) && claudeResolve(cm))) return { error: 'Choose a Claude model the picker offers.' };
+  if (patch.claude && ce !== null && !(EFFORTS.has(ce) && capEffort(ce, maxEffort()) === ce)) return { error: maxEffort() && EFFORTS.has(ce) ? `This computer's Claude Code policy allows effort up to ${maxEffort()}.` : 'Choose an effort from the list.' };
+  if (patch.codex) {
+    if (!CODEX_ON && (xm !== null || xe !== null)) return { error: 'Codex is not set up on this Pocket.' };
+    const known = codex.codexKnownModels();
+    if (xm !== null && !(/^[\w.-]{1,64}$/.test(xm) && (!known.length || known.some(m => m.id === xm)))) return { error: 'Choose a Codex model from the list.' };
+    if (xe !== null && !CODEX_EFFORTS.has(xe)) return { error: 'Choose an effort from the list.' };
+    // Ultra exists on some models only. Checked against the model Default will run, when Codex has listed its models.
+    const runs = codex.codexSuccessor(xm || POCKET_DEFAULTS.codex.model), listed = known.find(m => m.id === runs);
+    if (xe === 'ultra' && known.length && !listed?.efforts?.includes('ultra')) return { error: 'Ultra is only for a model that offers it. Choose that model as the Codex default first.' };
+  }
+  return { value: DEFAULT_AGENTS.some(p => out[p].model || out[p].effort) ? out : null };
 }
 // server-wide options (titleSync). One tenant per install, so no per-user scoping.
 app.get('/api/settings', requireAuth, async (_req, res) => {
   await Promise.race([refreshTitleProviders(30_000), new Promise(r => setTimeout(r, 6000))]); // Settings shows current availability
-  res.json({ ...settings, assistantMode: assistantOn(), assistantLocked, autoKeepActive: autoKeepOn(), router: routerView(), access: accessView(), vault: vaultLive(), vaultReady: vaultReady(), vaultError: vaultError || null, vaultMode: vault ? vault.mode : null, vaultLocked: vault ? vault.locked : false, vaultKeyPresent: Boolean(VAULT_KEY_RAW), vaultCanCreateKey: vaultCanCreateKey(), vaultNeedsKey: vaultNeedsKey(), codexInstructionsOverridden: CODEX_ON && codex.instructionsOverridden(), titles: titleSettings(), email: emailSettings(), claudeModels: claudeModelSettings(), trusted: trustedSettings(), contextPolicy: contextPolicyView() });
+  if (CODEX_ON && !codex.codexKnownModels().length) await Promise.race([codex.codexModels().catch(() => []), new Promise(r => setTimeout(r, 4000))]); // 1.182: the default-model list names Codex's models
+  res.json({ ...settings, assistantMode: assistantOn(), assistantLocked, autoKeepActive: autoKeepOn(), router: routerView(), access: accessView(), vault: vaultLive(), vaultReady: vaultReady(), vaultError: vaultError || null, vaultMode: vault ? vault.mode : null, vaultLocked: vault ? vault.locked : false, vaultKeyPresent: Boolean(VAULT_KEY_RAW), vaultCanCreateKey: vaultCanCreateKey(), vaultNeedsKey: vaultNeedsKey(), codexInstructionsOverridden: CODEX_ON && codex.instructionsOverridden(), titles: titleSettings(), email: emailSettings(), claudeModels: claudeModelSettings(), defaultPicks: agentDefaultSettings(), trusted: trustedSettings(), contextPolicy: contextPolicyView() });
 });
 app.post('/api/settings', requireAuth, (req, res) => {
   // 1.73.6: every field is checked into `next` first; nothing is assigned, rebuilt or written until all of them pass, so a
@@ -5682,6 +5725,11 @@ app.post('/api/settings', requireAuth, (req, res) => {
       next.offeredClaudeModels = CLAUDE_MODELS.map(m => m.id).filter(id => ids.includes(id));
     }
   }
+  if ('agentDefaults' in b) { // 1.182: null = back to the server's values for both agents
+    const c = cleanAgentDefaults(b.agentDefaults);
+    if (c.error) return res.status(400).json({ error: c.error, code: 'bad_defaults' });
+    next.agentDefaults = c.value;
+  }
   if ('contextPolicy' in b) { // 1.92: null = back to the agents' own behavior
     if (b.contextPolicy === null) next.contextPolicy = null;
     else { const c = cleanPolicy(b.contextPolicy, settings.contextPolicy); if (c.error) return res.status(400).json({ error: c.error, code: 'bad_context_policy' }); next.contextPolicy = isDefaultPolicy(c.policy) ? null : c.policy; }
@@ -5753,6 +5801,7 @@ app.post('/api/settings', requireAuth, (req, res) => {
   if ('bridgeIdleMinutes' in next) { applyIdleLimit(); log(`bridge: unused control ends after ${idleMinutes() ? idleMinutes() + ' minutes' : 'no set time'}`); }
   if ('bridgeHeldMinutes' in next) { applyHeldLimit(); log(`bridge: waiting control ends after ${heldMinutes() ? heldMinutes() + ' minutes' : 'no set time'}`); }
   if ('offeredClaudeModels' in next) log(`claude models offered: ${claudeOffer().offered.join(',') || '(none)'} (${claudeOffer().source})`);
+  if ('agentDefaults' in next) log(`default model and effort: claude=${pocketDefault('claude').model || '(cli)'}/${pocketDefault('claude').effort || '(cli)'} codex=${pocketDefault('codex').model || '(cli)'}/${pocketDefault('codex').effort || '(cli)'}${settings.agentDefaults ? ' (settings)' : ''}`);
   if ('trustedActions' in next) log(`trusted actions: ${trustedRules().length} rule(s) (${trustedSettings().source})`);
   if (['projects', 'documents', 'tasks', 'inbox', 'coordination', 'assistantMode', 'bridge'].some(k => k in next) || vaultToggled) syncAgentSkills();
   if (vaultToggled) restartIdleRunners('vault setting changed');
@@ -5762,7 +5811,7 @@ app.post('/api/settings', requireAuth, (req, res) => {
     restartIdleRunners('context policy changed');
   }
   log(`settings updated: assistantMode=${assistantOn()} titleSync=${settings.titleSync} autoTitles=${settings.autoTitles} titleProvider=${settings.titleProvider} awaySummaries=${settings.awaySummaries} liveTitles=${settings.liveTitles} projects=${settings.projects} documents=${settings.documents} tasks=${settings.tasks} inbox=${settings.inbox} vault=${settings.vault} vaultAccess=${settings.vaultAccess} secretGuard=${settings.secretGuard !== false}`);
-  res.json({ ...settings, assistantMode: assistantOn(), assistantLocked, autoKeepActive: autoKeepOn(), router: routerView(), access: accessView(), vault: vaultLive(), vaultReady: vaultReady(), vaultError: vaultError || null, vaultMode: vault ? vault.mode : null, vaultLocked: vault ? vault.locked : false, vaultKeyPresent: Boolean(VAULT_KEY_RAW), vaultCanCreateKey: vaultCanCreateKey(), vaultNeedsKey: vaultNeedsKey(), codexInstructionsOverridden: CODEX_ON && codex.instructionsOverridden(), titles: titleSettings(), email: emailSettings(), claudeModels: claudeModelSettings(), trusted: trustedSettings(), contextPolicy: contextPolicyView(), ...(createdVaultKey ? { recoveryKey: createdVaultKey } : {}) });
+  res.json({ ...settings, assistantMode: assistantOn(), assistantLocked, autoKeepActive: autoKeepOn(), router: routerView(), access: accessView(), vault: vaultLive(), vaultReady: vaultReady(), vaultError: vaultError || null, vaultMode: vault ? vault.mode : null, vaultLocked: vault ? vault.locked : false, vaultKeyPresent: Boolean(VAULT_KEY_RAW), vaultCanCreateKey: vaultCanCreateKey(), vaultNeedsKey: vaultNeedsKey(), codexInstructionsOverridden: CODEX_ON && codex.instructionsOverridden(), titles: titleSettings(), email: emailSettings(), claudeModels: claudeModelSettings(), defaultPicks: agentDefaultSettings(), trusted: trustedSettings(), contextPolicy: contextPolicyView(), ...(createdVaultKey ? { recoveryKey: createdVaultKey } : {}) });
 });
 
 app.post('/api/session/:id/mute', requireAuth, (req, res) => {
@@ -7843,13 +7892,13 @@ app.get('/api/claude/models', requireAuth, (_req, res) => { const offer = claude
   models: offer.models.filter(m => m.offered).map(({ id, label, sub }) => ({ id, label, sub })),
   replaced: replacedModels(modelPolicy()), // 1.91: older versions the app moves a saved pick forward from
   defaultLabel: claudeDefaultLabel(),
-  defaultEffort: POCKET_DEFAULTS.claude.effort || null,
+  defaultEffort: pocketDefault('claude').effort || null,
   maxEffort: maxEffort(), // 1.67: the effort picker offers nothing above the managed policy's ceiling
-  pocketDefault: Boolean(claudePocketModel() || POCKET_DEFAULTS.claude.effort),
+  pocketDefault: Boolean(claudePocketModel() || pocketDefault('claude').effort),
   limited: offer.offered.length < CLAUDE_MODELS.length,
 }); });
 app.get('/api/codex/models', requireAuth, async (_req, res) => {
-  const { model, effort } = POCKET_DEFAULTS.codex;
+  const { model, effort } = pocketDefault('codex');
   const defaults = { defaultModel: model || null, defaultEffort: effort || null, pocketDefault: Boolean(model || effort) };
   if (!CODEX_ON) return res.json({ models: [], ...defaults });
   // 1.91: the newest version of each family only, and Default names the version it will really run.
@@ -7911,8 +7960,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Side chat keeps what you are typing. On a wide window, switching to another tab or app and coming back emptied its box, so Ask had nothing to send.",
-  "Ask now tells you when it is sending or when there is nothing typed, and it no longer stays on Stop after Pocket restarts in the middle of an answer."
+  "Highlight colour: pick any colour with Custom, and use Brightness to turn every shade of it up or down together, including the tint behind your own messages. Text on the colour stays readable in light and dark mode.",
+  "Settings → Agents → Default model and effort: choose what Default runs for Claude Code and Codex, for every device, without editing the server's settings."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

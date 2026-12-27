@@ -3,6 +3,18 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.182.0] — 2026-12-27 · build 328
+
+- **Highlight colour: any colour, and a Brightness slider.** Settings → Display keeps **Orange**, **Blue** and **Purple** and adds **Custom**, which opens your browser's colour picker. Under them, **Brightness** turns the colour up or down in eleven steps, with **Standard** in the middle and a **Reset** beside it.
+- **Brightness moves every shade together.** That is the accent on the send button, links and anything selected, the tint behind your own messages, and the text on that tint. Before, the three presets were fixed, and some shades looked muted.
+- **Text on the colour stays readable.** Pocket holds every shade to the contrast the presets have, in light and dark mode. Where a pick would be hard to read, it shows the nearest shade that reads, so one choice can look different in the two modes. On a light page the accent has little room to get lighter, so turning Brightness up there adds colour and strengthens the tint.
+- **Default model and effort, in Settings.** Settings → Agents has a new group under *Models offered in the picker*: a model and an effort for Claude Code, and for Codex when Codex is on. It sets what a reply runs when its chip is left on **Default**. The choice is saved on the server, applies on every device from the next reply, and needs no restart. Until now this could only be set on the server with `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL` and `POCKET_CODEX_EFFORT`.
+- The first choice in each list goes back to the server's value, or to the agent's own setting when the server sets none. Each of the four is separate: choose a model here and keep the server's effort, for example.
+- Not changed: a conversation where you picked a model or effort keeps its pick. Each browser still opens a new conversation on the model and effort it last sent with, so pick **Default** in the chip to follow the new setting. Claude lists only the models the picker offers and the efforts this computer's Claude Code policy allows, and a saved model that stops being offered falls back to the server's value. Codex lists **Ultra** only for a model that offers it. A preset left on Standard looks exactly as before.
+- Migration: none. The highlight colour is kept per browser (`pc-accent`, with the new `pc-accent-custom` and `pc-accent-level`). The defaults are kept in `pocket-settings.json` as `agentDefaults`; the four variables stay as the fallback.
+- For operators: `GET` and `POST /api/settings` gain `defaultPicks`, and `POST` takes `agentDefaults` (`{ claude: { model, effort }, codex: { model, effort } }`; `null` for a field goes back to the server's value). A choice that is not offered is refused with `bad_defaults`.
+- Tests: `test/theme.test.mjs` (contrast across hues, steps and modes; the presets equal `app.css`), `test/agent-defaults.test.mjs` and `test/appearance-defaults-live-browser.mjs` (both controls at phone and desktop widths, contrast read from the rendered page). Requested by a colleague.
+
 ## [1.181.2] — 2026-12-25 · build 327
 
 - **Side chat keeps what you are typing.** With side chat docked beside the conversation (a window 1280 px or wider), switching to another tab or app and coming back emptied its box, and so did showing or hiding the conversation list. Ask then had nothing to send and did nothing. The panel now stays where it is, with your text, cursor, scroll position and any note you are writing. It also no longer takes the keyboard from the message box when you come back.

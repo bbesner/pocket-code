@@ -657,7 +657,7 @@ dark: no overflow, every answer button 44px tall, and the detector reports nothi
 Pinned Operate refinement: variance 3, motion 2, density 7. Preserve layouts, native type,
 control vocabulary and accent choices. Dark remains warm ink; light is warm paper
 (`#FAF8F5`) with ink text and darker accents. All palettes live in `public/app.css`.
-`data-theme` chooses the mode and `data-accent` chooses orange, blue or purple. Semantic
+`data-theme` chooses the mode and `data-accent` chooses orange, blue, purple or custom. Semantic
 foregrounds cover accent buttons, warning badges and user bubbles; shadows and diff tints
 also follow the mode. Blue and purple's dark pairs and error red are adjusted for contrast.
 
@@ -669,9 +669,32 @@ Storage failures fall back to an in-memory preference. Native controls use the r
 windows and panes in place; OS changes affect System only. Document iframes retain a
 light canvas and may still implement their own theme internally. Media is not recoloured.
 
-Settings → Appearance uses a labelled native select above text size and highlight colour.
+Settings → Display uses a labelled native select above text size and highlight colour.
 No theme animation or screen rebuild: drafts, focus, scroll and active streams stay in place.
 Installed launch screens and static icons remain manifest-controlled; verify them on devices.
+
+## Highlight colour: custom and Brightness (1.182)
+
+Pinned Operate refinement: variance 3, motion 2, density 5. The three presets stay one-tap
+choices and stay hand-tuned in `public/app.css`. A fourth choice, Custom, opens the native
+colour input, and a native range (Brightness, eleven steps, Standard in the middle, with the
+step shown beside it and a Reset that appears off Standard) moves every accent shade together.
+
+A highlight colour is four tokens per mode: `--clay` (accent), `--clay-deep` (the tint behind
+the user's own messages and pressed chips), `--bubble-text` (text on that tint) and
+`--on-accent`. A preset at Standard is `app.css` alone. For a custom colour or any other
+Brightness step, `theme.js` works the four out in OKLCH and sets them on `:root`, per mode:
+the accent keeps the picked hue and moves in lightness (dark paper) or lightness and chroma
+(light paper, where it has no room to get lighter); the tint and its text follow. Every
+result is held to the contrast the presets keep: accent against page, surface, raised
+surface, button text and tint at 4.5:1 or better, text on the tint at 7:1 or better. A pick
+that cannot meet that is shown as the nearest shade that does, so light and dark mode may
+show one choice differently. `test/theme.test.mjs` checks the floors across hues, steps and
+modes, and that the preset table in `theme.js` equals the tokens in `app.css`: change both
+together. Never add a component colour that bypasses these four tokens for accent use.
+
+Stored per browser: `pc-accent` (`clay`, `blue`, `purple`, `custom`), `pc-accent-custom`
+(`#RRGGBB`) and `pc-accent-level` (−5 to 5). No motion beyond the existing token transitions.
 
 ## Sidebar header (1.33.1)
 
