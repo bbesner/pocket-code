@@ -3,6 +3,16 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.183.0] — 2026-12-27 · build 329
+
+- **Heavy work in one conversation no longer slows everything else.** A video render, an app build or a large test run could take every CPU on the server, and one script that used too much memory could freeze it, Pocket included. A server can now hold what conversations run to a share of its CPUs and memory, so Pocket, the other conversations and other services keep room to work.
+- **A program that uses too much memory is stopped by itself.** The conversation stays open and can carry on. The agent is told the limits, and that "Killed" or exit 137 means it should use less memory instead of running the same thing again.
+- Covers Claude Code, Codex, OpenRouter, Antigravity, side chats and commands run with the Vault. Conversations already open are brought in when Pocket restarts.
+- Limits: containers, services run by a process manager and `sudo systemd-run` jobs are outside. If two large programs reach the shared memory limit within moments of each other, both can be stopped.
+- For operators: **off by default.** Set `POCKET_LIMITS=1` on Linux with a systemd user manager (`loginctl enable-linger`), and size it with `POCKET_LIMIT_CPUS`, `POCKET_LIMIT_MEMORY_GB` and `POCKET_LIMIT_SESSION_MEMORY_GB`. If the limits cannot be set, Pocket logs it and conversations run as before. Don't run `pm2 update` or `pm2 kill` from a conversation while limits are on. See [operations](docs/operations.md#limits-on-what-conversations-run).
+- Migration: none.
+- Tests: `test/limits.test.mjs`, and `test/limits-server.test.mjs` against the real server and systemd (a command over the limit, the next message, a restart, and a conversation that was open before limits were on).
+
 ## [1.182.0] — 2026-12-27 · build 328
 
 - **Highlight colour: any colour, and a Brightness slider.** Settings → Display keeps **Orange**, **Blue** and **Purple** and adds **Custom**, which opens your browser's colour picker. Under them, **Brightness** turns the colour up or down in eleven steps, with **Standard** in the middle and a **Reset** beside it.

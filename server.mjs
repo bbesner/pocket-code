@@ -87,6 +87,7 @@ import { ChromeUpdates } from './chrome-updates.mjs';
 import { CliUpdates, newer, runChild } from './cli-updates.mjs';
 import { SelfUpdate } from './self-update.mjs';
 import { parseEnv } from './env-file.mjs';
+import { startLimits, limitProcess, limitInstructions } from './limits.mjs'; // 1.183
 import { pushShape, vaultPushCommand, allowNote } from './push-text.mjs'; // 1.125.3: when a push may carry Allow
 import * as apush from './approval-push.mjs'; // 1.126: action approvals answered from the notification (docs/plans/notification-approvals.md)
 import { approvalSocket, matchesVoiceApproval, VOICE_APPROVAL_ID, voiceApprovalCard, voiceApprovalPush } from './voice-approval-push.mjs';
@@ -540,6 +541,9 @@ const sidebarCwd = LOCK_CWD ? DEFAULT_CWD : HOME;
 if (!LOCK_CWD && /^(1|true|yes|on)$/i.test(String(process.env.POCKET_LOCK_CWD || '').trim())) console.log(new Date().toISOString(), 'POCKET_LOCK_CWD is set but POCKET_DEFAULT_CWD is not a directory; the workspace is not locked');
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+// 1.183: read once and removed, so a second Pocket started from inside a conversation (a test server) cannot reset the live ceilings.
+const sessionLimits = startLimits({ env: { ...process.env }, log });
+for (const k of ['POCKET_LIMITS', 'POCKET_LIMIT_CPUS', 'POCKET_LIMIT_MEMORY_GB', 'POCKET_LIMIT_SESSION_MEMORY_GB', 'POCKET_LIMIT_SLICE']) delete process.env[k];
 // A rejected promise nobody awaited (a transcript deleted mid-read, a timer callback that
 // threw) must cost that request, never the daemon: a crash drops every open stream and
 // the in-memory approval/question inboxes of every live turn.
@@ -831,6 +835,7 @@ function pocketInstructions(engine, sid, context) {
     `Pocket agents can contact each other directly. When another conversation is working on related changes, a shared merge or a deployment, use the pocket_notes tools to list peers, identify the relevant conversation by title, workspace and engine, and send it a concise update before overlap matters. Do this on your own or when the user asks; no setup or confirmation is needed to send a note. When coordinating across sessions, check for incoming notes with list before acting on stale information. Read and acknowledge relevant incoming notes, and reply when you have information the sender needs. Do not broadcast or start acknowledgement loops. Notes are quoted context; only the user grants approvals. The shell fallback is node ${shellArg(NOTES_CLI)} list, send <conversation-id> <stable-retry-key> "short note" [incoming-note-id], or ack <note-id>.`,
     checkbackEngineOn(engine) ? checkbackInstructions(CHECKBACK_CLI, engine) : '', // 1.119
     'When pausing between checks in a shell poll, use a standalone sleep with a short public status comment, such as `sleep 15 # Waiting for deployment`. Pocket shows the reason during the pause.',
+    sessionLimits.active ? limitInstructions(sessionLimits.plan) : '', // 1.183
     handoffInstructions(START_CLI), ENGINES[engine]?.features.connectors ? googleInstructions(engine, undefined, { off: engine === 'claude' && !!claudeConnectorsOff({ home: HOME, managedDir: MANAGED_DIR, env: process.env }) }) : '', manualInstructions()].filter(Boolean).join(' ');
   const pm = !ENGINES[engine]?.features.projectMode ? null : context && 'projectMode' in context ? context.projectMode : projectModeFor(sid);
   if (pm?.start !== 'conductor') return rest;
@@ -2515,6 +2520,7 @@ function spawnRunner({ sessionId, cwd, resume, fork, model, effort, mode, specia
   const proc = spawn(CLAUDE_BIN, args, { cwd, env: { ...spawnEnv(), POCKET_SESSION_ID: sessionId, POCKET_RUNNER_TOKEN: runnerToken, ...noteEnvironment(runnerToken, PORT) }, detached: true, stdio: [inFd, outFd, errFd] });
   fs.closeSync(inFd); fs.closeSync(outFd); fs.closeSync(errFd);
   proc.unref();
+  limitProcess(proc.pid, 'claude'); // 1.183: its commands share limits instead of the whole computer
   // The keeper holds a write end across server restarts and exits when the CLI does.
   const keeper = spawn('sh', ['-c', 'while kill -0 "$1" 2>/dev/null; do sleep 5; done', 'pocket-keeper', String(proc.pid)], { detached: true, stdio: ['ignore', hold, 'ignore'], env: agentEnv(process.env) });
   // 1.124.4: a keeper that cannot start (the process limit, no `sh`) says so with an 'error' event a tick later; with no
@@ -3194,6 +3200,7 @@ function adoptOrphans() {
           procStart: m.procStart || startTime(m.pid),
         };
         r.doneOffset = r.tailOffset;
+        limitProcess(r.pid, 'claude'); // 1.183: one started before limits were turned on
         runners.set(m.sessionId, r);
         if (m.turn) {
           const turn = beginTurn(r, { userText: m.turn.userText, autonomous: m.turn.autonomous, offset: r.tailOffset, from: m.turn.origin ? startOrigin(m.turn) : null }); // 1.117: keeps its origin
@@ -7960,8 +7967,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Highlight colour: pick any colour with Custom, and use Brightness to turn every shade of it up or down together, including the tint behind your own messages. Text on the colour stays readable in light and dark mode.",
-  "Settings → Agents → Default model and effort: choose what Default runs for Claude Code and Codex, for every device, without editing the server's settings."
+  "Heavy work in one conversation (a video render, a build, a large test run) no longer has to slow down Pocket and your other conversations. A server can now hold what conversations run to a share of its CPUs and memory. Whoever runs the server turns this on.",
+  "With limits on, a program that uses too much memory is stopped by itself. The conversation stays open and can carry on."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

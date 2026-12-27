@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.182.0
+checked: 1.183.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -603,6 +603,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `POCKET_AGY_ENABLE`, `POCKET_AGY_CMD`, `POCKET_AGY_ARGS`, `POCKET_AGY_MODEL`, `POCKET_AGY_MCP_CONFIG` | Turn on and configure the Antigravity agent | [Antigravity](sessions.md#antigravity-google-models-on-your-google-plan) |
 | `POCKET_DEFAULT_CWD`, `POCKET_LOCK_CWD` | Preselected workspace; `1` pins every conversation to it | [Start a conversation](sessions.md#start-a-conversation) |
 | `POCKET_IDLE_CLOSE_MS`, `POCKET_MAX_PROCESSES`, `POCKET_STALL_MS` | Idle close (1 hour), live process target (8), stall watchdog (30 minutes) | [Processes and limits](sessions.md#processes-and-limits) |
+| `POCKET_LIMITS`, `POCKET_LIMIT_CPUS`, `POCKET_LIMIT_MEMORY_GB`, `POCKET_LIMIT_SESSION_MEMORY_GB` | `1` holds what conversations run to shared CPU and memory limits (off; Linux with systemd), and their sizes (75% of the CPUs, 40% of the memory, two thirds of that for one) | [Processes and limits](sessions.md#processes-and-limits) |
 | `POCKET_RETRY_BUFFER_MS` | Wait after a usage-limit reset before continuing (5 minutes) | [Read usage and limits](sessions.md#read-usage-and-limits) |
 | `POCKET_CHOICES` | `0` stops the suggested-reply and Complete-card instructions | [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends) |
 | `POCKET_SIDE_CHAT`, `POCKET_SIDE_CHAT_BUDGET_USD`, `POCKET_SIDE_CHAT_IDLE_MS`, `POCKET_SIDE_CHAT_MAX` | Side chat on or off, spend cap ($5), idle time (30 minutes), concurrent chats (4) | [Side chat](conversation.md#ask-a-side-question-side-chat) |

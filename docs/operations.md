@@ -83,6 +83,39 @@ before starting another. It is a **soft target**: active work is not evicted, an
 new process is not rejected when no idle candidate is available. A session process
 and its MCP servers use memory in addition to the Pocket daemon.
 
+### Limits on what conversations run
+
+By default everything a conversation runs competes with Pocket and the rest of the server on equal terms: one
+render or build can use every CPU, and one script can use all the memory. `POCKET_LIMITS=1` (1.183, Linux with
+systemd) puts them under shared ceilings instead:
+
+| Setting | Default | Holds |
+|---|---|---|
+| `POCKET_LIMIT_CPUS` | 75% of the CPUs | All conversations together |
+| `POCKET_LIMIT_MEMORY_GB` | 40% of the memory | All conversations together |
+| `POCKET_LIMIT_SESSION_MEMORY_GB` | Two thirds of that | One conversation and everything it started |
+
+Pocket moves each agent process (Claude Code, Codex, OpenRouter, Antigravity, side chats and commands run with
+the Vault) into a systemd scope of its own inside `pocketcode.slice`, right after starting it. What it starts
+later is inside too. Processes kept across a Pocket restart are moved when Pocket starts again. The server log
+says `session limits on: …` at start. To see what is inside: `systemctl --user status pocketcode.slice`.
+
+- **Over the CPU limit,** work slows down and nothing is stopped.
+- **Over a memory limit,** the kernel stops a program inside that group, normally the largest, and the
+  conversation carries on. Agents are told the numbers and what exit 137 means. Swap is not used. When two large
+  programs reach the shared ceiling within moments of each other, both can be stopped.
+- **Not limited:** Pocket itself, services a process manager runs, containers (Docker starts them), and anything
+  started with `sudo systemd-run`.
+- **It needs** a systemd user manager for Pocket's user that runs without a login: `sudo loginctl enable-linger
+  <user>`. Without one, or if a move is refused, Pocket logs one line and the conversation runs without limits.
+- **Restart the process manager from outside a conversation.** `pm2 update`, `pm2 kill` or `pm2 resurrect` typed
+  in a conversation starts a new PM2 inside that conversation's limits, with every service it runs. Pocket logs a
+  `WARNING` at start when that has happened; `sudo systemctl restart pm2-<user>` puts it right. `pm2 restart
+  <name>` is fine.
+
+The settings are read when Pocket starts and are not passed on to conversations. To turn limits off, remove
+`POCKET_LIMITS`, restart Pocket, and start new processes; open ones keep their limits until they close.
+
 **Branch** starts a new conversation from a copy of the current one; its process is an ordinary
 session process, counted and closed like any other.
 

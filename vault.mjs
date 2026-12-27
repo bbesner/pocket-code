@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { signalGroup } from './proctree.mjs';
+import { limitProcess } from './limits.mjs';
 import { shellArg } from './skills.mjs';
 import { PIN_VERSION, pinDiff, pinView, withData } from './vault-pin.mjs';
 
@@ -843,6 +844,7 @@ export function runWithSecrets({ argv, file = null, plan = null, cwd, env, secre
         : spawn(file || argv[0], argv.slice(1), { cwd, env: { ...env, ...secrets }, ...(file ? { argv0: argv[0] } : {}), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: true });
     }
     catch (e) { return finish(null, null, e.message); }
+    limitProcess(child.pid, 'vault'); // 1.183: the daemon starts it, for a conversation
     child.on('error', e => finish(null, null, e.message));
     const emit = (fn, text) => { if (!text) return; total += text.length; if (total > maxOutput) { if (!truncated) { truncated = true; fn(text.slice(0, Math.max(0, text.length - (total - maxOutput)))); abort(); } return; } fn(text); };
     const settle = (code, sig) => { if (done) return; emit(onOut, out.end()); emit(onErr, err.end()); finish(code, sig, null); };
