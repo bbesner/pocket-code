@@ -61,7 +61,11 @@ const limitFile=path.join(root,'.limit');
 const limitAt=()=>{try{return Number(fs.readFileSync(limitFile,'utf8'))||0;}catch{return 0;}};
 const persist=(threadId,turnId,item)=>{const f=path.join(root,threadId+'.items.json');let items=[];try{items=JSON.parse(fs.readFileSync(f,'utf8'));}catch{}fs.writeFileSync(f,JSON.stringify([...items,{turnId,item}]));};
 const askPocket=(method,params)=>new Promise(r=>{const id='fake-ask-'+(++askSeq);asked.set(id,r);send({jsonrpc:'2.0',id,method,params});});
-readline.createInterface({input:process.stdin}).on('line',line=>{
+// A request held while its marker file exists is noted, and handled as if it had just come once the file is gone.
+const heldBy=(marker,line)=>{if(!marker||!fs.existsSync(marker))return false;fs.appendFileSync(marker+'.held','{}\n');
+  const timer=setInterval(()=>{if(fs.existsSync(marker))return;clearInterval(timer);rpc.emit('line',line);},50);return true;};
+const rpc=readline.createInterface({input:process.stdin});
+rpc.on('line',line=>{
   let m;try{m=JSON.parse(line)}catch{return}
   if(m.id!=null&&!m.method&&asked.has(m.id)){const r=asked.get(m.id);asked.delete(m.id);return r(m.result);}
   if(m.id==null)return; // notifications and responses
@@ -73,7 +77,9 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       // between reply() and close(), so it succeeds and waits for a response instead of EPIPE.
       if(process.env.FAKE_CODEX_CLOSE_STDIN){fs.closeSync(0);setInterval(()=>{},1000);}
       reply(m.id,{});return;
-    case 'thread/start':{const id=randomUUID();takeLock(id);if(p.cwd)fs.writeFileSync(path.join(root,id+'.cwd'),p.cwd);return reply(m.id,{thread:{id},model:'gpt-test',reasoningEffort:null});} // 1.86: remembers its folder for thread/read
+    // FAKE_CODEX_HOLD_START / FAKE_CODEX_HOLD_MODELS name marker files: while one exists, a new thread / the model list waits.
+    // Each held request is recorded in <marker>.held.
+    case 'thread/start':if(heldBy(process.env.FAKE_CODEX_HOLD_START,line))return;{const id=randomUUID();takeLock(id);if(p.cwd)fs.writeFileSync(path.join(root,id+'.cwd'),p.cwd);return reply(m.id,{thread:{id},model:'gpt-test',reasoningEffort:null});} // 1.86: remembers its folder for thread/read
     case 'thread/resume':{
       if(!takeLock(p.threadId))return fail(m.id,`thread ${p.threadId} already has an active writer`);
       if(calls)fs.appendFileSync(calls+'.resumes',JSON.stringify({threadId:p.threadId,cwd:p.cwd||null})+'\n');
@@ -86,6 +92,9 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
     case 'turn/start':{
       const text=p.input?.[0]?.text||'',turnId=randomUUID();
       fs.appendFileSync(calls+'.codex',JSON.stringify({threadId:p.threadId,pid:process.pid,text,model:p.model,effort:p.effort??null,collaborationModel:p.collaborationMode?.settings?.model,runnerToken:process.env.POCKET_RUNNER_TOKEN})+'\n');
+      // __CODEX_LIMIT_NOSTART__: the turn meets a usage limit first, and only then turn/start itself is answered, with an error
+      if(text.includes('__CODEX_LIMIT_NOSTART__')){fs.writeFileSync(limitFile,String(Date.now()+2000));const error={message:"You've hit your usage limit.",codexErrorInfo:'usageLimitExceeded'};
+        notify('error',{threadId:p.threadId,turnId,willRetry:false,error});notify('turn/completed',{turn:{id:turnId,status:'failed',error}});setTimeout(()=>fail(m.id,'turn/start failed'),200);return;}
       reply(m.id,{turn:{id:turnId}});
       notify('turn/started',{turnId});
       if (text.includes('__PEER_STEER__')) steerFixtures.set(p.threadId, turnId);
@@ -188,7 +197,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       return reply(m.id,{data:page,nextCursor:end<data.length?JSON.stringify({o:end,desc:p.sortDirection==='desc'}):null});
     }
     case 'thread/list':if(takeMarker(process.env.FAKE_CODEX_DIE_ON))process.exit(0);
-    case 'model/list':return reply(m.id,{data:process.env.FAKE_CODEX_MODELS?JSON.parse(process.env.FAKE_CODEX_MODELS):[],nextCursor:null}); // FAKE_CODEX_MODELS: the models to list, in the app-server's shape
+    case 'model/list':if(heldBy(process.env.FAKE_CODEX_HOLD_MODELS,line))return;return reply(m.id,{data:process.env.FAKE_CODEX_MODELS?JSON.parse(process.env.FAKE_CODEX_MODELS):[],nextCursor:null}); // FAKE_CODEX_MODELS: the models to list, in the app-server's shape
     case 'skills/list':return reply(m.id,{data:[],nextCursor:null});
     case 'thread/read':{let cwd=process.cwd();try{cwd=fs.readFileSync(path.join(root,p.threadId+'.cwd'),'utf8');}catch{}return reply(m.id,{thread:{id:p.threadId,turns:[],preview:'',cwd}});}
     // FAKE_CODEX_HOLD_LIMITS names a marker file: while it exists, this read (what a start's gate waits on) is recorded and not answered

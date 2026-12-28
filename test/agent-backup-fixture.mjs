@@ -72,6 +72,7 @@ export async function boot(t, { on = true, env = {}, from = null, tries = 0 } = 
     POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs'), POCKET_ACP_STORE: path.join(dir, 'acp-store'), FAKE_ACP_NO_ASK: '1',
     POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '200', POCKET_AUTOMATION_TICK_MS: '300', POCKET_JOB_SETTLE_BOOT_MS: '600', POCKET_RETRY_BUFFER_MS: '0',
     FAKE_CODEX_MODELS: JSON.stringify([ASTRA, SOL]), FAKE_CODEX_INIT_FAIL: path.join(dir, 'codex-init-fail'), FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), FAKE_CODEX_HOLD_LIMITS: path.join(dir, 'hold-limits'),
+    FAKE_CODEX_HOLD_START: path.join(dir, 'hold-start'), FAKE_CODEX_HOLD_MODELS: path.join(dir, 'hold-models'),
     POCKET_TEST_BACKUP_STOP: path.join(dir, 'stop-at'), // while this file exists, the server dies at the step it names
     ...(on ? { POCKET_AUTOMATION_AGENT_BACKUP: '1' } : {}), ...push.env, ...opts.env,
   } });

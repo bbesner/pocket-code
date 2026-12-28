@@ -2870,7 +2870,7 @@ async function finalizeTurn(sessionId, turn, code) {
     if (failed) {
       const rl = detectRateLimit(`${failed.error || ''} ${stderrTail}`);
       if (rl) takenOver = agentTurn(turn) && await limitTakenOver(sessionId, turn);
-      if (rl && !takenOver) { retryAt = rl.resetAt; broadcast(turn, { type: 'retry', at: retryAt }); }
+      if (rl && !takenOver && !turn.stopped) { retryAt = rl.resetAt; broadcast(turn, { type: 'retry', at: retryAt }); }
     }
   }
   const settled = recordOutcome(sessionId, turn, [...turn.events].reverse().find(e => e.type === 'result'), retryAt);
@@ -4440,7 +4440,7 @@ async function codexTurnFinished(id, turn, ev) {
   const watching = turn.subs.size > 0;
   // 1.87: a usage limit waits for the reset and picks the task up again, as Claude's replies do
   const waits = ev.limit && !turn.stopped && (turn.retryAttempt || 0) < 3, takenOver = waits && agentTurn(turn) && await limitTakenOver(id, turn);
-  if (waits && !takenOver) {
+  if (waits && !takenOver && !turn.stopped) { // stopped: during limitTakenOver's wait
     retriesArming.add(id);
     let at = null;
     try { at = await codex.codexLimitReset().catch(() => null); } finally { retriesArming.delete(id); } // scheduleRetry follows in the same step
@@ -4883,7 +4883,7 @@ async function acpTurnFinished(id, turn, ev) {
   // 1.87: OpenRouter's own rate limits (429, "retry after") wait and pick up again, as Claude's and Codex's usage limits do
   const limited = takesUnattended(engine) && !ev.ok && !turn.stopped && (turn.retryAttempt || 0) < 3 ? detectRateLimit(ev.error || '') : null; // no retry by itself where a person sends every message
   const takenOver = limited && agentTurn(turn) && await limitTakenOver(id, turn);
-  if (limited && !takenOver) {
+  if (limited && !takenOver && !turn.stopped) { // stopped: during limitTakenOver's wait
     scheduleRetry(id, turn, limited.resetAt);
     recordOutcome(id, turn, ev, limited.resetAt);
     const label = noteFinish(id, turn, { cost: acpReplyCost(turn), outcome: 'limit' }); // 1.117
@@ -5972,9 +5972,17 @@ app.post('/api/session/:id/close-undo', requireAuth, sameOrigin, (req, res) => {
   res.json({ ok: true, restored: Boolean(was) });
 });
 
+// Replies of agents' runs that met a usage limit while limitTakenOver decides. A Codex or OpenRouter reply has then left its
+// engine's list, so Stop is noted here: codexTurnFinished and acpTurnFinished read it after the wait.
+const limitWaits = new Map(); // conversation id -> turn
+function stopLimitWait(id) {
+  const turn = limitWaits.get(id);
+  if (turn) turn.stopped = true;
+  return Boolean(turn);
+}
 function stopNativeTurn(id) {
-  if (isAcpId(id)) return acp.stopAcpTurn(id);
-  if (isCx(id)) return codex.stopCodexTurn(codex.bareId(id));
+  if (isAcpId(id)) return acp.stopAcpTurn(id) || stopLimitWait(id);
+  if (isCx(id)) return codex.stopCodexTurn(codex.bareId(id)) || stopLimitWait(id);
   const turn = turns.get(id);
   if (!turn) return false;
   turn.stopped = true;
@@ -10051,6 +10059,7 @@ app.post('/api/specialists/changes/:id/answer', requireAuth, ownerControl, speci
   }
   if (decision === 'deny') {
     const out = markAgentChange(specialistStore, id, 'denied');
+    markRunRefused(proposal.session);
     autoAudit({ action: 'agent', event: 'change-denied-inline', session: proposal.session, agent: proposal.agentId, proposal: id });
     emitSessionApprovals(proposal.session);
     return res.json({ ok: true, status: 'denied', proposal: out });
@@ -10367,8 +10376,8 @@ async function limitTakenOver(id, turn) {
   if (!run || !['starting', 'working'].includes(run.status)) return false;
   if (run.backupOf) return true;
   if (!backupOn() || run.refused) return false;
-  retriesArming.add(id); // the reply has ended and its run has not: jobSettle leaves it alone meanwhile
-  try { await backupModelsRead(); } finally { retriesArming.delete(id); }
+  retriesArming.add(id); limitWaits.set(id, turn); // the reply has ended and its run has not: jobSettle leaves it alone meanwhile
+  try { await backupModelsRead(); } finally { retriesArming.delete(id); limitWaits.delete(id); }
   run = jobStore.run(turn.originRef);
   const { agent } = runAssignment(run);
   return Boolean(agent && !run.refused && resolveBackup(agent.profile).engine);
@@ -10466,12 +10475,18 @@ function slotWait(run, waits) {
   try { changeAssignment(agent.id, a.id, x => { x.held = waits ? SLOT_WAIT : null; }); } catch (e) { log('Agent slot note: ' + e.message); }
 }
 // The owner wrote in the failed run's conversation: a reply of theirs is running, waits in the queue, or has already ended
-// (their start clears the work the conversation carried, noteStart's lastRoot).
+// (their start clears the work the conversation carried, noteStart's lastRoot). A check-back, a coordination wake or any
+// other reply Pocket started there is not the owner.
 function ownerTookOver(run) {
   const id = run.conversation; if (!id) return false;
-  const t = ownedTurn(id);
-  if (t && !t.finalized && !t.done && !t.autonomous && !t.controlOnly && t.originRef !== run.run) return true;
-  return followups.list(id).some(f => !f.origin) || Boolean(smeta[id]?.jobRan && !smeta[id].lastRoot);
+  const t = ownedTurn(id), m = smeta[id];
+  if (t && !t.finalized && !t.done && repliesToOwner(t)) return true;
+  return followups.list(id).some(f => !f.origin) || Boolean(m?.jobRan && !m.lastRoot && OWNER_SENT.includes(m.lastOrigin || 'owner'));
+}
+// Such a reply of Pocket's own is running in the failed conversation: the backup waits for its end, as it closes the process.
+function otherReplyRuns(run) {
+  const t = run.conversation && ownedTurn(run.conversation);
+  return Boolean(t) && !t.finalized && !t.done && !t.autonomous && !t.controlOnly && t.originRef !== run.run;
 }
 // Why this pending backup must not start any more (a code), or null.
 function backupBlocked(run) {
@@ -10491,8 +10506,9 @@ async function closeRunProcess(id) {
     try { if (await Promise.race([p, late]) === 'late') throw new Error('the failed run\'s process has not exited yet'); } finally { clearTimeout(timer); }
   };
   if (isAcpId(id)) {
-    const proc = acp.acpSessions.get(acp.bareAcpId(id))?.client.proc;
+    const s = acp.acpSessions.get(acp.bareAcpId(id)), proc = s?.client.proc;
     if (!proc) return;
+    if (s.turn && !s.turn.done) s.turn.stopped = true; // as below
     const exited = proc.exitCode !== null || proc.signalCode !== null ? Promise.resolve() : new Promise(resolve => proc.once('exit', resolve));
     const kill = setTimeout(() => { try { proc.kill('SIGKILL'); } catch { } }, 5000);
     acp.closeAcpSession(id);
@@ -10532,12 +10548,21 @@ const modelsAwaited = new Map(); // main run -> since when its backup waits for 
 // Everything after the main run's end, for each pending backup, oldest first. One pass at a time; a caller meanwhile gets
 // that pass. Not before the runs found at boot are settled.
 let backupPass = null, backupPassAgain = false;
+// A backup run's row that must go, its event still pending. One that could not be written (a full disk) is tried again by
+// the next pass, as failedSpecialistStarts is: while the row is there, no other backup can be reserved.
+const unreleasedBackups = new Set();
+function releaseBackupRow(runId) {
+  unreleasedBackups.add(runId);
+  jobStore.releaseBackup(runId);
+  unreleasedBackups.delete(runId);
+}
 function runBackups() {
   if (!specialistStore || Date.now() - JOB_BOOT_AT < JOB_SETTLE_BOOT_MS) return Promise.resolve();
   if (backupPass) { backupPassAgain = true; return backupPass; }
   return backupPass = (async () => {
     do {
       backupPassAgain = false;
+      for (const run of unreleasedBackups) try { releaseBackupRow(run); } catch (e) { log(`agent backup row not removed run=${run}: ${e.message}`); }
       for (const { run } of jobStore.runs.filter(r => r.backup?.state === 'pending').sort((x, y) => String(x.startedAt).localeCompare(String(y.startedAt)))) {
         try { await startBackupRun(run); } catch (e) { log(`agent backup pending run=${run}: ${e.message}`); }
       }
@@ -10546,12 +10571,12 @@ function runBackups() {
 }
 async function startBackupRun(mainId) {
   let main = jobStore.run(mainId);
-  const still = () => { // the main run while its backup may go ahead; null when it ended, or waits for Resume
+  const still = () => { // the main run while its backup may go ahead; null when it ended, or waits (Resume, another reply there)
     main = jobStore.run(mainId);
     if (main?.backup?.state !== 'pending') return null;
     const why = backupBlocked(main);
     if (why) { dropBackup(main, why); return null; }
-    return pausedNow() ? null : main;
+    return pausedNow() || otherReplyRuns(main) ? null : main;
   };
   if (!still() || specialistStarting.has(main.keyId)) return;
   await backupModelsRead();
@@ -10581,7 +10606,7 @@ async function startBackupRun(mainId) {
     const gate = await gateUnattended({ origin: 'job', rootOrigin: 'job', originRef: run.run, engine: b.engine, hold: run.run });
     // Asked again after the wait: the assignment, the setting, the owner's own message, Pause all.
     if (!gate.ok || !still()) {
-      jobStore.dropRun(run.run);
+      releaseBackupRow(run.run);
       if (!gate.ok && gate.reason !== 'paused' && jobStore.run(mainId)?.backup?.state === 'pending')
         dropBackup(main, ['plan_ceiling', 'daily_limit', 'feature_off'].includes(gate.reason) ? gate.reason : 'engine_unavailable');
       return;
@@ -10589,7 +10614,7 @@ async function startBackupRun(mainId) {
     // The failed run's access or what the assignment has now, whichever is lower.
     const { agent: owner, a } = runAssignment(main), ran = main.access || smeta[main.conversation]?.replyApprovalMode;
     k.access = ran === 'full' && specialistMode(null, a.approvalMode || owner.profile.approvalMode) === 'full' ? 'full' : 'review';
-    if (!jobStore.startBackup(mainId, run.run)) { jobStore.dropRun(run.run); return; }
+    if (!jobStore.startBackup(mainId, run.run)) { releaseBackupRow(run.run); return; }
     if (TEST_BACKUP_STOP) testBackupStop('started');
     log(`agent backup starting run=${run.run} main=${mainId} engine=${b.engine}`);
     backupAudit('backup-started', main, { backupRun: run.run, engine: b.engine, model: b.model, code: main.backup.reason });
@@ -10599,9 +10624,15 @@ async function startBackupRun(mainId) {
     agentRunStarted(run, conversation, k, k.name + ' (backup)');
   } catch (e) {
     if (started || jobStore.run(run.run)?.status !== 'starting') throw e; // the engine ended the run itself: its end is settled there
-    if (jobStore.run(run.run).specialistPhase === 'reserved') { jobStore.dropRun(run.run); throw e; } // nothing was allowed to start
+    if (jobStore.run(run.run).specialistPhase === 'reserved') { releaseBackupRow(run.run); throw e; } // nothing was allowed to start
+    if (e.paused) { // Pause all came between the gate and the start: the backup is pending again and waits for Resume
+      log(`agent backup waits (paused) run=${run.run} main=${mainId}`);
+      return releaseBackupRow(run.run);
+    }
     log(`agent backup did not start run=${run.run}: ${e.message}`);
-    finishFailedSpecialistStart(run.run, startFailure(k, e));
+    const failure = startFailure(k, e, run.run);
+    finishFailedSpecialistStart(run.run, failure);
+    await closeRunProcess(failure.conversation).catch(x => log(`agent backup's process not closed run=${run.run}: ${x.message}`));
   } finally {
     specialistStarting.delete(keyId); jobStarting.delete(run.run); startsPending.delete(run.run);
   }
@@ -10639,15 +10670,24 @@ const specialistStarting = new Set();
 const failedSpecialistStarts = new Map(); // run -> why (decideEnd's info)
 function finishFailedSpecialistStart(runId, info = {}) {
   failedSpecialistStarts.set(runId, info);
-  const done = finishAgentAwareRun(runId, 'failed', 'not_started', { error: 'Could not start the agent run.' }, info);
+  const done = finishAgentAwareRun(runId, 'failed', 'not_started', { error: 'Could not start the agent run.', ...(info.conversation && { conversation: info.conversation }) }, info);
   if (done?.noticeDue) closeFailedEvent(done.run); else deliverAfterEvents(done);
   failedSpecialistStarts.delete(runId);
 }
-// A start that threw before a reply existed: the engine's own failure, or one a backup would meet too (notStarted: the folder
-// is gone, the disk is full).
-function startFailure(k, e) {
-  const off = !jobEngineOn(k.engine);
-  return { reason: off ? 'engine_off' : 'not_started', sameProblem: e.notStarted === true && !off, usedTools: 'no' };
+// A start that threw: the engine's own failure, or one a backup would meet too (notStarted: the folder is gone, the disk is
+// full). When it threw after its reply existed, the engine may have the task: what it did is not known, and `conversation`
+// is where its process is (startBackupRun closes it before the backup starts). Looked for only when the feature has a say.
+function startFailure(k, e, runId) {
+  const off = !jobEngineOn(k.engine), conversation = backupApplies(jobStore.run(runId)) ? startedConversation(runId, e) : null;
+  return { reason: off ? 'engine_off' : 'not_started', sameProblem: e.notStarted === true && !off, usedTools: conversation ? 'unknown' : 'no', ...(conversation && { conversation }) };
+}
+// The conversation of a reply this run already has: saved on the run, named by the error (codex.mjs), or still running.
+function startedConversation(runId, e) {
+  const known = jobStore.run(runId)?.conversation || e.startedIn; if (known) return known;
+  for (const [id, t] of turns) if (t.originRef === runId) return id;
+  for (const [thread, t] of codex.codexTurns) if (t.originRef === runId) return codex.CX + thread;
+  for (const t of acp.acpTurns.values()) if (t.originRef === runId) return t.fullId;
+  return null;
 }
 // The start is running: its conversation on the run, and the conversation's title.
 function agentRunStarted(run, conversation, k, name = k.name) {
@@ -10779,7 +10819,7 @@ async function runSpecialist(agentId, id, manual) {
         throw Error('Held: paused');
       }
       // reserved: the write before the start failed, and a backup would meet the same disk.
-      if (starting) finishFailedSpecialistStart(run.run, reserved ? { reason: 'not_started', sameProblem: true, usedTools: 'no' } : startFailure(k, e));
+      if (starting) finishFailedSpecialistStart(run.run, reserved ? { reason: 'not_started', sameProblem: true, usedTools: 'no' } : startFailure(k, e, run.run));
       // The event is used up, also when the engine had already ended the run before it threw. The run's end comes first, so
       // a stop in between loses nothing; it may have paused the assignment (closeFailedEvent), and that note stays.
       if (timed) update(x => { const { held } = x; consumeOccurrence(x, event, scheduled); if (x.paused) x.held = held; });
@@ -11226,6 +11266,7 @@ app.post('/api/jobs/requests/:id/answer', requireAuth, ownerControl, jobsGate, (
   const at = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   if (answer === 'deny') {
     const d = jobStore.updateProposal(p.id, { status: 'denied', answeredAt: at, error: undefined });
+    markRunRefused(p.session);
     jobReqAudit('proposal_denied', d);
     log(`job key request denied request=${p.id} session=${p.session}`);
     return res.json({ ok: true, request: jobRequestView(d), status: 'denied' });
