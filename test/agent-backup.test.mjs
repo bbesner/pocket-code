@@ -15,7 +15,7 @@ const BACKUP_FIELDS = ['backup', 'backupOf', 'backupReason', 'brief', 'access', 
 const noBackupFields = s => { for (const r of s.runs()) assert.deepEqual(BACKUP_FIELDS.filter(f => f in r), [], JSON.stringify(r)); };
 
 test('T1. Switch off, the main run fails: one run, today\'s push, no new field in job-keys.json or the API', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19200, { on: false });
+  const s = await boot(t, { on: false });
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Fail here __APIERR__' });
   await s.hook(a);
   const [run] = await s.settled(a.id, 1);
@@ -35,7 +35,7 @@ test('T1. Switch off, the main run fails: one run, today\'s push, no new field i
 });
 
 test('T2. Switch off, the start fails: the assignment is paused with today\'s words and no push is sent', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19201, { on: false });
+  const s = await boot(t, { on: false });
   const agent = await s.agent({ engine: 'codex' }), a = await s.assign(agent, { task: 'Plain fixture' });
   fs.writeFileSync(path.join(s.dir, 'codex-init-fail'), '1');
   await s.hook(a);
@@ -51,7 +51,7 @@ test('T2. Switch off, the start fails: the assignment is paused with today\'s wo
 });
 
 test('T3. Switch off, a usage limit: the retry is armed and runs on the main engine', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19202, { on: false });
+  const s = await boot(t, { on: false });
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Hit it __CLAUDE_LIMIT__' });
   await s.hook(a);
   const waiting = await s.until(() => s.runsOf(a.id).find(r => r.limited), 'the limit');
@@ -86,7 +86,7 @@ const setProfile = (s, agent, change) => {
 const HELD_BOOT = { POCKET_JOB_SETTLE_BOOT_MS: '5000' }; // no backup starts in this time after boot: a window to act while one is pending
 
 test('T4, T14, T43, T44. A Claude agent\'s backup runs on the newest Astra, with the same event, folder, access and instructions', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19203);
+  const s = await boot(t);
   for (const approvalMode of ['review', 'full']) {
     const agent = await s.agent({ approvalMode }), a = await s.assign(agent, { task: 'Read the figures __APIERR__' });
     await s.hook(a, { id: 'event-' + approvalMode, note: 'fixture body' });
@@ -112,7 +112,7 @@ test('T4, T14, T43, T44. A Claude agent\'s backup runs on the newest Astra, with
 });
 
 test('T14. An assignment lowered to Review before the backup starts: the backup gets Review; raised to Full: it keeps Review', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19204, { env: HELD_BOOT }), made = {};
+  const s = await boot(t, { env: HELD_BOOT }), made = {};
   for (const [from, to] of [['full', 'review'], ['review', 'full']]) {
     const agent = await s.agent({ approvalMode: from }), a = await s.assign(agent, { task: `From ${from} __APIERR__` });
     await s.hook(a);
@@ -130,7 +130,7 @@ test('T14. An assignment lowered to Review before the backup starts: the backup 
 });
 
 test('T5, T7. A Codex agent\'s backup runs on the newest Opus offered; Ultra becomes Max there', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19205, { env: { FAKE_CODEX_MODELS: JSON.stringify([{ ...ASTRA, supportedReasoningEfforts: efforts('low', 'high', 'max', 'ultra') }, SOL]) } });
+  const s = await boot(t, { env: { FAKE_CODEX_MODELS: JSON.stringify([{ ...ASTRA, supportedReasoningEfforts: efforts('low', 'high', 'max', 'ultra') }, SOL]) } });
   const agent = await s.agent({ engine: 'codex', model: 'gpt-6-astra', effort: 'ultra' }), a = await s.assign(agent, { task: 'Do it __CODEX_FAIL__' });
   await s.hook(a);
   const [main, backup] = pair(await s.settled(a.id, 2)), [second, first] = s.callsOf(a.id), opus = (await newestOpus(s)).replace('[1m]', ''); // Claude's calls come first
@@ -140,7 +140,7 @@ test('T5, T7. A Codex agent\'s backup runs on the newest Opus offered; Ultra bec
 });
 
 test('T6, T7. A newer Astra is used as soon as it is listed, with no change to the agent; a level it lacks becomes the highest one below', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19206);
+  let s = await boot(t);
   const agent = await s.agent({ effort: 'max' }), a = await s.assign(agent, { task: 'Do it __APIERR__' });
   await s.hook(a);
   await s.settled(a.id, 2);
@@ -154,7 +154,7 @@ test('T6, T7. A newer Astra is used as soon as it is listed, with no change to t
 });
 
 test('T8, T9. A chosen backup uses its saved engine, model and effort; off for the agent, there is one run and the push says so', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19207);
+  let s = await boot(t);
   const chosen = await s.agent(), off = await s.agent({ model: await newestOpus(s) });
   await s.stop();
   setProfile(s, chosen, { backup: 'custom', backupEngine: 'codex', backupModel: 'gpt-6-sol', backupEffort: 'low' });
@@ -175,7 +175,7 @@ test('T8, T9. A chosen backup uses its saved engine, model and effort; off for t
 
 // ---------- when a backup starts ----------
 test('T12, T29. An error, a process exit, a start that throws, a stall and a sign-in error each give exactly one backup run', { timeout: 90_000 }, async t => {
-  const s = await boot(t, 19208, { env: { POCKET_STALL_MS: '2500', FAKE_CLAUDE_LIMIT_TEXT: 'Invalid API key · Please run /login' } });
+  const s = await boot(t, { env: { POCKET_STALL_MS: '2500', FAKE_CLAUDE_LIMIT_TEXT: 'Invalid API key · Please run /login' } });
   const hang = path.join(s.dir, 'hang'), hung = async a => { fs.writeFileSync(hang, ''); await s.hook(a); return s.until(() => s.callsOf(a.id)[0], 'the hanging run').then(c => { fs.unlinkSync(hang); return c; }); };
   const cases = {
     error: async a => s.hook(a),
@@ -202,7 +202,7 @@ test('T12, T29. An error, a process exit, a start that throws, a stall and a sig
 });
 
 test('T15, T38, T45. Both fail: two runs in total, the push names both models and both reasons, and no engine text is kept', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19209);
+  const s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Secret task words __APIERR__ __CODEX_FAIL__' });
   const follower = (await s.assign(agent, { task: 'After a failure', repeat: 'after', afterAgent: agent, afterAssignment: a.id, afterOutcome: 'failed' })).id;
   const other = (await s.assign(agent, { task: 'After success', repeat: 'after', afterAgent: agent, afterAssignment: a.id, afterOutcome: 'done' })).id;
@@ -225,7 +225,7 @@ test('T15, T38, T45. Both fail: two runs in total, the push names both models an
 });
 
 test('T18, T37. Every trigger gives one main and one backup run; a follower on "done" starts once, one on "failed" never', { timeout: 120_000 }, async t => {
-  const s = await boot(t, 19210, { env: { POCKET_SPECIALIST_INSTALL_SLOTS: '8' } }), task = 'Any trigger __APIERR__', made = {};
+  const s = await boot(t, { env: { POCKET_SPECIALIST_INSTALL_SLOTS: '8' } }), task = 'Any trigger __APIERR__', made = {};
   await s.ok('/settings', { inbox: true });
   const soon = () => new Date(Date.now() + 1500).toISOString();
   const add = async (name, body) => { const agent = await s.agent(); made[name] = { agent, ...(await s.assign(agent, { task, ...body })) }; return made[name]; };
@@ -251,7 +251,7 @@ test('T18, T37. Every trigger gives one main and one backup run; a follower on "
 });
 
 test('T19. The failed run\'s process has gone before the backup\'s starts', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19211), alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const s = await boot(t), alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
   await s.hook(a);
   const first = await s.until(() => s.callsOf(a.id)[0], 'the main run');
@@ -270,7 +270,7 @@ test('T19. The failed run\'s process has gone before the backup\'s starts', { ti
 });
 
 test('T20, T26. A reply that says it failed, an empty one and a slow one are finished work: no backup', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19212, { env: { POCKET_STALL_MS: '20000' } }), agent = await s.agent();
+  const s = await boot(t, { env: { POCKET_STALL_MS: '20000' } }), agent = await s.agent();
   for (const [task, line] of [['Say it __SAYSFAILED__', 'I failed: this could not be done.'], ['Say nothing __EMPTY__', 'Finished'], ['Slowly __SLOW__', 'Test response.']]) {
     const a = await s.assign(agent, { task });
     await s.hook(a);
@@ -287,7 +287,7 @@ test('T20, T26. A reply that says it failed, an empty one and a slow one are fin
 const usageAt = (weekly, now = Date.now()) => ({ account: { status: 'allowed', windows: { five_hour: { utilization: 0.2, resetsAt: now + 3600_000 }, seven_day: { utilization: weekly, resetsAt: now + 86_400_000 } }, overage: {}, observedAt: now }, sessions: {} });
 
 test('T10. Codex off, or no Claude for a Codex agent: no backup, an error ends the event with a push', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19213, { env: { POCKET_CODEX: '0' } });
+  const s = await boot(t, { env: { POCKET_CODEX: '0' } });
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
   await s.hook(a);
   const [run] = await s.settled(a.id, 1), push = await lastPush(s, run);
@@ -295,7 +295,7 @@ test('T10. Codex off, or no Claude for a Codex agent: no backup, an error ends t
   assert.equal(s.runsOf(a.id).length, 1);
   assert.deepEqual([run.backup.state, run.backup.why], ['none', 'engine_unavailable']);
   assert.equal(push.body, `Not finished. ${run.modelLabel}: the model returned an error. No backup ran: the backup engine is not available.`);
-  const s2 = await boot(t, 19214, { env: { FAKE_CLAUDE_NOT_USED: '1', CLAUDE_BIN: '/nonexistent/claude' } });
+  const s2 = await boot(t, { env: { FAKE_CLAUDE_NOT_USED: '1', CLAUDE_BIN: '/nonexistent/claude' } });
   const cx = await s2.agent({ engine: 'codex' }), b = await s2.assign(cx, { task: 'Fails __CODEX_FAIL__' });
   await s2.hook(b);
   const [only] = await s2.settled(b.id, 1);
@@ -305,7 +305,7 @@ test('T10. Codex off, or no Claude for a Codex agent: no backup, an error ends t
 });
 
 test('T17, T40. The main engine at its plan ceiling, the backup\'s free: the backup runs, the event is used once and nothing is paused', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19215);
+  let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Plain fixture' }), m = await s.assign(agent, { task: 'By hand', repeat: 'webhook' });
   await s.stop();
   fs.writeFileSync(path.join(s.data, 'usage-state.json'), JSON.stringify(usageAt(0.95)));
@@ -328,7 +328,7 @@ test('T17, T40. The main engine at its plan ceiling, the backup\'s free: the bac
 });
 
 test('T17. Both engines held, or no backup for the agent: the event waits at the plan ceiling as before, with one notice', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19224);
+  let s = await boot(t);
   const agent = await s.agent(), off = await s.agent(), a = await s.assign(agent, { task: 'Plain fixture' }), b = await s.assign(off, { task: 'Plain fixture' });
   await s.stop();
   fs.writeFileSync(path.join(s.data, 'usage-state.json'), JSON.stringify(usageAt(0.95)));
@@ -346,7 +346,7 @@ test('T17. Both engines held, or no backup for the agent: the event waits at the
 });
 
 test('T21. Cancel run and Pause all stop a run: no backup, no follow-up, no push', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19216);
+  const s = await boot(t);
   for (const how of ['cancel', 'pause']) {
     const agent = await s.agent(), a = await s.assign(agent, { task: 'Hangs __HANG__' });
     const after = await s.assign(agent, { task: 'After it', repeat: 'after', afterAgent: agent, afterAssignment: a.id, afterOutcome: 'any' });
@@ -364,7 +364,7 @@ test('T21. Cancel run and Pause all stop a run: no backup, no follow-up, no push
 });
 
 test('T21. The longest-reply limit stops a run on each engine: no backup, no follow-up', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19258);
+  let s = await boot(t);
   // The server's clock moves past the limit of 5 minutes instead of the test waiting for it.
   const file = path.join(s.dir, 'clock-skip');
   s = await s.restart({ env: { NODE_OPTIONS: '--import ' + path.join(repo, 'test/clock-skip.mjs'), CLOCK_SKIP_FILE: file } });
@@ -391,7 +391,7 @@ test('T21. The longest-reply limit stops a run on each engine: no backup, no fol
 
 test('T12, T13, T29. An OpenRouter agent with a chosen backup: a limit and a stall each give exactly one backup run', { timeout: 60_000 }, async t => {
   // Pocket looks for silent OpenRouter replies once a minute, and stops one on its second look at the earliest.
-  let s = await boot(t, 19259, { env: { POCKET_STALL_MS: '2500', NODE_OPTIONS: '--import ' + path.join(repo, 'test/clock-skip.mjs'), CLOCK_MINUTE_MS: '1000' } });
+  let s = await boot(t, { env: { POCKET_STALL_MS: '2500', NODE_OPTIONS: '--import ' + path.join(repo, 'test/clock-skip.mjs'), CLOCK_MINUTE_MS: '1000' } });
   const agent = await s.agent(OPENROUTER);
   await s.stop(); setProfile(s, agent, { backup: 'custom', backupEngine: 'codex' }); s = await s.restart();
   for (const [reason, task] of [['limit', 'Limited __ACP_LIMIT__'], ['stalled', 'Hangs __ACP_HANG__']]) {
@@ -408,7 +408,7 @@ test('T12, T13, T29. An OpenRouter agent with a chosen backup: a limit and a sta
 });
 
 test('T23. Slots full, an assignment paused, the daily limit reached: no run row stays, the event waits, no backup', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19217, { env: { POCKET_SPECIALIST_INSTALL_SLOTS: '1' } });
+  const s = await boot(t, { env: { POCKET_SPECIALIST_INSTALL_SLOTS: '1' } });
   const busy = await s.agent(), hold = await s.assign(busy, { task: 'Hangs __HANG__' }), agent = await s.agent(), a = await s.assign(agent, { task: 'Waits __APIERR__' });
   await s.hook(hold);
   await s.until(() => s.runsOf(hold.id)[0]?.status === 'working', 'the busy slot');
@@ -430,7 +430,7 @@ test('T23. Slots full, an assignment paused, the daily limit reached: no run row
 });
 
 test('T24. The agent\'s folder is gone: no backup, a push, and the assignment is paused with the reason', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19218), agent = await s.agent(), a = await s.assign(agent, { task: 'Plain fixture' });
+  const s = await boot(t), agent = await s.agent(), a = await s.assign(agent, { task: 'Plain fixture' });
   // Pocket makes the folder again for each run, so it is taken away between that and the start, which is several saves later.
   const folder = path.join(s.data, 'agents', agent); let taking = true;
   assert.ok(fs.existsSync(folder));
@@ -446,7 +446,7 @@ test('T24. The agent\'s folder is gone: no backup, a push, and the assignment is
 });
 
 test('T25. The owner writes in the failed conversation before the backup starts: no backup, and no push', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19219, { env: HELD_BOOT }), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
+  const s = await boot(t, { env: HELD_BOOT }), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
   const after = await s.assign(agent, { task: 'After it', repeat: 'after', afterAgent: agent, afterAssignment: a.id, afterOutcome: 'failed' });
   await s.hook(a);
   const main = await s.until(() => s.runsOf(a.id).find(r => r.backup?.state === 'pending'), 'the pending backup');
@@ -460,7 +460,7 @@ test('T25. The owner writes in the failed conversation before the backup starts:
 });
 
 test('T39. Neither run could start: the assignment is paused, the reason is on it and the push says so', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19220, { env: { CLAUDE_BIN: '/nonexistent/claude' } });
+  const s = await boot(t, { env: { CLAUDE_BIN: '/nonexistent/claude' } });
   const agent = await s.agent({ engine: 'codex' });
   await s.stop(); setProfile(s, agent, { backup: 'custom', backupEngine: 'codex', backupModel: 'gpt-6-sol' });
   const s2 = await s.restart(), a = await s2.assign(agent, { task: 'Plain fixture' }), marker = path.join(s2.dir, 'codex-init-fail');
@@ -477,7 +477,7 @@ test('T39. Neither run could start: the assignment is paused, the reason is on i
 });
 
 test('T41. No slot for the backup: it waits with the slot message, then runs before a due assignment', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19221, { env: { ...HELD_BOOT, POCKET_SPECIALIST_INSTALL_SLOTS: '1' } });
+  const s = await boot(t, { env: { ...HELD_BOOT, POCKET_SPECIALIST_INSTALL_SLOTS: '1' } });
   const agent = await s.agent(), other = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' }), hold = await s.assign(other, { task: 'Hangs __HANG__' }), due = await s.assign(other, { task: 'Due work' });
   await s.hook(a);
   await s.until(() => s.runsOf(a.id)[0]?.backup?.state === 'pending', 'the pending backup');
@@ -496,7 +496,7 @@ test('T41. No slot for the backup: it waits with the slot message, then runs bef
 });
 
 test('A due event behind a waiting backup is not logged on every tick, and runs after it', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19260, { env: HELD_BOOT }), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
+  const s = await boot(t, { env: HELD_BOOT }), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
   await s.hook(a);
   await s.until(() => s.runsOf(a.id)[0]?.backup?.state === 'pending', 'the pending backup');
   const before = s.logs().length;
@@ -509,7 +509,7 @@ test('A due event behind a waiting backup is not logged on every tick, and runs 
 });
 
 test('T42. Pause all while a backup is pending: it waits for Resume. Cancel while it is pending: it never starts', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19222, { env: HELD_BOOT }), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' }), b = await s.assign(agent, { task: 'Cancelled __APIERR__' });
+  const s = await boot(t, { env: HELD_BOOT }), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' }), b = await s.assign(agent, { task: 'Cancelled __APIERR__' });
   const after = await s.assign(agent, { task: 'After it', repeat: 'after', afterAgent: agent, afterAssignment: b.id, afterOutcome: 'any' });
   await s.hook(a); await s.hook(b);
   await s.until(() => [a, b].every(x => s.runsOf(x.id)[0]?.backup?.state === 'pending'), 'both pending backups');
@@ -527,7 +527,7 @@ test('T42. Pause all while a backup is pending: it waits for Resume. Cancel whil
 });
 
 test('A pending backup whose assignment is paused or whose agent is archived ends there, with a push', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19223, { env: HELD_BOOT });
+  const s = await boot(t, { env: HELD_BOOT });
   const one = await s.agent(), two = await s.agent(), a = await s.assign(one, { task: 'Fails __APIERR__' }), b = await s.assign(two, { task: 'Fails __APIERR__' });
   await s.hook(a); await s.hook(b);
   await s.until(() => [a, b].every(x => s.runsOf(x.id)[0]?.backup?.state === 'pending'), 'both pending backups');
@@ -542,54 +542,83 @@ test('A pending backup whose assignment is paused or whose agent is archived end
   assert.equal(s.codexCalls().length, 0);
 });
 
+test('An assignment paused while the backup waits at the gate: the backup is asked about again after it, and never starts', { timeout: 60_000 }, async t => {
+  const s = await boot(t), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' }), hold = path.join(s.dir, 'hold-limits');
+  fs.writeFileSync(hold, '1'); // the backup engine's plan reading, which the gate waits for, is not answered while this exists
+  await s.hook(a);
+  const reserved = () => s.runsOf(a.id).find(r => r.backupOf);
+  await s.until(() => reserved() && s.lines(path.join(s.dir, 'calls.limit-reads')).length, 'the backup to wait at the gate');
+  const paused = await s.act(agent, a.id, { action: 'pause' });
+  assert.equal(paused.status, 200, JSON.stringify(paused.body));
+  assert.deepEqual([reserved()?.specialistPhase, s.runsOf(a.id).find(r => !r.backupOf).backup.state], ['reserved', 'pending'], 'paused while it waited');
+  fs.unlinkSync(hold);
+  const [main] = await s.settled(a.id, 1);
+  assert.deepEqual([main.backup.state, main.backup.why], ['none', 'paused']);
+  await s.ticks(5);
+  assert.deepEqual([s.runsOf(a.id).length, s.codexCalls().length], [1, 0], 'no backup row stays, and nothing was sent');
+});
+
 // ---------- usage limits ----------
 const waitPushes = s => s.push.got.filter(p => /Picks up again at/.test(p.body));
+// Was a retry ever armed in this conversation? The server logs it in the step that arms it. A retry fires 5 s later at the
+// earliest, so a short look at the calls would not see one. T10 and the refused run below show that this does see one.
+const retryArmed = (s, conversation) => s.logs().includes('rate limited session=' + conversation + ' ');
+const RETRY_FIRES_MS = 6500; // the 5 s, and time to start
 
 test('T13. A usage limit with a backup: the backup starts at once and no retry is armed, on Claude and on Codex', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19225);
+  const s = await boot(t), ended = [];
   for (const [engine, marker] of [['claude', '__CLAUDE_LIMIT__'], ['codex', '__CODEX_LIMIT__']]) {
     const agent = await s.agent({ engine }), a = await s.assign(agent, { task: 'Hit it ' + marker });
     await s.hook(a);
     const [main, backup] = pair(await s.settled(a.id, 2));
     assert.deepEqual([main.engine, main.status, main.outcome, main.backup.reason, 'limited' in main, backup.status], [engine, 'failed', 'limit', 'limit', false, 'done']);
     assert.ok(Date.parse(backup.startedAt) - Date.parse(main.endedAt) < 2000, 'before the reset the fixture gives');
-    await sleep(3500); // past the reset
-    const calls = engine === 'claude' ? s.claudeCalls().filter(c => c.id === main.conversation) : s.codexCalls().filter(c => main.conversation.endsWith(c.threadId));
-    assert.equal(calls.length, 1, 'the main conversation was not picked up again');
-    assert.equal(s.runsOf(a.id).length, 2);
     assert.match((await lastPush(s, main)).body, /^On the backup \(/);
+    assert.equal(retryArmed(s, main.conversation), false, engine + ': a retry was armed as well as the backup');
+    ended.push([engine, a, main]);
+  }
+  await sleep(RETRY_FIRES_MS);
+  for (const [engine, a, main] of ended) {
+    const calls = engine === 'claude' ? s.claudeCalls().filter(c => c.id === main.conversation) : s.codexCalls().filter(c => main.conversation.endsWith(c.threadId));
+    assert.equal(calls.length, 1, engine + ': the main conversation was not picked up again');
+    assert.equal(s.runsOf(a.id).length, 2);
   }
   assert.deepEqual(waitPushes(s), [], 'nothing waits, so no push says so');
 });
 
 test('T10. No backup for the agent: a usage limit waits for its reset and is retried on the main engine, as before', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19226, { env: { POCKET_CODEX: '0' } }), agent = await s.agent(), a = await s.assign(agent, { task: 'Hit it __CLAUDE_LIMIT__' });
+  const s = await boot(t, { env: { POCKET_CODEX: '0' } }), agent = await s.agent(), a = await s.assign(agent, { task: 'Hit it __CLAUDE_LIMIT__' });
   await s.hook(a);
   const waiting = await s.until(() => s.runsOf(a.id).find(r => r.limited), 'the limit');
   assert.deepEqual([waiting.status, 'backup' in waiting], ['working', false]);
   const [run] = await s.settled(a.id, 1);
   assert.deepEqual([run.status, run.outcome, s.claudeCalls().length], ['done', 'ok', 2]);
   assert.equal(waitPushes(s).length, 1);
+  assert.equal(retryArmed(s, run.conversation), true);
 });
 
 test('T16. The backup itself hits a usage limit: it does not wait, and the event ends failed', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19227);
-  for (const [engine, task] of [['claude', 'Fails __APIERR__ __CODEX_LIMIT__'], ['codex', 'Fails __CODEX_FAIL__ __CLAUDE_LIMIT__']]) {
+  const s = await boot(t), ended = [];
+  // Codex's own limit last: until its reset, the plan ceiling would hold a Codex run.
+  for (const [engine, task] of [['codex', 'Fails __CODEX_FAIL__ __CLAUDE_LIMIT__'], ['claude', 'Fails __APIERR__ __CODEX_LIMIT__']]) {
     const agent = await s.agent({ engine }), a = await s.assign(agent, { task });
     await s.hook(a);
     const [main, backup] = pair(await s.settled(a.id, 2));
     assert.deepEqual([backup.status, backup.outcome, backup.failReason, 'limited' in backup], ['failed', 'limit', 'limit', false], engine);
-    const push = await lastPush(s, main), n = s.claudeCalls().length + s.codexCalls().length;
+    const push = await lastPush(s, main);
     assert.ok(push.body.endsWith(': usage limit reached.'), push.body);
-    await sleep(3500);
-    assert.deepEqual([s.claudeCalls().length + s.codexCalls().length, s.runsOf(a.id).length], [n, 2]);
+    assert.equal(retryArmed(s, backup.conversation), false, engine + ': the backup armed a retry');
+    ended.push(a);
   }
+  await sleep(RETRY_FIRES_MS);
+  assert.equal(s.claudeCalls().length + s.codexCalls().length, 4, 'one call for each run, none picked up again');
+  for (const a of ended) assert.equal(s.runsOf(a.id).length, 2);
   assert.deepEqual(waitPushes(s), []);
 });
 
 // ---------- the note about steps already done ----------
 test('T27, T28. A run that used a tool: the backup\'s text starts with the note; one that failed before any tool: it does not', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19228);
+  const s = await boot(t);
   for (const [engine, marker, noted] of [['claude', '__CLAUDE_TOOLFAIL__', true], ['codex', '__CODEX_TOOLFAIL__', true], ['claude', '__APIERR__', false], ['codex', '__CODEX_FAIL__', false]]) {
     const agent = await s.agent({ engine }), a = await s.assign(agent, { task: 'Work ' + marker });
     await s.hook(a);
@@ -600,7 +629,7 @@ test('T27, T28. A run that used a tool: the backup\'s text starts with the note;
 });
 
 test('T30. A run that used tools, waited for a limit and failed after its retry (the setting was turned on in between): the note is there', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19229, { on: false }), agent = await s.agent(), a = await s.assign(agent, { task: 'Work __CLAUDE_TOOLFAIL__ __CLAUDE_LIMIT__' });
+  const s = await boot(t, { on: false }), agent = await s.agent(), a = await s.assign(agent, { task: 'Work __CLAUDE_TOOLFAIL__ __CLAUDE_LIMIT__' });
   await s.hook(a);
   await s.until(() => s.runsOf(a.id).find(r => r.limited), 'the limit');
   noBackupFields(s);
@@ -615,7 +644,7 @@ test('T30. A run that used tools, waited for a limit and failed after its retry 
 
 // ---------- a refused approval ----------
 test('T22. The owner refused something in the run and it then failed: no backup, and the push says why', { timeout: 90_000 }, async t => {
-  const s = await boot(t, 19230, { env: { POCKET_VAULT_KEY: Buffer.alloc(32, 7).toString('base64') } }), agent = await s.agent();
+  const s = await boot(t, { env: { POCKET_VAULT_KEY: Buffer.alloc(32, 7).toString('base64') } }), agent = await s.agent();
   await s.ok('/settings', { vault: true, documents: true });
   await s.ok('/vault/act', { action: 'add', name: 'fixture-key', kind: 'token', values: { value: 'made-up-not-real-0042' } });
   fs.writeFileSync(path.join(s.cwd, 'report.md'), '# Report');
@@ -658,17 +687,34 @@ test('T22. The owner refused something in the run and it then failed: no backup,
   assert.deepEqual([main.backup.reason, main.backup.usedTools, 'refused' in main, backup.status], ['exited', 'yes', false, 'done']);
 });
 
+test('An approval refused in the run, then a usage limit: the run waits for its reset on its own engine, with no backup', { timeout: 60_000 }, async t => {
+  const s = await boot(t), agent = await s.agent();
+  const asks = { reqs: [{ id: 'one', tool: 'Bash', input: { command: 'echo one' } }] };
+  const a = await s.assign(agent, { task: 'Ask, then hit it __CLAUDE_LIMIT__ __REQS__ ' + JSON.stringify(asks) });
+  await s.hook(a);
+  const { conversation } = await s.until(() => s.runsOf(a.id).find(r => r.conversation), 'the conversation');
+  const [ask] = await s.until(async () => { const l = (await s.ok(`/session/${conversation}/approvals`)).requests; return l?.length && l; }, 'the request');
+  await s.ok(`/session/${conversation}/approvals/${ask.id}/decision`, { decision: 'deny' });
+  const waiting = await s.until(() => s.runsOf(a.id).find(r => r.limited || r.status !== 'working'), 'the limit');
+  assert.deepEqual([waiting.status, waiting.limited, waiting.refused, 'backup' in waiting], ['working', true, true, false]);
+  await s.until(() => retryArmed(s, conversation), 'the retry');
+  const [run] = await s.settled(a.id, 1);
+  assert.deepEqual([run.run, run.status, run.outcome], [waiting.run, 'done', 'ok']);
+  await s.ticks(5);
+  assert.deepEqual([s.claudeCalls().map(c => c.id), s.codexCalls().length, s.runsOf(a.id).length], [[conversation, conversation], 0, 1], 'the run and its retry, nothing else');
+});
+
 // ---------- job keys, and what an event's data can do ----------
 // One job key's runs that fail, fail after a tool call, reach a usage limit and cannot start: every answer, stored run and
 // push, with ids and times replaced by what they are.
-async function jobKeyRuns(t, port, on) {
-  const s = await boot(t, port, { on });
+async function jobKeyRuns(t, on) {
+  const s = await boot(t, { on });
   await s.settings('jobs', { jobs: true });
   assert.equal((await s.call('/automation')).body.groups.find(g => g.key === 'agentBackup').settings[0].value, on, 'the backup setting');
   const out = [];
   const plain = v => JSON.parse(JSON.stringify(v, (k, x) => typeof x !== 'string' ? (typeof x === 'number' && x > 1e12 ? '<ms>' : x)
     : x.replaceAll(s.dir, '<dir>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>').replace(/\bjr-[\w-]+|\bjk-[\w-]+/g, '<id>').replace(/(?:cx-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<conversation>')
-      .replace(/\b\d{1,2}:\d\d(?:\s?[AP]M)?/g, '<clock>').replaceAll(':' + port, ':<port>')));
+      .replace(/\b\d{1,2}:\d\d(?:\s?[AP]M)?/g, '<clock>').replaceAll(':' + s.port, ':<port>')));
   for (const [name, engine, data] of [['fails', 'claude', 'x __APIERR__'], ['fails-after-tool', 'claude', 'x __CLAUDE_TOOLFAIL__'], ['limit', 'claude', 'x __CLAUDE_LIMIT__'], ['codex-limit', 'codex', 'x __CODEX_LIMIT__'], ['no-start', 'codex', 'x']]) {
     if (name === 'no-start') { await s.restart(); fs.writeFileSync(path.join(s.dir, 'codex-init-fail'), '1'); }
     const made = await s.ok('/jobs/keys', { name, workspace: s.cwd, engine, model: 'default', instruction: 'Fixture job.', access: 'ask', pushWhenDone: true });
@@ -690,13 +736,13 @@ async function jobKeyRuns(t, port, on) {
 }
 
 test('T46. A job key\'s run that fails, reaches a limit or cannot start gives the same answers, fields and pushes with the switch on', { timeout: 120_000 }, async t => {
-  const off = await jobKeyRuns(t, 19253, false), on = await jobKeyRuns(t, 19254, true);
+  const off = await jobKeyRuns(t, false), on = await jobKeyRuns(t, true);
   assert.deepEqual(on, off);
   assert.deepEqual(off.out.map(x => [x.name, x.run.status, x.run.outcome]), [['fails', 'failed', 'error'], ['fails-after-tool', 'failed', 'error'], ['limit', 'done', 'ok'], ['codex-limit', 'done', 'ok'], ['no-start', 'failed', 'not_started']]);
 });
 
 test('T47. An event\'s data that names another model, engine or access changes neither run', { timeout: 60_000 }, async t => {
-  const s = await boot(t, 19255);
+  const s = await boot(t);
   const agent = await s.agent({ model: await newestOpus(s), effort: 'high' }), a = await s.assign(agent, { task: 'Fail here __APIERR__' });
   const asked = { engine: 'openrouter', model: 'claude-haiku-4-5', effort: 'low', access: 'full', backup: 'custom', backupEngine: 'claude', backupModel: SOL.id, backupEffort: 'low', profile: { backup: 'off' } };
   const profile = async () => (await s.ok('/specialists')).agents.find(x => x.id === agent), before = await profile();
@@ -718,7 +764,7 @@ const VIEW_FIELDS = ['modelLabel', 'backupOf', 'backupNote', 'backup'];
 const shown = o => Object.fromEntries(VIEW_FIELDS.filter(k => k in o).map(k => [k, o[k]]));
 
 test('The API shows the backup on its runs and assignment, and an event\'s failure until a later run finishes', { timeout: 90_000 }, async t => {
-  let s = await boot(t, 19256, { env: HELD_BOOT });
+  let s = await boot(t, { env: HELD_BOOT });
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Read the event' });
   const astra = await label(s, 'codex', ASTRA.id), row = async () => s.view(agent, a.id);
   await s.hook(a, { id: 'event-1', note: '__APIERR__ __CODEX_FAIL__' });
@@ -755,7 +801,7 @@ test('The API shows the backup on its runs and assignment, and an event\'s failu
 });
 
 test('The audit log says which backup started, or why none ran, in codes and ids only', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19257);
+  let s = await boot(t);
   const agent = await s.agent(), off = await s.agent();
   await s.stop(); setProfile(s, off, { backup: 'off' }); s = await s.restart();
   const a = await s.assign(agent, { task: 'Secret task words __APIERR__' }), b = await s.assign(off, { task: 'Secret task words __APIERR__' });

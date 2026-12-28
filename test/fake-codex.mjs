@@ -191,7 +191,11 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
     case 'model/list':return reply(m.id,{data:process.env.FAKE_CODEX_MODELS?JSON.parse(process.env.FAKE_CODEX_MODELS):[],nextCursor:null}); // FAKE_CODEX_MODELS: the models to list, in the app-server's shape
     case 'skills/list':return reply(m.id,{data:[],nextCursor:null});
     case 'thread/read':{let cwd=process.cwd();try{cwd=fs.readFileSync(path.join(root,p.threadId+'.cwd'),'utf8');}catch{}return reply(m.id,{thread:{id:p.threadId,turns:[],preview:'',cwd}});}
-    case 'account/rateLimits/read':{const at=limitAt();return reply(m.id,{rateLimits:{primary:{usedPercent:at>Date.now()?100:12,resetsAt:Math.ceil((at>Date.now()?at:Date.now()+3600_000)/1000),windowDurationMins:300},secondary:{usedPercent:5,resetsAt:Math.ceil(Date.now()/1000)+604800,windowDurationMins:10080}}});}
+    // FAKE_CODEX_HOLD_LIMITS names a marker file: while it exists, this read (what a start's gate waits on) is recorded and not answered
+    case 'account/rateLimits/read':{const hold=process.env.FAKE_CODEX_HOLD_LIMITS;
+      if(hold&&fs.existsSync(hold)){fs.appendFileSync(calls+'.limit-reads','{}\n');const timer=setInterval(()=>{if(fs.existsSync(hold))return;clearInterval(timer);answer();},50);return;}
+      return answer();
+      function answer(){const at=limitAt();reply(m.id,{rateLimits:{primary:{usedPercent:at>Date.now()?100:12,resetsAt:Math.ceil((at>Date.now()?at:Date.now()+3600_000)/1000),windowDurationMins:300},secondary:{usedPercent:5,resetsAt:Math.ceil(Date.now()/1000)+604800,windowDurationMins:10080}}});}}
     case 'thread/compact/start':case 'review/start':{ // 1.87: Codex's own turns on the thread
       const turnId=randomUUID(),kind=m.method==='review/start'?'review':'compact';
       fs.appendFileSync(calls+'.codex',JSON.stringify({threadId:p.threadId,pid:process.pid,text:'['+kind+']',target:p.target||null})+'\n');

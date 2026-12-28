@@ -29,7 +29,7 @@ async function onlyTwo(s, a) {
 }
 
 test('T31. Pocket stops right after the failed run is saved: one backup starts after the restart', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19244);
+  let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
   const left = await dieAt(s, 'pending', () => s.hook(a));
   assert.deepEqual([left.length, left[0].status, left[0].backup.state, typeof left[0].brief], [1, 'failed', 'pending', 'string']);
@@ -42,7 +42,7 @@ test('T31. Pocket stops right after the failed run is saved: one backup starts a
 });
 
 test('T32. Pocket stops after the backup is reserved, before it may start: one backup starts, and no extra row stays', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19245);
+  let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
   const left = await dieAt(s, 'reserved', () => s.hook(a));
   assert.deepEqual(left.map(r => [r.status, r.backup?.state, r.specialistPhase]), [['failed', 'pending', 'launching'], ['starting', undefined, 'reserved']]);
@@ -54,7 +54,7 @@ test('T32. Pocket stops after the backup is reserved, before it may start: one b
 });
 
 test('T33. Pocket stops once the backup may start and no reply of it is found: it is never started again, and the event ends failed', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19246);
+  let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
   const after = await s.assign(agent, { task: 'After it', repeat: 'after', afterAgent: agent, afterAssignment: a.id, afterOutcome: 'failed' });
   const left = await dieAt(s, 'started', () => s.hook(a));
@@ -71,7 +71,7 @@ test('T33. Pocket stops once the backup may start and no reply of it is found: i
 });
 
 test('T34. Pocket restarts while the backup works: its reply is taken up again and the run ends once', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19247);
+  let s = await boot(t);
   const agent = await s.agent({ engine: 'codex' }), a = await s.assign(agent, { task: 'Fails __CODEX_FAIL__ __SLOW__' });
   await s.hook(a);
   await s.until(() => s.claudeCalls().length === 1 && pair(s.runsOf(a.id))[1]?.status === 'working', 'the working backup');
@@ -86,7 +86,7 @@ test('T34. Pocket restarts while the backup works: its reply is taken up again a
 });
 
 test('T34. Pocket restarts and the working backup is lost: the event ends failed, with no third run', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19248);
+  let s = await boot(t);
   const agent = await s.agent({ engine: 'codex' }), a = await s.assign(agent, { task: 'Fails __CODEX_FAIL__ __HANG__' });
   // Codex's fake hangs on the same mark, so its process ends to make the main run fail.
   await s.hook(a);
@@ -104,7 +104,7 @@ test('T34. Pocket restarts and the working backup is lost: the event ends failed
 });
 
 test('T35. Pocket stops during the closing steps: the follower still gets one event, and the push comes under the same tag', { timeout: 90_000 }, async t => {
-  let s = await boot(t, 19249), n = 0;
+  let s = await boot(t), n = 0;
   for (const step of ['closing', 'pushed']) {
     const agent = await s.agent(), other = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__ __CODEX_FAIL__' });
     const after = await s.assign(other, { task: 'After it', repeat: 'after', afterAgent: agent, afterAssignment: a.id, afterOutcome: 'failed' });
@@ -123,7 +123,7 @@ test('T35. Pocket stops during the closing steps: the follower still gets one ev
 });
 
 test('T36, T29. Pocket stops as the main run starts, and no reply of it is found: one backup with the note, and no pause', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19250);
+  let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Plain fixture' });
   const left = await dieAt(s, 'launching', () => s.hook(a));
   assert.deepEqual(left.map(r => [r.status, r.specialistPhase]), [['starting', 'launching']]);
@@ -137,7 +137,7 @@ test('T36, T29. Pocket stops as the main run starts, and no reply of it is found
 });
 
 test('T29. A main run cut off by a restart: one backup, with the note', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19251);
+  let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Plain fixture' }), hang = path.join(s.dir, 'hang');
   fs.writeFileSync(hang, '');
   await s.hook(a);
@@ -152,7 +152,7 @@ test('T29. A main run cut off by a restart: one backup, with the note', { timeou
 });
 
 test('T17. Pocket stops between handing an event to the backup at the plan ceiling and using the event up: it does not run again', { timeout: 60_000 }, async t => {
-  let s = await boot(t, 19252);
+  let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Plain fixture' }), now = Date.now();
   await s.stop();
   fs.writeFileSync(path.join(s.data, 'usage-state.json'), JSON.stringify({ account: { status: 'allowed', windows: { seven_day: { utilization: 0.95, resetsAt: now + 86_400_000 } }, overage: {}, observedAt: now }, sessions: {} }));
@@ -168,9 +168,9 @@ test('T17. Pocket stops between handing an event to the backup at the plan ceili
 });
 
 // With the switch off this event pauses its assignment (test/job-routes.test.mjs, "A failed scheduled launch stays paused").
-for (const [when, port, restart] of [['once the disk has room again', 19260, false], ['after a restart', 19261, true]]) {
+for (const [when, restart] of [['once the disk has room again', false], ['after a restart', true]]) {
   test(`T12, T36. A failed start that could not be saved (disk full) starts one backup ${when}`, { timeout: 60_000 }, async t => {
-    let s = await boot(t, port); const file = path.join(s.dir, 'store-fault');
+    let s = await boot(t); const file = path.join(s.dir, 'store-fault');
     s = await s.restart({ env: { NODE_OPTIONS: '--import ' + path.join(repo, 'test/store-fault.mjs'), STORE_FAULT_FILE: file } });
     const agent = await s.agent({ engine: 'codex' });
     fs.writeFileSync(path.join(s.dir, 'codex-init-fail'), '1');

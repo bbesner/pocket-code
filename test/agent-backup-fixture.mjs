@@ -10,6 +10,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createECDH, createHmac, randomBytes } from 'node:crypto';
 import ece from 'http_ece';
 import webpush from 'web-push';
+import { freePort } from './free-port.mjs';
 import { killStrays } from './stray-runners.mjs';
 
 export const repo = path.resolve(import.meta.dirname, '..');
@@ -45,7 +46,8 @@ async function pushService(t, dir) {
 
 // on: the backup setting, by its preset (a saved setting wins). from: an earlier boot of this test to start again on (its
 // folder, port and push service).
-export async function boot(t, port, { on = true, env = {}, from = null } = {}) {
+export async function boot(t, { on = true, env = {}, from = null } = {}) {
+  const port = from?.port || await freePort(); // the system's choice, so two copies of a test file can run at once
   const dir = from?.dir || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agentbackup-')));
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data');
   const secret = 'agentbackup-' + port, exp = Date.now() + 3600_000;
@@ -67,7 +69,7 @@ export async function boot(t, port, { on = true, env = {}, from = null } = {}) {
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'),
     POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs'), POCKET_ACP_STORE: path.join(dir, 'acp-store'), FAKE_ACP_NO_ASK: '1',
     POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '200', POCKET_AUTOMATION_TICK_MS: '300', POCKET_JOB_SETTLE_BOOT_MS: '600', POCKET_RETRY_BUFFER_MS: '0',
-    FAKE_CODEX_MODELS: JSON.stringify([ASTRA, SOL]), FAKE_CODEX_INIT_FAIL: path.join(dir, 'codex-init-fail'), FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'),
+    FAKE_CODEX_MODELS: JSON.stringify([ASTRA, SOL]), FAKE_CODEX_INIT_FAIL: path.join(dir, 'codex-init-fail'), FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), FAKE_CODEX_HOLD_LIMITS: path.join(dir, 'hold-limits'),
     POCKET_TEST_BACKUP_STOP: path.join(dir, 'stop-at'), // while this file exists, the server dies at the step it names
     ...(on ? { POCKET_AUTOMATION_AGENT_BACKUP: '1' } : {}), ...push.env, ...opts.env,
   } });
@@ -118,5 +120,5 @@ export async function boot(t, port, { on = true, env = {}, from = null } = {}) {
   const session = id => call('/session/' + encodeURIComponent(id)).then(r => r.body);
   const ticks = n => sleep(n * 200);
   return { dir, data, home, cwd, port, stops, push, opts, call, ok, bearer, until, lines, json, runs, runsOf, callsOf, claudeCalls, codexCalls, agent, assign, act, hook, view, settled, agentPushes, audit, settings, session, ticks,
-    stop, exited, logs: () => logs, restart: async (over = {}) => { await stop(); return boot(t, port, { on, ...over, from: { dir, stops, push, opts } }); } };
+    stop, exited, logs: () => logs, restart: async (over = {}) => { await stop(); return boot(t, { on, ...over, from: { dir, port, stops, push, opts } }); } };
 }
