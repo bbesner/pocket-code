@@ -4432,7 +4432,7 @@ async function codexTurnFinished(id, turn, ev) {
   const watching = turn.subs.size > 0;
   // 1.87: a usage limit waits for the reset and picks the task up again, as Claude's replies do
   const waits = ev.limit && !turn.stopped && (turn.retryAttempt || 0) < 3, takenOver = waits && agentTurn(turn) && await limitTakenOver(id, turn);
-  if (waits && !takenOver) {
+  if (waits && !takenOver && !turn.stopped) { // stopped: during limitTakenOver's wait
     retriesArming.add(id);
     let at = null;
     try { at = await codex.codexLimitReset().catch(() => null); } finally { retriesArming.delete(id); } // scheduleRetry follows in the same step
@@ -4875,7 +4875,7 @@ async function acpTurnFinished(id, turn, ev) {
   // 1.87: OpenRouter's own rate limits (429, "retry after") wait and pick up again, as Claude's and Codex's usage limits do
   const limited = takesUnattended(engine) && !ev.ok && !turn.stopped && (turn.retryAttempt || 0) < 3 ? detectRateLimit(ev.error || '') : null; // no retry by itself where a person sends every message
   const takenOver = limited && agentTurn(turn) && await limitTakenOver(id, turn);
-  if (limited && !takenOver) {
+  if (limited && !takenOver && !turn.stopped) { // stopped: during limitTakenOver's wait
     scheduleRetry(id, turn, limited.resetAt);
     recordOutcome(id, turn, ev, limited.resetAt);
     const label = noteFinish(id, turn, { cost: acpReplyCost(turn), outcome: 'limit' }); // 1.117
@@ -5964,9 +5964,17 @@ app.post('/api/session/:id/close-undo', requireAuth, sameOrigin, (req, res) => {
   res.json({ ok: true, restored: Boolean(was) });
 });
 
+// Replies of agents' runs that met a usage limit while limitTakenOver decides. A Codex or OpenRouter reply has then left its
+// engine's list, so Stop is noted here: codexTurnFinished and acpTurnFinished read it after the wait.
+const limitWaits = new Map(); // conversation id -> turn
+function stopLimitWait(id) {
+  const turn = limitWaits.get(id);
+  if (turn) turn.stopped = true;
+  return Boolean(turn);
+}
 function stopNativeTurn(id) {
-  if (isAcpId(id)) return acp.stopAcpTurn(id);
-  if (isCx(id)) return codex.stopCodexTurn(codex.bareId(id));
+  if (isAcpId(id)) return acp.stopAcpTurn(id) || stopLimitWait(id);
+  if (isCx(id)) return codex.stopCodexTurn(codex.bareId(id)) || stopLimitWait(id);
   const turn = turns.get(id);
   if (!turn) return false;
   turn.stopped = true;
@@ -10344,8 +10352,8 @@ async function limitTakenOver(id, turn) {
   if (!run || !['starting', 'working'].includes(run.status)) return false;
   if (run.backupOf) return true;
   if (!backupOn() || run.refused) return false;
-  retriesArming.add(id); // the reply has ended and its run has not: jobSettle leaves it alone meanwhile
-  try { await backupModelsRead(); } finally { retriesArming.delete(id); }
+  retriesArming.add(id); limitWaits.set(id, turn); // the reply has ended and its run has not: jobSettle leaves it alone meanwhile
+  try { await backupModelsRead(); } finally { retriesArming.delete(id); limitWaits.delete(id); }
   run = jobStore.run(turn.originRef);
   const { agent } = runAssignment(run);
   return Boolean(agent && !run.refused && resolveBackup(agent.profile).engine);
@@ -10643,9 +10651,9 @@ function finishFailedSpecialistStart(runId, info = {}) {
 }
 // A start that threw: the engine's own failure, or one a backup would meet too (notStarted: the folder is gone, the disk is
 // full). When it threw after its reply existed, the engine may have the task: what it did is not known, and `conversation`
-// is where its process is (startBackupRun closes it before the backup starts).
+// is where its process is (startBackupRun closes it before the backup starts). Looked for only when the feature has a say.
 function startFailure(k, e, runId) {
-  const off = !jobEngineOn(k.engine), conversation = startedConversation(runId, e);
+  const off = !jobEngineOn(k.engine), conversation = backupApplies(jobStore.run(runId)) ? startedConversation(runId, e) : null;
   return { reason: off ? 'engine_off' : 'not_started', sameProblem: e.notStarted === true && !off, usedTools: conversation ? 'unknown' : 'no', ...(conversation && { conversation }) };
 }
 // The conversation of a reply this run already has: saved on the run, named by the error (codex.mjs), or still running.

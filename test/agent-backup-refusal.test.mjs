@@ -191,7 +191,43 @@ test('Finding 9: a check-back or a coordination wake in the failed conversation 
   assert.deepEqual([ended.backup.state, backup.status], ['started', 'done']);
 });
 
+test('With the setting off, a start that throws after the engine got the task is recorded as before: no conversation on the run', { timeout: 60_000 }, async t => {
+  const s = await boot(t, { on: false }), agent = await s.agent({ engine: 'acp' }), a = await s.assign(agent, { task: 'Hangs __ACP_HANG__' });
+  const free = blockWrites(s, 'session-meta.json');
+  await s.hook(a);
+  const [run] = await s.settled(a.id, 1);
+  await s.until(() => acpProcesses(s).length, 'its reply'); // the engine has the task, so there was a conversation to find
+  free();
+  await s.ticks(3);
+  assert.deepEqual([run.status, run.outcome, s.runsOf(a.id).length], ['failed', 'not_started', 1]);
+  assert.equal(s.runsOf(a.id)[0].conversation, null, 'as it was reserved');
+  assert.deepEqual(Object.keys(s.runsOf(a.id)[0]).sort(), ['conversation', 'effort', 'endedAt', 'engine', 'error', 'idempotencyKey', 'keyId', 'keyName', 'model', 'outcome', 'run', 'specialistPhase', 'startedAt', 'status']);
+  assert.deepEqual([s.agentPushes(), s.claudeCalls().length, s.codexCalls().length], [[], 0, 0]);
+});
+
 // ---------- Stop ----------
+// A Codex or OpenRouter reply has left its engine's list by the time its usage limit waits for the model list.
+for (const [name, profile, task, stop] of [
+  ['Codex', { engine: 'codex' }, '__CODEX_LIMIT__', (s, agent, a) => s.act(agent, a.id, { action: 'cancel' })],
+  ['OpenRouter', { engine: 'acp', backup: 'custom', backupEngine: 'codex' }, '__ACP_LIMIT__', (s, agent, a, id) => s.call(`/session/${encodeURIComponent(id)}/stop`, {})],
+]) for (const backup of [true, false]) test(`Finding 12 on ${name}: ${name === 'Codex' ? 'Cancel' : 'Stop'} while a usage limit waits for the model list: the run is stopped, with no ${backup ? 'backup' : 'retry (an agent without a backup)'}`, { timeout: 60_000 }, async t => {
+  let s = await boot(t);
+  const agent = await s.agent({ ...profile, ...(!backup && { backup: 'off' }) }), a = await s.assign(agent, { task: 'Limit ' + task });
+  await s.stop(); fs.writeFileSync(path.join(s.dir, 'hold-models'), ''); s = await s.restart();
+  await s.hook(a);
+  const { conversation } = await s.until(() => s.runsOf(a.id).find(r => r.conversation), 'the conversation');
+  await s.until(async () => (await s.session(conversation))?.active === false, 'the reply\'s end'); // the wait begins in the same step
+  assert.equal(s.runsOf(a.id)[0].status, 'working', 'its end still waits');
+  assert.equal((await stop(s, agent, a, conversation)).status, 200);
+  assert.equal(s.runsOf(a.id)[0].status, 'working', 'stopped during the wait');
+  const [run] = await s.settled(a.id, 1);
+  assert.deepEqual([run.outcome, 'backup' in run, 'limited' in run], ['stopped', false, false]);
+  assert.equal(s.logs().includes('rate limited session=' + conversation + ' '), false, 'no retry was armed');
+  await s.ticks(4);
+  assert.deepEqual([s.runsOf(a.id).length, s.claudeCalls().length, s.codexCalls().length], [1, 0, name === 'Codex' ? 1 : 0]);
+  assert.deepEqual(s.push.got, [], 'a stopped run sends nothing');
+});
+
 test('Finding 12: Cancel while a usage limit waits for the model list: the run is stopped, with no retry and no backup', { timeout: 60_000 }, async t => {
   let s = await boot(t);
   const agent = await s.agent(), a = await s.assign(agent, { task: 'Limit __CLAUDE_LIMIT__' });
