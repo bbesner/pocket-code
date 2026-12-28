@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { repo, LIVE_PARTS, liveParts, shardArg } from './plan.mjs';
+import { repo, LIVE_PARTS, liveParts, shardArg, runAttempt } from './plan.mjs';
 
 const [k, n] = shardArg(process.argv[2], LIVE_PARTS);
 const part = liveParts(n)[k - 1];
@@ -24,6 +24,6 @@ for (const script of part.names) {
   console.log(`# ${script}: ${seconds} s, exit ${run.status ?? run.signal ?? run.error?.message}`);
   if (run.status !== 0) { exit = run.status || 1; break; } // as `&&` does: the scripts after a failure do not run
 }
-fs.writeFileSync(path.join(outDir, `live-${k}-of-${n}.json`), JSON.stringify({ kind: 'live', part: k, of: n, planned: part.names, ran, seconds: Math.round((Date.now() - began) / 100) / 10, exit }, null, 1));
+fs.writeFileSync(path.join(outDir, `live-${k}-of-${n}.json`), JSON.stringify({ kind: 'live', part: k, of: n, attempt: runAttempt(), planned: part.names, ran, seconds: Math.round((Date.now() - began) / 100) / 10, exit }, null, 1));
 console.log(`\n# live part ${k} of ${n} took ${Math.round((Date.now() - began) / 1000)} s: ${ran.map(r => `${r.seconds} s ${path.basename(r.script)}`).join(', ')}`);
 process.exit(exit);

@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 import {createHash} from 'node:crypto';
 import {runUIRegressions} from './ui-regressions.mjs';
-import {APP_STAGES,APP_PARTS,UI_SLICES,appPart,shardArg} from './ci/plan.mjs'; // the GitHub checks' plan: which runner runs which stage
+import {APP_STAGES,APP_PARTS,UI_SLICES,appPart,shardArg,runAttempt} from './ci/plan.mjs'; // the GitHub checks' plan: which runner runs which stage
 import {captureDocs} from './docs-screenshots.mjs';
 import {ProjectStore} from '../projects.mjs';
 import {DocumentStore,linkKeyFrom,mimeOf} from '../documents.mjs';
@@ -1180,6 +1180,6 @@ try{
  // What this run covered, for the check that the parts together ran every stage and every check once (test/ci/verify.mjs).
  const ran={kind:'app',planned:part||APP_STAGES,stages:Object.keys(stageSeconds),seconds:stageSeconds,wall:Math.round((Date.now()-partBegan)/100)/10,ui:ui?{all:ui.all,tops:ui.tops,checks:ui.checks,scans:ui.scans,seconds:ui.seconds}:null};
  fs.writeFileSync(path.join(out,'browser-stages.json'),JSON.stringify(ran,null,1));
- if(part&&process.env.POCKET_CI_OUT){const [k,n]=shardArg(process.env.POCKET_BROWSER_PART,APP_PARTS);fs.mkdirSync(process.env.POCKET_CI_OUT,{recursive:true});fs.writeFileSync(path.join(process.env.POCKET_CI_OUT,`app-${k}-of-${n}.json`),JSON.stringify({...ran,part:k,of:n},null,1));}
+ if(part&&process.env.POCKET_CI_OUT){const [k,n]=shardArg(process.env.POCKET_BROWSER_PART,APP_PARTS);fs.mkdirSync(process.env.POCKET_CI_OUT,{recursive:true});fs.writeFileSync(path.join(process.env.POCKET_CI_OUT,`app-${k}-of-${n}.json`),JSON.stringify({...ran,part:k,of:n,attempt:runAttempt()},null,1));}
  console.log(JSON.stringify({ok:true,viewports:[360,390,768,1440],dispatches,receiptReplay:true,newSessionRecovery:true,draftAndAttachmentRecovery:true,dialogFocus:true,staleStatus:true,markdownSafety:true,results:true,queueEditing:true,skillLauncher:true,screenshots:out}));
 }catch(e){if(e.docsOnly){}else{console.error('Page errors:',errors);console.error('Page URL:',p.url());throw e;}}finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

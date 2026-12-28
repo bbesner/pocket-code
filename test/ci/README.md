@@ -16,6 +16,9 @@ The npm scripts are unchanged: run them on your own machine as before.
 
 The plan itself is tested in `test/ci-plan.test.mjs`.
 
+**Re-run failed jobs** works: the records of both attempts are kept, each says which attempt wrote it, and `verify.mjs`
+judges every runner by its newest one. A runner that passed the first time is not run again and keeps its first record.
+
 ## Run one runner's share here
 
 ```bash

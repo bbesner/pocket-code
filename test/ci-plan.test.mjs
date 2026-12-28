@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { repo, UNIT_SHARDS, LIVE_PARTS, APP_PARTS, APP_STAGES, APP_AFTER, UI_SLICES, deal, finishes, fixedPorts, unitFiles, unitShards, liveScripts, liveParts, appParts, appPart, shardArg } from './ci/plan.mjs';
-import { verify } from './ci/verify.mjs';
+import { repo, UNIT_SHARDS, LIVE_PARTS, APP_PARTS, APP_STAGES, APP_AFTER, UI_SLICES, deal, finishes, fixedPorts, unitFiles, unitShards, liveScripts, liveParts, appParts, appPart, shardArg, runAttempt } from './ci/plan.mjs';
+import { verify, newest } from './ci/verify.mjs';
 
 const read = f => fs.readFileSync(path.join(repo, f), 'utf8');
 const sorted = a => [...a].sort();
@@ -75,6 +75,10 @@ test('the workflow asks for the shards and parts the plan has', () => {
   assert.ok(yml.includes(`of ${APP_PARTS})`));
   assert.match(yml, /validate:\n    needs: \[metadata, unit, browser\]\n    if: always\(\)/);
   assert.ok(yml.includes('node test/ci/verify.mjs'));
+  // a rerun's records have names of their own, and the validate job downloads those of every attempt
+  const names = [...yml.matchAll(/name: (pocket-ci-\S.*)/g)].map(m => m[1]);
+  assert.equal(names.length, 2); for (const n of names) assert.ok(n.endsWith('-attempt-${{ github.run_attempt }}'), n);
+  assert.match(yml, /pattern: pocket-ci-\*\n/);
 });
 
 test('deal: longest first to the least loaded, the same every time, files that must be apart are apart', () => {
@@ -140,4 +144,25 @@ test('verify: a missing runner, a file nobody ran, a file run twice, a failure a
   r = run(); { const [a, b] = r.filter(x => x.kind === 'app' && x.ui); b.ui.tops = [...b.ui.tops, a.ui.tops[0]]; has(r, /UI checks run more than once/); }
   r = run(); { const a = r.filter(x => x.kind === 'app' && x.ui)[1]; a.ui.all = [...a.ui.all, 'seven']; has(r, /met a different list of UI checks/); }
   r = run(); { const a = r.find(x => x.kind === 'app' && x.part === 2); a.stages = a.stages.slice(0, -1); has(r, /app 2 of \d+: did not run exactly the stages/); }
+});
+
+test('verify: after Re-run failed jobs each runner is judged by its newest record, whichever is read first', () => {
+  const failed = (kind, k) => { const r = structuredClone(goodRun().find(x => x.kind === kind && (x.shard ?? x.part) === k)); r.exit = 1; if (kind === 'unit') r.files[r.planned[0]].failed = 1; else { r.ran = r.ran.slice(0, 1); r.ran[0].exit = 1; } return r; };
+  const at = (r, attempt) => ({ ...r, attempt });
+  // Dec 28: unit 5 failed and passed on the rerun; validate read the first record and refused the run.
+  const first = goodRun().map(r => r.kind === 'unit' && r.shard === 5 ? at(failed('unit', 5), 1) : r.kind === 'live' && r.part === 2 ? at(failed('live', 2), 1) : at(r, 1));
+  const again = goodRun().filter(r => r.kind === 'unit' && r.shard === 5 || r.kind === 'live' && r.part === 2).map(r => at(r, 2));
+  assert.ok(verify(newest(first)).problems.length, 'the first attempt alone is refused');
+  for (const all of [[...first, ...again], [...again, ...first]]) { const { problems, totals } = verify(newest(all)); assert.deepEqual(problems, []); assert.equal(totals.unit.files, unitFiles().length); }
+  // a rerun that fails is a failure, however well an earlier attempt did
+  const worse = verify(newest([...goodRun().map(r => at(r, 1)), at(failed('unit', 3), 2)])).problems;
+  assert.ok(worse.some(p => /unit 3 of \d+: exit 1/.test(p)), JSON.stringify(worse));
+  // two records from one attempt are still two records
+  const twice = verify(newest([...goodRun().map(r => at(r, 1)), ...again, ...again])).problems;
+  assert.ok(twice.some(p => /unit 5 of \d+: two records/.test(p)), JSON.stringify(twice));
+  // a record with no attempt is a first attempt
+  assert.deepEqual(verify(newest([...first.map(({ attempt, ...r }) => r), ...again])).problems, []);
+  const was = process.env.GITHUB_RUN_ATTEMPT;
+  try { process.env.GITHUB_RUN_ATTEMPT = '3'; assert.equal(runAttempt(), 3); delete process.env.GITHUB_RUN_ATTEMPT; assert.equal(runAttempt(), 1); }
+  finally { if (was === undefined) delete process.env.GITHUB_RUN_ATTEMPT; else process.env.GITHUB_RUN_ATTEMPT = was; }
 });

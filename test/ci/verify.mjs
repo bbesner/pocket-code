@@ -5,6 +5,7 @@
 // this checkout: every test/*.test.mjs, every script of `npm run test:browser:live`, every stage of test/browser.mjs
 // and every check of test/ui-regressions.mjs must have run once, on one runner, and passed. A record that is missing,
 // a runner that ran something else than its plan, or a test nobody ran fails the `validate` job.
+// "Re-run failed jobs" keeps the records of the attempt before: each runner is judged by its newest one.
 import fs from 'node:fs';
 import path from 'node:path';
 import { UNIT_SHARDS, LIVE_PARTS, APP_PARTS, APP_STAGES, unitFiles, unitShards, liveScripts, liveParts, appParts } from './plan.mjs';
@@ -13,7 +14,13 @@ export function recordsIn(dir) {
   const found = [];
   const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/^(unit|live|app)-\d+-of-\d+\.json$/.test(e.name)) found.push({ ...JSON.parse(fs.readFileSync(p, 'utf8')), from: p }); } };
   walk(dir);
-  return found;
+  return newest(found);
+}
+// Each runner's records from the last attempt it ran in. Two from that same attempt both stay, and are refused below.
+export function newest(records) {
+  const key = r => `${r.kind} ${r.shard ?? r.part}`, at = r => r.attempt || 1, last = new Map();
+  for (const r of records) last.set(key(r), Math.max(last.get(key(r)) || 0, at(r)));
+  return records.filter(r => at(r) === last.get(key(r)));
 }
 
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);

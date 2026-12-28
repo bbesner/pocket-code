@@ -70,11 +70,13 @@ jobs:
       - run: node test/ci/unit-shard.mjs ${{ matrix.shard }}/8
         env:
           POCKET_CI_OUT: ${{ runner.temp }}/pocket-ci
+      # The attempt is in the name because "Re-run failed jobs" keeps the first attempt's artifacts, and of two with one
+      # name the validate job got either. With two names it gets both and reads the newest (test/ci/verify.mjs).
       - name: What this shard ran
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pocket-ci-unit-${{ matrix.shard }}
+          name: pocket-ci-unit-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pocket-ci
           if-no-files-found: ignore
           retention-days: 7
@@ -122,7 +124,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pocket-ci-${{ matrix.kind }}-${{ matrix.part }}
+          name: pocket-ci-${{ matrix.kind }}-${{ matrix.part }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pocket-ci
           if-no-files-found: ignore
           retention-days: 7
