@@ -8,6 +8,26 @@ terminal green-on-black. Chat reads like a document. The machine's activity (too
 visibly *machinery*: small monospace ledger lines, dim, truthful. One living element: the
 clay ember that breathes while Claude works.
 
+## Work and Personal in Tasks (1.185)
+
+Pinned Operate refinement (design-studio → impeccable): VARIANCE 3, MOTION 2, DENSITY 5; existing tokens and components,
+no new colour, font, icon or motion. Read: the owner wants personal to-dos on the same list, kept apart from work.
+
+- **Two labels, one default.** A task is Work until it is marked Personal. There are no tags, colours or custom labels.
+- **Nothing until it is used.** With no personal task there is no filter and no word on any row.
+- **The filter** is the Files filter row (`.doc-filters` chips with counts): All, Work, Personal, above the list and in
+  the rail, one choice per device for both. Because the rail then has a filter called **All**, its link to the full
+  page reads **Full list** while the filter shows.
+- **On the row, only the exception is named.** Under All a personal task ends its line with *Personal* in the line's own
+  dim ink; Work is never written there. The task's sheet names either.
+- **Counts.** The heading counts what is shown. The Tasks entry and the app icon keep counting everything due, because a
+  filter left on must not hide a missed task.
+- **Empty.** An empty label says *No personal tasks to do.* When the last personal task goes, the filter goes with it and
+  the whole list is back.
+
+Rendered checks (`test/tasks-label-live-browser.mjs`): the list, rail, form and sheet at 1280 and 390, dark and light;
+touch targets, focus after a choice, overflow and axe.
+
 ## Past due in Tasks (1.179, colleague request)
 
 Pinned Operate refinement (design-studio → impeccable polish): VARIANCE 2, MOTION 1, DENSITY 7; existing tokens and

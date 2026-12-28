@@ -1,7 +1,8 @@
 // Tasks (1.36): to-dos kept beside sessions, projects and files. One JSON file in the data directory, written
 // atomically. A task is a line of text with an optional due time, the session it came from and, when the user
 // wants the context, a short summary of that session. Open tasks sort due first, then by when they were added;
-// a dated task is announced once when it comes due, like a project reminder. The server, the UI and the CLI all
+// a dated task is announced once when it comes due, like a project reminder. 1.185: a task is Work, or `personal` when
+// the user says so; the label only sorts the list, so a personal task is announced and finished like any other. The server, the UI and the CLI all
 // write through here; nothing creates a task the user did not ask for.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,6 +41,7 @@ export function taskInstructions(cli, sessionId, { choices = true, checkbacks = 
     'Create a task only when the user asks (create a task, add a to-do, remind me, note something for later; typed or spoken) or accepts your offer of one. Never create one the user did not ask for or accept.',
     `Before you finish each reply, check whether the work now needs the user to come back to it later: waiting on time (propagation, data building up, a scheduled date), a test or measurement still to run, another person's reply or action, a step the user chose to put off, or a date they mentioned. If it does and no task or reminder already covers it, ${offer} This applies even when the user only asked for a recap or a short answer. Do not offer for work you are about to do in this session or for trivial errands, and do not repeat an offer the user passed on.${checkbacks ? ' When the follow-up is this conversation looking again itself (re-checking a page, a deploy, a result), offer a check-back instead of a task (pocket-checkback); keep the task for what the user has to do themselves.' : ''}`,
     `When the user asks or accepts, run \`node ${cli} add "<text>"${sid} --summary "…" [--due "YYYY-MM-DDTHH:MM"]\`. The text is one clear sentence of what to do. Write the summary yourself (always for an accepted offer, and whenever the task depends on this session): two to four plain sentences on what is being worked on, where it stands and what finishing the task needs (files, decisions, blockers). Give --due only for a date or time the user named or agreed; a time without an offset is the user's time zone, the one the command prints times in. ${sessionId ? "Pocket adds the session's title and workspace, so Start opens the task in the right place." : 'Pass the working directory so Start opens the task in the right place.'} Then confirm in one sentence with the task and its due time.`,
+    'Every task is Work unless it is marked Personal. Add `--personal` only when the user says it is personal or it is plainly about their own life (family, home, health, an errand of their own); anything about a business, a customer or this session is Work, and so is anything unclear.',
     `If \`add\` answers that an open task already covers this, or lists open tasks that look related, nothing was added. When one of them is the same to-do, update it (\`edit <id> --add "what is new"\`, with \`--due\` for a new time) and tell the user it was already on the list; repeat the command with \`--new\` only when yours is a different to-do.`,
     `\`list\` shows the open tasks and \`done <id>\` finishes one. The pocket-tasks skill (\`${path.join(path.dirname(cli), '..', 'skills', 'pocket-tasks', 'SKILL.md')}\`) has the procedure.`,
   ].join(' ');
@@ -57,7 +59,7 @@ export class TaskStore {
   normalize(t) {
     return { ...t, dueAt: t.dueAt && !Number.isNaN(Date.parse(t.dueAt)) ? t.dueAt : null, done: Boolean(t.done), doneAt: t.done ? t.doneAt || t.updated : null,
       session: SESSION_RE.test(t.session || '') ? t.session : null, sessionTitle: str(t.sessionTitle, LIMITS.title), directory: t.directory || '', summary: str(t.summary, LIMITS.summary),
-      page: typeof t.page === 'string' ? t.page.slice(0, 1024) : '', notifiedAt: t.notifiedAt || null, aheadNotifiedAt: t.aheadNotifiedAt || null, dueSetAt: t.dueSetAt || t.created || null, revision: Number.isInteger(t.revision) && t.revision > 0 ? t.revision : 1 };
+      personal: t.personal === true, page: typeof t.page === 'string' ? t.page.slice(0, 1024) : '', notifiedAt: t.notifiedAt || null, aheadNotifiedAt: t.aheadNotifiedAt || null, dueSetAt: t.dueSetAt || t.created || null, revision: Number.isInteger(t.revision) && t.revision > 0 ? t.revision : 1 };
   }
   // 1.73.6: a change is computed on a copy, written, and installed only once the file holds it; a failed write changes nothing.
   save(tasks = this.tasks) { this.write(this.file, { version: 1, tasks }); }
@@ -122,7 +124,7 @@ export class TaskStore {
       if (this.tasks.length >= LIMITS.tasks) throw fail(`You can keep up to ${LIMITS.tasks} tasks. Remove some finished ones first.`, 409);
       const t = { id: shortId(), text, dueAt: input.dueAt ? parseWhen(input.dueAt, this.zone() || undefined) : null, done: false, doneAt: null,
         session: input.session ? checkSession(input.session) : null, sessionTitle: str(input.sessionTitle, LIMITS.title), directory: checkDirectory(str(input.directory, 1024)),
-        summary: str(input.summary, LIMITS.summary), page, by: actor, created: at, updated: at, notifiedAt: null, aheadNotifiedAt: null, dueSetAt: at, revision: 1 };
+        summary: str(input.summary, LIMITS.summary), personal: input.personal === true, page, by: actor, created: at, updated: at, notifiedAt: null, aheadNotifiedAt: null, dueSetAt: at, revision: 1 };
       this.commit([...this.tasks, t]);
       return this.view(t);
     }
@@ -135,6 +137,7 @@ export class TaskStore {
     if ('summary' in input) { t.summary = str(input.summary, LIMITS.summary); changed = true; }
     if (str(input.append, LIMITS.summary)) { t.summary = this.appended(t, input.append); changed = true; } // 1.155: under what is there, dated
     if ('session' in input) { t.session = input.session ? checkSession(input.session) : null; t.sessionTitle = str(input.sessionTitle, LIMITS.title); changed = true; }
+    if ('personal' in input) { t.personal = input.personal === true; changed = true; } // 1.185: Personal, or Work when it is not
     if ('directory' in input) { t.directory = checkDirectory(str(input.directory, 1024)); changed = true; }
     if ('done' in input) { const done = Boolean(input.done); if (done !== t.done) { t.done = done; t.doneAt = done ? at : null; } changed = true; }
     if (!changed) throw fail('Nothing to change.');

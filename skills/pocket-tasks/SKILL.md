@@ -74,6 +74,10 @@ pocket-tasks add "Finish the storefront header" --session <session-id> \
   (a file, a decision, a blocker). No Markdown, no headings. Leave it out for a self-explanatory
   errand the user asked for directly.
 
+- **`--personal`:** only when the user says the task is personal, or it is plainly about their own
+  life (a family appointment, their passport). Leave it off for everything else: a task is Work
+  unless it is marked. The label sorts the list; it does not hide the task or change its reminder.
+
 After adding, tell the user in one sentence: the task text and the due time if any.
 
 ## If it is already on the list
@@ -103,11 +107,13 @@ already made an open task adds to that task.
 ```bash
 pocket-tasks list             # open tasks, due first
 pocket-tasks list --all       # finished ones too
+pocket-tasks list --personal  # or --work
 pocket-tasks show <id>
 pocket-tasks done <id>        # when the user says it is done, or you finished it for them
 pocket-tasks edit <id> --due "2026-10-15T14:00"
 pocket-tasks edit <id> --clear-due
 pocket-tasks edit <id> --add "What changed since it was added."   # a dated line under its context
+pocket-tasks edit <id> --personal   # or --work: moves it across
 pocket-tasks remove <id>      # only when the user asks to delete it
 ```
 

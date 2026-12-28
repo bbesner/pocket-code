@@ -56,6 +56,23 @@ test('TaskStore: adding, ordering, due, done, editing, stale edits, removal and 
   fs.rmSync(dir,{recursive:true,force:true});
 });
 
+test('TaskStore (1.185): a task is Work until it is marked Personal, and the label changes nothing else',()=>{
+  const dir=tmp(),file=path.join(dir,'tasks.json');
+  fs.writeFileSync(file,JSON.stringify({tasks:[{id:'0123456789ab',text:'From before labels',createdAt:'2026-10-10T12:00:00Z'}]}));
+  const s=new TaskStore(file,{now:()=>Date.parse('2026-10-10T12:00:00Z')});
+  assert.equal(s.snapshot().tasks[0].personal,false,'a task from before 1.185 is Work');
+  const work=s.act({action:'add',text:'Chase the quote'}),mine=s.act({action:'add',text:'Book the dentist',dueAt:'2026-10-10T09:00',personal:true});
+  assert.deepEqual([work.personal,mine.personal,mine.due],[false,true,false]);
+  assert.equal(s.act({action:'add',text:'Only true counts',personal:'yes'}).personal,false);
+  const moved=s.act({action:'update',task:work.id,expected_revision:1,personal:true});
+  assert.deepEqual([moved.personal,moved.revision,moved.text,moved.dueAt],[true,2,'Chase the quote',null],'the label alone is a change');
+  assert.throws(()=>s.act({action:'update',task:work.id,expected_revision:1,personal:false}),e=>e.status===409,'and a stale one is refused');
+  assert.equal(s.act({action:'update',task:mine.id,text:'Book the dentist and the cleaning'}).personal,true,'another edit keeps it');
+  assert.equal(new TaskStore(file).get(mine.id).personal,true,'persisted');
+  assert.match(taskInstructions('/srv/pocket/scripts/pocket-tasks.mjs',S1),/--personal/);
+  fs.rmSync(dir,{recursive:true,force:true});
+});
+
 test('TaskStore: a dated task is announced once, again after a new time, and never once done',()=>{
   const dir=tmp(),file=path.join(dir,'tasks.json');let clock=Date.parse('2026-10-10T12:00:00Z');
   const s=new TaskStore(file,{now:()=>clock});
@@ -168,6 +185,15 @@ test('HTTP: tasks are off until Settings turns them on, the loopback token serve
   out=await cli(['remove',id]);assert.match(out.stdout,/^Removed: Call Litware/);
   out=await cli(['show',id]);assert.equal(out.code,5);
   out=await cli(['add']);assert.equal(out.code,1);assert.match(out.stderr,/needs the task text/);
+  // 1.185: --personal files it as the owner's own; list and edit take --personal or --work, never both.
+  out=await cli(['add','Renew the passport','--personal']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Renew the passport  \([0-9a-f]{12}\)  personal/);
+  const pid=/\(([0-9a-f]{12})\)/.exec(out.stdout)[1];
+  out=await cli(['list','--personal']);assert.match(out.stdout,/Renew the passport/);assert.doesNotMatch(out.stdout,/Overdue/);
+  out=await cli(['list','--work']);assert.match(out.stdout,/Overdue/);assert.doesNotMatch(out.stdout,/Renew the passport/);
+  out=await cli(['edit',pid,'--work']);assert.equal(out.code,0,out.stderr);assert.doesNotMatch(out.stdout,/personal/);
+  out=await cli(['list','--personal']);assert.match(out.stdout,/^No open personal tasks\./);
+  out=await cli(['edit',pid,'--work','--personal']);assert.equal(out.code,1);assert.match(out.stderr,/not both/);
+  await cli(['remove',pid]);
   // 1.81 (#186): a relative --dir is resolved against the current directory instead of being refused.
   out=await cli(['add','Relative folder','--dir','sessions','--json']);assert.equal(out.code,0,out.stderr);assert.equal(JSON.parse(out.stdout).directory,path.join(dir,'sessions'));
   await cli(['remove',JSON.parse(out.stdout).id]);

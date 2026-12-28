@@ -75,7 +75,7 @@ async function renderTasks(view){
  catch(e){if(taskView!==view)return;const main=$('#tasks-main');if(!main)return;if(tasksSnap)paintTasksView();showLibraryError(main,e,'Tasks',()=>renderTasks(view),Boolean(tasksSnap));restoreViewPosition(view);return;}
  if(taskView!==view)return;
  if(PANE)paneSay('route',{id:view,title:'Tasks'});else if(SOLO)document.title='Tasks · '+appName();else rememberOpenView(view,'Tasks');
- paintTasksView();
+ paintTasksView();paintRailTasks(); // the rail too: its counts and reminders came with this load
  restoreViewPosition(view);
 }
 const tasksPainted=new WeakMap(); // 1.119: the list's HTML as last written
@@ -87,6 +87,7 @@ function paintTasksView(){
   ListTools.keepFocus(main,()=>{main.innerHTML=html;});tasksPainted.set(main,html);
   bindTaskBody(main);
   bindKeptAside(main,tasksSnap,paintTasksView); // 1.124.5
+  bindTaskKinds(main);
   main.querySelector('#tk-add')?.addEventListener('click',()=>taskEditor(null));
   ListTools.bindSearch(main.querySelector('#tk-query'),v=>{ // 1.125: repaint the list under the box, not the box
    taskQuery=v;const list=main.querySelector('#tk-list');if(!list)return;
@@ -100,7 +101,7 @@ function paintTasksView(){
 // ws (1.125): the search words, marked in the row's text and its conversation.
 function taskRowHTML(t,ws=[]){
  const where=t.session?ListTools.mark(t.sessionTitle||sessionName(t.session),ws):'';
- const facts=[t.dueAt?`<span class="${dueClass(t)}">${esc(taskWhen(t))}</span>`:'',where?`<span>${where}</span>`:'',t.summary?'<span>With context</span>':''].filter(Boolean).join('<span aria-hidden="true">·</span>');
+ const facts=[t.dueAt?`<span class="${dueClass(t)}">${esc(taskWhen(t))}</span>`:'',t.personal&&taskKind()==='all'?'<span>Personal</span>':'',where?`<span>${where}</span>`:'',t.summary?'<span>With context</span>':''].filter(Boolean).join('<span aria-hidden="true">·</span>');
  return `<div class="session-item task-item ${t.done?'finished':''} ${t.due?'due':''}${isLate(t)?' late':''}" data-item="${esc(t.id)}">
   <button class="task-check" data-task-check="${esc(t.id)}" aria-label="${t.done?'Reopen':'Mark done'}: ${esc(t.text)}" aria-pressed="${t.done}">${t.done?IC.tick:IC.task}</button>
   <button class="row" data-task-open="${esc(t.id)}"><span class="body"><span class="title">${ListTools.mark(t.text,ws)}</span>${facts?`<span class="session-status">${facts}</span>`:''}</span></button>
@@ -122,6 +123,18 @@ const TASK_ORDERS=[['due','Due first','Dated tasks and reminders soonest first, 
  ['name','A–Z','By the task’s text','A–Z'],['workspace','Workspace','Grouped by workspace, due first in each','by workspace']];
 const taskOrder=()=>TASK_ORDERS.some(([v])=>v===tasksSnap?.order)?tasksSnap.order:'due';
 const taskOrderTag=()=>'To do, '+TASK_ORDERS.find(([v])=>v===taskOrder())[3];
+/* ---------- Work and Personal (1.185) ---------- */
+// Every task is Work until it is marked Personal. The filter shows once there is a personal task, so a list that never
+// uses the label looks as it did. The choice is this device's; the counts on badges and the app icon stay everything due.
+const TASK_KINDS=[['all','All'],['work','Work'],['personal','Personal']];
+const hasPersonal=()=>Boolean(tasksSnap?.tasks.some(t=>t.personal));
+const taskKind=()=>{const v=hasPersonal()?readLocal('pc-task-kind','all'):'all';return TASK_KINDS.some(([k])=>k===v)?v:'all';};
+const ofKind=(t,k=taskKind())=>k==='all'||(k==='personal')===Boolean(t.personal);
+const kindReminders=(k=taskKind())=>k==='personal'?[]:dueReminders(); // a project's reminders are work
+const kindDue=()=>[...tasksSnap.tasks.filter(t=>ofKind(t)),...kindReminders()].filter(x=>x.due);
+function setTaskKind(k){writeLocal('pc-task-kind',k);paintTasksView();paintRailTasks();}
+const taskKindsHTML=prefix=>!hasPersonal()?'':`<div class="doc-filters task-kinds" role="group" aria-label="Show tasks">${TASK_KINDS.map(([k,l])=>`<button class="chip" id="${prefix}-${k}" data-task-kind="${k}" aria-pressed="${k===taskKind()}">${l} <span>${tasksSnap.tasks.filter(t=>!t.done&&ofKind(t,k)).length+kindReminders(k).length}</span></button>`).join('')}</div>`;
+const bindTaskKinds=root=>root.querySelectorAll('[data-task-kind]').forEach(b=>b.onclick=()=>setTaskKind(b.dataset.taskKind));
 let taskQuery='',railTaskQuery=''; // the full page's search and the rail's, each its own
 async function setTaskOrder(v){
  if(!tasksSnap||!TASK_ORDERS.some(([o])=>o===v))return;
@@ -137,8 +150,8 @@ const byText=(a,b)=>a.localeCompare(b,undefined,{sensitivity:'base',numeric:true
 // timeline of tasks and project reminders; the other orders sort the tasks and gather reminders, which have no "added"
 // date, in a Project reminders group after them, soonest first.
 function todoGroups(ws=[]){
- const open=tasksSnap.tasks.filter(t=>!t.done&&(!ws.length||ListTools.matches(taskSearchText(t),ws)));
- const rems=dueReminders().filter(r=>!ws.length||ListTools.matches(reminderSearchText(r),ws));
+ const open=tasksSnap.tasks.filter(t=>!t.done&&ofKind(t)&&(!ws.length||ListTools.matches(taskSearchText(t),ws)));
+ const rems=kindReminders().filter(r=>!ws.length||ListTools.matches(reminderSearchText(r),ws));
  const row=t=>taskRowHTML(t,ws),o=taskOrder();
  if(o==='due'){
   const dated=open.filter(t=>t.dueAt).map(t=>({at:Date.parse(t.dueAt),html:row(t)})),rs=rems.map(r=>({at:Date.parse(r.dueAt),html:reminderRowHTML(r,ws)}));
@@ -156,24 +169,24 @@ function todoGroups(ws=[]){
 }
 const groupHeadHTML=g=>g.head?`<h3 class="list-group-head">${esc(g.head)} <span>${g.rows.length}${g.due?` · ${dueWordsHTML(g.due,g.late)}`:''}</span></h3>`:'';
 const groupsHTML=groups=>groups.map(g=>groupHeadHTML(g)+g.rows.join('')).join('');
-const doneMatches=ws=>tasksSnap.tasks.filter(t=>t.done&&(!ws.length||ListTools.matches(taskSearchText(t),ws)));
+const doneMatches=ws=>tasksSnap.tasks.filter(t=>t.done&&ofKind(t)&&(!ws.length||ListTools.matches(taskSearchText(t),ws)));
 // Open tasks and project reminders in one order (kept for callers from before 1.125): the rows of every group.
 function openRows(){return todoGroups().flatMap(g=>g.rows);}
 // The page's list under its toolbar; a search repaints only this, so typing never rebuilds the box under the cursor.
 function taskBodyHTML(){
- const ws=ListTools.words(taskQuery),groups=todoGroups(ws),count=groups.reduce((n,g)=>n+g.rows.length,0),done=doneMatches(ws),due=dueTotal();
+ const ws=ListTools.words(taskQuery),groups=todoGroups(ws),count=groups.reduce((n,g)=>n+g.rows.length,0),done=doneMatches(ws),dueNow=kindDue(),due=dueNow.length;
  const withProjects=typeof projectsOn==='function'&&projectsOn();
- const checkbacks=ws.length?'':(typeof CheckBacks!=='undefined'?CheckBacks.tasksHTML(tasksSnap):'')+(typeof JobKeys!=='undefined'?JobKeys.tasksHTML(tasksSnap):''); // 1.119: read-only, between the to-dos and Done (1.124: then the Jobs group); not while searching
+ const checkbacks=ws.length||taskKind()==='personal'?'':(typeof CheckBacks!=='undefined'?CheckBacks.tasksHTML(tasksSnap):'')+(typeof JobKeys!=='undefined'?JobKeys.tasksHTML(tasksSnap):''); // 1.119: read-only, between the to-dos and Done (1.124: then the Jobs group); not while searching
  if(ws.length&&!count&&!done.length)return `<p class="sheet-help project-empty" role="status">No tasks match “${esc(taskQuery.trim())}”.</p>`;
  const any=count||done.length||tasksSnap.tasks.length||dueReminders().length;
  if(!any)return `<p class="sheet-help project-empty">No tasks yet. Add one here, from a conversation's Add task chip, or by telling an agent "create a task to …". A task can carry a date and the context of the conversation it came from, and Start opens a new conversation with it.${withProjects?' Project reminders appear here too, when a project has one.':''}</p>${checkbacks}`;
- return `${count?`<section class="session-group project-group"><h2>To do <span>${count}${!ws.length&&due?` · ${dueWordsHTML(due,lateTotal())}`:''}</span></h2>${groupsHTML(groups)}</section>`:ws.length?'':'<p class="sheet-help project-empty">Nothing to do. Add a task here, or from a conversation with Add task.</p>'}
+ return `${count?`<section class="session-group project-group"><h2>To do <span>${count}${!ws.length&&due?` · ${dueWordsHTML(due,dueNow.filter(x=>isLate(x)).length)}`:''}</span></h2>${groupsHTML(groups)}</section>`:ws.length?'':taskKind()!=='all'?`<p class="sheet-help project-empty">No ${taskKind()} tasks to do.</p>`:'<p class="sheet-help project-empty">Nothing to do. Add a task here, or from a conversation with Add task.</p>'}
   ${checkbacks}${done.length?`<details class="session-group project-group settings-details"${ws.length?' open':''}><summary><h2>Done <span>${done.length}</span></h2></summary>${done.map(t=>taskRowHTML(t,ws)).join('')}</details>`:''}`;
 }
 function taskListHTML(){
  const has=tasksSnap.tasks.length||dueReminders().length;
  return (specialistsOn()?'<p><a href="#/agents">Agents</a></p>':'')+keptAsideHTML(tasksSnap.keptAside)+`<div class="session-home-head"><h2>Tasks</h2><span class="project-head-actions"><button class="chip" id="tk-add">${IC.plus}Add task</button></span></div>
-  ${has?`<div class="documents-tools list-tools">${ListTools.searchHTML({id:'tk-query',label:'Search tasks by text, context, conversation or workspace',placeholder:'Search tasks',value:taskQuery})}${ListTools.selectHTML({id:'tk-order',choices:TASK_ORDERS,value:taskOrder()})}</div>`:''}
+  ${has?`<div class="documents-tools list-tools">${ListTools.searchHTML({id:'tk-query',label:'Search tasks by text, context, conversation or workspace',placeholder:'Search tasks',value:taskQuery})}${ListTools.selectHTML({id:'tk-order',choices:TASK_ORDERS,value:taskOrder()})}</div>${taskKindsHTML('tk-kind')}`:''}
   <div id="tk-list">${taskBodyHTML()}</div>`;
 }
 function bindTaskBody(root){
@@ -195,20 +208,22 @@ function repaintDue(){paintTasksView();paintRailTasks();paintTaskBadges();}
 function taskSheet(id){
  const t=taskById(id);if(!t)return;
  const scrim=document.createElement('div');scrim.className='scrim';const sh=document.createElement('div');sh.className='sheet task-sheet';
- const facts=[t.dueAt?`<span class="${dueClass(t)}">${esc(taskWhen(t))}</span>`:'<span>No date</span>',t.session?`<span>From ${esc(t.sessionTitle||sessionName(t.session))}</span>`:'',t.directory?`<span>${esc(projName(t.directory))}</span>`:'',`<span>Added ${esc(rel(Date.parse(t.created)))}${t.by==='cli'?' by an agent':''}${t.done?' · Done '+esc(rel(Date.parse(t.doneAt))):''}</span>`].filter(Boolean).join('');
+ const facts=[t.dueAt?`<span class="${dueClass(t)}">${esc(taskWhen(t))}</span>`:'<span>No date</span>',`<span>${t.personal?'Personal':'Work'}</span>`,t.session?`<span>From ${esc(t.sessionTitle||sessionName(t.session))}</span>`:'',t.directory?`<span>${esc(projName(t.directory))}</span>`:'',`<span>Added ${esc(rel(Date.parse(t.created)))}${t.by==='cli'?' by an agent':''}${t.done?' · Done '+esc(rel(Date.parse(t.doneAt))):''}</span>`].filter(Boolean).join('');
  sh.innerHTML=`<h2>Task</h2><p class="task-text">${esc(t.text)}</p><div class="task-facts">${facts}</div>
   ${t.summary?`<div class="task-summary"><h3>Context</h3>${esc(t.summary)}</div>`:''}
   ${t.done?'':`<button class="opt" data-start>${IC.plus}<span>Start<span class="sub">A new conversation with this task as its first message, ready to send</span></span></button>`}
   ${t.session?`<button class="opt" data-session>${IC.term}<span>Open the conversation<span class="sub">${esc(t.sessionTitle||sessionName(t.session))}</span></span></button>`:''}
   <button class="opt" data-done>${t.done?IC.swap:IC.tick}<span>${t.done?'Reopen':'Mark done'}</span></button>
   ${t.done||!t.dueAt?'':`<button class="opt" data-later>${IC.hourglass}<span>Remind later<span class="sub">Pick a new time; it is announced again then</span></span></button>`}
-  <button class="opt" data-edit>${IC.pen}<span>Edit<span class="sub">Text, date and context</span></span></button>
+  <button class="opt" data-edit>${IC.pen}<span>Edit<span class="sub">Text, date, label and context</span></span></button>
+  <button class="opt" data-kind>${IC.swap}<span>Move to ${t.personal?'Work':'Personal'}</span></button>
   <button class="opt" data-remove>${IC.x}<span>Remove</span></button>`;
  sh.querySelector('[data-start]')?.addEventListener('click',()=>{closeCurrentSheet?.();startTask(t);});
  sh.querySelector('[data-session]')?.addEventListener('click',()=>{closeCurrentSheet?.();location.hash='#/chat/'+t.session;});
  sh.querySelector('[data-done]').onclick=()=>{closeCurrentSheet?.();taskAct({action:'update',task:t.id,expected_revision:t.revision,done:!t.done},t.done?'Task reopened':'Task done');};
  sh.querySelector('[data-later]')?.addEventListener('click',()=>{closeCurrentSheet?.();taskLaterSheet(t);});
  sh.querySelector('[data-edit]').onclick=()=>{closeCurrentSheet?.();taskEditor(t);};
+ sh.querySelector('[data-kind]').onclick=()=>{closeCurrentSheet?.();taskAct({action:'update',task:t.id,expected_revision:t.revision,personal:!t.personal},'Moved to '+(t.personal?'Work':'Personal'));};
  sh.querySelector('[data-remove]').onclick=()=>{closeCurrentSheet?.();confirmSheet('Remove this task?',t.text,'Remove it',()=>taskAct({action:'remove',task:t.id},'Task removed'));};
  mountSheet(scrim,sh);
 }
@@ -250,12 +265,13 @@ function taskEditor(t,{session=null,sessionTitle='',directory=''}={}){
    ${t?'':'<p class="project-stale" data-similar role="status" hidden></p><div class="task-similar" data-similar-rows hidden></div>'}
    <label class="voice-field">Task<textarea name="text" maxlength="600" rows="2" required placeholder="What needs doing">${esc(t?.text||'')}</textarea></label>
    <div class="task-due-row"><label class="voice-field">Date and time (optional)<input type="datetime-local" name="when" value="${esc(local(t?.dueAt))}"></label><button class="chip" type="button" data-clear-when>No date</button></div>
+   <label class="voice-field">Label<select name="label"><option value="work">Work</option><option value="personal"${(t?t.personal:!fromSession&&taskKind()==='personal')?' selected':''}>Personal</option></select></label>
    ${fromSession?`<button type="button" class="opt" data-summarize aria-pressed="true"><span class="dot on"></span><span>Include a summary of this conversation<span class="sub">A few lines on what this conversation is doing, written by the titles helper, kept with the task</span></span></button><p class="task-writing" role="status" hidden>Writing the summary…</p>`
     :t?`<label class="voice-field">Context<textarea name="summary" maxlength="2000" rows="4" placeholder="What someone picking this up later needs to know">${esc(t.summary||'')}</textarea></label>`:''}
    <button class="primary" type="submit">${t?'Save changes':'Add task'}</button>
   </form>`;
  const form=sh.querySelector('form');
- const TASK_FIELDS=[['text','task'],['when','date'],['summary','context']],shownOf=(task,k)=>k==='when'?local(task?.dueAt):String(task?.[k]??'');
+ const TASK_FIELDS=[['text','task'],['when','date'],['label','label'],['summary','context']],shownOf=(task,k)=>k==='label'?(task?.personal?'personal':'work'):k==='when'?local(task?.dueAt):String(task?.[k]??'');
  const takeCurrent=cur=>{
   const took=[],kept=[];
   for(const [k,label] of TASK_FIELDS){const el=form.elements[k];if(!el||shownOf(cur,k)===shownOf(base,k))continue;
@@ -300,7 +316,8 @@ function taskEditor(t,{session=null,sessionTitle='',directory=''}={}){
    catch{toast('No summary could be written; task added without context.');}
    note.hidden=true;
   }
-  const body=t?{action:'update',task:t.id,expected_revision:revision,text,dueAt,summary}:{action:'add',text,dueAt,summary,...(session?{session,sessionTitle}:{}),directory,...(anyway===text?{allowSimilar:true}:{})};
+  const personal=form.elements.label.value==='personal';
+  const body=t?{action:'update',task:t.id,expected_revision:revision,text,dueAt,personal,summary}:{action:'add',text,dueAt,personal,summary,...(session?{session,sessionTitle}:{}),directory,...(anyway===text?{allowSimilar:true}:{})};
   const out=await taskAct(body,t?'Task updated':dueAt?'Task added for '+fmtDue(dueAt):'Task added',t?takeCurrent:undefined,t?undefined:like=>showSimilar(like,text));
   btn.disabled=false;if(!out)return;closeCurrentSheet?.();
  };
@@ -331,21 +348,21 @@ function railTaskRowsHTML(){
  }
  let left=40;const shown=[];
  for(const g of groups){if(left<=0)break;const rows=g.rows.slice(0,left);left-=rows.length;shown.push({...g,rows});}
- const done=tasksSnap.tasks.filter(t=>t.done).length;
- return (shown.length?groupsHTML(shown):'<p class="sheet-help">Nothing to do. Add a task, or ask an agent to create one.</p>')
+ const done=doneMatches([]).length;
+ return (shown.length?groupsHTML(shown):taskKind()!=='all'?`<p class="sheet-help">No ${taskKind()} tasks to do.</p>`:'<p class="sheet-help">Nothing to do. Add a task, or ask an agent to create one.</p>')
   +(done?`<a class="rail-done-link" href="${viewHref('tasks')}" data-view-link>${done} done</a>`:'');
 }
 function railTaskSummary(){
  const ws=ListTools.words(railTaskQuery);if(!ws.length)return '';
- const n=todoGroups(ws).reduce((k,g)=>k+g.rows.length,0),d=doneMatches(ws).length,total=tasksSnap.tasks.length+dueReminders().length;
+ const n=todoGroups(ws).reduce((k,g)=>k+g.rows.length,0),d=doneMatches(ws).length,total=tasksSnap.tasks.filter(t=>ofKind(t)).length+kindReminders().length;
  return `${n+d} of ${total} match${d?`, ${d} done`:''}`;
 }
 function railTasksHTML(){
  if(!tasksSnap)return '<p class="sheet-help">Loading tasks…</p>';
  const has=tasksSnap.tasks.length||dueReminders().length;
- return `<div class="rail-projects rail-tasks"><div class="rail-project-actions"><button class="chip" id="rail-task-add">${IC.plus}Add task</button><a class="chip" href="${viewHref('tasks')}" data-view-link>All</a></div>
+ return `<div class="rail-projects rail-tasks"><div class="rail-project-actions"><button class="chip" id="rail-task-add">${IC.plus}Add task</button><a class="chip" href="${viewHref('tasks')}" data-view-link>${hasPersonal()?'Full list':'All'}</a></div>
   ${has?`<div class="rail-list-tools" id="rail-filter-controls">${ListTools.searchHTML({id:'rail-task-query',label:'Search tasks',placeholder:'Search tasks',value:railTaskQuery})}${ListTools.sortButtonHTML({id:'rail-task-sort',choices:TASK_ORDERS,value:taskOrder()})}</div>
-  ${ListTools.summaryHTML({text:railTaskSummary(),clearId:'rail-task-clear'})}`:''}
+  ${ListTools.summaryHTML({text:railTaskSummary(),clearId:'rail-task-clear'})}${taskKindsHTML('rail-kind')}`:''}
   <div class="rail-task-rows">${railTaskRowsHTML()}</div></div>`;
 }
 let railTasksPainted='';
@@ -355,7 +372,7 @@ function paintRailTasks(){
  if(html!==railTasksPainted||!el.querySelector('.rail-tasks')){ // 1.50: a refresh that changes nothing leaves the rows alone
   railTasksPainted=html;ListTools.keepFocus(el,()=>{el.innerHTML=html;});
   el.querySelector('#rail-task-add')?.addEventListener('click',()=>taskEditor(null));
-  bindTaskRows(el);
+  bindTaskRows(el);bindTaskKinds(el);
   // 1.125: search repaints the rows and the count line only; the sort button opens the order sheet.
   const search=v=>{
    railTaskQuery=v;const rows=el.querySelector('.rail-task-rows'),sum=el.querySelector('.list-summary');

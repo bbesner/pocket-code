@@ -1,7 +1,7 @@
 {
-  "version": "1.184.1",
-  "assetV": 331,
+  "version": "1.185.0",
+  "assetV": 332,
   "notes": [
-    "Pocket for Chrome 0.10.2: Add to Pocket Inbox no longer shows in Gmail on a conversation that already has the Pocket Inbox label, such as one a Gmail filter labelled as it arrived. Update the extension from Settings → Help & updates → Updates."
+    "Tasks can be Work or Personal. Mark one in its form or its sheet, or tell an agent it is personal; once you have one, All, Work and Personal filter the list and the rail. Every task you already have is Work."
   ]
 }
