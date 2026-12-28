@@ -1405,7 +1405,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
    // Session options offer it; the rail lists open tasks with Add task and All; Split view offers Tasks.
    await clickControl(page,'#chatmore');await page.waitForSelector('#so-task');await page.keyboard.press('Escape');
    await clickControl(page,'[data-rail-view="tasks"]');await page.waitForSelector('#rail .rail-tasks .task-item');
-   assert.deepEqual(await page.$$eval('#rail .rail-project-actions .chip',els=>els.map(e=>e.textContent.trim())),['Add task','All']);
+   assert.deepEqual(await page.$$eval('#rail .rail-project-actions .chip',els=>els.map(e=>e.textContent.trim())),['Add task','Full list']); // 1.186: the list has both kinds, so All is a filter here
    // 1.125: the rail's Filters toggle stays, folding the task list's search and sort.
    assert.equal(await page.$eval('#rail-filter-toggle',e=>e.hidden),false,'the toggle folds the task search and sort');
    assert.match(await page.$eval('#rail-filter-toggle',e=>e.getAttribute('aria-label')||e.textContent),/search and sort/);

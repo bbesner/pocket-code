@@ -8,25 +8,29 @@ terminal green-on-black. Chat reads like a document. The machine's activity (too
 visibly *machinery*: small monospace ledger lines, dim, truthful. One living element: the
 clay ember that breathes while Claude works.
 
-## Work and Personal in Tasks (1.185)
+## Pocket sessions and Reminders in Tasks (1.186)
 
 Pinned Operate refinement (design-studio → impeccable): VARIANCE 3, MOTION 2, DENSITY 5; existing tokens and components,
-no new colour, font, icon or motion. Read: the owner wants personal to-dos on the same list, kept apart from work.
+no new colour, font, icon or motion. Read: what the owner needs to know about a task is whether to sit down and open a
+conversation for it or to go and do it. Replaces 1.185's Work and Personal, which answered a question they did not have.
 
-- **Two labels, one default.** A task is Work until it is marked Personal. There are no tags, colours or custom labels.
-- **Nothing until it is used.** With no personal task there is no filter and no word on any row.
-- **The filter** is the Files filter row (`.doc-filters` chips with counts): All, Work, Personal, above the list and in
-  the rail, one choice per device for both. Because the rail then has a filter called **All**, its link to the full
-  page reads **Full list** while the filter shows.
-- **On the row, only the exception is named.** Under All a personal task ends its line with *Personal* in the line's own
-  dim ink; Work is never written there. The task's sheet names either.
+- **Two kinds.** A **Pocket session** is work the owner opens a conversation for. A **Reminder** they do themselves: a
+  call, a deposit, an errand, for business or not. There are no tags, colours or custom kinds.
+- **The filter** is the Files filter row (`.doc-filters` chips with counts): All, Reminders, Pocket sessions, above the
+  list and in the rail, one choice per device for both. It shows once the list has both kinds. Because the rail then has
+  a filter called **All**, its link to the full page reads **Full list** while the filter shows.
+- **On the row**, under All, both kinds are named in the line's own dim ink: neither is the exception. Under one kind, or
+  when the list has only one, the word is left out.
+- **The sheet leads with what the kind calls for.** Pocket session: Start, Open the conversation, Mark done. Reminder:
+  Mark done, Remind later, then Start and Open the conversation, so a reminder that turns into work is one tap away. One
+  row changes the kind and says what the other one means.
+- **Project reminders** show under Reminders. Check-backs and job keys are nothing the owner has to do, so they show
+  under All only.
 - **Counts.** The heading counts what is shown. The Tasks entry and the app icon keep counting everything due, because a
   filter left on must not hide a missed task.
-- **Empty.** An empty label says *No personal tasks to do.* When the last personal task goes, the filter goes with it and
-  the whole list is back.
 
-Rendered checks (`test/tasks-label-live-browser.mjs`): the list, rail, form and sheet at 1280 and 390, dark and light;
-touch targets, focus after a choice, overflow and axe.
+Rendered checks (`test/tasks-kind-live-browser.mjs`): the list, rail, form and both sheets at 1280 and 390, dark and
+light; touch targets, focus after a choice, overflow and axe.
 
 ## Past due in Tasks (1.179, colleague request)
 
