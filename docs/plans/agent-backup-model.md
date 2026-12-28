@@ -1,6 +1,6 @@
 # A backup model for Pocket Agents
 
-Status: **build specification, not started.** Written against Pocket Code 1.185.0 (build 332). Line numbers are from that
+Status: **build specification, built in 1.187.0.** Written against Pocket Code 1.185.0 (build 332). Line numbers are from that
 version and will drift; the function names are the anchor. "Main" means the agent's own engine and model. "Backup" means the
 second one. "Event" means one thing that starts an assignment: a due time, an email, an Inbox entry, a webhook call,
 another assignment's end, or a tap on Run now.
@@ -592,7 +592,8 @@ colour alone.
 - Title **Backup model for agents**, switch, off.
 - Help: "When an agent's run can't start or its model fails, Pocket runs the same assignment once on a second model. Claude
   agents use the newest GPT Astra, Codex agents the newest Opus. You can change or switch off the backup for each agent."
-- When fewer than two engines are available, add: "Only one engine is available here, so agents have no default backup."
+- When Claude Code or Codex is missing (`backupDefaults` in `GET /api/specialists`), add: "Claude Code and Codex are not
+  both available here, so agents have no default backup."
 - The group is not shown when Agents is off.
 
 ---

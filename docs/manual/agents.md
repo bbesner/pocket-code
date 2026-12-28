@@ -325,9 +325,12 @@ before.
   unattended reply.
 - With no free slot it waits, and takes the next free slot ahead of due assignments. With **Pause
   all** on it waits until you resume.
-- **Cancel run** drops a waiting backup. Nothing starts and no follow-up assignment runs.
+- **Cancel run** drops a waiting backup and ends the event: no backup, no push and no follow-up
+  assignment.
+- If you write in the failed run's conversation before the backup starts, no backup runs and no push
+  is sent. You took over. An assignment that follows on a failure still starts.
 - A waiting backup is also dropped if you pause the assignment, archive the agent or turn the
-  setting off.
+  setting off. A push then says why no backup ran.
 - A backup never waits for a plan to reset. If it reaches a usage limit, or the daily limit or its
   engine's plan ceiling stops it from starting, the event ends as failed.
 
@@ -348,9 +351,9 @@ an agent that sends or pays, read the backup's report.
 
 ### What you see
 
-A run row names its model, for example *Completed · Dec 3, 2026, 9:00 AM · Opus 5.5*. A backup run
-reads *Backup: GPT-6 Astra*. A note under the row says what happened, and on a failed run it replaces
-the summary:
+A run that ends while the setting is on names its model on its row, for example *Completed · Dec 3,
+2026, 9:00 AM · Opus 5.5*. A backup run reads *Backup: GPT-6 Astra*. A note under the row says what
+happened, and on a failed run it replaces the summary:
 
 | Run | Note |
 |---|---|
@@ -372,14 +375,15 @@ is about to run.
 | How the event ended | Push |
 |---|---|
 | The first run finished | The first line of its reply, or *Finished*, as before |
-| The backup finished | *On the backup (GPT-6 Astra):* and the first line, or *finished* |
+| The backup finished | *On the backup (GPT-6 Astra): Counted 12 shelves.* (the first line of its reply), or *On the backup (GPT-6 Astra): finished* |
 | Both runs failed | *Not finished. Opus 5.5: usage limit reached. Backup GPT-6 Astra: the model returned an error.* |
 | No backup ran | *Not finished. Opus 5.5: the model returned an error. No backup ran: the backup is off for this agent.* |
 
-A failed event never ends in a silent pause. If neither run of a scheduled or event-triggered
-assignment could start, Pocket pauses the assignment, shows why on its row and adds *The assignment
-is paused.* to the push. Choose **Resume** when the cause is fixed. A run you stop yourself, or a
-conversation you take over, sends no failure push.
+A failed event never ends in a silent pause. If no run of a scheduled or event-triggered assignment
+could start, Pocket pauses the assignment, shows why on its row (*Paused · Start failed: could not
+start. No backup ran: the backup is off for this agent.*) and adds *The assignment is paused.* to the
+push. Choose **Resume** when the cause is fixed. A run you stop yourself, a waiting backup you cancel,
+or a conversation you take over sends no failure push.
 
 An assignment that follows this one starts once for the event. **When it finishes** counts a finish
 by either run. **When it fails** counts only when no run finished.
@@ -430,7 +434,7 @@ pocket-agent prepare --file <path|->
 | An email-triggered assignment never fires | Inbox Watch is off, the sender/subject/label didn't match all filled fields, or the mail is older than two days / sent by you | Turn on **Settings → Features → Inbox Watch**, check the filter fields, or tick **Include mail I sent**. |
 | A webhook call returns `409` | The assignment is paused, or its 50-event queue is full | Resume the assignment or wait for queued runs to finish. |
 | A scheduled assignment waits past its time | The agent's 2 slots or the install's `POCKET_SPECIALIST_INSTALL_SLOTS` are busy, or Pocket is paused / at an unattended-work limit | Check running agents, **Settings → Unattended work**, or Pause all. |
-| A run failed and no backup ran | The note under the run names the reason, for example the backup is off for this agent | Turn on **Settings → Unattended work → Backup model for agents**, and check the **Backup** row on the agent page. |
+| A run failed and no backup ran | The note under the run names the reason, for example the backup is off for this agent. With no note, the setting was off, or you stopped the run | Turn on **Settings → Unattended work → Backup model for agents**, and check the **Backup** row on the agent page. |
 | Two older agents share a name | Created before unique active-name checks | Use the agent's stable ID in commands or rename one under **⋯ → Agent settings**. |
 
 ## Installation and pilot migration

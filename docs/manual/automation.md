@@ -171,14 +171,14 @@ If `automation-state.json` cannot be read or does not hold valid JSON when Pocke
 Turning it on gives every agent the default backup, unless you [choose another model or switch it off](agents.md#choose-another-model-or-switch-it-off) for that agent. It also means:
 
 - A second provider receives an agent's task and event data when its backup runs, with the agent's access, Full access included ([Security](../../SECURITY.md#backup-model-for-agents)).
-- A failed run that gets no backup sends a push that says why. This includes a run that could not start. With the setting off, such a run pauses the assignment without a push.
+- A failed run that gets no backup sends a push that says why, unless you cancelled it or wrote in its conversation yourself. This includes a run that could not start. With the setting off, a scheduled or event-triggered run that could not start pauses the assignment without a push.
 - A usage limit starts the backup at once instead of waiting for the reset, when the agent has a backup available.
 
-When only one engine is available, the page adds *Only one engine is available here, so agents have no default backup.*
+When Claude Code or Codex is missing, the page adds *Claude Code and Codex are not both available here, so agents have no default backup.* You can still choose a backup for an agent on an engine this Pocket has.
 
 A backup run is unattended work. It counts toward **Unattended replies per day**, and it obeys **Pause all**, the plan ceilings, the longest unattended reply and, on OpenRouter, the daily spend limit. An event gets one backup at most, so a failing agent can at most double its runs.
 
-Turning the setting off drops any backup that is still waiting. When the backup takes over, and what you see, is in [Pocket Agents](agents.md#backup-model).
+Turning the setting off drops any backup that is still waiting, and a push says so. When the backup takes over, and what you see, is in [Pocket Agents](agents.md#backup-model).
 
 ## Check-backs
 

@@ -264,8 +264,11 @@ pocket-agent show <id|name> [--json]
   `--backup-model` and `--backup-effort` if wanted: without them it is the engine's newest model at the agent's own
   level. OpenRouter needs `--backup-model`. `--backup` can't be combined with the other three. `--backup-model` or
   `--backup-effort` alone works only on an agent that already has a chosen backup. A new backup engine drops the old
-  one's model and level unless you give them again. The agent's own model is refused as its backup.
-- **What `show` says.** A `Backup:` line, for example `Backup: GPT-6 Astra, high (default)`, `Backup: Opus 5.5, high`,
+  one's model and level unless you give them again. The agent's own model is refused as its backup. An engine this
+  Pocket can't use is refused with the ones it can: `The gemini engine is not available here as a backup. Choose one of:
+  claude, codex, acp (OpenRouter).`
+- **What `show` and `list` say.** `list` adds `backup off` or `backup GPT-6 Astra` only when the backup is not the
+  default. `show` has a `Backup:` line, for example `Backup: GPT-6 Astra, high (default)`, `Backup: Opus 5.5, high`,
   `Backup: off` or `Backup: none (the backup engine is not available)`. It ends with `(switched off on this Pocket)`
   while the owner's setting is off; you can't change that setting.
 - **Approval.** A backup change follows the rule for a change of engine or model. Where `update` is refused, use
