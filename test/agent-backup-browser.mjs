@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -37,7 +38,7 @@ async function withServer(env, work) {
   const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: { ...cleanEnv,
     HOME: dir('home'), PORT: new URL(base).port, POCKET_SKILLS: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_CLI_UPDATES: '0', POCKET_UPDATE_CHECK: '0',
     POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_SESSION_ROOT: dir('sessions'), POCKET_DATA_DIR: data, POCKET_DOCUMENTS_DIR: dir('documents'),
-    POCKET_TEST_CALLS: path.join(temp, 'calls'), POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '150', POCKET_JOB_SETTLE_BOOT_MS: '600', POCKET_APPROVAL_MODE: 'review',
+    POCKET_TEST_CALLS: path.join(temp, 'calls'), POCKET_ACP_STORE: path.join(temp, 'acp-store'), POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '150', POCKET_JOB_SETTLE_BOOT_MS: '600', POCKET_APPROVAL_MODE: 'review',
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'), FAKE_CODEX_MODELS: JSON.stringify(CODEX_LIST), ...env } });
   const exited = new Promise(resolve => server.once('exit', resolve));
   let log = '';
@@ -184,8 +185,12 @@ try {
     // Default follows the engine and the level above it
     await page.select(field('effort'), 'low');
     await waitForText(field('backup'), `Default (${astra.label}, low)`);
+    // the new words are also in a live line that is read out and not seen
+    const live = () => page.$eval(fields + ' [data-backup-note]', note => [note.getAttribute('aria-live'), note.textContent, [...note.childNodes].every(node => node.className === 'vh')]);
+    assert.deepEqual(await live(), ['polite', `Default backup: ${astra.label}, low.`, true]);
     await page.select(field('engine'), 'codex');
     await waitForText(field('backup'), `Default (${opus.label}`);
+    assert.ok((await live())[1].startsWith(`Default backup: ${opus.label}, `));
     await go(settings, fields);
     // Full access is said
     if (await page.$(field('approvalMode') + ' option[value=full]')) {
@@ -205,7 +210,7 @@ try {
     assert.deepEqual(await options('backupEngine'), ['Claude Code', 'Codex']);
     await page.waitForSelector(field('backupModel') + ` option[value="${sol.id}"]`);
     assert.equal((await options('backupModel'))[0], 'Newest');
-    assert.equal((await options('backupEffort'))[0], 'Same as the agent');
+    assert.deepEqual(await options('backupEffort'), ['Same as the agent', 'Low', 'Medium', 'High'], "the newest Astra's own levels");
     await page.select(field('backupModel'), sol.id);
     await page.select(field('backupEffort'), 'medium');
     await scan(fields);
@@ -338,7 +343,11 @@ try {
   });
 
   // ---- no Codex: the extra help line in Settings, and an agent with nothing to fall back to; OpenRouter does not change that ----
-  for (const openRouter of [false, true]) await withServer({ POCKET_CODEX: '0', POCKET_AUTOMATION_AGENT_BACKUP: '1',
+  // A catalog without the model OpenCode lists, so a saved backup on it is one the menu no longer offers.
+  const catalog = http.createServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'example/other', name: 'Other', supported_parameters: ['tools'] }] })); });
+  await new Promise(resolve => catalog.listen(0, '127.0.0.1', resolve));
+  catalog.unref();
+  for (const openRouter of [false, true]) await withServer({ POCKET_OPENROUTER_MODELS_URL: `http://127.0.0.1:${catalog.address().port}/models`, POCKET_CODEX: '0', POCKET_AUTOMATION_AGENT_BACKUP: '1',
     ...(openRouter && { POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs') }) }, async ({ base, call }) => {
     const { page, go, text, waitForText, shoot } = await openPage(base);
     assert.deepEqual((await call('/specialists')).engines, openRouter ? ['claude', 'acp'] : ['claude']);
@@ -347,8 +356,16 @@ try {
     assert.match(await text(fields), /No backup: the backup engine is not available\./);
     await openBackupSetting(page, go);
     await page.waitForSelector('[data-backup-engines]');
-    assert.match(await text('[data-auto-group="agentBackup"]'), /Claude Code and Codex are not both available here, so agents have no default backup\./);
+    assert.match(await text('[data-auto-group="agentBackup"]'), /Codex is not available here, so Claude Code agents have no default backup\./);
     await shoot(openRouter ? 'settings-no-codex' : 'settings-one-engine', '[data-backup-engines]');
+    if (openRouter) {
+      const gone = 'openrouter/meta-llama/llama-4-scout';
+      await call('/acp/models'); // answers once OpenCode's own list was read
+      await call('/specialists/sam-seo/profile', { backup: 'custom', backupEngine: 'acp', backupModel: gone });
+      await go('#/agents/sam-seo?view=settings', fields);
+      await page.waitForSelector(field('backupModel') + ' option[value="openrouter/example/other"]');
+      assert.equal(await page.$eval(field('backupModel'), select => select.selectedOptions[0].text), gone + ' (unavailable)');
+    }
     await page.close();
   });
   assert.deepEqual(errors, []);

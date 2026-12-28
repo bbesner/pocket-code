@@ -310,6 +310,14 @@ function claudeLeader(model) {
   if (!raw) try { raw = JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'settings.json'), 'utf8')).model; } catch { }
   return typeof raw === 'string' ? raw : null;
 }
+// The model an engine runs when neither the reply nor Pocket names one, as a catalog id where the CLI's own config has a
+// short name ("opus"). null when nothing names it.
+function configuredModel(engine) {
+  if (engine === 'codex') return codex.codexDefaultModel();
+  if (engine === 'acp') return ACP_CFG?.curated?.[0] || null;
+  const id = engine === 'claude' ? claudeLeader(null) : null;
+  return CLAUDE_MODELS.find(m => m.alias === id?.replace(/\[1m\]$/i, ''))?.id || id;
+}
 // Project mode: a Conductor conversation (`sid`) gets one-tier-down workers and its mode in the launch key.
 const claudePolicyLaunch = (model, sid = null) => claudeLaunch(settings.contextPolicy, claudeLeader(model), conductorLaunch(sid ? projectModeFor(sid) : null));
 // What Settings shows: the policy with its defaults filled in, the limit choices, and which of this server's engines apply it.
@@ -4839,7 +4847,7 @@ if (AGY_ON) agyMenu();
 // CLI confirms it before the reply is sent (acp.applyAcpConfig). `saved` null leaves the Settings choice out.
 const agyListed = (menu, id) => id && (!menu.models.length || menu.models.some(m => m.id === id)) ? id : null;
 const agyDefaultModel = (menu, saved = savedDefault('antigravity', 'model')) => agyListed(menu, saved) || agyListed(menu, AGY_CFG?.model) || menu.defaultModel || null;
-const acpEfforts = { at: 0, map: {}, pending: null };
+const acpEfforts = { at: 0, map: {}, pending: null, catalog: [] }; // catalog: the model ids the menu last offered
 function refreshAcpEfforts() {
   if (!ACP_ON) return Promise.resolve();
   if (!acpEfforts.pending) acpEfforts.pending = (async () => {
@@ -7992,6 +8000,7 @@ app.get('/api/acp/models', requireAuth, async (_req, res) => {
   try {
     const models = await fetchOpenRouterModels(process.env.POCKET_OPENROUTER_MODELS_URL ? { url: process.env.POCKET_OPENROUTER_MODELS_URL } : {}); // the override is for tests
     const { curated, experimental } = tierModels(models, ACP_CFG.curated);
+    acpEfforts.catalog = [...curated, ...experimental].map(m => m.slug);
     if (!acpEfforts.at) await Promise.race([refreshAcpEfforts(), new Promise(r => setTimeout(r, 8000))]);
     const withEfforts = m => ({ ...m, efforts: acpEfforts.map[m.slug] || [] });
     res.json({ enabled: true, defaultModel, defaultEfforts: acpEfforts.map[defaultModel] || [], curated: curated.map(withEfforts), experimental: experimental.map(withEfforts) });
@@ -9350,7 +9359,7 @@ const BACKUP_DEPS = {
   featureOn: backupOn, engines: specialistEngines, defaultEngine: specialistDefaultEngine, takesUnattended,
   codexOn: () => CODEX_ON, claudeInstalled, codexModelsRead: () => codex.codexKnownModels().length > 0, codexModels: codex.codexKnownModels,
   newestAstra: codex.codexNewestAstra, newestOpus: () => claudeFamilyModel('opus'), codexSuccessor: codex.codexSuccessor,
-  claudeSuccessor: id => successorOf(id, modelPolicy()), claudeOffered: isOffered, capEffort, maxEffort, pocketDefault, modelLabel: projectModelLabel,
+  claudeSuccessor: id => successorOf(id, modelPolicy()), claudeOffered: isOffered, capEffort, maxEffort, pocketDefault, configuredModel, modelLabel: projectModelLabel,
 };
 // { engine, model, effort, label } or { none: <why code> }. ignoreSwitch: for a page that shows an agent's backup while the
 // setting is off; never for a start.
@@ -9379,7 +9388,9 @@ app.get('/api/specialists', requireAuth, (req, res) => {
   const { total: activeRuns, byAgent } = specialistActiveRuns();
   res.json({ enabled: specialistsOn(), ...(source ? {} : { agents: agents.map(a => profileView(a, byAgent.get(a.id) || 0)) }), sourceAssignments, activeRuns,
     engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), backupOn: backupOn(),
-    backupDefaults: claudeInstalled() && CODEX_ON, // a default backup needs both (resolveBackup)
+    // Which engines' agents have a default backup: it depends on the other engine only (resolveBackup).
+    backupDefaults: { claude: BACKUP_DEPS.codexOn(), codex: BACKUP_DEPS.claudeInstalled() },
+    ...(backupOn() && { backupNewestCodex: BACKUP_DEPS.newestAstra() }), // what "Newest" is on Codex; null until its list was read
     createBlocked: specialistCreateBlock() });
 });
 function getSpecialist(req, res, next) {
@@ -9476,23 +9487,34 @@ function checkEngineChoice(engine, model, effort) {
   if (effort && efforts && !efforts.has(effort))
     throw Error('Choose a reasoning level supported by this engine.');
 }
+// OpenRouter's own levels are the model's, so only a level no engine knows is refused. A model is refused when a list was read
+// (OpenCode's, read at the start, or the catalog the model menu shows) and none has it.
+function checkOpenRouterBackup(model, effort) {
+  if (effort && !agentBackup.EFFORT_ORDER.includes(effort)) throw Error('Choose a reasoning level supported by this engine.');
+  const listed = [...Object.keys(acpEfforts.map), ...acpEfforts.catalog];
+  if (listed.length && !listed.includes(model)) throw Error('OpenRouter does not offer this backup model here. Choose one from the OpenRouter model menu.');
+}
 // A chosen backup is checked when it changes, so an agent whose saved backup is no longer offered can still be edited.
-// That it differs from the agent's own model is checked when either of the two changes.
+// That it differs from the agent's own model is checked when either of the two changes. With the setting off only an edited
+// backup is checked: the form does not show it then, so a saved one must not be in the way of anything.
 function checkBackup(profile, existing) {
   const changed = keys => keys.some(k => (profile[k] || '') !== (existing?.[k] || ''));
   if (profile.backup !== 'custom') return;
   const { backupEngine: engine, backupModel: model = '', backupEffort: effort } = profile;
   const edited = changed(BACKUP_FIELDS);
+  if (!edited && !backupOn()) return;
   if (edited) {
     if (!takesUnattended(engine)) throw Error('Choose a backup engine that supports background work.');
     checkEngineChoice(engine, model, effort);
     if (engine === 'acp' && !model) throw Error('Choose a model for the backup.');
+    if (engine === 'acp') checkOpenRouterBackup(model, effort);
   }
   if (!edited && !changed(['engine', 'model'])) return;
   // The second test covers a Codex model list that has not been read yet.
   const bare = id => id.replace(/\[1m\]$/i, '');
+  const own = profile.model || (engine === 'codex' && (pocketDefault('codex').model || configuredModel('codex'))) || '';
   if (resolveBackup(profile, { ignoreSwitch: true }).none === 'same_model' ||
-      (engine === (profile.engine || specialistDefaultEngine()) && model && bare(model) === bare(profile.model)))
+      (engine === (profile.engine || specialistDefaultEngine()) && model && bare(model) === bare(own)))
     throw Error("Choose a backup that differs from the agent's own model.");
 }
 function readSpecialistProfile(input, existing) {
@@ -9969,7 +9991,9 @@ app.post('/api/specialists/agent/propose-change', requireBoardAuth, specialistGa
       for (const k of AGENT_CLI_FIELDS) if (Object.hasOwn(input, k)) {
         if (BACKUP_FIELDS.includes(k)) {
           if ((agent.profile[k] || '') === (nextProfile[k] || '')) continue;
-          patch[k] = input[k]; Object.assign(before, backupFieldsOf(agent.profile)); // the card's words name all four
+          patch[k] = input[k];
+          // The card's words name all four, and its default follows the agent's own engine, model and effort.
+          Object.assign(before, backupFieldsOf(agent.profile), Object.fromEntries(['engine', 'model', 'effort'].map(f => [f, agent.profile[f] || ''])));
           changes.push({ field: k, label: CHANGE_FIELD_LABELS[k], from: backupChangeWords(k, agent.profile), to: backupChangeWords(k, nextProfile) });
           continue;
         }
@@ -10386,7 +10410,8 @@ function backupRunView(run) {
   if (!backupApplies(run)) return {};
   const main = run.backupOf && jobStore.run(run.backupOf);
   const note = agentBackup.runNote(run, { mainLabel: main ? main.modelLabel || runModelLabel(main) : '', minutes: stallMinutes() });
-  return { ...(run.modelLabel && { modelLabel: run.modelLabel }), ...(run.backupOf && { backupOf: run.backupOf }), ...(note && { backupNote: note }),
+  const label = run.modelLabel || (run.backupOf && runModelLabel(run)); // saved at the end; a backup still working has its model already
+  return { ...(label && { modelLabel: label }), ...(run.backupOf && { backupOf: run.backupOf }), ...(note && { backupNote: note }),
     ...(run.backup && { backup: { state: run.backup.state, run: run.backup.run } }) };
 }
 // And to an assignment: a backup about to start, and how its newest finished event failed, until a later run finishes.

@@ -128,7 +128,7 @@ test('The preview route answers the signed-in owner for unsaved values, and noth
   assert.deepEqual((await s.ok(route, {})).backupResolved, { none: 'the backup model setting was switched off' });
   await s.turnOn(true);
   roster = await s.ok('/specialists');
-  assert.deepEqual([roster.backupOn, roster.backupDefaults], [true, true]);
+  assert.deepEqual([roster.backupOn, roster.backupDefaults], [true, { claude: true, codex: true }]);
   assert.equal(roster.agents[0].backupResolved.model, m.astra.id);
   const preview = async body => (await s.ok(route, body)).backupResolved;
   assert.deepEqual(await preview({ engine: 'claude', model: '', effort: 'high' }), { engine: 'codex', model: m.astra.id, label: m.astra.label, effort: 'high' });
@@ -199,7 +199,7 @@ test('T48: show says why there is no backup, and an unknown engine is refused wi
   const s = await boot(t, { POCKET_CODEX: '0', POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs') });
   const { token } = await s.reply('full');
   const roster = await s.ok('/specialists');
-  assert.deepEqual([roster.engines, roster.backupDefaults], [['claude', 'acp'], false], 'two engines, and still no default backup');
+  assert.deepEqual([roster.engines, roster.backupDefaults], [['claude', 'acp'], { claude: false, codex: true }], 'two engines, and still no default backup for a Claude agent');
   const wrong = await s.cli(['update', 'sam-seo', '--backup-engine', 'openrouter'], token);
   assert.equal(wrong.code, 1);
   assert.match(wrong.err, /The openrouter engine is not available here as a backup\. Choose one of: claude, acp \(OpenRouter\)\./);

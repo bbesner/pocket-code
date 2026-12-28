@@ -60,7 +60,7 @@ export function errorReason(text, { stalled = false } = {}) {
 }
 
 // ---------- which backup an agent has ----------
-const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+export const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // The highest level of `supported` that is not above `effort`; its lowest when every level is above. '' (the model's own
 // level) for a level this order does not know. No list to check against: the level as asked.
@@ -90,6 +90,7 @@ const sameId = (a, b) => a.replace(/\[1m\]$/i, '') === b.replace(/\[1m\]$/i, '')
 //   claudeOffered(id)         is this Claude model offered here
 //   capEffort(effort, max), maxEffort()   the managed policy's ceiling for Claude
 //   pocketDefault(engine)     { model, effort } a turn on Default gets
+//   configuredModel(engine)   the model the engine's own config names, for a turn with neither; null when unknown (optional)
 //   modelLabel(engine, id)    projectModelLabel
 export function resolveBackup(profile, deps) {
   if (!deps.featureOn()) return { none: 'feature_off' };
@@ -123,7 +124,9 @@ export function resolveBackup(profile, deps) {
   if (engine === main) {
     // What the agent's own runs use: its model, else the default (as a turn's own defaults do, server.mjs withDefaults).
     const own = chosen(profile.model), dflt = chosen(deps.pocketDefault(main)?.model);
-    const runs = main === 'claude' ? (own && claudeModel(own)) || (dflt && claudeModel(dflt)) : main === 'codex' ? deps.codexSuccessor(own || dflt) : own || dflt;
+    // The engine's own config runs as it is written there: Pocket moves only its own choices to a newer version.
+    const runs = (main === 'claude' ? (own && claudeModel(own)) || (dflt && claudeModel(dflt)) : main === 'codex' ? deps.codexSuccessor(own || dflt) : own || dflt)
+      || deps.configuredModel?.(main);
     if (runs && sameId(runs, model)) return { none: 'same_model' };
   }
   let effort = (custom && chosen(profile.backupEffort)) || chosen(profile.effort) || chosen(deps.pocketDefault(main)?.effort);

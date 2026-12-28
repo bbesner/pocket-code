@@ -118,7 +118,7 @@ function backupFields(p, { engines, defaultEngine }) {
     <p class="specialist-note">Used when the agent's own model can't start or fails. It runs the same assignment, in the same folder, with the same permissions.</p>
     <div><label class="voice-field">Use<select name="backup" aria-describedby="agent-backup-note">${[['', 'Default'], ['custom', 'Choose a model'], ['off', 'Off']]
       .map(([key, label]) => agentOption(key, label, p.backup || '')).join('')}</select></label>
-    <p class="specialist-note" id="agent-backup-note" data-backup-note role="status"></p></div>
+    <p class="specialist-note" id="agent-backup-note" data-backup-note role="status" aria-live="polite"></p></div>
     <label class="voice-field"${off}>Engine<select name="backupEngine"${disabled}>${choices.map(([key, label]) => agentOption(key, label, engine)).join('')}</select></label>
     <label class="voice-field"${off}>Model<select name="backupModel"${disabled}>${agentOption('', 'Newest', p.backupModel)}${p.backupModel ? agentOption(p.backupModel, p.backupModel, p.backupModel) : ''}</select></label>
     <label class="voice-field"${off}>Reasoning<select name="backupEffort"${disabled}>${agentOption('', 'Same as the agent', p.backupEffort)}${p.backupEffort ? agentOption(p.backupEffort, EFFORT_NAMES[p.backupEffort] || p.backupEffort, p.backupEffort) : ''}</select></label>
@@ -152,16 +152,17 @@ function bindAgentModel(form, roster) {
   bindModelSelects(form, form.elements, { engineForForm: () => form.elements.engine.value || roster.defaultEngine || 'claude' });
 }
 // Fills a Model and a Reasoning select for the engine beside them; the agent's own and its backup's.
-function bindModelSelects(form, { engine, model, effort }, { engineForForm, modelFirst = () => 'Engine default', effortFirst = 'Engine default', unlisted = id => id }) {
+function bindModelSelects(form, { engine, model, effort }, { engineForForm, modelFirst = () => 'Engine default', effortFirst = 'Engine default', unlisted = id => id,
+  emptyModel = provider => providerDefaults[provider].model }) {
   const reasoning = () => {
     const provider = engineForForm();
     const current = effort.value;
     const levels = provider === 'acp'
-      ? acpEfforts.get(model.value || providerDefaults.acp.model) || []
+      ? acpEfforts.get(model.value || emptyModel(provider)) || []
       : provider === 'codex'
-        ? codexEfforts.get(model.value || providerDefaults.codex.model) || EFFORTS.map(([key]) => key)
+        ? codexEfforts.get(model.value || emptyModel(provider)) || EFFORTS.map(([key]) => key)
         : provider === 'antigravity'
-          ? agyEfforts.get(model.value || providerDefaults.antigravity.model) || []
+          ? agyEfforts.get(model.value || emptyModel(provider)) || []
           : EFFORTS.slice(Math.max(0, EFFORTS.findIndex(([key]) => key === providerDefaults.claude.maxEffort))).map(([key]) => key);
     const choices = [...new Set([...levels, ...(current ? [current] : [])])];
     effort.innerHTML = agentOption('', effortFirst, current) +
@@ -188,13 +189,18 @@ function bindAgentBackup(form, p, roster) {
   if (!use) return;
   const note = form.querySelector('[data-backup-note]'), access = form.querySelector('[data-backup-access]');
   const details = [backupEngine, backupModel, backupEffort];
-  let standard = p.id && !p.backup ? p.backupResolved : null, asked = 0, chosen = Boolean(p.backupEngine);
+  let standard = p.id && !p.backup ? p.backupResolved : null, asked = 0, chosen = Boolean(p.backupEngine), spoken = '';
   const refill = bindModelSelects(form, { engine: backupEngine, model: backupModel, effort: backupEffort }, {
     engineForForm: () => backupEngine.value,
     modelFirst: provider => provider === 'acp' ? 'Choose a model' : 'Newest',
     effortFirst: 'Same as the agent',
-    // A replaced version still runs, as its successor; anything else that left the list doesn't.
-    unlisted: id => id + (id === p.backupModel && p.backupResolved?.label ? ` (runs as ${p.backupResolved.label})` : ' (unavailable)'),
+    emptyModel: provider => provider === 'codex' ? roster.backupNewestCodex : null, // "Newest", not Codex's own default
+    // A replaced version still runs, as its successor; anything else that left the list doesn't. Without a list nothing is known.
+    unlisted: id => {
+      const runs = id === p.backupModel && p.backupResolved;
+      if (runs?.model && runs.model !== id) return `${id} (runs as ${runs.label})`;
+      return id + (modelsOf(backupEngine.value).some(([key]) => key !== 'default') ? ' (unavailable)' : '');
+    },
   });
   const paint = () => {
     const custom = use.value === 'custom', none = !use.value && standard?.none;
@@ -204,15 +210,22 @@ function bindAgentBackup(form, p, roster) {
       field.closest('label').hidden = !custom;
     }
     backupModel.required = backupEngine.value === 'acp';
-    note.textContent = use.value === 'off' ? "If a run fails, Pocket tells you and doesn't try another model." : none ? `No backup: ${none}.` : '';
+    // Default's new words are in an option, which a screen reader does not read when they change: this live line says them.
+    const words = use.value === 'off' ? "If a run fails, Pocket tells you and doesn't try another model." : none ? `No backup: ${none}.` : '';
+    const heard = use.value ? '' : spoken;
+    if (note.textContent !== words + heard) {
+      note.textContent = words;
+      if (heard) note.insertAdjacentHTML('beforeend', `<span class="vh">${esc(heard)}</span>`);
+    }
     access.hidden = use.value === 'off' || Boolean(none) || nextApprovalMode({ approvalMode: approvalMode.value }) !== 'full';
   };
   // What Default means depends on the engine, model and reasoning chosen above.
-  const preview = async () => {
+  const preview = async changed => {
     const at = ++asked;
     const answer = await specialistPost('/specialists/backup-preview', { engine: engine.value, model: model.value, effort: effort.value }).catch(() => null);
     if (!form.isConnected || at !== asked) return;
     standard = answer?.backupResolved;
+    spoken = changed && standard && !standard.none ? `Default backup: ${backupWords(standard)}.` : '';
     paint();
   };
   form.addEventListener('change', ({ target }) => {
@@ -223,19 +236,24 @@ function bindAgentBackup(form, p, roster) {
       const other = [...backupEngine.options].find(option => option.value !== main);
       if (other && other.value !== backupEngine.value) { backupEngine.value = other.value; refill(); }
     }
-    if ([engine, model, effort].includes(target)) preview();
+    if ([engine, model, effort].includes(target)) preview(true);
     paint();
   });
   paint();
   preview();
 }
-// Settings → Unattended work, under the feature's switch: without both Claude Code and Codex no agent has a default backup.
+// Settings → Unattended work, under the feature's switch: whose agents have no default backup, because the other engine is missing.
 async function paintAgentBackupNote(section) {
   if (!section) return;
   const { backupDefaults } = await loadSpecialistRoster().catch(() => ({}));
-  if (!section.isConnected || backupDefaults !== false || section.querySelector('[data-backup-engines]')) return;
+  if (!section.isConnected || !backupDefaults || section.querySelector('[data-backup-engines]')) return;
+  const { claude, codex } = backupDefaults;
+  if (claude && codex) return;
+  const words = claude ? 'Claude Code is not available here, so Codex agents have no default backup.'
+    : codex ? 'Codex is not available here, so Claude Code agents have no default backup.'
+      : 'Claude Code and Codex are not available here, so agents have no default backup.';
   section.querySelector('.automation-row').insertAdjacentHTML('beforeend',
-    '<p class="title-note" data-backup-engines>Claude Code and Codex are not both available here, so agents have no default backup.</p>');
+    `<p class="title-note" data-backup-engines>${words}</p>`);
 }
 async function profileValues({ photo, resetPhoto, ...values }) {
   const avatarImage = resetPhoto ? null : await agentPhoto(photo);
