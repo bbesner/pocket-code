@@ -361,7 +361,8 @@ engine and model ([Pocket Agents](docs/manual/agents.md#backup-model)). It is of
   never the engine's error text.
 - **A refusal is not a failure.** No backup follows a run in which the owner denied a tool approval, a Vault request, a
   Files share or publish request, an agent-change card or a job-key proposal. A request that was withdrawn or timed out
-  does not count as a denial.
+  does not count as a denial. A denial counts until the backup starts: denying a card of the failed run after its backup
+  has started does not stop that backup (stop the backup run itself).
 - **Changing it** follows the rules for changing the engine or model. A run cannot change its own backup.
 - **What is kept.** While an event is open, its text is also in `job-keys.json` (mode `0600`). It is removed when the
   event ends.

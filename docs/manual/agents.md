@@ -317,7 +317,8 @@ The agent page shows the result in a **Backup** row under **Run settings**, for 
 | No slot is free, the assignment is paused, its trigger changed or the agent is archived | No. Nothing failed |
 | The backup run failed | No. One event gets one backup at most |
 
-A request that was withdrawn or timed out does not count as a denial.
+A request that was withdrawn or timed out does not count as a denial. A denial counts until the backup starts. If you
+deny a card of the failed run after its backup has started, stop the backup run yourself.
 
 When an agent has no backup (**Off**, or none available), a usage limit still waits for the reset, as
 before.
