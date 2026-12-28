@@ -44,7 +44,7 @@ import {descendantCpu, commandLine, signalGroup, startTime, BOOT_ID} from './pro
 import {ApprovalInbox,approvalAudit,approvalMode,claudePermissionSettings} from './approvals.mjs';
 import {parseRuleList, validateRules, matchTrusted} from './trusted.mjs';
 import { chatAssignment, assignmentReply, directAssignment, prepareAssignments, applyAssignments } from './chat-assignments.mjs';
-import {SAM, SpecialistStore, cleanProfile, newAssignment, assignmentTiming, advance, specialistBrief, EVENTS as AGENT_EVENTS, mailMatches, queueEvent, deliverCompletion} from './specialist.mjs';
+import {SAM, SpecialistStore, cleanProfile, BACKUP_FIELDS, newAssignment, assignmentTiming, advance, specialistBrief, EVENTS as AGENT_EVENTS, mailMatches, queueEvent, deliverCompletion} from './specialist.mjs';
 import { describeSchedule, nextRun } from './schedule.mjs';
 import {UsageStore,getSessionContext,atomicWrite,sinceCost} from './usage.mjs';
 import { readStore } from './store-file.mjs'; // 1.124.3: the settings and the conversation records, as the other stores
@@ -9322,8 +9322,19 @@ const BACKUP_DEPS = {
 // setting is off; never for a start.
 const resolveBackup = (profile, { ignoreSwitch = false } = {}) => agentBackup.resolveBackup(profile, ignoreSwitch ? { ...BACKUP_DEPS, featureOn: () => true } : BACKUP_DEPS);
 const specialistCreateBlock = () => LOCK_CWD ? 'This installation pins conversations to one folder. Creating another agent requires a separate workspace.' : null;
+// What a page or the CLI shows for a backup: { engine, model, label, effort } or { none: <words> }.
+function backupShown(profile, options) {
+  const { none, engine, model, label, effort } = resolveBackup(profile, options);
+  return none ? { none: agentBackup.whyWords(none) } : { engine, model, label, effort };
+}
+const backupFieldsOf = profile => Object.fromEntries(BACKUP_FIELDS.map(k => [k, profile[k] || '']));
+// Codex's newest model is known once its list was read; a view that names it waits for that, at most 4 seconds.
+async function codexListRead() {
+  if (CODEX_ON && !codex.codexKnownModels().length) await Promise.race([codex.codexModels().catch(() => []), new Promise(r => setTimeout(r, 4000))]);
+}
 function profileView(agent, activeRuns = 0) {
-  return { ...agent.profile, id: agent.id, archived: agent.archived, assignmentTypes: specialistTypes(agent.id), activeRuns };
+  return { ...agent.profile, ...(backupOn() ? { ...backupFieldsOf(agent.profile), backupResolved: backupShown(agent.profile) } : {}),
+    id: agent.id, archived: agent.archived, assignmentTypes: specialistTypes(agent.id), activeRuns };
 }
 app.get('/api/specialists', requireAuth, (req, res) => {
   res.set('Cache-Control', 'private, no-store');
@@ -9333,7 +9344,7 @@ app.get('/api/specialists', requireAuth, (req, res) => {
     agentId: agent.id, name: agent.profile.name, assignment: visibleAssignment(agent.id, a, 1) }))) : [];
   const { total: activeRuns, byAgent } = specialistActiveRuns();
   res.json({ enabled: specialistsOn(), ...(source ? {} : { agents: agents.map(a => profileView(a, byAgent.get(a.id) || 0)) }), sourceAssignments, activeRuns,
-    engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), createBlocked: specialistCreateBlock() });
+    engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), backupOn: backupOn(), createBlocked: specialistCreateBlock() });
 });
 function getSpecialist(req, res, next) {
   req.specialist = specialistStore.get(req.params.agent);
@@ -9419,20 +9430,42 @@ function sourceSpecialistMode(input) {
   const mode = typeof input.source === 'string' && smeta[input.source]?.replyApprovalMode;
   return mode ? specialistMode(null, mode) : null;
 }
+function checkEngineChoice(engine, model, effort) {
+  if (!specialistEngines().includes(engine)) throw Error('This engine is unavailable.');
+  validateModel(engine, model || undefined);
+  if (engine === 'claude' && model && model !== 'default' && !MODELS.has(model))
+    throw Error('Choose a model from the Claude model menu.');
+  // ACP runtimes negotiate their own model-specific reasoning levels at session start.
+  const efforts = engine === 'codex' ? CODEX_EFFORTS : engine === 'claude' ? EFFORTS : null;
+  if (effort && efforts && !efforts.has(effort))
+    throw Error('Choose a reasoning level supported by this engine.');
+}
+// A chosen backup is checked when it changes, so an agent whose saved backup is no longer offered can still be edited.
+// That it differs from the agent's own model is checked when either of the two changes.
+function checkBackup(profile, existing) {
+  const changed = keys => keys.some(k => (profile[k] || '') !== (existing?.[k] || ''));
+  if (profile.backup !== 'custom') return;
+  const { backupEngine: engine, backupModel: model = '', backupEffort: effort } = profile;
+  const edited = changed(BACKUP_FIELDS);
+  if (edited) {
+    if (!takesUnattended(engine)) throw Error('Choose a backup engine that supports background work.');
+    checkEngineChoice(engine, model, effort);
+    if (engine === 'acp' && !model) throw Error('Choose a model for the backup.');
+  }
+  if (!edited && !changed(['engine', 'model'])) return;
+  // The second test covers a Codex model list that has not been read yet.
+  const bare = id => id.replace(/\[1m\]$/i, '');
+  if (resolveBackup(profile, { ignoreSwitch: true }).none === 'same_model' ||
+      (engine === (profile.engine || specialistDefaultEngine()) && model && bare(model) === bare(profile.model)))
+    throw Error("Choose a backup that differs from the agent's own model.");
+}
 function readSpecialistProfile(input, existing) {
   const profile = cleanProfile({ ...existing, ...input }, existing?.id);
   const mode = Object.hasOwn(input, 'approvalMode') ? input.approvalMode : existing?.approvalMode;
   if (mode) profile.approvalMode = Object.hasOwn(input, 'approvalMode') ? specialistMode(mode) : mode;
+  checkBackup(profile, existing);
   if (existing && ['engine', 'model', 'effort'].every(key => profile[key] === existing[key])) return profile;
-  const engine = profile.engine || specialistDefaultEngine();
-  if (!specialistEngines().includes(engine)) throw Error('This engine is unavailable.');
-  validateModel(engine, profile.model || undefined);
-  if (engine === 'claude' && profile.model && profile.model !== 'default' && !MODELS.has(profile.model))
-    throw Error('Choose a model from the Claude model menu.');
-  // ACP runtimes negotiate their own model-specific reasoning levels at session start.
-  const efforts = engine === 'codex' ? CODEX_EFFORTS : engine === 'claude' ? EFFORTS : null;
-  if (profile.effort && efforts && !efforts.has(profile.effort))
-    throw Error('Choose a reasoning level supported by this engine.');
+  checkEngineChoice(profile.engine || specialistDefaultEngine(), profile.model, profile.effort);
   return profile;
 }
 app.post('/api/specialists', requireAuth, ownerControl, specialistGate, (req, res) => {
@@ -9474,7 +9507,23 @@ function agentCallerTurn(who) {
   return cbFail(403, 'not_owner_reply', `Only a reply the owner started can create or change an agent. This reply was started by ${by}. ${AGENT_ASK_OWNER}`);
 }
 // The profile fields pocket-agent may send; anything else in the body is ignored.
-const AGENT_CLI_FIELDS = ['name', 'avatar', 'duty', 'instructions', 'engine', 'model', 'effort', 'approvalMode'];
+const AGENT_CLI_FIELDS = ['name', 'avatar', 'duty', 'instructions', 'engine', 'model', 'effort', 'approvalMode', ...BACKUP_FIELDS];
+const AGENT_CLI_NOTHING = 'Say what to change: --name, --avatar, --duty, --instructions-file, --engine, --model, --effort, --access or --backup.';
+// The backup flags. A detail (engine, model, effort) means a chosen backup; model and effort alone need one to change; and
+// a new backup engine drops the old one's model and effort unless they are given again.
+function agentCliBackup(input, existing) {
+  const fail = message => { throw Object.assign(Error(message), { status: 400 }); };
+  const details = BACKUP_FIELDS.slice(1).filter(k => Object.hasOwn(input, k));
+  if (!details.length) return;
+  if (Object.hasOwn(input, 'backup') && input.backup !== 'custom') fail('Use either --backup or the --backup-… options.');
+  const saved = existing?.backup === 'custom' ? existing : null;
+  if (!input.backupEngine && !saved) fail('Give --backup-engine too.');
+  const usable = specialistEngines().filter(takesUnattended);
+  if (input.backupEngine && !usable.includes(input.backupEngine)) fail(`The ${input.backupEngine} engine is not available here as a backup. Choose one of: ${usable.join(', ')}.`);
+  input.backup = 'custom';
+  if (input.backupEngine && saved && input.backupEngine !== saved.backupEngine)
+    for (const k of ['backupModel', 'backupEffort']) input[k] ??= '';
+}
 function agentCliProfile(body, turn, existing) {
   const input = {};
   for (const k of AGENT_CLI_FIELDS) if (Object.hasOwn(body || {}, k)) {
@@ -9492,18 +9541,21 @@ function agentCliProfile(body, turn, existing) {
     }
     input.approvalMode = 'review';
   }
+  agentCliBackup(input, existing?.profile);
   if (!existing && !input.avatar) input.avatar = '🤖';
   return readSpecialistProfile(input, existing?.profile);
 }
 const agentCliView = agent => ({ id: agent.id, name: agent.profile.name, avatar: agent.profile.avatar, duty: agent.profile.duty,
   engine: agent.profile.engine || specialistDefaultEngine(), model: agent.profile.model || '', effort: agent.profile.effort || '',
+  ...backupFieldsOf(agent.profile), backupResolved: backupShown(agent.profile, { ignoreSwitch: true }), backupOn: backupOn(),
   access: agent.profile.approvalMode || '', archived: agent.archived, assignments: agent.assignments.length,
   instructions: agent.profile.instructions, link: agentLink(agent.id) });
 const agentLink = id => '/#/agents/' + encodeURIComponent(id);
 const agentCliAudit = (event, who, agent, fields) => autoAudit({ action: 'agent', event, agent: agent.id, name: agent.profile.name, session: who.sessionId, fields });
 const agentCliFail = (res, f) => res.status(f.status || 400).json({ error: f.error, ...(f.code ? { code: f.code } : {}) });
-app.get('/api/specialists/agent/list', requireBoardAuth, specialistGate, (req, res) => {
+app.get('/api/specialists/agent/list', requireBoardAuth, specialistGate, async (req, res) => {
   const who = agentCaller(req); if (who.error) return agentCliFail(res, who);
+  if (backupOn()) await codexListRead();
   res.json({ agents: (specialistStore?.state.agents || []).map(a => ({ ...agentCliView(a),
     assignmentList: a.assignments.map(x => ({ id: x.id, type: x.type || 'task', repeat: x.repeat, task: x.task || '', access: x.approvalMode || '', paused: Boolean(x.paused), next: x.next || null, ...(x.webhookVaultName && { vaultName: x.webhookVaultName }) })),
     sessionAssignments: a.assignments.filter(x => x.source === who.sessionId).map(x => ({ id: x.id, repeat: x.repeat, task: x.task, ...(x.webhookVaultName && { vaultName: x.webhookVaultName }) })) })), engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), createBlocked: specialistCreateBlock() });
@@ -9786,7 +9838,8 @@ app.post('/api/specialists/proposals/:code/answer', requireAuth, ownerControl, s
   } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
 });
 // 1.149: propose a profile or assignment change for inline approval in the session (and push notification).
-const CHANGE_FIELD_LABELS = { name: 'Name', avatar: 'Avatar', duty: 'Role', instructions: 'Instructions', engine: 'Engine', model: 'Model', effort: 'Reasoning', approvalMode: 'Permissions', task: 'Task', paused: 'Paused' };
+const CHANGE_FIELD_LABELS = { name: 'Name', avatar: 'Avatar', duty: 'Role', instructions: 'Instructions', engine: 'Engine', model: 'Model', effort: 'Reasoning', approvalMode: 'Permissions', task: 'Task', paused: 'Paused',
+  backup: 'Backup', backupEngine: 'Backup engine', backupModel: 'Backup model', backupEffort: 'Backup reasoning' };
 const fmtChangeVal = (field, val) => {
   if (field === 'approvalMode') return val === 'full' ? 'Full access' : val === 'review' ? 'Review actions' : 'Default';
   if (field === 'paused') return val ? 'Paused' : 'Active';
@@ -9798,6 +9851,18 @@ const fmtChangeVal = (field, val) => {
 const LONG_CHANGE_FIELDS = new Set(['instructions', 'task']);
 const SHORT_CHANGE_MAX = 80;
 const charCount = s => `${String(s || '').length.toLocaleString('en-US')} characters`;
+// The backup in words on a change card: "Default (<model>)", "A chosen model (<model>)", "Off". Its details show as the
+// form does: an empty model is the newest one, an empty reasoning level the agent's own.
+function backupChangeWords(field, profile) {
+  if (field === 'backup') {
+    if (profile.backup === 'off') return 'Off';
+    const r = backupShown(profile, { ignoreSwitch: true });
+    return `${profile.backup === 'custom' ? 'A chosen model' : 'Default'} (${r.none ? `none: ${r.none}` : r.label})`;
+  }
+  if (profile.backup !== 'custom') return '(none)';
+  if (field === 'backupEngine') return ENGINES[profile.backupEngine]?.label || profile.backupEngine;
+  return profile[field] || (field === 'backupModel' ? 'Newest' : 'Same as the agent');
+}
 function changeRow(field, label, beforeVal, afterVal) {
   const from = String(beforeVal ?? ''), to = String(afterVal ?? '');
   if (LONG_CHANGE_FIELDS.has(field) || from.length > SHORT_CHANGE_MAX || to.length > SHORT_CHANGE_MAX || /\n/.test(from + to)) {
@@ -9859,12 +9924,19 @@ app.post('/api/specialists/agent/propose-change', requireBoardAuth, specialistGa
         if (typeof b[k] !== 'string') throw Object.assign(Error(`${k} must be text.`), { status: 400 });
         input[k] = b[k];
       }
-      if (!Object.keys(input).length) return agentCliFail(res, cbFail(400, 'nothing_to_change', 'Say what to change: --name, --avatar, --duty, --instructions-file, --engine, --model, --effort or --access.'));
+      if (!Object.keys(input).length) return agentCliFail(res, cbFail(400, 'nothing_to_change', AGENT_CLI_NOTHING));
       if (input.approvalMode !== undefined && !['', 'review', 'full'].includes(input.approvalMode))
         throw Object.assign(Error('Access is review, full, or default (empty).'), { status: 400 });
+      agentCliBackup(input, agent.profile);
       const nextProfile = readSpecialistProfile(input, agent.profile);
       if (nextProfile.name !== agent.profile.name) specialistStore.checkName(nextProfile.name, agent.id);
-      for (const k of Object.keys(input)) {
+      for (const k of AGENT_CLI_FIELDS) if (Object.hasOwn(input, k)) {
+        if (BACKUP_FIELDS.includes(k)) {
+          if ((agent.profile[k] || '') === (nextProfile[k] || '')) continue;
+          patch[k] = input[k]; Object.assign(before, backupFieldsOf(agent.profile)); // the card's words name all four
+          changes.push({ field: k, label: CHANGE_FIELD_LABELS[k], from: backupChangeWords(k, agent.profile), to: backupChangeWords(k, nextProfile) });
+          continue;
+        }
         const beforeVal = agent.profile[k] || '', afterVal = nextProfile[k] || '';
         if (beforeVal !== afterVal) {
           patch[k] = input[k]; before[k] = beforeVal;
@@ -10017,7 +10089,7 @@ app.post('/api/specialists/agent/update', requireBoardAuth, specialistGate, (req
   if (!agent) return agentCliFail(res, cbFail(404, 'unknown_agent', 'Unknown agent. pocket-agent list shows their ids.'));
   try {
     const fields = AGENT_CLI_FIELDS.filter(k => Object.hasOwn(req.body || {}, k));
-    if (!fields.length) return agentCliFail(res, cbFail(400, 'nothing_to_change', 'Say what to change: --name, --avatar, --duty, --instructions-file, --engine, --model, --effort or --access.'));
+    if (!fields.length) return agentCliFail(res, cbFail(400, 'nothing_to_change', AGENT_CLI_NOTHING));
     const profile = agentCliProfile(req.body, set.turn, agent);
     if (!agent.archived && profile.name !== agent.profile.name) specialistStore.checkName(profile.name, agent.id);
     specialistStore.update(s => { s.agents.find(a => a.id === agent.id).profile = profile; });
@@ -10074,6 +10146,16 @@ app.post('/api/specialists/schedule-preview', requireAuth, specialistGate, (req,
     let at = Date.parse(timing.next);
     while (at !== null && runs.length < 3) { runs.push(new Date(at).toISOString()); at = nextRun(timing.schedule, at, timing.timeZone); }
     res.json({ label: describeSchedule(timing.schedule, timing.timeZone), runs, timeZone: timing.timeZone });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+// The agent form's words for a backup it has not saved yet. The rules stay here; the browser holds no copy of them.
+app.post('/api/specialists/backup-preview', requireAuth, ownerControl, specialistGate, async (req, res) => {
+  try {
+    const values = Object.fromEntries(['engine', 'model', 'effort', ...BACKUP_FIELDS].map(k => [k, req.body?.[k] ?? '']));
+    if (Object.values(values).some(v => typeof v !== 'string')) throw Error('Backup settings must be text.');
+    const profile = cleanProfile({ ...values, name: 'x', avatar: 'x', duty: 'x' });
+    if (backupOn()) await codexListRead();
+    res.json({ backupResolved: backupShown(profile) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.post('/api/specialists/:agent/assignments', requireAuth, ownerControl, specialistGate, getSpecialist, activeSpecialist, (req, res) => {

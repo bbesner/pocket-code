@@ -5,10 +5,14 @@
 //
 //   pocket-agent create --name April --duty "Accounts receivable and collections" --instructions-file /tmp/april.md
 //                       [--avatar 🧾] [--engine claude|codex] [--model <id>] [--effort <level>] [--access review|full]
+//                       [--backup off|default | --backup-engine <engine> [--backup-model <id>] [--backup-effort <level>]]
 //   pocket-agent update <id> [--name …] [--duty …] [--instructions-file f] [--avatar …] [--engine …] [--model …]
-//                       [--effort …] [--access review|full|default]
+//                       [--effort …] [--access review|full|default] [--backup… as for create]
+//   pocket-agent propose-change <id> [the same options]   the owner approves the change on a card in the conversation
 //   pocket-agent list [--json]          every agent: id, name, role, engine, access, assignments
 //   pocket-agent show <id> [--json]     one agent, standing instructions included
+// The backup is the model that runs an assignment once more when the agent's own can't start or fails. Without --backup-model
+// it is the engine's newest; without --backup-effort, the agent's own level.
 // Only a reply the owner started can create or change an agent; access is never more than that reply's. Assignments are
 // prepared with pocket-agent prepare --file <path|->. The signed-in owner approves the card to assign. Exit codes: 0 done, 1 refused or failed,
 // 2 no reply running or a limit, 4 not authorized, 5 Agents is off. Environment: POCKET_DATA_DIR and PORT as for the server.
@@ -35,7 +39,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 const [cmd, arg] = opts._;
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
-if (!cmd || cmd === 'help' || cmd === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 15).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (!cmd || cmd === 'help' || cmd === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 18).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 if (!process.env.POCKET_RUNNER_TOKEN) die('pocket-agent works only inside a Pocket conversation, and this command is not running in one (no runner token: a terminal or code-server). The owner can choose Create agent in Agents.');
 
 let token = '';
@@ -56,6 +60,13 @@ function fields() {
   for (const k of ['name', 'avatar', 'duty', 'engine', 'model', 'effort']) if (k in opts) f[k] = String(opts[k]);
   if ('role' in opts) f.duty = String(opts.role);
   if ('access' in opts) f.approvalMode = opts.access === 'default' ? '' : String(opts.access);
+  const details = ['engine', 'model', 'effort'].filter(k => 'backup-' + k in opts);
+  if ('backup' in opts) {
+    if (details.length) die('Use either --backup or the --backup-… options.');
+    if (!['off', 'default'].includes(opts.backup)) die('--backup is off or default. To choose a model, use --backup-engine and --backup-model.');
+    f.backup = opts.backup === 'off' ? 'off' : '';
+  }
+  for (const k of details) f['backup' + k[0].toUpperCase() + k.slice(1)] = String(opts['backup-' + k]);
   if ('instructions' in opts) f.instructions = String(opts.instructions);
   if ('instructions-file' in opts) {
     const file = opts['instructions-file'];
@@ -65,7 +76,15 @@ function fields() {
 }
 const out = (data, text) => console.log(opts.json ? JSON.stringify(data, null, 1) : text);
 const ACCESS = { full: 'Full access', review: 'Review actions', '': 'the default access' };
-const line = a => `${a.id}  ${a.avatar} ${a.name}  ${a.duty}  (${a.engine}${a.model ? ' ' + a.model : ''}${a.effort ? ', ' + a.effort : ''}; ${ACCESS[a.access] ?? a.access}; ${a.assignments} assignment${a.assignments === 1 ? '' : 's'}${a.archived ? '; archived' : ''})`;
+// In the list only when it is not the default: "backup off", "backup <model>".
+const backupPart = a => a.backup === 'off' ? '; backup off' : a.backup === 'custom' ? `; backup ${a.backupResolved?.model || a.backupModel || a.backupEngine}` : '';
+function backupLine(a) {
+  const r = a.backupResolved;
+  if (!r) return '';
+  const text = a.backup === 'off' ? 'off' : r.none ? `none (${r.none})` : `${r.label}, ${r.effort || "the model's own level"}${a.backup === 'custom' ? '' : ' (default)'}`;
+  return `\nBackup: ${text}${a.backupOn ? '' : ' (switched off on this Pocket)'}`;
+}
+const line = a => `${a.id}  ${a.avatar} ${a.name}  ${a.duty}  (${a.engine}${a.model ? ' ' + a.model : ''}${a.effort ? ', ' + a.effort : ''}${backupPart(a)}; ${ACCESS[a.access] ?? a.access}; ${a.assignments} assignment${a.assignments === 1 ? '' : 's'}${a.archived ? '; archived' : ''})`;
 
 switch (cmd) {
   case 'prepare': {
@@ -118,7 +137,7 @@ switch (cmd) {
     const a = d.agents.find(x => x.id === arg || x.name.toLowerCase() === String(arg).toLowerCase());
     if (!a) die('Unknown agent. pocket-agent list shows their ids.');
     const asgs = (a.assignmentList || []).map(x => `  ${x.id}  ${x.repeat}  (${ACCESS[x.access] ?? x.access}${x.paused ? '; paused' : ''})  ${x.task}`).join('\n');
-    out(a, `${line(a)}\nOpens at ${a.link}${asgs ? `\n\nAssignments:\n${asgs}` : ''}\n\nStanding instructions:\n${a.instructions || '(none)'}`);
+    out(a, `${line(a)}${backupLine(a)}\nOpens at ${a.link}${asgs ? `\n\nAssignments:\n${asgs}` : ''}\n\nStanding instructions:\n${a.instructions || '(none)'}`);
     break;
   }
   default: die(`Unknown command: ${cmd}. Run pocket-agent help.`);
