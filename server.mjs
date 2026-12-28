@@ -18,6 +18,7 @@ import readline from 'node:readline';
 import * as codex from './codex.mjs';
 import * as acp from './acp.mjs';
 import {validateModelForEngine, engineForSessionId, takesUnattended, ENGINES, ENGINE_IDS} from './engines.mjs';
+import * as agentBackup from './agent-backup.mjs';
 import { readPolicy, cleanPolicy, claudeLaunch, codexLaunch, isDefaultPolicy, LIMIT_CHOICES, HANDOFF_CHOICES, isHandoffOffer, handoffOfferAt } from './context-policy.mjs'; // 1.92; 1.102 the handoff offer
 import {migrateSmeta, readEngineConfig, overlayIds, VERSION_KEY} from './session-schema.mjs';
 import {fetchOpenRouterModels, tierModels} from './openrouter.mjs';
@@ -8396,7 +8397,8 @@ function automationView() {
   // 1.124.4: today's counts live in memory only while automation-state.json cannot be written (read after notices() and
   // usage(), which save when the day rolls over)
   const warnings = autoState.saveError ? [...d.warnings, "Today's counts of unattended replies and OpenRouter spend could not be saved, so after a restart they may be lower than they are and the daily limits could be passed. Check that Pocket's data folder has space and can be written."] : d.warnings;
-  return { paused: pausedView(), groups: d.groups, warnings, notices, usage, checkbacks: checkbackSummary(), jobs: jobSummary() };
+  const groups = specialistsOn() ? d.groups : d.groups.filter(g => g.key !== 'agentBackup');
+  return { paused: pausedView(), groups, warnings, notices, usage, checkbacks: checkbackSummary(), jobs: jobSummary() };
 }
 app.get('/api/automation', requireAuth, (_req, res) => { res.setHeader('Cache-Control', 'private, no-store'); res.json(automationView()); });
 // All or nothing, checked here; a saved value applies to the next start or tick (a running reply keeps what it started with).
@@ -9308,6 +9310,17 @@ function specialistRuns(agentId, id) {
 const specialistEngines = () => Object.keys(ENGINES).filter(e =>
   e === 'claude' ? claudeInstalled() : e === 'antigravity' ? acpOn(e) : jobEngineOn(e));
 const specialistDefaultEngine = () => specialistEngines()[0];
+// The backup model for agents (agent-backup.mjs; docs/plans/agent-backup-model.md): off unless the owner turned it on.
+const backupOn = () => specialistsOn() && autoValues('agentBackup').agentBackup === true;
+const BACKUP_DEPS = {
+  featureOn: backupOn, engines: specialistEngines, defaultEngine: specialistDefaultEngine, takesUnattended,
+  codexOn: () => CODEX_ON, claudeInstalled, codexModelsRead: () => codex.codexKnownModels().length > 0, codexModels: codex.codexKnownModels,
+  newestAstra: codex.codexNewestAstra, newestOpus: () => claudeFamilyModel('opus'), codexSuccessor: codex.codexSuccessor,
+  claudeSuccessor: id => successorOf(id, modelPolicy()), claudeOffered: isOffered, capEffort, maxEffort, pocketDefault, modelLabel: projectModelLabel,
+};
+// { engine, model, effort, label } or { none: <why code> }. ignoreSwitch: for a page that shows an agent's backup while the
+// setting is off; never for a start.
+const resolveBackup = (profile, { ignoreSwitch = false } = {}) => agentBackup.resolveBackup(profile, ignoreSwitch ? { ...BACKUP_DEPS, featureOn: () => true } : BACKUP_DEPS);
 const specialistCreateBlock = () => LOCK_CWD ? 'This installation pins conversations to one folder. Creating another agent requires a separate workspace.' : null;
 function profileView(agent, activeRuns = 0) {
   return { ...agent.profile, id: agent.id, archived: agent.archived, assignmentTypes: specialistTypes(agent.id), activeRuns };

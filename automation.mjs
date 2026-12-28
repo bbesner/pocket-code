@@ -152,6 +152,13 @@ export const GROUPS = [
         help: 'The folder in your home folder where new key files go. Only you can read them.' },
     ],
   },
+  // A second engine and model for an agent's failed run (agent-backup.mjs). The server leaves the group out while Agents is off.
+  {
+    key: 'agentBackup', title: 'Backup model for agents', settings: [
+      { key: 'agentBackup', label: 'Backup model for agents', type: 'bool', default: false,
+        help: 'When an agent\'s run can\'t start or its model fails, Pocket runs the same assignment once on a second model. Claude agents use the newest GPT Astra, Codex agents the newest Opus. You can change or switch off the backup for each agent.' },
+    ],
+  },
 ];
 const GROUP = Object.fromEntries(GROUPS.map(g => [g.key, g]));
 const camelToEnv = k => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
