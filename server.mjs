@@ -8019,7 +8019,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Every task is now a Pocket session (you open a conversation to get it done) or a Reminder (you do it yourself). Filter by either, change one with a tap, and get the same notifications for both. This replaces Work and Personal."
+  "Agents can have a backup model. When an agent's run can't start or its model fails, Pocket runs the same assignment once more on a second model and tells you how it ended. Off until you turn it on in Settings → Unattended work."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
