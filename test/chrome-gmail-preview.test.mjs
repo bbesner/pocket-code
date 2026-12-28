@@ -424,16 +424,61 @@ test('Pocket in Gmail in a real Chromium, on the stand-in for Gmail', { timeout:
     await p.close();
   });
 
+  // 0.10.2: the owner saw Add beside the Pocket Inbox label. A Gmail filter had put the label on a reply as it arrived, minutes
+  // before the watcher's next check put the conversation on the list.
+  await t.test('an open conversation Gmail shows the Pocket Inbox label on, not on the list yet: no Add, and Add again once the label is off', async () => {
+    let p = await open('?view=open&labelled=' + ROW1);
+    await until(async () => (await buttons(p)).includes(STOP), 'Stop showing me these');
+    assert.deepEqual(await pocket(p), [STOP], 'the label says it: nothing to add');
+    assert.equal(await p.evaluate(() => Boolean(document.getElementById('pocket-for-chrome-gmail-open'))), false, 'and no status it does not have');
+    await p.evaluate(id => window.__label(id, false), ROW1);
+    await until(async () => (await buttons(p)).includes(ADD), 'Add once the label is taken off');
+    await p.evaluate(id => window.__label(id, true), ROW1);
+    await until(async () => !(await buttons(p)).includes(ADD), 'Add leaving when the label goes on');
+    // The watcher gets to it.
+    await p.evaluate(id => window.__land(id), ROW1); await again(p);
+    await until(async () => (await buttons(p)).includes('In Pocket: New'), 'the status');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+    p = await open('?view=open&labelled=' + ROW4 + '&id=' + ROW4); // finished in Pocket, and a filter labelled its new mail
+    await until(async () => (await buttons(p)).includes('In Pocket: Done'), 'the status');
+    assert.deepEqual(await pocket(p), ['In Pocket: Done', STOP]);
+    await p.close();
+    // With nothing else to show there, nothing is left on the subject line.
+    p = await open('?view=open&status=nofilter&labelled=' + ROW1);
+    await sleep(400);
+    assert.equal(await p.evaluate(() => Boolean(document.getElementById('pocket-for-chrome-gmail-actions'))), false);
+    await p.close();
+    // Pocket's name for its label is what counts, not the words Pocket Inbox.
+    p = await open('?view=open&label=To%20do&labelled=' + ROW1);
+    await until(async () => (await buttons(p)).includes(ADD), 'Add: that is some other label');
+    await p.close();
+  });
+
+  await t.test('a row Gmail shows the label on, not on the list yet: no Add; the words in a subject or an email\'s text are not the label', async () => {
+    const p = await open('?labelled=' + ROW5);
+    await point(p, 5);
+    await until(async () => (await acts(p)).w === 36, 'one button on a labelled row');
+    assert.ok(!(await buttons(p)).includes(ADD)); assert.ok((await buttons(p)).includes(STOP));
+    await point(p, 3);
+    await until(async () => (await acts(p)).w === 72, 'both on a row without it');
+    await p.evaluate(() => { const tr = document.querySelector('#rows tr:nth-child(1)'); for (const n of tr.querySelectorAll('.subj, .bog > span, .snip')) n.textContent = 'Pocket Inbox'; });
+    await point(p, 1);
+    await until(async () => (await buttons(p)).includes(ADD), 'Add on an email about the Pocket Inbox');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+  });
+
   await t.test('already on the list, the watcher quiet, a worker that does not answer', async () => {
     let p = await open('?answer=listed&status=none');
-    await pressAdd(p, 2); await says(p, /^Already in your Pocket Inbox\.$/);
+    await pressAdd(p, 3); await says(p, /^Already in your Pocket Inbox\.$/);
     await p.close();
     p = await open('?answer=quiet&status=none');
-    await pressAdd(p, 2); await says(p, /^Adding to your Pocket Inbox\. Inbox Watch has not reported lately, so it shows there when it next runs\.$/);
+    await pressAdd(p, 3); await says(p, /^Adding to your Pocket Inbox\. Inbox Watch has not reported lately, so it shows there when it next runs\.$/);
     await p.close();
     p = await open('?answer=silent&status=none');
-    await pressAdd(p, 2); await says(p, /^Pocket for Chrome did not answer\. Try again\.$/);
-    assert.equal(await pill(p, 2), null, 'not marked as on its way');
+    await pressAdd(p, 3); await says(p, /^Pocket for Chrome did not answer\. Try again\.$/);
+    assert.equal(await pill(p, 3), null, 'not marked as on its way');
     assert.ok((await buttons(p)).includes(ADD), 'still offered');
     await p.close();
   });
@@ -500,8 +545,13 @@ test('Pocket in Gmail in a real Chromium, on the stand-in for Gmail', { timeout:
     assert.doesNotMatch(src.replace(/\bres\??\.value\b/g, ''), /innerText|\.value\b/, 'reads no text or field of the page');
     // textContent is only ever written (the script's own words), never read from Gmail's page.
     for (const m of src.matchAll(/\.textContent\b(?!\s*=[^=])/g)) assert.fail('textContent read at ' + m.index);
-    // The attributes it reads: a conversation's id, in the three forms Gmail writes it, and a sender's address.
-    assert.deepEqual([...new Set([...src.matchAll(/getAttribute\('([\w-]+)'\)/g)].map(m => m[1]))].sort(), ['data-legacy-thread-id', 'data-thread-id', 'data-thread-perm-id', 'email']);
+    // 0.10.2: one function reads text, to compare a label's name with the Pocket Inbox label's, and only labels reach it.
+    const isLabel = /  function isLabel\(n\) \{\n[\s\S]*?\n  \}\n/.exec(src)?.[0] || '';
+    assert.match(isLabel, /c\.data\b/);
+    assert.doesNotMatch(src.replace(isLabel, ''), /\.data\b|nodeValue|wholeText|getAttribute\('(?:name|title)'\)/, 'no text of the page is read anywhere else');
+    assert.equal([...src.matchAll(/\bisLabel\(/g)].length, 2, 'used in one place: the elements beside the subject');
+    // The attributes it reads: a conversation's id, in the three forms Gmail writes it, a sender's address, and a label's name.
+    assert.deepEqual([...new Set([...src.matchAll(/getAttribute\('([\w-]+)'\)/g)].map(m => m[1]))].sort(), ['data-legacy-thread-id', 'data-thread-id', 'data-thread-perm-id', 'email', 'name', 'title']);
     assert.deepEqual([...new Set([...src.matchAll(/sendMessage\(\{ type: '(\w+)'/g)].map(m => m[1]))].sort(), ['gmailMute', 'gmailOpen', 'gmailSend', 'gmailStatus']);
   });
 });

@@ -994,7 +994,7 @@ describe('in-page functions (headless Chrome)', { skip: fs.existsSync(CHROME) ? 
       assert.ok(H.events.find(e => e.name === n).ls.some(l => l.gen === H.gen), n);
     // 0.4.0: the poll tells Pocket the extension version and whether it may open an incognito window.
     assert.equal(p.call.url, BASE + `/api/bridge/poll?wait=20&v=${MANIFEST_VERSION}&inc=0`);
-    assert.equal(MANIFEST_VERSION, '0.10.1');
+    assert.equal(MANIFEST_VERSION, '0.10.2');
     assert.equal(p.call.method, 'GET');
     assert.equal(p.call.headers.authorization, 'Bearer ' + TOKEN);
     assert.equal(p.call.init.credentials, 'include'); assert.equal(p.call.init.redirect, 'manual'); assert.equal(p.call.init.cache, 'no-store');
@@ -2136,7 +2136,7 @@ describe('worker 0.7.0, 0.8.0: Pocket in Gmail', () => {
     await on();
     H.route = c => c.path === '/api/bridge/gmail-status' ? jsonRes(STATUS) : c.path === '/api/bridge/gmail-thread' ? jsonRes({ ok: true, state: 'requested', label: 'Pocket Inbox', path: '/#/inbox' }, 201) : undefined;
     const r = await sendMsg({ type: 'gmailStatus', account: ' Owner@Example.com ', subject: 'never read' }, gmailPage());
-    assert.deepEqual(r.value, { known: true, on: true, filter: true, filterLabel: 'Pocket Filtered', threads: { [T1]: { state: 'new', id: '0123456789ab' } }, adding: [T2], muted: [] });
+    assert.deepEqual(r.value, { known: true, on: true, label: 'Pocket Inbox', filter: true, filterLabel: 'Pocket Filtered', threads: { [T1]: { state: 'new', id: '0123456789ab' } }, adding: [T2], muted: [] });
     assert.equal(statusAsks().length, 1);
     const c = statusAsks()[0];
     assert.deepEqual([c.method, c.url, c.headers.authorization, c.body], ['GET', BASE + '/api/bridge/gmail-status?account=owner%40example.com', 'Bearer ' + TOKEN, null]);

@@ -256,7 +256,7 @@ test('the manifest asks for storage, alarms, the menu, activeTab and scripting, 
   const dir = path.resolve(import.meta.dirname, '../chrome-extension');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
-  assert.equal(m.version, '0.10.1');
+  assert.equal(m.version, '0.10.2');
   // scripting only works in a tab activeTab has given; it adds no install warning and no site.
   // 0.9.0: declarativeNetRequest stops a tracking picture in Gmail before Chrome asks for it. Chrome does not let it be
   // optional. Its rules are made only for Gmail tabs, after the owner turns the blocker on and allows Gmail's site; it
@@ -920,7 +920,7 @@ test('tabs (0.4.0): the carry-over runs under the extension\'s one lock when the
 
 test('tabs: the extension asks only for what it needs: tabs is optional, no debugger, all sites optional (0.4.0)', () => {
   const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../chrome-extension/manifest.json'), 'utf8'));
-  assert.equal(m.version, '0.10.1');
+  assert.equal(m.version, '0.10.2');
   assert.deepEqual(m.optional_permissions, ['tabs']);
   assert.ok(!m.permissions.includes('debugger') && !m.permissions.includes('tabs') && !(m.host_permissions || []).length);
   assert.ok(m.permissions.includes('scripting'));
@@ -985,12 +985,12 @@ test('gmail 0.8.0: Gmail\'s page is told ids and a status word only, and a sende
     adding: [C, C, 'x', 7], muting: [{ from: 'news@vendor.example', at: '2026-12-18T15:00:00Z' }],
     muted: [{ from: 'News@Vendor.Example', at: '2026-12-18T15:00:00Z', ok: true, moved: 14, why: '', thread: A }, { from: 'nobody', at: '2026-12-18T15:00:00Z', ok: true }, { from: 'x@y.example', ok: true }, { from: 'bad@vendor.example', at: '2026-12-18T15:01:00Z', ok: 'yes', moved: -2, why: 'w'.repeat(300) }],
     entries: [{ title: 'never passed on' }] });
-  assert.deepEqual(told, { known: true, on: true, filter: true, filterLabel: 'Pocket Filtered',
+  assert.deepEqual(told, { known: true, on: true, label: 'Pocket Inbox', filter: true, filterLabel: 'Pocket Filtered',
     threads: { [A]: { state: 'new', id: '0123456789ab' }, [B]: { state: 'done', id: '' } }, adding: [C],
     muted: [{ from: 'news@vendor.example', at: '2026-12-18T15:00:00Z', ok: true, moved: 14, why: '' }, { from: 'bad@vendor.example', at: '2026-12-18T15:01:00Z', ok: false, moved: 0, why: 'w'.repeat(200) }] });
   assert.doesNotMatch(JSON.stringify(told), /Quote|marcus|never passed on/);
   // An answer that is not one: known, off, and empty.
-  for (const odd of [null, undefined, 'x', 5, [], { threads: 'x', adding: 'y', muted: 5 }]) assert.deepEqual(cleanStatus(odd), { known: true, on: false, filter: false, filterLabel: 'Pocket Filtered', threads: {}, adding: [], muted: [] }, JSON.stringify(odd));
+  for (const odd of [null, undefined, 'x', 5, [], { threads: 'x', adding: 'y', muted: 5 }]) assert.deepEqual(cleanStatus(odd), { known: true, on: false, label: '', filter: false, filterLabel: 'Pocket Filtered', threads: {}, adding: [], muted: [] }, JSON.stringify(odd));
   // No more than Gmail could show: two thousand conversations, a hundred on their way, ten results.
   const many = cleanStatus({ on: true, threads: Object.fromEntries(Array.from({ length: 2100 }, (_, i) => ['19b2c3d4e5f7' + String(i).padStart(4, '0'), { state: 'open', id: '0123456789ab' }])),
     adding: Array.from({ length: 150 }, (_, i) => '19b2c3d4e5f8' + String(i).padStart(4, '0')), muted: Array.from({ length: 15 }, (_, i) => ({ from: `s${i}@bulk.example`, at: 'x', ok: true })) });

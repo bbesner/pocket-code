@@ -14,6 +14,8 @@
      ?status=mixed|none|off|nofilter|other chooses what Pocket says about the mailbox (default mixed: some
      conversations in Pocket in each state). ?answer=listed|waiting|quiet|off|mailbox|slow|silent|gone chooses what
      the worker answers to Add (default: asked for); ?mute=waiting|quiet|refused the same for Stop showing me these.
+     &labelled=<conversation id> puts the Pocket Inbox label on a conversation whatever Pocket says (as a Gmail filter does);
+     window.__label(id, on) puts it on or takes it off later. &label=<name> is the name Pocket gives its label.
      ?toolbar=tight|clip|none makes a row whose own buttons have no room for more (they shrink, or the cell cuts them off), or has none.
      ?summary=clip|away|none chooses how the screen-reader summary is kept out of sight (default clip: cut to nothing;
      away: moved off the page), or leaves it out; ?link=none takes the link role off the subject's cell.
@@ -98,7 +100,7 @@
   <div id="open-view" hidden>
     <table role="presentation" style="width:100%;border-collapse:collapse"><tbody><tr><td>
       <div class="conv">
-        <div class="ha"><h2 id="open-subject" tabindex="-1"></h2><span class="lbl">Inbox</span><span class="lbl hot" id="open-tag" hidden>Pocket Inbox</span></div>
+        <div class="ha"><h2 id="open-subject" tabindex="-1"></h2><span class="lbl">Inbox</span><span class="lbl hot" id="open-tag" hidden>Pocket Inbox<span title="Remove label Pocket Inbox from this conversation"> ×</span></span></div>
         <div class="msg"><div><h3 id="open-from"></h3><span>to <span email="owner@example.com" name="me">me</span>, <span email="frontdesk@harborpoint.example" name="Front Desk">Front Desk</span></span></div><span>10:42 AM (2 hours ago)</span></div>
         <p id="open-text"></p>
         <p>Can someone come out today or tomorrow? The guard on duty can let your technician into the equipment room.</p>
@@ -144,6 +146,7 @@
     if (q.get('toolbar') === 'tight') document.body.classList.add('tight');
     if (q.get('toolbar') === 'clip') document.body.classList.add('clip');
     if (q.get('summary') === 'away') document.body.classList.add('away');
+    for (const m of MAIL) if (m[0] === q.get('labelled')) m[6] = true;
     for (const [id, senders, subject, snippet, when, unread, tagged] of MAIL) {
       const tr = tpl.content.firstElementChild.cloneNode(true);
       if (unread) tr.className = 'unread';
@@ -183,6 +186,13 @@
       document.getElementById('list-view').hidden = true; document.getElementById('open-view').hidden = false;
       document.title = mail[2] + ' - owner@example.com - Example Mail';
     }
+    // Gmail draws a label as a new element, and takes it away again.
+    window.__label = (id, on) => {
+      const open = document.getElementById('open-subject');
+      const put = tag => { const n = tag.cloneNode(true); n.hidden = !on; tag.replaceWith(n); };
+      if (open.getAttribute('data-legacy-thread-id') === id) put(document.getElementById('open-tag'));
+      for (const tr of rows.children) if (tr.querySelector('.subj')?.getAttribute('data-legacy-thread-id') === id) put(tr.querySelector('.tag'));
+    };
     document.addEventListener('keydown', () => { window.__pageKeys = (window.__pageKeys || 0) + 1; });
 
     // 0.9.0: a made-up newsletter in the open conversation, its pictures where Gmail would load them from.
@@ -281,7 +291,7 @@
         if (msg.type === 'gmailStatus') {
           if (scene === 'off') return { ok: true, value: { known: false } };
           if (scene === 'other') return { ok: true, value: cleanStatus({ on: false, filter: false, threads: {}, adding: [], muted: [] }) };
-          return { ok: true, value: cleanStatus({ on: true, filter: scene !== 'nofilter', filterLabel: 'Pocket Filtered', ...JSON.parse(JSON.stringify(pocket)) }) };
+          return { ok: true, value: cleanStatus({ on: true, label: q.get('label') || 'Pocket Inbox', filter: scene !== 'nofilter', filterLabel: 'Pocket Filtered', ...JSON.parse(JSON.stringify(pocket)) }) };
         }
         if (msg.type !== 'gmailSend' && msg.type !== 'gmailMute') return { ok: true, value: null };
         if (answer === 'gone') { window.chrome.runtime.id = undefined; throw new Error('Extension context invalidated.'); }

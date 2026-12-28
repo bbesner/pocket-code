@@ -1,8 +1,7 @@
 {
-  "version": "1.184.0",
-  "assetV": 330,
+  "version": "1.184.1",
+  "assetV": 331,
   "notes": [
-    "Settings → Agents → Default model and effort now covers Antigravity too. Choose the model and effort an Antigravity reply runs on when they are left on Default, for every device, from the next reply.",
-    "The Antigravity list is what your Google plan offers, and the efforts are the ones the chosen model has. Changing to a model without the saved effort clears it and says so."
+    "Pocket for Chrome 0.10.2: Add to Pocket Inbox no longer shows in Gmail on a conversation that already has the Pocket Inbox label, such as one a Gmail filter labelled as it arrived. Update the extension from Settings → Help & updates → Updates."
   ]
 }

@@ -3,6 +3,15 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.184.1] — 2026-12-28 · build 331
+
+- **Gmail no longer offers Add to Pocket Inbox on an email that already has the Pocket Inbox label.** When one of your Gmail filters labels mail as it arrives, the button stayed beside the label until Inbox Watch's next check. Now the label is enough: no Add button, in the list or in the open conversation. Take the label off and the button is back.
+- **Update Pocket for Chrome to 0.10.2** from **Updates** to get this. Then reload your Gmail tabs.
+- Not changed: the label still puts the conversation on your list at the next check, and **Alt+Shift+M** still has it read right away.
+- Privacy: the extension looks at the labels Gmail shows on a conversation, on the page. Nothing about them is sent.
+- Migration: none.
+- Tests: `test/chrome-gmail-preview.test.mjs`.
+
 ## [1.184.0] — 2026-12-28 · build 330
 
 - **A default model and effort for Antigravity.** Settings → Agents → *Default model and effort* now has the same two lists for Antigravity as for Claude Code and Codex. They set what an Antigravity reply runs when its chip is left on **Default**. The choice is saved on the server, applies on every device from the next reply, and needs no restart.
