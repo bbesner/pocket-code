@@ -3,6 +3,17 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.186.0] — 2026-12-28 · build 333
+
+- **Every task is now a Pocket session or a Reminder.** A Pocket session is work you open a conversation for. A Reminder is something you do yourself: a call, a deposit, an errand, for business or not. This replaces Work and Personal.
+- **All, Reminders and Pocket sessions** filter the list and the rail when you have both kinds, and each row says which it is.
+- **The task's sheet leads with what you need.** Start comes first on a Pocket session, Mark done on a Reminder. Every open task still has both.
+- **Change the type with one tap** in the sheet, or under **Type** in the form. A task you add from the list starts as a Reminder; one from a conversation starts as a Pocket session. Agents and voice assistants pick the type that fits.
+- Not changed: notifications. Both kinds are announced the same way, and a conversation opens only when you press **Start**.
+- For agents: `pocket-tasks add`, `list` and `edit` take `--kind session` or `--kind reminder`, in place of `--personal` and `--work`. `POST /api/voice/task` takes `kind` in place of `personal` and returns it.
+- Migration: none. A task with no type yet becomes a Pocket session when it has a conversation or a workspace, a Reminder otherwise. 1.185's `personal` is dropped from `tasks.json` at the next save.
+- Tests: `test/tasks.test.mjs`, `test/codex-session.test.mjs` and `test/tasks-kind-live-browser.mjs`.
+
 ## [1.185.0] — 2026-12-28 · build 332
 
 - **Tasks can be Work or Personal.** Keep your own to-dos on the same list and look at one kind at a time. Mark a task in the **Label** field of its form, or with **Move to Personal** in its sheet.
