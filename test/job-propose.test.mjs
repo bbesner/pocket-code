@@ -25,7 +25,6 @@ async function boot(t, port, { dir = null, env = {} } = {}) {
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data'), clock = path.join(dir, 'clock');
   for (const d of [home, cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
   if (!fs.existsSync(clock)) fs.writeFileSync(clock, '0');
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const secret = 'jobpropose-' + port, exp = Date.now() + 3600_000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
@@ -37,6 +36,8 @@ async function boot(t, port, { dir = null, env = {} } = {}) {
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));
   t.after(async () => { try { child.kill('SIGKILL'); } catch { } await exited; killStrays(data); });
+  // Removed after the server has stopped (hooks run in order): a failed delete skips the hooks after it, and the server left running hangs this file.
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 300) throw new Error('server did not start: ' + logs); await sleep(30); }
   const seen = []; // every response body, to check the key never comes back
   const raw = async (method, p, body, headers = {}) => {

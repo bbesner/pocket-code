@@ -255,7 +255,9 @@ try {
   await page.type('.peer-notes-sheet textarea', 'The release fixture passed.');
   const checkNotes = async (name, selector) => {
     if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: path.join(repo, 'node_modules/axe-core/axe.min.js') });
-    const issues = await page.evaluate(async target => (await axe.run(target, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(v => v.id), selector);
+    // A sheet fades in for .18 s, and half faded its text has too little contrast: scan it once it is still.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => { }))));
+    const issues = await page.evaluate(async target => (await axe.run(target, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => [n.target, n.any?.[0]?.message || '']) })), selector);
     assert.deepEqual(issues, []);
     if (out) {
       const snapshot = await page.evaluate(() => {
