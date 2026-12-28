@@ -9338,7 +9338,7 @@ function specialistRuns(agentId, id) {
     const value = jobAnswer(run);
     const status = value.status === 'working' && usageWaiting(run.conversation) ? 'waiting' : value.status;
     return { run: run.run, status, conversation: value.conversation, startedAt: run.startedAt,
-      endedAt: run.endedAt, outcome: run.outcome, model: run.model, effort: run.effort, summary: run.reply || value.error || '', engine: run.engine };
+      endedAt: run.endedAt, outcome: run.outcome, model: run.model, effort: run.effort, summary: run.reply || value.error || '', engine: run.engine, ...backupRunView(run) };
   });
 }
 const specialistEngines = () => Object.keys(ENGINES).filter(e =>
@@ -9402,7 +9402,7 @@ function visibleAssignment(agentId, assignment, runCount) {
   const { pendingEvents, eventReceipts, hookHash, ...settings } = assignment;
   return { ...settings, ...(assignment.schedule ? { scheduleLabel: describeSchedule(assignment.schedule, assignment.timeZone) } : {}),
     ...(assignment.repeat === 'webhook' ? { hookBase: agentHookUrl('') } : {}), ...followLabel(assignment), queued: pendingEvents?.length || 0,
-    runs: specialistRuns(agentId, assignment.id).slice(0, runCount) };
+    runs: specialistRuns(agentId, assignment.id).slice(0, runCount), ...backupAssignmentView(specialistKey(agentId, assignment.id)) };
 }
 // The assignment an after trigger follows, named for the row: agent and task, or that it is gone.
 function followLabel(assignment) {
@@ -10245,10 +10245,10 @@ function finishAgentAwareRun(id, status, outcome, extra, info = {}) {
   else if (end.backup) backupAudit('backup-not-run', done, { code: end.why });
   return done;
 }
-// Does this feature have a say in this run: an agent's run, with the setting on or with a backup already recorded on it.
 // Tests only: Pocket dies on the spot at the step the file POCKET_TEST_BACKUP_STOP names (test/agent-backup-restart.test.mjs).
 const TEST_BACKUP_STOP = process.env.POCKET_TEST_BACKUP_STOP || '';
 const testBackupStop = step => { if (fs.existsSync(TEST_BACKUP_STOP) && fs.readFileSync(TEST_BACKUP_STOP, 'utf8').trim() === step) process.kill(process.pid, 'SIGKILL'); };
+// Does this feature have a say in this run: an agent's run, with the setting on or with a backup already recorded on it.
 const backupApplies = run => Boolean(run && isSpecialistRun(run.run) && (backupOn() || run.backup || run.backupOf));
 const agentTurn = turn => turn.rootOrigin === 'job' && !turn.autonomous && isSpecialistRun(turn.originRef);
 // A reply of an agent's run hit a usage limit: does its backup take over now, so nothing waits for the reset? Always yes for
@@ -10296,6 +10296,21 @@ function eventFailure(last) {
   const main = (last.backupOf && jobStore.run(last.backupOf)) || last;
   return { main, label: main.modelLabel || runModelLabel(main), reason: main.backup?.reason || last.backupReason, minutes: stallMinutes(),
     ...(last.backupOf ? { backup: { label: last.modelLabel || runModelLabel(last), reason: last.failReason } } : { why: last.backup?.why }) };
+}
+// What the backup model adds to a run in the API: nothing while it has no say in the run. The words are ready to show.
+function backupRunView(run) {
+  if (!backupApplies(run)) return {};
+  const main = run.backupOf && jobStore.run(run.backupOf);
+  const note = agentBackup.runNote(run, { mainLabel: main ? main.modelLabel || runModelLabel(main) : '', minutes: stallMinutes() });
+  return { ...(run.modelLabel && { modelLabel: run.modelLabel }), ...(run.backupOf && { backupOf: run.backupOf }), ...(note && { backupNote: note }),
+    ...(run.backup && { backup: { state: run.backup.state, run: run.backup.run } }) };
+}
+// And to an assignment: a backup about to start, and how its newest finished event failed, until a later run finishes.
+function backupAssignmentView(keyId) {
+  const last = jobStore.runsFor(keyId).find(r => ['done', 'failed'].includes(r.status) && !['pending', 'started'].includes(r.backup?.state)
+    && !(r.outcome === 'not_started' && r.specialistPhase === 'reserved' && !r.backup && !r.backupOf));
+  const failed = last?.status === 'failed' && last.outcome !== 'stopped' && (last.backup || last.backupOf);
+  return { ...(pendingBackup(keyId) && { backupPending: true }), ...(failed && { lastFailure: agentBackup.lastFailureText(eventFailure(last)) }) };
 }
 // The closing steps of an event that finally failed: its follow-ups, the pause when no run of it could start, and the push.
 // Every step is safe to repeat; the tick calls this again while `noticeDue` is still on the run.

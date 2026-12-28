@@ -652,3 +652,61 @@ test('T47. An event\'s data that names another model, engine or access changes n
   assert.ok(first.text.includes(SOL.id) && second.text.includes(SOL.id), 'both got the event as it came');
   assert.deepEqual(await profile(), before, 'nor the agent');
 });
+
+// ---------- what the API and the audit log show ----------
+const VIEW_FIELDS = ['modelLabel', 'backupOf', 'backupNote', 'backup'];
+const shown = o => Object.fromEntries(VIEW_FIELDS.filter(k => k in o).map(k => [k, o[k]]));
+
+test('The API shows the backup on its runs and assignment, and an event\'s failure until a later run finishes', { timeout: 90_000 }, async t => {
+  let s = await boot(t, 19256, { env: HELD_BOOT });
+  const agent = await s.agent(), a = await s.assign(agent, { task: 'Read the event' });
+  const astra = await label(s, 'codex', ASTRA.id), row = async () => s.view(agent, a.id);
+  await s.hook(a, { id: 'event-1', note: '__APIERR__ __CODEX_FAIL__' });
+  const main = await s.until(() => s.runsOf(a.id).find(r => r.backup?.state === 'pending'), 'the pending backup');
+  let v = await row();
+  assert.deepEqual([v.backupPending, 'lastFailure' in v], [true, false]);
+  assert.deepEqual(shown(v.runs[0]), { modelLabel: main.modelLabel, backupNote: 'The model returned an error. The backup is about to start.', backup: { state: 'pending' } });
+
+  const [, second] = pair(await s.settled(a.id, 2));
+  v = await row();
+  assert.equal('backupPending' in v, false);
+  assert.equal(v.lastFailure, `Last run failed: the model returned an error on ${main.modelLabel}. The backup ${astra} failed too: the model returned an error.`);
+  assert.deepEqual(v.runs.map(shown), [
+    { modelLabel: astra, backupOf: main.run, backupNote: `Ran on the backup because ${main.modelLabel} failed: the model returned an error.` },
+    { modelLabel: main.modelLabel, backupNote: 'The model returned an error. The backup took over.', backup: { state: 'started', run: second.run } },
+  ]);
+
+  await s.hook(a, { id: 'event-2' });
+  await s.settled(a.id, 3);
+  v = await row();
+  assert.equal('lastFailure' in v, false, 'a later run finished');
+  assert.deepEqual(shown(v.runs[0]), { modelLabel: s.runsOf(a.id).find(r => r.status === 'done').modelLabel }, 'the model its reply named');
+
+  await s.hook(a, { id: 'event-3', note: '__APIERR__' });
+  await s.settled(a.id, 5);
+  v = await row();
+  assert.deepEqual([v.runs[0].status, 'lastFailure' in v], ['done', false], 'the backup finished the event');
+
+  // Switched off afterwards: what the runs already hold is still shown.
+  s = await s.restart({ env: { POCKET_AUTOMATION_AGENT_BACKUP: '0' } });
+  const later = await s.view(agent, a.id);
+  assert.deepEqual(later.runs.slice(0, 2).map(shown), v.runs.slice(0, 2).map(shown));
+  assert.deepEqual(shown(later.runs[2]), {}, 'a run without a backup is as before');
+});
+
+test('The audit log says which backup started, or why none ran, in codes and ids only', { timeout: 60_000 }, async t => {
+  let s = await boot(t, 19257);
+  const agent = await s.agent(), off = await s.agent();
+  await s.stop(); setProfile(s, off, { backup: 'off' }); s = await s.restart();
+  const a = await s.assign(agent, { task: 'Secret task words __APIERR__' }), b = await s.assign(off, { task: 'Secret task words __APIERR__' });
+  await s.hook(a, { id: 'event-1', note: 'private event words' }); await s.hook(b, { id: 'event-1', note: 'private event words' });
+  const [main, backup] = pair(await s.settled(a.id, 2)), [only] = await s.settled(b.id, 1);
+  await s.until(async () => (await s.view(off, b.id)).lastFailure, 'the failure on the assignment');
+  assert.equal((await s.view(off, b.id)).lastFailure, `Last run failed: the model returned an error on ${only.modelLabel}. No backup ran: the backup is off for this agent.`);
+  assert.equal((await s.view(off, b.id)).runs[0].backupNote, 'The model returned an error. No backup ran: the backup is off for this agent.');
+  const lines = s.audit().filter(l => /^backup/.test(l.event || '')).map(({ at, ts, time, ...l }) => l).sort((x, y) => x.event < y.event ? -1 : 1);
+  assert.deepEqual(lines, [
+    { action: 'agent', event: 'backup-not-run', agent: off, run: only.run, code: 'agent_off' },
+    { action: 'agent', event: 'backup-started', agent, run: main.run, backupRun: backup.run, engine: 'codex', model: ASTRA.id, code: 'error' },
+  ]);
+});
