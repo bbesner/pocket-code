@@ -138,7 +138,9 @@ const DEFAULT_APPROVAL_MODE=(raw=>{
   try { return approvalMode(raw||undefined,'review',ALLOW_FULL_ACCESS); }
   catch { console.warn(raw==='full'?'POCKET_APPROVAL_MODE=full conflicts with POCKET_ALLOW_FULL_ACCESS=0 (Full access is turned off); using review':`POCKET_APPROVAL_MODE=${raw} is not review or full (POCKET_ALLOW_FULL_ACCESS=${process.env.POCKET_ALLOW_FULL_ACCESS??'unset'}); using review`); return 'review'; }
 })((process.env.POCKET_APPROVAL_MODE||'').trim());
-const auditApproval=approvalAudit(path.join(DATA_DIR,'approval-decisions.jsonl'));
+const writeApproval=approvalAudit(path.join(DATA_DIR,'approval-decisions.jsonl'));
+// The owner's Deny is also kept on an agent's run (markRunRefused), before the answer goes to the engine.
+const auditApproval=record=>{writeApproval(record);if(record.event==='decision'&&record.decision==='deny')markRunRefused(record.sessionId);};
 const PORT = Number(process.env.PORT || 3610);
 const PASSWORD = process.env.POCKET_PASSWORD;
 const SECRET = process.env.POCKET_SECRET;
@@ -1002,7 +1004,8 @@ function shownOriginRef(t) {
 }
 // A finished unattended reply: the day's totals and one audit line. Returns the label the push leads with (null for owner).
 // error: the engine's own words for a failed reply; read for an agent's reason code (jobFinished), never stored or sent.
-function noteFinish(id, turn, { cost, tokens, durationMs, outcome, error }) {
+// final: a usage limit an agent's run does not wait for (limitTakenOver).
+function noteFinish(id, turn, { cost, tokens, durationMs, outcome, error, final }) {
   if (repliesToOwner(turn)) tabHub.touch(id); // 1.163: the time unused control of Chrome has left starts here
   if (turn?.ownerCheckback) { // 1.124.5: before, the next pass settled it as "Pocket lost track of its reply"
     try { checkbackFinished(id, turn, outcome, { ref: turn.ownerCheckback, byOwner: true }); } catch (e) { log(`check-back not recorded id=${turn.ownerCheckback} session=${id}: ${e.message}`); }
@@ -1019,7 +1022,7 @@ function noteFinish(id, turn, { cost, tokens, durationMs, outcome, error }) {
     try { checkbackFinished(id, turn, outcome); } catch (e) { log(`check-back not recorded id=${turn.originRef} session=${id}: ${e.message}`); } // failed write is settled by the next pass
   }
   if (rootOrigin === 'job' && turn.originRef && !turn.autonomous) { // a job's run, its retry's included: the run's status and its own push (turn.jobHandled)
-    try { jobFinished(id, turn, { outcome, cost, tokens, error }); } catch (e) { log(`job run not recorded run=${turn.originRef} session=${id}: ${e.message}`); }
+    try { jobFinished(id, turn, { outcome, cost, tokens, error, final }); } catch (e) { log(`job run not recorded run=${turn.originRef} session=${id}: ${e.message}`); }
   }
   return auto.originLabel(turn.origin, shownOriginRef(turn));
 }
@@ -2338,6 +2341,8 @@ let cliSlash = null;
 function handleTurnLine(turn, line) {
   let o; try { o = JSON.parse(line); } catch { return; }
   if (!o || typeof o !== 'object') return;
+  // A tool was called or asked for, a subagent's too (as codex.mjs and acp.mjs note it): what an agent's backup is told.
+  if (o.type === 'assistant' ? Array.isArray(o.message?.content) && o.message.content.some(b => /tool_use$/.test(b?.type)) : o.type === 'control_request' && o.request?.subtype === 'can_use_tool') turn.usedTools = 'yes';
   if (!o.parent_tool_use_id) {
     if (o.type === 'tool_progress') waitProgress(turn, o.tool_use_id);
     if (Array.isArray(o.message?.content)) for (const block of o.message.content) {
@@ -2851,17 +2856,18 @@ async function finalizeTurn(sessionId, turn, code) {
   // 1.124.1: with a message queued too, as on Codex and OpenRouter: the queue holds through the wait and follows the retry's
   // reply. It used to arm nothing then, which left the limit as a failed reply and the queue waiting for the owner. Not when
   // the queued message was sent while background jobs held the earlier login: that one starts on the new login instead.
-  let retryAt = null;
+  let retryAt = null, takenOver = false;
   if (!turn.stopped && !followups.list(sessionId).some(f => f.afterJobs) && (turn.retryAttempt || 0) < RETRY_MAX_ATTEMPTS) {
     const failed = turn.events.find(e => e.type === 'result' && !e.ok);
     if (failed) {
       const rl = detectRateLimit(`${failed.error || ''} ${stderrTail}`);
-      if (rl) { retryAt = rl.resetAt; broadcast(turn, { type: 'retry', at: retryAt }); }
+      if (rl) takenOver = agentTurn(turn) && await limitTakenOver(sessionId, turn);
+      if (rl && !takenOver) { retryAt = rl.resetAt; broadcast(turn, { type: 'retry', at: retryAt }); }
     }
   }
   const settled = recordOutcome(sessionId, turn, [...turn.events].reverse().find(e => e.type === 'result'), retryAt);
   const lastResult = [...turn.events].reverse().find(e => e.type === 'result');
-  const originLabel = noteFinish(sessionId, turn, { cost: lastResult?.cost, durationMs: lastResult?.duration_ms, outcome: turn.stopped ? 'stopped' : retryAt ? 'limit' : lastResult?.ok ? 'ok' : 'error',
+  const originLabel = noteFinish(sessionId, turn, { cost: lastResult?.cost, durationMs: lastResult?.duration_ms, outcome: turn.stopped ? 'stopped' : retryAt || takenOver ? 'limit' : lastResult?.ok ? 'ok' : 'error', final: takenOver,
     error: `${lastResult?.error || ''} ${stderrTail}` }); // 1.117
   retitler.request(sessionId); // 1.29.1: does the title still fit?
   const watching = turn.subs.size > 0;
@@ -4425,7 +4431,8 @@ async function codexTurnFinished(id, turn, ev) {
   // here, read before any await) and none for a reply the user stopped. It used to push for both.
   const watching = turn.subs.size > 0;
   // 1.87: a usage limit waits for the reset and picks the task up again, as Claude's replies do
-  if (ev.limit && !turn.stopped && (turn.retryAttempt || 0) < 3) {
+  const waits = ev.limit && !turn.stopped && (turn.retryAttempt || 0) < 3, takenOver = waits && agentTurn(turn) && await limitTakenOver(id, turn);
+  if (waits && !takenOver) {
     retriesArming.add(id);
     let at = null;
     try { at = await codex.codexLimitReset().catch(() => null); } finally { retriesArming.delete(id); } // scheduleRetry follows in the same step
@@ -4437,7 +4444,7 @@ async function codexTurnFinished(id, turn, ev) {
     return;
   }
   const settled = recordOutcome(id, turn, ev);
-  const originLabel = noteFinish(id, turn, { tokens: ev.tokens, durationMs: ev.duration_ms, outcome: turn.stopped ? 'stopped' : ev.ok ? 'ok' : 'error', error: ev.error }); // 1.117
+  const originLabel = noteFinish(id, turn, { tokens: ev.tokens, durationMs: ev.duration_ms, outcome: turn.stopped ? 'stopped' : takenOver ? 'limit' : ev.ok ? 'ok' : 'error', error: ev.error, final: takenOver }); // 1.117
   retitler.request(id); // 1.29.1
   if (!turn.stopped) autoKeepTurnFiles(id, turn.startedAt || 0);
   if (!turn.stopped && !pausedNow() && ev.ok && followups.list(id)[0]?.status === 'pending') { // 1.117: paused, the queue waits and the reply's push goes out
@@ -4867,7 +4874,8 @@ async function acpTurnFinished(id, turn, ev) {
   setSmeta(id, { acpRunning: null, acpAt: Date.now(), ...(Number.isFinite(turn.session?.costTotal) ? { acpCost: turn.session.costTotal } : {}), ...(turn.context ? { acpContext: { ...turn.context, at: Date.now() } } : {}) });
   // 1.87: OpenRouter's own rate limits (429, "retry after") wait and pick up again, as Claude's and Codex's usage limits do
   const limited = takesUnattended(engine) && !ev.ok && !turn.stopped && (turn.retryAttempt || 0) < 3 ? detectRateLimit(ev.error || '') : null; // no retry by itself where a person sends every message
-  if (limited) {
+  const takenOver = limited && agentTurn(turn) && await limitTakenOver(id, turn);
+  if (limited && !takenOver) {
     scheduleRetry(id, turn, limited.resetAt);
     recordOutcome(id, turn, ev, limited.resetAt);
     const label = noteFinish(id, turn, { cost: acpReplyCost(turn), outcome: 'limit' }); // 1.117
@@ -4877,7 +4885,7 @@ async function acpTurnFinished(id, turn, ev) {
   const settled = recordOutcome(id, turn, ev);
   // The stall watchdog stops a reply here as Stop does, with its own note. For an agent with a backup model it is a failure.
   if (turn.stopped && /^Stopped: no activity/.test(turn.stopNote || '') && backupApplies(jobStore.run(turn.originRef))) turn.stalled = true;
-  const originLabel = noteFinish(id, turn, { cost: acpReplyCost(turn), outcome: turn.stopped && !turn.stalled ? 'stopped' : ev.ok ? 'ok' : 'error', error: ev.error }); // 1.117
+  const originLabel = noteFinish(id, turn, { cost: acpReplyCost(turn), outcome: turn.stopped && !turn.stalled ? 'stopped' : takenOver ? 'limit' : ev.ok ? 'ok' : 'error', error: ev.error, final: Boolean(takenOver) }); // 1.117
   retitler.request(id);
   // the reply's own messages carry times (the replayed history does not), which auto-keep matches files by
   if (!turn.stopped) autoKeepTurnFiles(id, turn.startedAt || 0, turn.events.filter(e => e.type === 'assistant').map(e => e.msg));
@@ -7167,7 +7175,7 @@ function vaultAnswerFromMessage(sessionId, text) {
   const target = named.length === 1 ? named[0] : (pending.length === 1 && !named.length ? pending[0] : null);
   if (!target) return null;
   const decision = verb === 'always allow' ? (target.allowAlways === false ? 'once' : 'always') : /^(allow|approve)$/.test(verb) ? 'once' : 'deny';
-  try { vault.answer(target.id, decision); log(`vault request=${target.id} answered ${decision} from the conversation session=${sessionId}`); return { request: target.id, decision }; }
+  try { vault.answer(target.id, decision); if (decision === 'deny') markRunRefused(sessionId); log(`vault request=${target.id} answered ${decision} from the conversation session=${sessionId}`); return { request: target.id, decision }; }
   catch (e) { log(`vault answer from the conversation failed: ${e.message}`); return null; }
 }
 // Cookie mutations must come from Pocket's own origin.
@@ -7261,6 +7269,7 @@ app.post('/api/vault/act', requireBoardAuth, vaultOn, vaultOpen, sameOrigin, vau
   const c = vaultRouteCaller(req), body = req.body || {};
   try {
     const out = vault.act(body, c);
+    if (body.action === 'answer' && body.decision === 'deny') markRunRefused(out.session);
     log(`vault ${body.action} ${out.name ? 'item=' + out.name : out.id ? 'request=' + out.id : ''} by ${c.actor}${c.session ? ' session=' + c.session : ''}`);
     res.json(body.action === 'answer' ? { ok: true, request: out } : { ok: true, item: out, ...(out.removed ? { removed: true } : {}) });
   } catch (e) {
@@ -7658,6 +7667,7 @@ app.post('/api/documents/requests/:id/answer', requireAuth, sameOrigin, docsOn, 
   const decision = req.body?.decision;
   try {
     const r = await docs.answerRequest(req.params.id, decision);
+    if (decision === 'deny') markRunRefused(r.session);
     log(`document request=${r.id} ${decision === 'allow' ? 'allowed' : 'denied'} by the owner: doc=${r.doc} change=${JSON.stringify(r.change)}`);
     res.json({ ok: true, request: r });
   } catch (e) {
@@ -9115,13 +9125,13 @@ function jobReplyText(turn) {
 // done or failed, one audit line is written, and the job's push replaces the ordinary one: kind automation, the job's name,
 // the reply's first line; none when the key says so, when the conversation is muted (unless the owner turned that off), or
 // when the reply was stopped (the owner, Pause all or the longest-reply limit did that, and said so).
-function jobFinished(id, turn, { outcome, cost, tokens, error }) {
+function jobFinished(id, turn, { outcome, cost, tokens, error, final }) {
   const r = jobStore.run(turn.originRef);
   if (!r || (r.status !== 'working' && r.status !== 'starting')) return;
   jobBootWorking.delete(r.run);
   const sum = (a, b) => Number.isFinite(b) ? (Number.isFinite(a) ? a : 0) + b : a;
   const spent = { cost: sum(r.cost, cost), tokens: sum(r.tokens, tokens) };
-  if (outcome === 'limit') { jobStore.updateRun(r.run, { conversation: r.conversation || id, limited: true, ...spent }); return; } // limited: jobSettle's outcome if the retry is lost
+  if (outcome === 'limit' && !final) { jobStore.updateRun(r.run, { conversation: r.conversation || id, limited: true, ...spent, ...(turn.usedTools === 'yes' && backupApplies(r) && { usedTools: 'yes' }) }); return; } // limited: jobSettle's outcome if the retry is lost
   turn.jobHandled = true;
   const ok = outcome === 'ok', line = ok ? replyFirstLine(turn.events.filter(e => e.type === 'assistant').map(e => e.msg)) : '';
   if (ok) { jobReplies.set(r.run, jobReplyText(turn)); while (jobReplies.size > JOB_REPLY_KEEP) jobReplies.delete(jobReplies.keys().next().value); }
@@ -9135,7 +9145,7 @@ function turnEndInfo(id, turn, run, { outcome, error }) {
   if (!backupApplies(run)) return {};
   const engine = engineForSessionId(id), text = String(error || '');
   return { modelLabel: agentModelLabel(engine, turn.effectiveModel || turn.model) || undefined,
-    reason: detectRateLimit(text) && !turn.stalled ? 'limit' : agentBackup.errorReason(text, { stalled: turn.stalled }),
+    reason: outcome === 'limit' || (detectRateLimit(text) && !turn.stalled) ? 'limit' : agentBackup.errorReason(text, { stalled: turn.stalled }),
     // Known to be 'no' only for a reply followed from its start to its end whose run had no earlier attempt.
     usedTools: turn.usedTools === 'yes' ? 'yes' : turn.adopted || turn.stalled || run.limited || (engine === 'codex' && !turn.turnId) ? 'unknown' : 'no' };
 }
@@ -10236,6 +10246,31 @@ function finishAgentAwareRun(id, status, outcome, extra, info = {}) {
 }
 // Does this feature have a say in this run: an agent's run, with the setting on or with a backup already recorded on it.
 const backupApplies = run => Boolean(run && isSpecialistRun(run.run) && (backupOn() || run.backup || run.backupOf));
+const agentTurn = turn => turn.rootOrigin === 'job' && !turn.autonomous && isSpecialistRun(turn.originRef);
+// A reply of an agent's run hit a usage limit: does its backup take over now, so nothing waits for the reset? Always yes for
+// a backup run, which never waits: its event ends. Not when an approval was refused in the run, or without a backup (or
+// with Codex's model list still unread): the run waits, as before. Asked for agents' replies only (agentTurn).
+async function limitTakenOver(id, turn) {
+  let run = jobStore.run(turn.originRef);
+  if (!run || !['starting', 'working'].includes(run.status)) return false;
+  if (run.backupOf) return true;
+  if (!backupOn() || run.refused) return false;
+  retriesArming.add(id); // the reply has ended and its run has not: jobSettle leaves it alone meanwhile
+  try { await backupModelsRead(); } finally { retriesArming.delete(id); }
+  run = jobStore.run(turn.originRef);
+  const { agent } = runAssignment(run);
+  return Boolean(agent && !run.refused && resolveBackup(agent.profile).engine);
+}
+// The owner refused an approval in this conversation (a tool's, a Files request, a Vault request): when its work is an
+// agent's run, that is kept on the run, and no other model tries the same again. Never throws into the answer.
+function markRunRefused(sessionId) {
+  if (!sessionId) return;
+  try {
+    const t = ownedTurn(sessionId), work = t && !t.controlOnly ? t : carriedRoot(sessionId);
+    const run = work?.rootOrigin === 'job' ? jobStore.run(work.originRef) : null;
+    if (backupApplies(run) && (['starting', 'working'].includes(run.status) || run.backup?.state === 'pending')) jobStore.markRefused(run.run);
+  } catch (e) { log(`refused approval not kept on the agent's run session=${sessionId}: ${e.message}`); }
+}
 // The agent and the assignment a run belongs to; {} when either is gone.
 function runAssignment(run) {
   for (const agent of specialistStore?.state.agents || []) for (const a of agent.assignments) if (specialistKey(agent.id, a.id) === run?.keyId) return { agent, a };
@@ -10315,6 +10350,7 @@ function backupBlocked(run) {
   if (!a || agent.archived) return 'gone';
   if (a.paused) return 'paused';
   if (!backupOn()) return 'feature_off';
+  if (run.refused) return 'refused'; // in work the failed run had left in the background
   return ownerTookOver(run) ? 'owner_took_over' : null;
 }
 // Ends the failed run's process and waits until it has gone, with any background command it left, so two runs never work in

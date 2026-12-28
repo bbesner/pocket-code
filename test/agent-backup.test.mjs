@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PREFACE } from '../agent-backup.mjs';
 import { boot, sleep, efforts, ASTRA, SOL, ENGINE_TEXT } from './agent-backup-fixture.mjs';
 
 // ---------- switched off: today's behaviour ----------
@@ -171,7 +172,7 @@ test('T8, T9. A chosen backup uses its saved engine, model and effort; off for t
 });
 
 // ---------- when a backup starts ----------
-test('T12. An error, a process exit, a start that throws, a stall and a sign-in error each give exactly one backup run', { timeout: 90_000 }, async t => {
+test('T12, T29. An error, a process exit, a start that throws, a stall and a sign-in error each give exactly one backup run', { timeout: 90_000 }, async t => {
   const s = await boot(t, 19208, { env: { POCKET_STALL_MS: '2500', FAKE_CLAUDE_LIMIT_TEXT: 'Invalid API key · Please run /login' } });
   const hang = path.join(s.dir, 'hang'), hung = async a => { fs.writeFileSync(hang, ''); await s.hook(a); return s.until(() => s.callsOf(a.id)[0], 'the hanging run').then(c => { fs.unlinkSync(hang); return c; }); };
   const cases = {
@@ -189,6 +190,7 @@ test('T12. An error, a process exit, a start that throws, a stall and a sign-in 
     assert.deepEqual([main.status, main.backup.reason, main.backup.state], ['failed', reason, 'started']);
     assert.deepEqual([backup.status, backup.engine], ['done', main.engine === 'claude' ? 'codex' : 'claude'], reason);
     assert.equal(main.backup.usedTools, reason === 'stalled' ? 'unknown' : 'no', reason);
+    assert.equal(s.callsOf(a.id).find(c => c.engine === backup.engine).text.startsWith(PREFACE), reason === 'stalled', reason);
     await s.ticks(5);
     assert.equal(s.runsOf(a.id).length, 2, reason);
     assert.equal(s.callsOf(a.id).filter(c => c.engine === backup.engine).length, 1, reason);
@@ -478,4 +480,120 @@ test('A pending backup whose assignment is paused or whose agent is archived end
     assert.equal(s.runsOf(x.id).length, 1);
   }
   assert.equal(s.codexCalls().length, 0);
+});
+
+// ---------- usage limits ----------
+const waitPushes = s => s.push.got.filter(p => /Picks up again at/.test(p.body));
+
+test('T13. A usage limit with a backup: the backup starts at once and no retry is armed, on Claude and on Codex', { timeout: 60_000 }, async t => {
+  const s = await boot(t, 19225);
+  for (const [engine, marker] of [['claude', '__CLAUDE_LIMIT__'], ['codex', '__CODEX_LIMIT__']]) {
+    const agent = await s.agent({ engine }), a = await s.assign(agent, { task: 'Hit it ' + marker });
+    await s.hook(a);
+    const [main, backup] = pair(await s.settled(a.id, 2));
+    assert.deepEqual([main.engine, main.status, main.outcome, main.backup.reason, 'limited' in main, backup.status], [engine, 'failed', 'limit', 'limit', false, 'done']);
+    assert.ok(Date.parse(backup.startedAt) - Date.parse(main.endedAt) < 2000, 'before the reset the fixture gives');
+    await sleep(3500); // past the reset
+    const calls = engine === 'claude' ? s.claudeCalls().filter(c => c.id === main.conversation) : s.codexCalls().filter(c => main.conversation.endsWith(c.threadId));
+    assert.equal(calls.length, 1, 'the main conversation was not picked up again');
+    assert.equal(s.runsOf(a.id).length, 2);
+    assert.match((await lastPush(s, main)).body, /^On the backup \(/);
+  }
+  assert.deepEqual(waitPushes(s), [], 'nothing waits, so no push says so');
+});
+
+test('T10. No backup for the agent: a usage limit waits for its reset and is retried on the main engine, as before', { timeout: 60_000 }, async t => {
+  const s = await boot(t, 19226, { env: { POCKET_CODEX: '0' } }), agent = await s.agent(), a = await s.assign(agent, { task: 'Hit it __CLAUDE_LIMIT__' });
+  await s.hook(a);
+  const waiting = await s.until(() => s.runsOf(a.id).find(r => r.limited), 'the limit');
+  assert.deepEqual([waiting.status, 'backup' in waiting], ['working', false]);
+  const [run] = await s.settled(a.id, 1);
+  assert.deepEqual([run.status, run.outcome, s.claudeCalls().length], ['done', 'ok', 2]);
+  assert.equal(waitPushes(s).length, 1);
+});
+
+test('T16. The backup itself hits a usage limit: it does not wait, and the event ends failed', { timeout: 60_000 }, async t => {
+  const s = await boot(t, 19227);
+  for (const [engine, task] of [['claude', 'Fails __APIERR__ __CODEX_LIMIT__'], ['codex', 'Fails __CODEX_FAIL__ __CLAUDE_LIMIT__']]) {
+    const agent = await s.agent({ engine }), a = await s.assign(agent, { task });
+    await s.hook(a);
+    const [main, backup] = pair(await s.settled(a.id, 2));
+    assert.deepEqual([backup.status, backup.outcome, backup.failReason, 'limited' in backup], ['failed', 'limit', 'limit', false], engine);
+    const push = await lastPush(s, main), n = s.claudeCalls().length + s.codexCalls().length;
+    assert.ok(push.body.endsWith(': usage limit reached.'), push.body);
+    await sleep(3500);
+    assert.deepEqual([s.claudeCalls().length + s.codexCalls().length, s.runsOf(a.id).length], [n, 2]);
+  }
+  assert.deepEqual(waitPushes(s), []);
+});
+
+// ---------- the note about steps already done ----------
+test('T27, T28. A run that used a tool: the backup\'s text starts with the note; one that failed before any tool: it does not', { timeout: 60_000 }, async t => {
+  const s = await boot(t, 19228);
+  for (const [engine, marker, noted] of [['claude', '__CLAUDE_TOOLFAIL__', true], ['codex', '__CODEX_TOOLFAIL__', true], ['claude', '__APIERR__', false], ['codex', '__CODEX_FAIL__', false]]) {
+    const agent = await s.agent({ engine }), a = await s.assign(agent, { task: 'Work ' + marker });
+    await s.hook(a);
+    const [main] = pair(await s.settled(a.id, 2)), calls = s.callsOf(a.id), first = calls.find(c => c.engine === engine), second = calls.find(c => c.engine !== engine);
+    assert.equal(main.backup.usedTools, noted ? 'yes' : 'no', marker);
+    assert.equal(second.text, noted ? PREFACE + '\n\n' + first.text : first.text, marker);
+  }
+});
+
+test('T30. A run that used tools, waited for a limit and failed after its retry (the setting was turned on in between): the note is there', { timeout: 60_000 }, async t => {
+  const s = await boot(t, 19229, { on: false }), agent = await s.agent(), a = await s.assign(agent, { task: 'Work __CLAUDE_TOOLFAIL__ __CLAUDE_LIMIT__' });
+  await s.hook(a);
+  await s.until(() => s.runsOf(a.id).find(r => r.limited), 'the limit');
+  noBackupFields(s);
+  fs.writeFileSync(path.join(s.dir, 'hang'), ''); // the retry's reply hangs, and its process then dies
+  await s.settings('agentBackup', { agentBackup: true });
+  const retry = await s.until(() => s.claudeCalls()[1], 'the retry');
+  await sleep(200); process.kill(retry.pid, 'SIGKILL');
+  const [main, backup] = pair(await s.settled(a.id, 2));
+  assert.deepEqual([main.backup.reason, main.backup.usedTools, backup.status], ['exited', 'unknown', 'done']);
+  assert.equal(s.codexCalls()[0].text, PREFACE + '\n\n' + s.claudeCalls()[0].text, 'the text comes from the conversation: the run was reserved without one');
+});
+
+// ---------- a refused approval ----------
+test('T22. The owner refused something in the run and it then failed: no backup, and the push says why', { timeout: 90_000 }, async t => {
+  const s = await boot(t, 19230, { env: { POCKET_VAULT_KEY: Buffer.alloc(32, 7).toString('base64') } }), agent = await s.agent();
+  await s.ok('/settings', { vault: true, documents: true });
+  await s.ok('/vault/act', { action: 'add', name: 'fixture-key', kind: 'token', values: { value: 'made-up-not-real-0042' } });
+  fs.writeFileSync(path.join(s.cwd, 'report.md'), '# Report');
+  const asks = { reqs: [{ id: 'one', tool: 'Bash', input: { command: 'echo one' } }, { id: 'two', tool: 'Bash', input: { command: 'echo two' } }] };
+  const cli = run => ({ ...s.bearer(), 'x-pocket-runner': s.claudeCalls().find(c => c.id === run.conversation).runnerToken });
+  const vaultAsk = async run => {
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/vault/run`, { method: 'POST', headers: { 'content-type': 'application/json', ...cli(run) }, body: JSON.stringify({ argv: ['true'], cwd: s.cwd, env: { T: 'fixture-key' }, wait: 1 }) });
+    await r.text();
+    return (await s.ok('/vault')).requests.find(q => q.session === run.conversation);
+  };
+  const cases = {
+    tool: async run => { const q = await s.until(async () => { const l = (await s.ok(`/session/${run.conversation}/approvals`)).requests; return l?.length === 2 && l; }, 'the two requests');
+      await s.ok(`/session/${run.conversation}/approvals/${q[0].id}/decision`, { decision: 'deny' }); },
+    vault: async run => { const q = await vaultAsk(run); await s.ok('/vault/act', { action: 'answer', request: q.id, decision: 'deny' }); },
+    'vault, in the conversation': async run => { await vaultAsk(run); await s.ok(`/session/${run.conversation}/message`, { text: 'Deny fixture-key' }); },
+    file: async run => { const q = await s.ok('/documents/add', { path: path.join(s.cwd, 'report.md'), visibility: 'public', wait: 0 }, cli(run)); await s.ok(`/documents/requests/${q.request}/answer`, { decision: 'deny' }); },
+  };
+  for (const [name, refuse] of Object.entries(cases)) {
+    const a = await s.assign(agent, { task: name === 'tool' ? 'Ask __REQS__ ' + JSON.stringify(asks) : 'Hangs __HANG__' });
+    await s.hook(a);
+    const call = await s.until(() => s.callsOf(a.id)[0], 'the run'), run = await s.until(() => s.runsOf(a.id).find(r => r.conversation), 'its conversation');
+    await refuse(run);
+    assert.equal(s.runsOf(a.id)[0].refused, true, name);
+    process.kill(call.pid, 'SIGKILL');
+    const [main] = await s.settled(a.id, 1);
+    assert.deepEqual([main.status, main.backup.state, main.backup.why], ['failed', 'none', 'refused'], name);
+    assert.ok((await lastPush(s, main)).body.endsWith('No backup ran: an approval was refused in this run.'), name);
+    await s.ticks(4);
+    assert.equal(s.runsOf(a.id).length, 1, name);
+  }
+  assert.equal(s.codexCalls().length, 0);
+  // An allowed request, and one Pocket withdraws because the process ended, are no refusal.
+  const a = await s.assign(agent, { task: 'Ask __REQS__ ' + JSON.stringify(asks) });
+  await s.hook(a);
+  const call = await s.until(() => s.callsOf(a.id)[0], 'the run'), run = await s.until(() => s.runsOf(a.id).find(r => r.conversation), 'its conversation');
+  const q = await s.until(async () => { const l = (await s.ok(`/session/${run.conversation}/approvals`)).requests; return l?.length === 2 && l; }, 'the two requests');
+  await s.ok(`/session/${run.conversation}/approvals/${q[0].id}/decision`, { decision: 'allow' });
+  process.kill(call.pid, 'SIGKILL');
+  const [main, backup] = pair(await s.settled(a.id, 2));
+  assert.deepEqual([main.backup.reason, main.backup.usedTools, 'refused' in main, backup.status], ['exited', 'yes', false, 'done']);
 });
