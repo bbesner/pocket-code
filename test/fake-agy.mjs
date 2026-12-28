@@ -20,7 +20,7 @@
 // FAKE_AGY_LIST_DELAY_MS (session/list answers this much later, with the list as it was when asked) ·
 // FAKE_AGY_CANCEL_WAITS (on session/cancel the reply ends, but a permission it is asking about waits for the client's
 // answer, which ACP requires the client to send as the cancelled outcome) · FAKE_AGY_IGNORE_CANCEL (session/cancel is
-// ignored: a wedged agent)
+// ignored: a wedged agent) · FAKE_AGY_UNLISTED (a file naming model ids, one a line, the plan does not list while it exists)
 // Prompt markers, the same the Claude, Codex and OpenCode fakes take (test/engine-parity.test.mjs): __SLOW__ (1.5 s) ·
 // __HANG__ (waits to be stopped or steered) · __CHOICES__ / __DONE__ (ends with that block) · __QUESTION__ (asks "Which
 // color?" with Blue and Red) · __PLAN__ (a plan of two steps) · __EDIT__ (edits parity.txt, "old line" to "new line") ·
@@ -86,8 +86,9 @@ const MODELS = {
 const MODES = ['default', 'accept-edits', 'plan'];
 const conf = new Map(); // sessionId -> { model, level, mode }: in this process's memory, as in agy
 const confOf = sid => { if (!conf.has(sid)) conf.set(sid, { model: 'gemini-4-neon', level: 'medium', mode: 'default' }); return conf.get(sid); };
+const unlisted = () => { try { return fs.readFileSync(process.env.FAKE_AGY_UNLISTED, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
 const configOptions = c => {
-  const out = [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: c.model, options: Object.entries(MODELS).map(([value, m]) => ({ value, name: m.name })) }];
+  const out = [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: c.model, options: Object.entries(MODELS).filter(([id]) => !unlisted().includes(id)).map(([value, m]) => ({ value, name: m.name })) }];
   const m = MODELS[c.model];
   if (m.levels) out.push({ id: 'thought_level', name: 'Thinking', category: 'thought_level', type: 'select', currentValue: c.level, options: m.levels.map(v => ({ value: v, name: v })) });
   out.push({ id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: c.mode, options: MODES.map(v => ({ value: v, name: v })) });

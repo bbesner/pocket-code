@@ -3,6 +3,18 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.184.0] — 2026-12-28 · build 330
+
+- **A default model and effort for Antigravity.** Settings → Agents → *Default model and effort* now has the same two lists for Antigravity as for Claude Code and Codex. They set what an Antigravity reply runs when its chip is left on **Default**. The choice is saved on the server, applies on every device from the next reply, and needs no restart.
+- **The lists follow your Google plan.** The models are the ones your plan offers, and the efforts are the ones the default model has. A model with no effort setting says so. Changing to a model without the saved effort clears that effort and tells you, and replies use the model's own.
+- The first choice in each list goes back to `POCKET_AGY_MODEL` when the server sets it, or to Antigravity's own model, and to the model's own effort. The model panel shows **Pocket default** beside Default when Pocket chose it.
+- If your plan stops listing the saved model, Default runs the server's model or Antigravity's own, and Settings says which. The same now goes for a `POCKET_AGY_MODEL` the plan does not list: replies on Default used to fail with "does not offer" while the panel already showed another model.
+- Not changed: a model or effort picked in a conversation still wins, and a saved effort is left out for a picked model that does not have it. While Antigravity is signed out on the server, its two lists are shown but cannot be changed. OpenRouter still takes its default from the server (`POCKET_ACP_MODEL`).
+- Voice bridge: a memory search result shows the passage that matched, with MemStem 0.33.4 or newer. Conversation results whose preview began partway through were left without one.
+- Migration: none. The choice is kept in `pocket-settings.json` under `agentDefaults.antigravity`, which 1.183 ignores.
+- For operators: `POST /api/settings` takes `agentDefaults.antigravity` (`{ model, effort }`), `defaultPicks` gains `antigravity`, and `GET /api/antigravity/models` gains `defaultEffort` and `pocketDefault`.
+- Tests: `test/agent-defaults.test.mjs` and `test/appearance-defaults-live-browser.mjs`.
+
 ## [1.183.0] — 2026-12-27 · build 329
 
 - **Heavy work in one conversation no longer slows everything else.** A video render, an app build or a large test run could take every CPU on the server, and one script that used too much memory could freeze it, Pocket included. A server can now hold what conversations run to a share of its CPUs and memory, so Pocket, the other conversations and other services keep room to work.

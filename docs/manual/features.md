@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.183.0
+checked: 1.184.0
 sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -106,7 +106,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | **Effort** | Default, Max, X-High, High, Medium, Low (Codex adds Ultra for models that offer it; OpenRouter and Antigravity offer only the levels the model has) |
 | **Model** | Default, then the models the picker offers; a **Search models** box appears above 12 models |
 
-`/model` and `/effort` open the same panel (`/effort` focuses the effort choices). Each agent remembers its own last model and effort (`pc-engine-pick-<agent>` in the browser). Choices are saved per conversation on this browser. Only the newest version of each model family is offered, and new models appear without a Pocket update: Codex's list is read from the CLI each time the panel opens, and Pocket reads Anthropic's list once a day (`POCKET_CLAUDE_DISCOVERY=0` turns that off). What **Default** runs for Claude Code and Codex is chosen in **Settings → Agents → Default model and effort** (saved on the server, for every device, from the next reply); until a choice is saved there it is `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL` and `POCKET_CODEX_EFFORT`, else the CLI's own setting.
+`/model` and `/effort` open the same panel (`/effort` focuses the effort choices). Each agent remembers its own last model and effort (`pc-engine-pick-<agent>` in the browser). Choices are saved per conversation on this browser. Only the newest version of each model family is offered, and new models appear without a Pocket update: Codex's list is read from the CLI each time the panel opens, and Pocket reads Anthropic's list once a day (`POCKET_CLAUDE_DISCOVERY=0` turns that off). What **Default** runs for Claude Code, Codex and Antigravity is chosen in **Settings → Agents → Default model and effort** (saved on the server, for every device, from the next reply); until a choice is saved there it is `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT` and `POCKET_AGY_MODEL`, else the CLI's own setting.
 
 **Where to control it.** The chip itself. **Settings → Agents → Models offered in the picker** lets you check for new Claude models and choose which are offered (Developer mode only); `POCKET_CLAUDE_MODELS` presets it, and Claude Code's managed settings (`availableModels`, `deniedModels`) apply on top. **Default model and effort**, under it, sets what Default runs.
 
@@ -593,7 +593,7 @@ Set these in `.env` in the Pocket Code directory or in the process environment (
 | `POCKET_TITLE_CLAUDE_MODEL`, `POCKET_TITLE_CODEX_MODEL` | Models for generated titles (defaults `haiku`, `gpt-6-luna`) | [Titles](sessions.md#titles) |
 | `POCKET_LIVE_TITLE_GAP_MS` | Minimum time between title checks (ten minutes) | [Titles](sessions.md#titles) |
 | `POCKET_CLAUDE_MODELS` | **Preset** for Models offered in the picker | [Models in the picker](sessions.md#models-in-the-picker) |
-| `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT` | **Preset** for Default model and effort (Settings → Agents): what Default runs for each agent | [Settings and environment](sessions.md#settings-and-environment) |
+| `POCKET_CLAUDE_MODEL`, `POCKET_CLAUDE_EFFORT`, `POCKET_CODEX_MODEL`, `POCKET_CODEX_EFFORT`, `POCKET_AGY_MODEL` | **Preset** for Default model and effort (Settings → Agents): what Default runs for each agent | [Settings and environment](sessions.md#settings-and-environment) |
 | `POCKET_CLAUDE_DISCOVERY` | `0` stops the daily check of Anthropic's model list | [Models in the picker](sessions.md#models-in-the-picker) |
 | `POCKET_CLAUDE_MANAGED_DIR` | Where to read Claude Code's managed settings | [Models in the picker](sessions.md#models-in-the-picker) |
 | `CLAUDE_BIN`, `CODEX_BIN`, `CODEX_HOME` | Paths to the CLIs and Codex's home | [Settings and environment](sessions.md#settings-and-environment) |
