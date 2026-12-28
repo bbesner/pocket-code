@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.183.0
+checked: 1.184.0
 sources: limits.mjs, checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -466,11 +466,12 @@ With it on, **Antigravity** joins the **Agent** section of the model panel.
 the next message reopens an idle conversation with the selected version.
 
 - **Model.** The list is what your plan lists when Pocket asks the CLI (at start-up, then every six
-  hours): Gemini models and whatever else the plan includes. **Default** is `POCKET_AGY_MODEL` when the
-  plan lists it, otherwise the CLI's own default. A model that needs a higher plan appears after you
+  hours): Gemini models and whatever else the plan includes. **Default** is the model chosen in
+  **Settings → Agents → Default model and effort**, else `POCKET_AGY_MODEL`, each only while the plan lists
+  it, otherwise the CLI's own default. A model that needs a higher plan appears after you
   upgrade, with no Pocket update.
-- **Effort.** Only the thinking levels the chosen model has. **Default** names the level that
-  model starts on, and a model with no levels says so and has no choices. Changing to a model without the chosen level
+- **Effort.** Only the thinking levels the chosen model has. **Default** is the effort chosen in the
+  same place when the model has it, otherwise the level that model starts on, and a model with no levels says so and has no choices. Changing to a model without the chosen level
   sets it back to **Default**.
 - **Permissions.** **Review actions** shows each command and file edit as an approval card; reading and
   searching files run without asking. **Full access** answers the CLI at once. Pocket never starts the CLI

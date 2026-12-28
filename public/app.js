@@ -152,16 +152,19 @@ async function loadAcpModels() {
 let AGY_MODELS = [['default', 'Default', "Antigravity's own default"]];
 let agyState = null; // null = not yet checked; {enabled, signedIn, signInCommand, message}
 let agyEfforts = new Map(), agyEffortDefault = new Map(); // model -> its levels, and the level it starts on
-async function loadAgyModels(fresh) {
-  if (agyState && !fresh) return AGY_MODELS;
+// The level a model runs on when effort is left on Default: the one saved in Settings if the model has it (1.184), else its own.
+const agyDefaultEffort = model => { const saved = providerDefaults.antigravity.effort; return saved && agyEfforts.get(model)?.includes(saved) ? saved : agyEffortDefault.get(model); };
+// `fresh` has the server read the plan again; `again` only asks the server for what it has (a default just changed).
+async function loadAgyModels(fresh, again) {
+  if (agyState && !fresh && !again) return AGY_MODELS;
   try {
     const r = await api('/antigravity/models' + (fresh ? '?fresh=1' : '')), models = Array.isArray(r.models) ? r.models : [];
     agyState = { enabled: Boolean(r.enabled), signedIn: Boolean(r.signedIn), signInCommand: r.signInCommand || '', message: r.message || '' };
     const defLabel = r.defaultModel && (models.find(m => m.id === r.defaultModel)?.label || r.defaultModel);
     AGY_MODELS = !agyState.signedIn
       ? [['default', agyState.enabled ? 'Not signed in' : 'Default', agyState.signInCommand ? `On this server, run ${agyState.signInCommand}` : agyState.message, 'Default']]
-      : [['default', 'Default', defLabel ? `${defLabel} · Antigravity default` : "Antigravity's own default", defLabel || 'Default'], ...models.map(m => [m.id, m.label || m.id, ''])];
-    providerDefaults.antigravity = { model: r.defaultModel || null };
+      : [['default', 'Default', defLabel ? `${defLabel} · ${r.pocketDefault ? 'Pocket' : 'Antigravity'} default` : "Antigravity's own default", defLabel || 'Default'], ...models.map(m => [m.id, m.label || m.id, ''])];
+    providerDefaults.antigravity = { model: r.defaultModel || null, effort: r.defaultEffort || null };
     agyEfforts = new Map(models.map(m => [m.id, Array.isArray(m.efforts) ? m.efforts : []]));
     agyEffortDefault = new Map(models.filter(m => m.defaultEffort).map(m => [m.id, m.defaultEffort]));
     if (agyState.signedIn && r.error) AGY_MODELS.push(['default', 'Model list unavailable', r.error]);
@@ -191,8 +194,8 @@ const agyEffortLevels = () => { const order = ['max', 'xhigh', 'high', 'medium',
 const noEffortChip = () => (tb?.provider === 'acp' && !acpEffortLevels().length) || (tb?.provider === 'antigravity' && !agyEffortLevels().length);
 const effortList = () => {
   if (tb?.provider === 'antigravity') {
-    const own = EFFORT_NAMES[agyEffortDefault.get(agyModelNow())];
-    return [['default', 'Default', own ? `${own} · the model's own default` : "The model's own default", 'Default'],
+    const level = agyDefaultEffort(agyModelNow()), own = EFFORT_NAMES[level] || level, pocket = own && level === providerDefaults.antigravity.effort;
+    return [['default', 'Default', own ? `${own} · ${pocket ? 'Pocket default' : "the model's own default"}` : "The model's own default", pocket ? own : 'Default'],
       ...agyEffortLevels().map(v => EFFORTS.find(e => e[0] === v) || ACP_EFFORTS[v] || [v, v[0].toUpperCase() + v.slice(1), ''])];
   }
   if (tb?.provider === 'acp') return [['default', 'Default', "The model's own default", 'Default'], ...acpEffortLevels().map(v => EFFORTS.find(e => e[0] === v) || ACP_EFFORTS[v])];
@@ -1139,6 +1142,8 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       <label class="voice-field">Claude effort<select id="s-default-claude-effort" data-default="claude.effort" disabled><option value="">The server's setting</option></select></label>
       <label class="voice-field" data-default-codex hidden>Codex model<select id="s-default-codex-model" data-default="codex.model" disabled><option value="">The server's setting</option></select></label>
       <label class="voice-field" data-default-codex hidden>Codex effort<select id="s-default-codex-effort" data-default="codex.effort" disabled><option value="">The server's setting</option></select></label>
+      <label class="voice-field" data-default-antigravity hidden>Antigravity model<select id="s-default-antigravity-model" data-default="antigravity.model" disabled><option value="">The server's setting</option></select></label>
+      <label class="voice-field" data-default-antigravity hidden>Antigravity effort<select id="s-default-antigravity-effort" data-default="antigravity.effort" disabled><option value="">The model's own setting</option></select></label>
       <p class="title-note" id="s-defaults-note" role="status">Loading the defaults…</p></div>
     <div class="title-settings model-offer" id="s-context" role="group" aria-labelledby="s-context-h" aria-describedby="s-context-lead">
       <p class="vault-set-head" id="s-context-h">Long conversations and helpers</p>
@@ -1465,9 +1470,10 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     checkModels.disabled = false;
     sh.querySelector('#s-models-reset').hidden = !cm.saved;
   };
-  // 1.182: the model and effort a reply left on Default runs on, for Claude and Codex (instance-wide). The first choice
-  // in each list is what the server gives when nothing is chosen here: POCKET_<AGENT>_MODEL / _EFFORT, else the agent's own.
-  const EFFORT_NAME = { ultra: 'Ultra', max: 'Max', xhigh: 'X-High', high: 'High', medium: 'Medium', low: 'Low' };
+  // 1.182: the model and effort a reply left on Default runs on, for Claude and Codex, and Antigravity (1.184), for the
+  // whole instance. The first choice in each list is what the server gives when nothing is chosen here:
+  // POCKET_<AGENT>_MODEL / _EFFORT, else the agent's own. Antigravity's models each have their own levels, or none.
+  const EFFORT_NAME = { ultra: 'Ultra', max: 'Max', xhigh: 'X-High', high: 'High', medium: 'Medium', low: 'Low', minimal: 'Minimal', none: 'None' };
   const paintDefaults = () => {
     const d = srv?.defaultPicks, cm = srv?.claudeModels, note = sh.querySelector('#s-defaults-note');
     if (!d || !cm || !note) return;
@@ -1486,22 +1492,40 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       fill('#s-default-codex-model', own('Codex', d.codex.server.label), d.codex.models.map(m => [m.id, m.label || m.id]), d.codex.saved.model);
       fill('#s-default-codex-effort', own('Codex', EFFORT_NAME[d.codex.server.effort]), ['ultra', 'max', 'xhigh', 'high', 'medium', 'low'].filter(e => e !== 'ultra' || efforts.includes('ultra')).map(e => [e, EFFORT_NAME[e]]), d.codex.saved.effort);
     }
+    const a = d.antigravity || { enabled: false, saved: {}, models: [] }; // a server from before 1.184 has none
+    sh.querySelectorAll('[data-default-antigravity]').forEach(el => { el.hidden = !a.enabled; });
+    let agyNote = '';
+    if (a.enabled) {
+      const model = sh.querySelector('#s-default-antigravity-model'), effort = sh.querySelector('#s-default-antigravity-effort'), order = Object.keys(EFFORT_NAME);
+      const runs = a.models.find(m => m.id === a.runs), rank = e => order.includes(e) ? order.indexOf(e) : order.length;
+      const levels = [...(runs?.efforts || [])].sort((x, y) => rank(x) - rank(y)), named = e => EFFORT_NAME[e] || e;
+      fill('#s-default-antigravity-model', a.server.model ? own('', a.server.label) : `Antigravity's own setting${a.server.label ? ` (${a.server.label})` : ''}`, a.models.map(m => [m.id, m.label || m.id]), a.saved.model);
+      fill('#s-default-antigravity-effort', runs && !levels.length ? 'This model has no effort setting' : `The model's own setting${runs?.defaultEffort ? ` (${named(runs.defaultEffort)})` : ''}`, levels.map(e => [e, named(e)]), levels.includes(a.saved.effort) ? a.saved.effort : null);
+      if (!a.models.length) model.disabled = true;
+      if (!levels.length) effort.disabled = true;
+      agyNote = !a.signedIn ? 'Antigravity is not signed in on this server, so its models are not listed.'
+        : !a.models.length ? 'Antigravity has not listed its models yet. Open this page again in a moment.'
+        : a.saved.model && a.runs !== a.saved.model ? `Your Antigravity plan no longer lists ${a.saved.model}, so Default runs ${runs?.label || a.runs}.` : '';
+    }
     if (focused) sh.querySelector('#' + CSS.escape(focused))?.focus({ preventScroll: true });
-    const chosen = [d.claude.saved.model, d.claude.saved.effort, d.codex.saved.model, d.codex.saved.effort].some(Boolean);
+    const chosen = [d.claude, d.codex, a].some(p => p.saved.model || p.saved.effort);
     note.textContent = [
       chosen ? 'Chosen here, for every device. Replies left on Default use it from the next one.' : 'Nothing is chosen here, so Default follows the server.',
       'A browser that last sent with a specific model starts new conversations on that model; pick Default there to follow this.',
       d.codex.enabled && !d.codex.models.length ? 'Codex has not listed its models yet. Open this page again in a moment.' : '',
+      agyNote,
     ].filter(Boolean).join(' ');
   };
   const saveDefault = async el => {
     const [agent, key] = el.dataset.default.split('.'), selects = [...sh.querySelectorAll('[data-default]')];
+    const effortWas = srv?.defaultPicks?.[agent]?.saved.effort;
     selects.forEach(x => { x.disabled = true; });
     try {
       srv = await api('/settings', { method: 'POST', body: JSON.stringify({ agentDefaults: { [agent]: { [key]: el.value || null } } }), signal: AbortSignal.timeout(8000) });
-      claudeModelsLoaded = false; CODEX_MODELS = CODEX_MODELS.slice(0, 1); // the picker's Default names what it runs: read both lists again
-      Promise.all([loadClaudeModels(), loadCodexModels()]).then(() => renderToolbar());
-      toast('Saved. Replies left on Default use it from the next one');
+      claudeModelsLoaded = false; CODEX_MODELS = CODEX_MODELS.slice(0, 1); // the picker's Default names what it runs: read the lists again
+      const now = srv.defaultPicks?.[agent];
+      Promise.all([loadClaudeModels(), loadCodexModels(), ...(srv.defaultPicks?.antigravity?.enabled ? [loadAgyModels(false, true)] : [])]).then(() => renderToolbar());
+      toast(key === 'model' && effortWas && !now?.saved.effort ? `Saved. That model has no ${EFFORT_NAME[effortWas] || effortWas} effort, so it uses its own setting` : 'Saved. Replies left on Default use it from the next one');
     } catch (err) { toast(err.message || 'Could not save the default'); }
     finally { if (sh.isConnected) { selects.forEach(x => { x.disabled = false; }); paintDefaults(); } }
   };

@@ -403,10 +403,10 @@ const POCKET_DEFAULTS = {
 };
 for (const [name, ok] of [['POCKET_CLAUDE_MODEL', POCKET_DEFAULTS.claude.model], ['POCKET_CLAUDE_EFFORT', POCKET_DEFAULTS.claude.effort], ['POCKET_CODEX_MODEL', POCKET_DEFAULTS.codex.model], ['POCKET_CODEX_EFFORT', POCKET_DEFAULTS.codex.effort]])
   if (process.env[name] && !ok) console.warn(`${name}=${process.env[name]} is not a supported value; using the CLI default`);
-// 1.182: Settings → Agents → Default model and effort (Claude and Codex). A choice saved there outranks the
-// POCKET_<AGENT>_MODEL / _EFFORT value above, one field at a time; a field left unsaved keeps the server's value.
-// Read per turn, so a change needs no restart. The other agents have no saved defaults.
-const DEFAULT_AGENTS = ['claude', 'codex'];
+// 1.182: Settings → Agents → Default model and effort (Claude and Codex; 1.184: Antigravity). A choice saved there
+// outranks the POCKET_<AGENT>_MODEL / _EFFORT value above, one field at a time; a field left unsaved keeps the server's
+// value. Read per turn, so a change needs no restart. OpenRouter has no saved defaults.
+const DEFAULT_AGENTS = ['claude', 'codex', 'antigravity'];
 const savedDefault = (provider, key) => { const v = settings.agentDefaults?.[provider]?.[key]; return typeof v === 'string' && v ? v : undefined; };
 const pocketDefault = provider => ({ model: savedDefault(provider, 'model') ?? POCKET_DEFAULTS[provider].model, effort: savedDefault(provider, 'effort') ?? POCKET_DEFAULTS[provider].effort });
 // The per-engine model-compatibility check now lives in engines.mjs (the engine registry),
@@ -431,7 +431,8 @@ const withDefaults = (provider, opts) => {
     const effort = opts.effort || pocketDefault(provider).effort;
     return { ...opts, model, effort: EFFORTS.has(effort) ? capEffort(effort, maxEffort()) : effort, modelFallback }; // 1.62: never above the policy's ceiling
   }
-  let model = opts.model && opts.model !== 'default' ? opts.model : pocketDefault(provider).model;
+  // Antigravity's default depends on what the signed-in plan lists, so the start works it out (agyDefaultModel).
+  let model = opts.model && opts.model !== 'default' ? opts.model : provider === 'antigravity' ? undefined : pocketDefault(provider).model;
   if (provider === 'codex') model = codex.codexSuccessor(model); // 1.91: GPT-6 Sol runs as GPT-6.1 Sol once Codex lists it
   validateModel(provider, model);
   return { ...opts, model, effort: opts.effort || pocketDefault(provider).effort };
@@ -4701,7 +4702,7 @@ async function startAcpFromApi({ id, sessionId, cwd, text, body, resume, from, e
   if (rt.id === 'antigravity') { // its models and levels are the ones the signed-in plan lists
     const menu = await agyMenu();
     if (!menu.signedIn) throw Object.assign(new Error(menu.message || rt.signIn), { code: 409, status: 409, signIn: true });
-    model = opts.model || menu.defaultModel; levels = menu.models.find(m => m.id === model)?.efforts;
+    model = opts.model || agyDefaultModel(menu); levels = menu.models.find(m => m.id === model)?.efforts;
   } else { model = opts.model || ACP_CFG.curated[0]; levels = acpEfforts.map[model]; }
   const effort = opts.effort && opts.effort !== 'default' && (!levels || levels.includes(opts.effort)) ? opts.effort : null;
   // the session's running OpenRouter cost as last seen (OpenCode does not report it on reopen), for the cost line
@@ -4816,6 +4817,11 @@ function agyMenu({ fresh = false } = {}) {
   return c.pending;
 }
 if (AGY_ON) agyMenu();
+// 1.184: the model Default runs on Antigravity: the one saved in Settings, else POCKET_AGY_MODEL, each only while the plan
+// lists it, else the one the CLI starts on. With no list to compare with (a failed read) the wanted model stands, and the
+// CLI confirms it before the reply is sent (acp.applyAcpConfig). `saved` null leaves the Settings choice out.
+const agyListed = (menu, id) => id && (!menu.models.length || menu.models.some(m => m.id === id)) ? id : null;
+const agyDefaultModel = (menu, saved = savedDefault('antigravity', 'model')) => agyListed(menu, saved) || agyListed(menu, AGY_CFG?.model) || menu.defaultModel || null;
 const acpEfforts = { at: 0, map: {}, pending: null };
 function refreshAcpEfforts() {
   if (!ACP_ON) return Promise.resolve();
@@ -5620,17 +5626,24 @@ function claudeModelSettings() {
 function agentDefaultSettings() {
   const saved = p => ({ model: savedDefault(p, 'model') || null, effort: savedDefault(p, 'effort') || null });
   const envClaude = claudeResolve(POCKET_DEFAULTS.claude.model), envCodex = codex.codexSuccessor(POCKET_DEFAULTS.codex.model) || null;
+  const menu = agyMenuCache.value || AGY_SIGNED_OUT, envAgy = agyDefaultModel(menu, null), agyLabel = id => menu.models.find(m => m.id === id)?.label || id || null;
   return {
     claude: { saved: saved('claude'), server: { model: envClaude || null, label: claudeDefaultLabel(envClaude), effort: POCKET_DEFAULTS.claude.effort || null },
       efforts: ['max', 'xhigh', 'high', 'medium', 'low'].filter(e => capEffort(e, maxEffort()) === e) },
     codex: { enabled: CODEX_ON, saved: saved('codex'), server: { model: envCodex, label: codex.codexModelLabel(envCodex), effort: POCKET_DEFAULTS.codex.effort || null },
       models: CODEX_ON ? codex.codexKnownModels().map(({ id, label, efforts }) => ({ id, label, efforts: efforts || [] })) : [] },
+    // 1.184: what the signed-in plan lists, each model with its own levels and the one it starts on. `server.model` is
+    // POCKET_AGY_MODEL while the plan lists it; `runs` is the model Default runs now, which is not the saved one once the
+    // plan stops listing that.
+    antigravity: { enabled: AGY_ON, signedIn: menu.signedIn, saved: saved('antigravity'), runs: menu.signedIn ? agyDefaultModel(menu) : null,
+      server: { model: AGY_CFG?.model && envAgy === AGY_CFG.model ? envAgy : null, label: agyLabel(envAgy), effort: null },
+      models: menu.models.map(({ id, label, efforts, defaultEffort }) => ({ id, label, efforts, defaultEffort: defaultEffort || null })) },
   };
 }
 // Checks a Settings patch for the saved defaults against what is there now. Returns { value } (null = nothing saved) or { error }.
 function cleanAgentDefaults(patch) {
   if (patch === null) return { value: null };
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(k => !DEFAULT_AGENTS.includes(k))) return { error: 'Choose a default for Claude or Codex.' };
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(k => !DEFAULT_AGENTS.includes(k))) return { error: 'Choose a default for Claude, Codex or Antigravity.' };
   const out = Object.fromEntries(DEFAULT_AGENTS.map(p => [p, { model: savedDefault(p, 'model') || null, effort: savedDefault(p, 'effort') || null }]));
   for (const p of DEFAULT_AGENTS) {
     const one = patch[p]; if (one === undefined) continue;
@@ -5649,12 +5662,26 @@ function cleanAgentDefaults(patch) {
     const runs = codex.codexSuccessor(xm || POCKET_DEFAULTS.codex.model), listed = known.find(m => m.id === runs);
     if (xe === 'ultra' && known.length && !listed?.efforts?.includes('ultra')) return { error: 'Ultra is only for a model that offers it. Choose that model as the Codex default first.' };
   }
+  // 1.184: only what this change sets is checked, so a saved model the plan has stopped listing does not block the effort.
+  const agy = patch.antigravity;
+  if (agy) {
+    const a = out.antigravity, menu = agyMenuCache.value || AGY_SIGNED_OUT, sets = Boolean(agy.model || agy.effort);
+    if (sets && !AGY_ON) return { error: 'Antigravity is not set up on this Pocket.' };
+    if (sets && !menu.signedIn) return { error: 'Antigravity is not signed in on this server, so its models are not known.' };
+    if (agy.model && !menu.models.some(m => m.id === agy.model)) return { error: 'Choose an Antigravity model from the list.' };
+    const levels = menu.models.find(m => m.id === agyDefaultModel(menu, a.model))?.efforts;
+    if (agy.effort && !levels?.includes(agy.effort)) return { error: 'Choose an effort the default Antigravity model has.' };
+    // Each model has its own levels: a saved one the new default model lacks is cleared, so Default runs that model's own.
+    if ('model' in agy && !agy.effort && a.effort && levels && !levels.includes(a.effort)) a.effort = null;
+  }
   return { value: DEFAULT_AGENTS.some(p => out[p].model || out[p].effort) ? out : null };
 }
 // server-wide options (titleSync). One tenant per install, so no per-user scoping.
 app.get('/api/settings', requireAuth, async (_req, res) => {
+  const agyRead = Promise.race([agyMenu(), new Promise(r => setTimeout(r, 4000))]); // 1.184: read beside the title check, and waited for only when there is no list to show yet
   await Promise.race([refreshTitleProviders(30_000), new Promise(r => setTimeout(r, 6000))]); // Settings shows current availability
   if (CODEX_ON && !codex.codexKnownModels().length) await Promise.race([codex.codexModels().catch(() => []), new Promise(r => setTimeout(r, 4000))]); // 1.182: the default-model list names Codex's models
+  if (AGY_ON && !agyMenuCache.value?.signedIn) await agyRead;
   res.json({ ...settings, assistantMode: assistantOn(), assistantLocked, autoKeepActive: autoKeepOn(), router: routerView(), access: accessView(), vault: vaultLive(), vaultReady: vaultReady(), vaultError: vaultError || null, vaultMode: vault ? vault.mode : null, vaultLocked: vault ? vault.locked : false, vaultKeyPresent: Boolean(VAULT_KEY_RAW), vaultCanCreateKey: vaultCanCreateKey(), vaultNeedsKey: vaultNeedsKey(), codexInstructionsOverridden: CODEX_ON && codex.instructionsOverridden(), titles: titleSettings(), email: emailSettings(), claudeModels: claudeModelSettings(), defaultPicks: agentDefaultSettings(), trusted: trustedSettings(), contextPolicy: contextPolicyView() });
 });
 app.post('/api/settings', requireAuth, (req, res) => {
@@ -5732,7 +5759,7 @@ app.post('/api/settings', requireAuth, (req, res) => {
       next.offeredClaudeModels = CLAUDE_MODELS.map(m => m.id).filter(id => ids.includes(id));
     }
   }
-  if ('agentDefaults' in b) { // 1.182: null = back to the server's values for both agents
+  if ('agentDefaults' in b) { // 1.182: null = back to the server's values for every agent
     const c = cleanAgentDefaults(b.agentDefaults);
     if (c.error) return res.status(400).json({ error: c.error, code: 'bad_defaults' });
     next.agentDefaults = c.value;
@@ -5808,7 +5835,7 @@ app.post('/api/settings', requireAuth, (req, res) => {
   if ('bridgeIdleMinutes' in next) { applyIdleLimit(); log(`bridge: unused control ends after ${idleMinutes() ? idleMinutes() + ' minutes' : 'no set time'}`); }
   if ('bridgeHeldMinutes' in next) { applyHeldLimit(); log(`bridge: waiting control ends after ${heldMinutes() ? heldMinutes() + ' minutes' : 'no set time'}`); }
   if ('offeredClaudeModels' in next) log(`claude models offered: ${claudeOffer().offered.join(',') || '(none)'} (${claudeOffer().source})`);
-  if ('agentDefaults' in next) log(`default model and effort: claude=${pocketDefault('claude').model || '(cli)'}/${pocketDefault('claude').effort || '(cli)'} codex=${pocketDefault('codex').model || '(cli)'}/${pocketDefault('codex').effort || '(cli)'}${settings.agentDefaults ? ' (settings)' : ''}`);
+  if ('agentDefaults' in next) log(`default model and effort: claude=${pocketDefault('claude').model || '(cli)'}/${pocketDefault('claude').effort || '(cli)'} codex=${pocketDefault('codex').model || '(cli)'}/${pocketDefault('codex').effort || '(cli)'}${AGY_ON ? ` antigravity=${pocketDefault('antigravity').model || '(cli)'}/${pocketDefault('antigravity').effort || '(model)'}` : ''}${settings.agentDefaults ? ' (settings)' : ''}`);
   if ('trustedActions' in next) log(`trusted actions: ${trustedRules().length} rule(s) (${trustedSettings().source})`);
   if (['projects', 'documents', 'tasks', 'inbox', 'coordination', 'assistantMode', 'bridge'].some(k => k in next) || vaultToggled) syncAgentSkills();
   if (vaultToggled) restartIdleRunners('vault setting changed');
@@ -7959,16 +7986,19 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!AGY_ON) return res.json({ enabled: false, signedIn: false, models: [] });
   const m = await agyMenu({ fresh: req.query.fresh === '1' });
-  const defaultModel = (AGY_CFG.model && m.models.some(x => x.id === AGY_CFG.model) ? AGY_CFG.model : m.defaultModel) || null;
-  res.json({ enabled: true, signedIn: m.signedIn, plan: m.plan || null, defaultModel, models: m.models,
+  // 1.184: `defaultEffort` is the level saved in Settings (a model without it starts on its own); `pocketDefault`: Pocket
+  // chose the default model (Settings or POCKET_AGY_MODEL), not the CLI.
+  const defaultModel = m.signedIn ? agyDefaultModel(m) : null, chosen = [savedDefault('antigravity', 'model'), AGY_CFG.model];
+  res.json({ enabled: true, signedIn: m.signedIn, plan: m.plan || null, defaultModel, defaultEffort: pocketDefault('antigravity').effort || null,
+    pocketDefault: Boolean(defaultModel && chosen.includes(defaultModel)), models: m.models,
     ...(m.signedIn ? {} : { signInCommand: 'agy acp --login', message: m.message || acp.RUNTIMES.antigravity.signIn }), ...(m.error ? { error: m.error } : {}) });
 });
 
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Heavy work in one conversation (a video render, a build, a large test run) no longer has to slow down Pocket and your other conversations. A server can now hold what conversations run to a share of its CPUs and memory. Whoever runs the server turns this on.",
-  "With limits on, a program that uses too much memory is stopped by itself. The conversation stays open and can carry on."
+  "Settings → Agents → Default model and effort now covers Antigravity too. Choose the model and effort an Antigravity reply runs on when they are left on Default, for every device, from the next reply.",
+  "The Antigravity list is what your Google plan offers, and the efforts are the ones the chosen model has. Changing to a model without the saved effort clears it and says so."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

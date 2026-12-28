@@ -995,7 +995,7 @@ function agentDashboard({ profile, assignments, chats }, roster) {
   const engineName = engine === 'claude' ? 'Claude Code' : ENGINE_LABELS[engine] || engine || 'Unavailable';
   const defaultModel = engine && modelsOf(engine).find(([key]) => key === 'default')?.[3];
   const inherited = value => value && value !== 'Default' && value !== 'CLI default' ? value + ' (default)' : 'Engine default';
-  const defaultEffort = engine === 'antigravity' ? agyEffortDefault.get(profile.model || providerDefaults.antigravity.model)
+  const defaultEffort = engine === 'antigravity' ? agyDefaultEffort(profile.model || providerDefaults.antigravity.model)
     : providerDefaults[engine]?.effort;
   const facts = [
     ['Engine', engineName + (profile.engine ? '' : ' (Pocket default)')],

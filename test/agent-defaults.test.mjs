@@ -1,5 +1,6 @@
 // 1.182: Settings → Agents → Default model and effort. A choice saved there outranks POCKET_<AGENT>_MODEL / _EFFORT,
 // one field at a time, without a restart, and going back leaves the server's values in charge. Fake CLIs only.
+// 1.184: Antigravity too, whose models come from the signed-in plan, each with its own levels or none.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -56,7 +57,7 @@ test('Nothing saved: Settings shows the server\'s defaults and a reply left on D
 test('A saved default outranks the server\'s, one field at a time, for the next reply and after a restart',async t=>{
   const s=await server(t,ENV);
   let r=await s.save({claude:{model:'claude-sonnet-5-5'}});assert.equal(r.status,200);
-  assert.deepEqual(r.body.agentDefaults,{claude:{model:'claude-sonnet-5-5',effort:null},codex:{model:null,effort:null}});
+  assert.deepEqual(r.body.agentDefaults,{claude:{model:'claude-sonnet-5-5',effort:null},codex:{model:null,effort:null},antigravity:{model:null,effort:null}});
   assert.deepEqual(r.body.defaultPicks.claude.saved,{model:'claude-sonnet-5-5',effort:null});
   let models=(await s.call('/claude/models')).body;
   assert.deepEqual([models.defaultLabel,models.defaultEffort,models.pocketDefault],['Sonnet 5.5','high',true],'the model is chosen here, the effort is still the server\'s');
@@ -73,7 +74,7 @@ test('A saved default outranks the server\'s, one field at a time, for the next 
   assert.deepEqual(s.read('calls').map(x=>[x.text,x.model,x.effort]),[['saved model','claude-sonnet-5-5','high'],['saved both','claude-sonnet-5-5','low'],['picked','claude-haiku-5-5','max']]);
 
   r=await s.save({codex:{model:'gpt-6-astra',effort:'high'}});assert.equal(r.status,200);
-  assert.deepEqual(r.body.agentDefaults,{claude:{model:'claude-sonnet-5-5',effort:'low'},codex:{model:'gpt-6-astra',effort:'high'}},'Claude\'s saved defaults are untouched');
+  assert.deepEqual(r.body.agentDefaults,{claude:{model:'claude-sonnet-5-5',effort:'low'},codex:{model:'gpt-6-astra',effort:'high'},antigravity:{model:null,effort:null}},'Claude\'s saved defaults are untouched');
   const cx=(await s.call('/codex/models')).body;
   assert.deepEqual([cx.defaultModel,cx.defaultEffort,cx.pocketDefault],['gpt-6-astra','high',true]);
   const x=await s.call('/new',{cwd:repo,provider:'codex',text:'codex default',clientMessageId:randomUUID()});assert.equal(x.status,202);
@@ -91,7 +92,7 @@ test('Going back: one field, then everything, returns to the server\'s defaults'
   const s=await server(t,ENV);
   assert.equal((await s.save({claude:{model:'claude-haiku-5-5',effort:'max'},codex:{effort:'low'}})).status,200);
   let r=await s.save({claude:{model:null}});assert.equal(r.status,200);
-  assert.deepEqual(r.body.agentDefaults,{claude:{model:null,effort:'max'},codex:{model:null,effort:'low'}});
+  assert.deepEqual(r.body.agentDefaults,{claude:{model:null,effort:'max'},codex:{model:null,effort:'low'},antigravity:{model:null,effort:null}});
   let models=(await s.call('/claude/models')).body;assert.deepEqual([models.defaultLabel,models.defaultEffort],['Opus 5.5','max']);
   r=await s.save(null);assert.equal(r.status,200);assert.equal(r.body.agentDefaults,null);
   models=(await s.call('/claude/models')).body;assert.deepEqual([models.defaultLabel,models.defaultEffort],['Opus 5.5','high']);
@@ -142,4 +143,83 @@ test('No server defaults and Codex off: the agent\'s own setting, and Codex cann
   const r=await s.save({codex:{model:'gpt-6.1-sol'}});assert.equal(r.status,400);assert.match(r.body.error,/Codex is not set up/);
   assert.equal((await s.save({claude:{model:'claude-opus-5-5[1m]',effort:'medium'}})).status,200);
   const models=(await s.call('/claude/models')).body;assert.deepEqual([models.defaultLabel,models.defaultEffort,models.pocketDefault],['Opus 5.5','medium',true]);
+});
+
+// ---------- Antigravity (1.184) ----------
+async function agyServer(t,env={}){
+  const store=fs.mkdtempSync(path.join(os.tmpdir(),'pocket-agent-defaults-agy-')),signedOut=path.join(store,'signed-out'),unlisted=path.join(store,'unlisted');
+  const s=await server(t,{...ENV,POCKET_AGY_ENABLE:'1',POCKET_AGY_CMD:path.join(repo,'test/fake-agy.mjs'),FAKE_AGY_STORE:path.join(store,'agy'),FAKE_AGY_SIGNED_OUT:signedOut,FAKE_AGY_UNLISTED:unlisted,...env});
+  t.after(()=>fs.rmSync(store,{recursive:true,force:true,maxRetries:10,retryDelay:100}));
+  const idle=id=>s.until(async()=>(await s.call('/session/'+encodeURIComponent(id))).body?.active===false,15000);
+  const ranOn=id=>{const {model,effort}=JSON.parse(fs.readFileSync(path.join(store,'agy',`session-${id.slice(4)}.json`),'utf8')).ranOn;return [model,effort];};
+  const run=async(body={})=>{const r=await s.call('/new',{cwd:repo,provider:'antigravity',text:'hello __NOASK__',clientMessageId:randomUUID(),...body});assert.equal(r.status,202,JSON.stringify(r.body));assert.ok(await idle(r.body.id));return {id:r.body.id,ran:ranOn(r.body.id)};};
+  const again=async(id,body={})=>{const r=await s.call(`/session/${encodeURIComponent(id)}/message`,{text:'again __NOASK__',clientMessageId:randomUUID(),...body});assert.equal(r.status,202,JSON.stringify(r.body));assert.ok(await idle(id));return ranOn(id);};
+  const picks=async()=>(await s.call('/settings')).body.defaultPicks.antigravity;
+  return {...s,signedOut,unlisted,run,again,picks,menu:async fresh=>(await s.call('/antigravity/models'+(fresh?'?fresh=1':''))).body};
+}
+
+test('Antigravity: the plan\'s models with their levels, and a saved default runs from the next reply and after a restart',async t=>{
+  const s=await agyServer(t);
+  const d=await s.picks();
+  assert.deepEqual([d.enabled,d.signedIn,d.saved,d.runs,d.server],[true,true,{model:null,effort:null},'gemini-4-neon',{model:null,label:'Gemini 4 Neon',effort:null}]);
+  assert.deepEqual(d.models.map(m=>[m.id,m.label,m.efforts,m.defaultEffort]),[['gemini-4-neon','Gemini 4 Neon',['low','medium','high','xhigh'],'medium'],['gemini-3.8-flash','Gemini 3.8 Flash',['low','medium','high'],'low'],['claude-opus-5-5','Claude Opus 5.5',[],null]]);
+  let m=await s.menu();assert.deepEqual([m.defaultModel,m.defaultEffort,m.pocketDefault],['gemini-4-neon',null,false]);
+  const first=await s.run();assert.deepEqual(first.ran,['gemini-4-neon','medium'],'nothing saved: the CLI\'s own model and level');
+  let r=await s.save({antigravity:{model:'gemini-3.8-flash',effort:'high'}});assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.deepEqual(r.body.agentDefaults,{claude:{model:null,effort:null},codex:{model:null,effort:null},antigravity:{model:'gemini-3.8-flash',effort:'high'}});
+  assert.equal(r.body.defaultPicks.antigravity.runs,'gemini-3.8-flash');
+  assert.match(s.logs(),/default model and effort: .* antigravity=gemini-3\.8-flash\/high \(settings\)/);
+  m=await s.menu();assert.deepEqual([m.defaultModel,m.defaultEffort,m.pocketDefault],['gemini-3.8-flash','high',true]);
+  assert.deepEqual((await s.run()).ran,['gemini-3.8-flash','high']);
+  assert.deepEqual(await s.again(first.id),['gemini-3.8-flash','high'],'a conversation left on Default follows from its next reply');
+  // A pick wins; the saved effort applies to a picked model that has it, and is left out for one that has none.
+  assert.deepEqual((await s.run({model:'gemini-4-neon',effort:'xhigh'})).ran,['gemini-4-neon','xhigh']);
+  assert.deepEqual((await s.run({model:'gemini-4-neon'})).ran,['gemini-4-neon','high']);
+  assert.deepEqual((await s.run({model:'claude-opus-5-5'})).ran,['claude-opus-5-5',null]);
+  await s.stop();await s.start();
+  assert.deepEqual((await s.picks()).saved,{model:'gemini-3.8-flash',effort:'high'},'kept across a restart');
+  assert.deepEqual((await s.run()).ran,['gemini-3.8-flash','high']);
+  r=await s.save({antigravity:{model:null,effort:null}});assert.equal(r.body.agentDefaults,null);
+  assert.deepEqual((await s.run()).ran,['gemini-4-neon','medium'],'back to Antigravity\'s own');
+});
+
+test('Antigravity: a new default model without the saved level clears it, and a choice the plan does not offer is refused',async t=>{
+  const s=await agyServer(t);await s.picks();
+  const saved=async patch=>{const r=await s.save({antigravity:patch});assert.equal(r.status,200,JSON.stringify(r.body));return r.body.defaultPicks.antigravity.saved;};
+  assert.deepEqual(await saved({effort:'xhigh'}),{model:null,effort:'xhigh'},'checked against the model Default runs');
+  assert.deepEqual(await saved({model:'gemini-4-neon'}),{model:'gemini-4-neon',effort:'xhigh'},'a model with that level keeps it');
+  assert.deepEqual(await saved({model:'gemini-3.8-flash'}),{model:'gemini-3.8-flash',effort:null});
+  await saved({effort:'high'});assert.deepEqual(await saved({model:'claude-opus-5-5'}),{model:'claude-opus-5-5',effort:null},'a model with no levels has none saved');
+  const bad=async(patch,re)=>{const r=await s.save({antigravity:patch});assert.equal(r.status,400,JSON.stringify(patch));assert.equal(r.body.code,'bad_defaults');assert.match(r.body.error,re);};
+  await bad({effort:'high'},/effort the default Antigravity model has/);
+  await bad({model:'gemini-3.8-flash',effort:'xhigh'},/effort the default Antigravity model has/);
+  await bad({model:'gemini-0-nothing'},/Antigravity model from the list/);
+  await bad({model:'../../etc'},/Antigravity model from the list/);
+  await bad({temperature:'1'},/Choose a model or an effort/);
+  assert.deepEqual((await s.picks()).saved,{model:'claude-opus-5-5',effort:null},'a refused change saves nothing');
+});
+
+test('Antigravity: a saved model the plan stops listing falls back, POCKET_AGY_MODEL is the server\'s value, and signed out nothing can be chosen',async t=>{
+  const s=await agyServer(t,{POCKET_AGY_MODEL:'gemini-3.8-flash'});
+  assert.deepEqual((await s.picks()).server,{model:'gemini-3.8-flash',label:'Gemini 3.8 Flash',effort:null});
+  assert.equal((await s.menu()).pocketDefault,true);
+  assert.equal((await s.save({antigravity:{model:'claude-opus-5-5'}})).status,200);
+  fs.writeFileSync(s.unlisted,'claude-opus-5-5\n');await s.menu(true);
+  let d=await s.picks();assert.deepEqual([d.saved.model,d.runs],['claude-opus-5-5','gemini-3.8-flash']);
+  assert.equal((await s.menu()).defaultModel,'gemini-3.8-flash');
+  assert.deepEqual((await s.run()).ran,['gemini-3.8-flash','low'],'the reply runs instead of failing');
+  assert.equal((await s.save({antigravity:{effort:'medium'}})).status,200,'the saved model does not block a change of effort');
+  assert.deepEqual((await s.run()).ran,['gemini-3.8-flash','medium']);
+  fs.writeFileSync(s.unlisted,'claude-opus-5-5\ngemini-3.8-flash\n');await s.menu(true);
+  assert.deepEqual((await s.run()).ran,['gemini-4-neon','medium'],'nor is the server\'s model listed: the CLI\'s own');
+  fs.writeFileSync(s.signedOut,'');await s.menu(true);
+  d=await s.picks();assert.deepEqual([d.enabled,d.signedIn,d.runs,d.models],[true,false,null,[]]);
+  const r=await s.save({antigravity:{model:'gemini-4-neon'}});assert.equal(r.status,400);assert.match(r.body.error,/not signed in/);
+  assert.equal((await s.save({antigravity:{model:null,effort:null}})).status,200,'a saved choice can still be cleared');
+});
+
+test('Antigravity off: Settings has no choice for it and none can be saved',async t=>{
+  const s=await server(t,ENV);
+  assert.equal((await s.call('/settings')).body.defaultPicks.antigravity.enabled,false);
+  const r=await s.save({antigravity:{model:'gemini-4-neon'}});assert.equal(r.status,400);assert.match(r.body.error,/Antigravity is not set up/);
 });

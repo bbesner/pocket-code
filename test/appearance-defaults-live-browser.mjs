@@ -2,7 +2,7 @@
 // Display: the highlight colour keeps Orange, Blue and Purple, adds Custom (the browser's colour picker) and a
 // Brightness slider that moves the accent, the tint behind your own messages and the text on it together. Every
 // combination tried here keeps the contrast the presets keep, in light and dark, read from the rendered page.
-// Agents: Default model and effort for Claude and Codex save to the server and change what Default runs.
+// Agents: Default model and effort for Claude, Codex and Antigravity (1.184) save to the server and change what Default runs.
 // At 390 and 1280. Screenshots go to POCKET_APPEARANCE_SHOTS when it is set. With POCKET_DESIGN_DETECT (the path of
 // impeccable's launcher) its detector scans each pictured view, and the findings are written beside the screenshots.
 import assert from 'node:assert/strict';
@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import puppeteer from 'puppeteer-core';
 import { clickControl, openSettingsPage } from './ui-controls.mjs';
+import { modelPanel } from './model-panel.mjs';
 import { freePort } from './free-port.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -27,7 +28,8 @@ const CODEX_LIST = [{ id: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol', supportedRe
 const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, env: { ...cleanEnv(), HOME: dir, POCKET_SKILLS: '0', PORT: String(port), POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_CLI_UPDATES: '0', POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_VOICE: 'off', POCKET_MEMSTEM: '0', POCKET_CLAUDE_DISCOVERY: '0',
   POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: path.join(dir, 'data'), POCKET_DOCUMENTS_DIR: path.join(dir, 'documents'), POCKET_CLAUDE_MANAGED_DIR: path.join(dir, 'policy'), POCKET_DEFAULT_CWD: path.join(dir, 'work'), POCKET_TEST_CALLS: path.join(dir, 'calls'),
   POCKET_CLAUDE_MODEL: 'claude-opus-5-5[1m]', POCKET_CLAUDE_EFFORT: 'high', POCKET_CODEX_MODEL: 'gpt-6.1-sol',
-  CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'), FAKE_CODEX_MODELS: JSON.stringify(CODEX_LIST) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'), FAKE_CODEX_MODELS: JSON.stringify(CODEX_LIST),
+  POCKET_AGY_ENABLE: '1', POCKET_AGY_CMD: path.join(repo, 'test/fake-agy.mjs'), FAKE_AGY_STORE: path.join(dir, 'agy'), FAKE_AGY_SIGNED_OUT: path.join(dir, 'signed-out') }, stdio: ['ignore', 'pipe', 'pipe'] });
 let logs = ''; child.stdout.on('data', b => { logs += b; }); child.stderr.on('data', b => { logs += b; });
 const api = async (p, body) => { const r = await fetch(base + '/api' + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', cookie: 'pc_auth=' + cookie }, body: body ? JSON.stringify(body) : undefined }); return r.json(); };
 const detect = process.env.POCKET_DESIGN_DETECT || '', debugPort = detect && shots ? await freePort() : 0;
@@ -138,7 +140,10 @@ try {
     assert.deepEqual(await options('#s-default-claude-effort'), ['Set on the server: High', 'Max', 'X-High', 'High', 'Medium', 'Low']);
     assert.deepEqual(await options('#s-default-codex-model'), ['Set on the server: GPT-6.1 Sol', 'GPT-6.1 Sol', 'GPT-6 Astra']);
     assert.deepEqual(await options('#s-default-codex-effort'), ["Codex's own setting", 'Ultra', 'Max', 'X-High', 'High', 'Medium', 'Low']);
-    await shot(page, `${name}-agents-defaults`);
+    assert.deepEqual(await options('#s-default-antigravity-model'), ["Antigravity's own setting (Gemini 4 Neon)", 'Gemini 4 Neon', 'Gemini 3.8 Flash', 'Claude Opus 5.5']);
+    assert.deepEqual(await options('#s-default-antigravity-effort'), ["The model's own setting (Medium)", 'X-High', 'High', 'Medium', 'Low']);
+    assert.deepEqual(await page.$$eval('#s-defaults .voice-field', els => els.map(e => [e.firstChild.textContent, e.offsetHeight > 0])), ['Claude model', 'Claude effort', 'Codex model', 'Codex effort', 'Antigravity model', 'Antigravity effort'].map(x => [x, true]));
+    await page.$eval('#s-defaults', el => el.scrollIntoView({ block: 'start' })); await shot(page, `${name}-agents-defaults`);
     const choose = async (id, value) => { await page.select(id, value); await page.waitForFunction(id => !document.querySelector(id).disabled, {}, id); };
     await choose('#s-default-claude-model', 'claude-sonnet-5-5'); await choose('#s-default-claude-effort', 'medium');
     assert.deepEqual((await api('/settings')).agentDefaults?.claude, { model: 'claude-sonnet-5-5', effort: 'medium' }, `${name}: saved on the server`);
@@ -149,9 +154,36 @@ try {
     assert.deepEqual(await options('#s-default-codex-effort'), ["Codex's own setting", 'Max', 'X-High', 'High', 'Medium', 'Low']);
     await choose('#s-default-codex-effort', 'high');
     assert.deepEqual((await api('/codex/models')).defaultModel, 'gpt-6-astra');
-    await shot(page, `${name}-agents-defaults-chosen`);
+    // Antigravity: a new model without the saved effort clears it and says so; a model with no levels has nothing to choose.
+    await choose('#s-default-antigravity-effort', 'xhigh'); await choose('#s-default-antigravity-model', 'gemini-3.8-flash');
+    assert.equal(await page.$eval('#s-default-antigravity-effort', el => el.value), '', `${name}: Flash has no X-High`);
+    assert.ok(await page.evaluate(() => document.body.innerText.includes('That model has no X-High effort')), `${name}: the message says the effort was cleared`);
+    assert.deepEqual(await options('#s-default-antigravity-effort'), ["The model's own setting (Low)", 'High', 'Medium', 'Low']);
+    await choose('#s-default-antigravity-model', 'claude-opus-5-5');
+    assert.deepEqual(await page.$eval('#s-default-antigravity-effort', el => [el.disabled, el.options[0].textContent, el.options.length]), [true, 'This model has no effort setting', 1]);
+    await choose('#s-default-antigravity-model', 'gemini-3.8-flash'); await choose('#s-default-antigravity-effort', 'high');
+    assert.deepEqual((await api('/settings')).agentDefaults?.antigravity, { model: 'gemini-3.8-flash', effort: 'high' }, `${name}: saved on the server`);
+    await page.$eval('#s-defaults', el => el.scrollIntoView({ block: 'start' })); await shot(page, `${name}-agents-defaults-chosen`);
+    // New on Antigravity names what Default now runs, without a reload.
+    await page.evaluate(() => localStorage.setItem('pc-provider', 'antigravity')); await page.evaluate(() => { location.hash = '#/new'; });
+    await page.waitForFunction(() => /Gemini 3\.8 Flash/.test(document.querySelector('#c-model')?.textContent || ''));
+    const mp = modelPanel(page);
+    assert.equal((await mp.modelRows())[0], 'Default | Gemini 3.8 Flash · Pocket default'); assert.match(await mp.effortNote(), /^High · Pocket default\./);
+    await shot(page, `${name}-new-antigravity`); await mp.close();
+    await page.evaluate(() => localStorage.setItem('pc-provider', 'claude'));
+    await page.goto(base + '/#/'); await page.waitForSelector('#settings'); await clickControl(page, '#settings'); await page.waitForSelector('[data-settings-category=agents]'); await openSettingsPage(page, 'agents');
+    await page.waitForFunction(() => !document.querySelector('#s-default-claude-model').disabled);
+    // Signed out: the two lists cannot be changed, and the note says why.
+    fs.writeFileSync(path.join(dir, 'signed-out'), ''); await api('/antigravity/models?fresh=1');
+    await page.reload(); await page.waitForSelector('#settings'); if (!await page.$('#s-default-claude-model')) { await clickControl(page, '#settings'); await page.waitForSelector('[data-settings-category=agents]'); await openSettingsPage(page, 'agents'); }
+    await page.waitForFunction(() => /Antigravity is not signed in on this server/.test(document.querySelector('#s-defaults-note')?.textContent || ''));
+    assert.deepEqual(await page.$$eval('[data-default^="antigravity."]', els => els.map(e => e.disabled)), [true, true]);
+    await page.$eval('#s-defaults', el => el.scrollIntoView({ block: 'start' })); await shot(page, `${name}-agents-defaults-signed-out`);
+    fs.rmSync(path.join(dir, 'signed-out')); await api('/antigravity/models?fresh=1');
+    await page.reload(); await page.waitForSelector('#settings'); if (!await page.$('#s-default-claude-model')) { await clickControl(page, '#settings'); await page.waitForSelector('[data-settings-category=agents]'); await openSettingsPage(page, 'agents'); }
+    await page.waitForFunction(() => document.querySelector('#s-default-antigravity-model')?.disabled === false);
     // The first choice in each list goes back to the server's value.
-    for (const id of ['#s-default-claude-model', '#s-default-claude-effort', '#s-default-codex-model', '#s-default-codex-effort']) await choose(id, '');
+    for (const id of ['#s-default-claude-model', '#s-default-claude-effort', '#s-default-codex-model', '#s-default-codex-effort', '#s-default-antigravity-model', '#s-default-antigravity-effort']) await choose(id, '');
     assert.equal((await api('/settings')).agentDefaults, null, `${name}: nothing is saved once every list is back on the server's`);
     assert.match(await page.$eval('#s-defaults-note', el => el.textContent), /^Nothing is chosen here/);
     await page.close();
