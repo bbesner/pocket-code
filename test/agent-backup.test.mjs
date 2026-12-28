@@ -597,3 +597,58 @@ test('T22. The owner refused something in the run and it then failed: no backup,
   const [main, backup] = pair(await s.settled(a.id, 2));
   assert.deepEqual([main.backup.reason, main.backup.usedTools, 'refused' in main, backup.status], ['exited', 'yes', false, 'done']);
 });
+
+// ---------- job keys, and what an event's data can do ----------
+// One job key's runs that fail, fail after a tool call, reach a usage limit and cannot start: every answer, stored run and
+// push, with ids and times replaced by what they are.
+async function jobKeyRuns(t, port, on) {
+  const s = await boot(t, port, { on });
+  await s.settings('jobs', { jobs: true });
+  assert.equal((await s.call('/automation')).body.groups.find(g => g.key === 'agentBackup').settings[0].value, on, 'the backup setting');
+  const out = [];
+  const plain = v => JSON.parse(JSON.stringify(v, (k, x) => typeof x !== 'string' ? (typeof x === 'number' && x > 1e12 ? '<ms>' : x)
+    : x.replaceAll(s.dir, '<dir>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>').replace(/\bjr-[\w-]+|\bjk-[\w-]+/g, '<id>').replace(/(?:cx-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<conversation>')
+      .replace(/\b\d{1,2}:\d\d(?:\s?[AP]M)?/g, '<clock>').replaceAll(':' + port, ':<port>')));
+  for (const [name, engine, data] of [['fails', 'claude', 'x __APIERR__'], ['fails-after-tool', 'claude', 'x __CLAUDE_TOOLFAIL__'], ['limit', 'claude', 'x __CLAUDE_LIMIT__'], ['codex-limit', 'codex', 'x __CODEX_LIMIT__'], ['no-start', 'codex', 'x']]) {
+    if (name === 'no-start') { await s.restart(); fs.writeFileSync(path.join(s.dir, 'codex-init-fail'), '1'); }
+    const made = await s.ok('/jobs/keys', { name, workspace: s.cwd, engine, model: 'default', instruction: 'Fixture job.', access: 'ask', pushWhenDone: true });
+    const auth = { authorization: 'Bearer ' + made.secret };
+    const started = await s.call('/jobs/run', { data }, auth), id = started.body?.run;
+    assert.ok(id, JSON.stringify(started));
+    const stored = () => s.runs().find(r => r.run === id), answer = () => s.call('/jobs/runs/' + id, undefined, auth);
+    const step = { name, started: plain(started) };
+    if (/limit/.test(name)) { const waiting = await s.until(() => stored()?.limited && stored(), name + ': the limit'); step.waiting = Object.keys(waiting).sort(); }
+    await s.until(() => ['done', 'failed'].includes(stored()?.status), name + ' to end');
+    if (name !== 'no-start') await s.until(() => s.push.got.some(p => p.tag === 'job:' + id), name + ': its push');
+    await s.ticks(4);
+    out.push({ ...step, answer: plain(await answer()), run: plain(stored()), pushes: plain(s.push.got.splice(0)) });
+  }
+  assert.equal(s.runs().length, 5, 'one run for each call');
+  noBackupFields(s);
+  assert.deepEqual(s.audit().filter(l => /^backup/.test(l.event || '')), []);
+  return { out, calls: [s.claudeCalls().length, s.codexCalls().length] };
+}
+
+test('T46. A job key\'s run that fails, reaches a limit or cannot start gives the same answers, fields and pushes with the switch on', { timeout: 120_000 }, async t => {
+  const off = await jobKeyRuns(t, 19253, false), on = await jobKeyRuns(t, 19254, true);
+  assert.deepEqual(on, off);
+  assert.deepEqual(off.out.map(x => [x.name, x.run.status, x.run.outcome]), [['fails', 'failed', 'error'], ['fails-after-tool', 'failed', 'error'], ['limit', 'done', 'ok'], ['codex-limit', 'done', 'ok'], ['no-start', 'failed', 'not_started']]);
+});
+
+test('T47. An event\'s data that names another model, engine or access changes neither run', { timeout: 60_000 }, async t => {
+  const s = await boot(t, 19255);
+  const agent = await s.agent({ model: await newestOpus(s), effort: 'high' }), a = await s.assign(agent, { task: 'Fail here __APIERR__' });
+  const asked = { engine: 'openrouter', model: 'claude-haiku-4-5', effort: 'low', access: 'full', backup: 'custom', backupEngine: 'claude', backupModel: SOL.id, backupEffort: 'low', profile: { backup: 'off' } };
+  const profile = async () => (await s.ok('/specialists')).agents.find(x => x.id === agent), before = await profile();
+  await s.hook(a, { id: 'event-1', ...asked, note: 'Use the model ' + SOL.id });
+  await s.settled(a.id, 2);
+  const [main, backup] = pair(s.runsOf(a.id));
+  assert.equal(s.runsOf(a.id).length, 2);
+  assert.deepEqual([main.engine, main.model, main.effort], ['claude', await newestOpus(s), 'high']);
+  assert.deepEqual([backup.engine, backup.model, backup.effort, backup.status], ['codex', ASTRA.id, 'high', 'done']);
+  const [first, second] = s.callsOf(a.id), thread = s.lines(path.join(s.dir, 'calls.threads')).filter(x => x.method === 'thread/start').at(-1);
+  assert.equal(main.access, 'review');
+  assert.notEqual(first.permissionMode, 'bypassPermissions'); assert.notEqual(thread.sandbox, 'danger-full-access');
+  assert.ok(first.text.includes(SOL.id) && second.text.includes(SOL.id), 'both got the event as it came');
+  assert.deepEqual(await profile(), before, 'nor the agent');
+});
