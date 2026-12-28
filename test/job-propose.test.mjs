@@ -12,6 +12,7 @@ import { createHmac, createHash, createECDH, randomBytes } from 'node:crypto';
 import webpush from 'web-push';
 import ece from 'http_ece';
 import { killStrays } from './stray-runners.mjs';
+import { backupSwitch } from './job-tests-switch.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -21,6 +22,7 @@ const OFF = { error: 'Job keys are switched off on this Pocket.', code: 'jobs_of
 const INSTRUCTION = 'Look at the disk and say what grew. Do not delete anything. Marker-7f3a.';
 
 async function boot(t, port, { dir = null, env = {} } = {}) {
+  const sw = await backupSwitch(port); port = sw.port;
   dir = dir || tmpDir();
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data'), clock = path.join(dir, 'clock');
   for (const d of [home, cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
@@ -31,7 +33,7 @@ async function boot(t, port, { dir = null, env = {} } = {}) {
     ...cleanEnv(), HOME: home, PORT: String(port), POCKET_SKILLS: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret,
     POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: data, POCKET_TEST_CALLS: path.join(dir, 'calls'),
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'), POCKET_RETRY_BUFFER_MS: '0',
-    POCKET_CHECKBACK_TICK_MS: '200', POCKET_TEST_CHECKBACK_CLOCK: clock, FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), ...env,
+    POCKET_CHECKBACK_TICK_MS: '200', POCKET_TEST_CHECKBACK_CLOCK: clock, FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), ...sw.env, ...env,
   } });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));

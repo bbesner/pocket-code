@@ -16,6 +16,7 @@ import { createHmac, createECDH, randomBytes, randomUUID } from 'node:crypto';
 import webpush from 'web-push';
 import ece from 'http_ece';
 import { killStrays } from './stray-runners.mjs';
+import { backupSwitch } from './job-tests-switch.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -25,6 +26,7 @@ const OFF = { error: 'Job keys are switched off on this Pocket.', code: 'jobs_of
 const BAD_KEY = { status: 'refused', reason: 'bad_key', error: 'Unknown or disabled job key.', code: 'bad_key' };
 
 async function boot(t, port, { dir = null, env = {}, before = null } = {}) {
+  const sw = await backupSwitch(port); port = sw.port;
   dir = dir || tmpDir();
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data');
   for (const d of [home, cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
@@ -40,7 +42,7 @@ async function boot(t, port, { dir = null, env = {}, before = null } = {}) {
     POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: data, POCKET_TEST_CALLS: path.join(dir, 'calls'),
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'),
     POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs'), POCKET_ACP_STORE: path.join(dir, 'acp-store'),
-    POCKET_RETRY_BUFFER_MS: '0', FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), ...env,
+    POCKET_RETRY_BUFFER_MS: '0', FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), ...sw.env, ...env,
   } });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));
@@ -75,7 +77,7 @@ async function boot(t, port, { dir = null, env = {}, before = null } = {}) {
   const idle = id => until(async () => { const b = await session(id); return b && !b.active && b.state?.kind !== 'running' ? b : null; }, 15000, `${id} to end`);
   const runOf = (key, run, want, ms = 15000) => until(async () => { const r = await poll(key, run); return (typeof want === 'function' ? want(r.body) : r.body?.status === want) ? r.body : null; }, ms, `${run} to be ${want}`);
   const stopTurn = async id => { assert.equal((await call(`/session/${e(id)}/stop`, {})).status, 200); await idle(id); };
-  return { dir, data, home, cwd, cookie, raw, call, job, poll, e, until, lines, claudeCalls, codexCalls, audit, cliToken, settings, limits, turnOn, makeKey, session, idle, runOf, stopTurn, seen, stop, logs: () => logs };
+  return { dir, data, home, cwd, port, cookie, raw, call, job, poll, e, until, lines, claudeCalls, codexCalls, audit, cliToken, settings, limits, turnOn, makeKey, session, idle, runOf, stopTurn, seen, stop, logs: () => logs };
 }
 // A push service on this machine (as in test/checkback-routes.test.mjs): one subscribed device, every push decrypted.
 async function pushService(t) {
@@ -1293,9 +1295,12 @@ for (const [index, store] of ['specialists.json', 'session-meta.json'].entries()
   });
 }
 
-for (const [when, port] of [['after restart', 19787], ['after storage recovers', 19791], ['after a native refusal', 19792]]) {
+for (const [when, port] of [['after restart', 19787], ['after storage recovers', 19793], ['after a native refusal', 19792]]) {
   test(`A failed scheduled launch stays paused ${when}`, { timeout: 30_000 }, async t => {
     const dir = tmpDir(), env = { ...specialistEnv, ...storeFault(dir) };
+    // How it ends without a backup. With the backup setting on (agent-backup-jobs-on.test.mjs), a start left unsettled goes to
+    // the backup model instead, so the first two say off; the third pauses either way.
+    if (when !== 'after a native refusal') env.POCKET_AUTOMATION_AGENT_BACKUP = '0';
     let h = await boot(t, port, { dir, env });
     const agent = await createAgent(h);
     const task = 'Invoice review must not silently disappear after an interrupted start.';
@@ -1476,7 +1481,7 @@ test('1.131: a webhook assignment shows its secret once, runs on a loopback call
   const created = await h.call(june + '/assignments', { type: 'task', task: 'Write release notes for the deploy.', repeat: 'webhook' });
   assert.equal(created.status, 201, created.text);
   const { url, secret } = created.body.hook;
-  assert.match(url, new RegExp(`^http://127\\.0\\.0\\.1:19832/api/agent-hooks/${secret}$`));
+  assert.match(url, new RegExp(`^http://127\\.0\\.0\\.1:${h.port}/api/agent-hooks/${secret}$`));
   const listed = (await h.call(june)).text;
   assert.ok(!listed.includes(secret), 'the secret is never listed again');
   assert.ok(!listed.includes('hookHash'));
