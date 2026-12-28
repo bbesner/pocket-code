@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PREFACE } from '../agent-backup.mjs';
-import { boot, sleep, efforts, ASTRA, SOL, ENGINE_TEXT } from './agent-backup-fixture.mjs';
+import { boot, repo, sleep, efforts, ASTRA, SOL, ENGINE_TEXT } from './agent-backup-fixture.mjs';
+
+const OPENROUTER = { engine: 'acp' };
 
 // ---------- switched off: today's behaviour ----------
 const BACKUP_FIELDS = ['backup', 'backupOf', 'backupReason', 'brief', 'access', 'usedTools', 'refused', 'noticeDue', 'modelLabel', 'failReason'];
@@ -359,6 +361,50 @@ test('T21. Cancel run and Pause all stop a run: no backup, no follow-up, no push
   }
   assert.equal(s.codexCalls().length, 0);
   assert.deepEqual(s.agentPushes(), []);
+});
+
+test('T21. The longest-reply limit stops a run on each engine: no backup, no follow-up', { timeout: 60_000 }, async t => {
+  let s = await boot(t, 19258);
+  // The server's clock moves past the limit of 5 minutes instead of the test waiting for it.
+  const file = path.join(s.dir, 'clock-skip');
+  s = await s.restart({ env: { NODE_OPTIONS: '--import ' + path.join(repo, 'test/clock-skip.mjs'), CLOCK_SKIP_FILE: file } });
+  await s.settings('limits', { longestReply: 5 });
+  const agents = { claude: await s.agent(), codex: await s.agent({ engine: 'codex' }), acp: await s.agent(OPENROUTER) }, made = {};
+  await s.stop(); setProfile(s, agents.acp, { backup: 'custom', backupEngine: 'codex' }); s = await s.restart();
+  for (const [engine, agent] of Object.entries(agents)) {
+    const a = made[engine] = await s.assign(agent, { task: 'Hangs __HANG__' });
+    a.after = await s.assign(agent, { task: 'After it', repeat: 'after', afterAgent: agent, afterAssignment: a.id, afterOutcome: 'any' });
+    await s.hook(a);
+    await s.until(() => s.runsOf(a.id)[0]?.status === 'working', 'the run on ' + engine);
+  }
+  await s.ticks(5);
+  fs.writeFileSync(file, String(6 * 60_000));
+  for (const [engine, a] of Object.entries(made)) {
+    const [run] = await s.settled(a.id, 1, 'the stopped run on ' + engine);
+    assert.deepEqual([run.engine, run.outcome, 'backup' in run], [engine, 'stopped', false]);
+  }
+  await s.ticks(8);
+  for (const a of Object.values(made)) assert.deepEqual([s.runsOf(a.id).length, s.runsOf(a.after.id).length], [1, 0]);
+  assert.equal(s.audit().filter(l => l.action === 'longest_reply').length, 3);
+  assert.deepEqual(s.agentPushes(), []);
+});
+
+test('T12, T13, T29. An OpenRouter agent with a chosen backup: a limit and a stall each give exactly one backup run', { timeout: 60_000 }, async t => {
+  // Pocket looks for silent OpenRouter replies once a minute, and stops one on its second look at the earliest.
+  let s = await boot(t, 19259, { env: { POCKET_STALL_MS: '2500', NODE_OPTIONS: '--import ' + path.join(repo, 'test/clock-skip.mjs'), CLOCK_MINUTE_MS: '1000' } });
+  const agent = await s.agent(OPENROUTER);
+  await s.stop(); setProfile(s, agent, { backup: 'custom', backupEngine: 'codex' }); s = await s.restart();
+  for (const [reason, task] of [['limit', 'Limited __ACP_LIMIT__'], ['stalled', 'Hangs __ACP_HANG__']]) {
+    const a = await s.assign(agent, { task });
+    await s.hook(a);
+    const [main, backup] = pair(await s.settled(a.id, 2, 'both runs of ' + reason));
+    assert.deepEqual([main.engine, main.status, main.backup.reason, main.backup.usedTools], ['acp', 'failed', reason, 'yes']);
+    assert.deepEqual([backup.engine, backup.status], ['codex', 'done']);
+    assert.ok(s.callsOf(a.id).at(-1).text.startsWith(PREFACE), 'this fake runs a tool in every reply');
+    await s.ticks(5);
+    assert.equal(s.runsOf(a.id).length, 2);
+  }
+  assert.equal(s.push.got.filter(p => /Rate limited/.test(p.body)).length, 0, 'no retry is armed');
 });
 
 test('T23. Slots full, an assignment paused, the daily limit reached: no run row stays, the event waits, no backup', { timeout: 60_000 }, async t => {
