@@ -54,9 +54,9 @@ and the date or time from the offer.
 ## How to write it
 
 ```bash
-pocket-tasks add "Call Litware about the aisle 4 count" --session <session-id>
-pocket-tasks add "Review the NVR report" --due "2026-10-14T09:00" --session <session-id>
-pocket-tasks add "Finish the storefront header" --session <session-id> \
+pocket-tasks add "Call Litware about the aisle 4 count" --kind reminder --session <session-id>
+pocket-tasks add "Review the NVR report" --kind session --due "2026-10-14T09:00" --session <session-id>
+pocket-tasks add "Finish the storefront header" --kind session --session <session-id> \
   --summary "Rebuilding the shop header in the Astro site. The logo and nav are done; the cart badge still overlaps on phones. Next is the 390px layout in header.astro."
 ```
 
@@ -74,9 +74,14 @@ pocket-tasks add "Finish the storefront header" --session <session-id> \
   (a file, a decision, a blocker). No Markdown, no headings. Leave it out for a self-explanatory
   errand the user asked for directly.
 
-- **`--personal`:** only when the user says the task is personal, or it is plainly about their own
-  life (a family appointment, their passport). Leave it off for everything else: a task is Work
-  unless it is marked. The label sorts the list; it does not hide the task or change its reminder.
+- **`--kind`:** pass it every time.
+  - `session` (Pocket session): the user would open a conversation to get it done. Code, research, a
+    document, checking or changing a system, or picking this session's work back up.
+  - `reminder` (Reminder): they do it themselves and no agent is needed. A call, a payment, a
+    purchase, an errand, a visit, an approval only they can give, for business or their own life.
+  - A task with a part for each is a `session` when the agent's part is most of it. When you cannot
+    tell, use `session` for work from this conversation. The kind never starts anything and changes
+    no notification; the user can switch it with one tap.
 
 After adding, tell the user in one sentence: the task text and the due time if any.
 
@@ -88,7 +93,7 @@ and lists the open tasks it found. Read them (`show <id>` prints one in full), t
 
 ```bash
 pocket-tasks edit <id> --add "The supplier now wants the count by Friday." --due "2026-10-16T09:00"
-pocket-tasks add "Call Litware about the dock schedule" --session <session-id> --new
+pocket-tasks add "Call Litware about the dock schedule" --kind reminder --session <session-id> --new
 ```
 
 - **The same to-do:** update the open task instead. `--add` puts a dated line under the context
@@ -107,13 +112,13 @@ already made an open task adds to that task.
 ```bash
 pocket-tasks list             # open tasks, due first
 pocket-tasks list --all       # finished ones too
-pocket-tasks list --personal  # or --work
+pocket-tasks list --kind reminder   # or session
 pocket-tasks show <id>
 pocket-tasks done <id>        # when the user says it is done, or you finished it for them
 pocket-tasks edit <id> --due "2026-10-15T14:00"
 pocket-tasks edit <id> --clear-due
 pocket-tasks edit <id> --add "What changed since it was added."   # a dated line under its context
-pocket-tasks edit <id> --personal   # or --work: moves it across
+pocket-tasks edit <id> --kind reminder   # or session
 pocket-tasks remove <id>      # only when the user asks to delete it
 ```
 

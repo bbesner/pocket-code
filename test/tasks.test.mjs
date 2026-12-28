@@ -56,20 +56,25 @@ test('TaskStore: adding, ordering, due, done, editing, stale edits, removal and 
   fs.rmSync(dir,{recursive:true,force:true});
 });
 
-test('TaskStore (1.185): a task is Work until it is marked Personal, and the label changes nothing else',()=>{
+test('TaskStore (1.186): a task is a session or a reminder, and the kind changes nothing else',()=>{
   const dir=tmp(),file=path.join(dir,'tasks.json');
-  fs.writeFileSync(file,JSON.stringify({tasks:[{id:'0123456789ab',text:'From before labels',createdAt:'2026-10-10T12:00:00Z'}]}));
+  const old=(id,more)=>({id,text:'From before kinds '+id,createdAt:'2026-10-10T12:00:00Z',...more});
+  fs.writeFileSync(file,JSON.stringify({tasks:[old('00000000000a',{session:S1}),old('00000000000b',{directory:'/srv/shop'}),old('00000000000c',{personal:true}),old('00000000000d',{kind:'other'})]}));
   const s=new TaskStore(file,{now:()=>Date.parse('2026-10-10T12:00:00Z')});
-  assert.equal(s.snapshot().tasks[0].personal,false,'a task from before 1.185 is Work');
-  const work=s.act({action:'add',text:'Chase the quote'}),mine=s.act({action:'add',text:'Book the dentist',dueAt:'2026-10-10T09:00',personal:true});
-  assert.deepEqual([work.personal,mine.personal,mine.due],[false,true,false]);
-  assert.equal(s.act({action:'add',text:'Only true counts',personal:'yes'}).personal,false);
-  const moved=s.act({action:'update',task:work.id,expected_revision:1,personal:true});
-  assert.deepEqual([moved.personal,moved.revision,moved.text,moved.dueAt],[true,2,'Chase the quote',null],'the label alone is a change');
-  assert.throws(()=>s.act({action:'update',task:work.id,expected_revision:1,personal:false}),e=>e.status===409,'and a stale one is refused');
-  assert.equal(s.act({action:'update',task:mine.id,text:'Book the dentist and the cleaning'}).personal,true,'another edit keeps it');
-  assert.equal(new TaskStore(file).get(mine.id).personal,true,'persisted');
-  assert.match(taskInstructions('/srv/pocket/scripts/pocket-tasks.mjs',S1),/--personal/);
+  assert.deepEqual(['a','b','c','d'].map(k=>s.get('00000000000'+k).kind),['session','session','reminder','reminder'],'one from a conversation or a folder is a session');
+  assert.equal('personal' in s.get('00000000000c'),false,"1.185's label is dropped");
+  const add=more=>s.act({action:'add',allowSimilar:true,text:'Chase the quote',...more});
+  assert.deepEqual([add({}),add({session:S1}),add({directory:'/srv/shop'}),add({session:S1,kind:'reminder'}),add({kind:'session'})].map(t=>t.kind),['reminder','session','session','reminder','session'],'the usual kind, unless one is named');
+  assert.throws(()=>add({kind:'personal'}),e=>e.status===400);
+  const call=s.act({action:'add',text:'Call the bank',dueAt:'2026-10-10T11:00:00Z'});assert.equal(call.due,true);
+  const moved=s.act({action:'update',task:call.id,expected_revision:1,kind:'session'});
+  assert.deepEqual([moved.kind,moved.revision,moved.text,moved.due],['session',2,'Call the bank',true],'the kind alone is a change');
+  assert.throws(()=>s.act({action:'update',task:call.id,expected_revision:1,kind:'reminder'}),e=>e.status===409,'and a stale one is refused');
+  assert.throws(()=>s.act({action:'update',task:call.id,kind:''}),e=>e.status===400);
+  assert.equal(s.act({action:'update',task:call.id,text:'Call the bank and the broker'}).kind,'session','another edit keeps it');
+  assert.equal(new TaskStore(file).get(call.id).kind,'session','persisted');
+  assert.deepEqual(s.due().map(t=>t.task),[call.id],'either kind is announced');
+  assert.match(taskInstructions('/srv/pocket/scripts/pocket-tasks.mjs',S1),/--kind session\|reminder/);
   fs.rmSync(dir,{recursive:true,force:true});
 });
 
@@ -174,7 +179,7 @@ test('HTTP: tasks are off until Settings turns them on, the loopback token serve
   // The CLI: add, list, show, done, edit, remove, and a clear message when the feature is off.
   const cli=args=>new Promise(r=>execFile(process.execPath,[path.join(repo,'scripts/pocket-tasks.mjs'),...args],{cwd:dir,env:{...cleanEnv(),PORT:String(port),POCKET_ENV_FILE:'',POCKET_DATA_DIR:path.join(dir,'data')}},(e,stdout,stderr)=>r({code:e?e.code:0,stdout,stderr})));
   let out=await cli(['add','Call Litware about aisle 4','--due','2099-12-01T09:00','--session',S1,'--summary','Counting aisle 4.\nFourteen units short.']);
-  assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Call Litware about aisle 4  \([0-9a-f]{12}\)  due /);assert.match(out.stdout,/Session: 1111/);assert.match(out.stdout,/Context: Counting aisle 4\.\n\s+Fourteen units short\./);assert.match(out.stdout,/by an agent/);
+  assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Call Litware about aisle 4  \([0-9a-f]{12}\)  session  due /);assert.match(out.stdout,/Session: 1111/);assert.match(out.stdout,/Context: Counting aisle 4\.\n\s+Fourteen units short\./);assert.match(out.stdout,/by an agent/);
   const id=/\(([0-9a-f]{12})\)/.exec(out.stdout)[1];
   out=await cli(['list']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Overdue .*DUE/m);assert.match(out.stdout,/Call Litware/);assert.doesNotMatch(out.stdout,/^\[x\]/m);
   out=await cli(['list','--json']);assert.equal(JSON.parse(out.stdout).length,4);
@@ -185,15 +190,15 @@ test('HTTP: tasks are off until Settings turns them on, the loopback token serve
   out=await cli(['remove',id]);assert.match(out.stdout,/^Removed: Call Litware/);
   out=await cli(['show',id]);assert.equal(out.code,5);
   out=await cli(['add']);assert.equal(out.code,1);assert.match(out.stderr,/needs the task text/);
-  // 1.185: --personal files it as the owner's own; list and edit take --personal or --work, never both.
-  out=await cli(['add','Renew the passport','--personal']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Renew the passport  \([0-9a-f]{12}\)  personal/);
+  // 1.186: --kind on add, list and edit; without it a task with no session or folder is a reminder.
+  out=await cli(['add','Renew the passport']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/^\[ \] Renew the passport  \([0-9a-f]{12}\)  reminder/);
   const pid=/\(([0-9a-f]{12})\)/.exec(out.stdout)[1];
-  out=await cli(['list','--personal']);assert.match(out.stdout,/Renew the passport/);assert.doesNotMatch(out.stdout,/Overdue/);
-  out=await cli(['list','--work']);assert.match(out.stdout,/Overdue/);assert.doesNotMatch(out.stdout,/Renew the passport/);
-  out=await cli(['edit',pid,'--work']);assert.equal(out.code,0,out.stderr);assert.doesNotMatch(out.stdout,/personal/);
-  out=await cli(['list','--personal']);assert.match(out.stdout,/^No open personal tasks\./);
-  out=await cli(['edit',pid,'--work','--personal']);assert.equal(out.code,1);assert.match(out.stderr,/not both/);
+  out=await cli(['edit',pid,'--kind','session']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/\)  session/);
+  out=await cli(['list','--kind','session']);assert.match(out.stdout,/Renew the passport/);
+  out=await cli(['list','--kind','reminder']);assert.doesNotMatch(out.stdout,/Renew the passport/);
+  out=await cli(['edit',pid,'--kind','personal']);assert.equal(out.code,1);assert.match(out.stderr,/session or reminder/);
   await cli(['remove',pid]);
+  out=await cli(['add','Prepare the quote','--kind','session','--json']);assert.equal(JSON.parse(out.stdout).kind,'session');await cli(['remove',JSON.parse(out.stdout).id]);
   // 1.81 (#186): a relative --dir is resolved against the current directory instead of being refused.
   out=await cli(['add','Relative folder','--dir','sessions','--json']);assert.equal(out.code,0,out.stderr);assert.equal(JSON.parse(out.stdout).directory,path.join(dir,'sessions'));
   await cli(['remove',JSON.parse(out.stdout).id]);

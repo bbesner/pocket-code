@@ -7998,7 +7998,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Tasks can be Work or Personal. Mark one in its form or its sheet, or tell an agent it is personal; once you have one, All, Work and Personal filter the list and the rail. Every task you already have is Work."
+  "Every task is now a Pocket session (you open a conversation to get it done) or a Reminder (you do it yourself). Filter by either, change one with a tap, and get the same notifications for both. This replaces Work and Personal."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -9698,12 +9698,12 @@ app.get('/api/voice/agents', ...voiceOrganizerGate, specialistGate, (_req, res) 
     .map(a => ({ id: a.id, name: a.profile.name, duty: a.profile.duty })) });
 });
 app.post('/api/voice/task', ...voiceOrganizerGate, tasksOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
-  const { text, summary, dueAt, workspace, personal } = req.body;
+  const { text, summary, dueAt, workspace, kind } = req.body;
   const directory = workspace ? await organizerWorkspace(workspace) : '';
   if (workspace && !directory) return res.status(403).json({ error: 'Workspace is unavailable.' });
   try {
-    const task = taskStore.act({ action: 'add', text, summary, dueAt, directory, personal }, { actor: 'cli' });
-    res.json({ id: task.id, text: task.text, dueAt: task.dueAt || null, personal: task.personal });
+    const task = taskStore.act({ action: 'add', text, summary, dueAt, directory, kind }, { actor: 'cli' });
+    res.json({ id: task.id, text: task.text, dueAt: task.dueAt || null, kind: task.kind });
   } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 }));
 app.post('/api/voice/project', ...voiceOrganizerGate, boardOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {

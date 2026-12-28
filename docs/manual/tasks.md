@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.185.0
+checked: 1.186.0
 sources: tasks.mjs, task-match.mjs, checkbacks.mjs, job-keys.mjs, public/tasks.js, public/listtools.js, public/jobs.js, scripts/pocket-tasks.mjs, scripts/owner-zone.mjs, skills/pocket-tasks/SKILL.md
 -->
 # Tasks
@@ -31,13 +31,20 @@ With [Projects](projects.md) on as well, open project reminders appear in **To d
 
 The **Tasks** segment, the phone chip and the tab show how many items are due, counting due tasks and due project reminders together. When some of them are past due, the segment shows a second, smaller red number with how many, and its tooltip says both (*Tasks, 4 due, 3 past due*). With a name beside the icon the red number sits right after the count; when the icon stands over its name it takes the icon's other corner. The phone chip and the **To do** heading say it in words: *4 due (3 past due)*. The installed app's icon shows the due count unless you turn off **Settings → Notifications → Count on the app icon** on that device.
 
-### Work and Personal
+### Pocket sessions and Reminders
 
-Every task is **Work** until you mark it **Personal** (Pocket Code 1.185). Mark one in the **Label** field of the form, with **Move to Personal** in the task's sheet, or by saying so to an agent or a voice assistant: "add a personal task to renew my passport".
+Every task has a **Type** (Pocket Code 1.186):
 
-Once you have a personal task, **All**, **Work** and **Personal** sit above the list and in the rail, each with its count, and the rail's link to the full list reads **Full list**. The choice filters both, search included, and is kept on this device. With **All** on, a personal task says **Personal** on its row. **Add task** starts with the label you are looking at. Project reminders, check-backs and job keys count as work.
+- **Pocket session**: work you open a conversation for, such as a quote to prepare or a setting to check.
+- **Reminder**: something you do yourself, such as a call, a deposit or an errand, for business or your own life.
 
-The label only sorts. A personal task is announced like any other, on the same devices and by the same email, and the counts on the Tasks entry and the app icon stay everything that is due. It is not a privacy setting: anyone and any agent that can read your tasks can read these.
+The type never starts anything. Both kinds are announced the same way, on the same devices and by the same email, and a conversation opens only when you press **Start**. If a task has the wrong type, nothing is blocked: every open task has both **Start** and **Mark done**.
+
+A task you add from the list starts as a Reminder. One you add from a conversation starts as a Pocket session. An agent or a voice assistant picks the type that fits, and you can say which: "add a reminder to call the supplier on Friday". Change it with **Make it a Reminder** or **Make it a Pocket session** in the task's sheet, or under **Type** in its form.
+
+When the list has both kinds, **All**, **Reminders** and **Pocket sessions** sit above the list and in the rail, each with its count, and the rail's link to the full list reads **Full list**. The choice filters both, search included, and is kept on this device. With **All** on, each row names its type. **Add task** starts with the type you are looking at. Project reminders show under **Reminders**; check-backs and job keys show only under **All**. The counts on the Tasks entry and the app icon are always everything that is due.
+
+Tasks from before 1.186 were given a type once: Pocket session when they came from a conversation or have a workspace, Reminder otherwise.
 
 ### Sort and search
 
@@ -81,7 +88,7 @@ The form has:
 
 - **Task**: what needs doing, up to 600 characters.
 - **Date and time (optional)**, in this device's time zone. **No date** clears it.
-- **Label**: **Work** or **Personal**.
+- **Type**: **Reminder** or **Pocket session** (see [Pocket sessions and Reminders](#pocket-sessions-and-reminders)).
 - From a conversation only, **Include a summary of this conversation**, on by default.
 
 With the summary on, Pocket asks the helper model chosen in **Settings → Conversations → Model for titles and summaries** for a few lines on what the conversation is doing, and keeps them with the task as its **Context**. If no helper is available or the conversation is too short, the task is added without context and a message says so.
@@ -126,7 +133,7 @@ A due task stays marked **Due**, in amber, until you finish it or give it a new 
 
 ### Open, start and finish a task
 
-Click a task to open its sheet: the text, the date, the conversation it came from, its workspace, who added it, and its **Context**. The sheet offers:
+Click a task to open its sheet: the text, the date, the conversation it came from, its workspace, its type, who added it, and its **Context**. The sheet offers these, with **Start** first for a Pocket session and **Mark done** first for a Reminder:
 
 | Option | What it does |
 |---|---|
@@ -134,8 +141,8 @@ Click a task to open its sheet: the text, the date, the conversation it came fro
 | **Open the conversation** | Goes back to the conversation the task came from. |
 | **Mark done** / **Reopen** | Finishes the task or puts it back on the list. A finished task is not announced. |
 | **Remind later** | For an open, dated task: **Tomorrow morning**, **In three days**, **Next Monday**, **In a week** (each at 9:00 on this device), or **Another time**. |
-| **Edit** | Changes the text, date, label and context. |
-| **Move to Personal** / **Move to Work** | Changes the label. |
+| **Edit** | Changes the text, date, type and context. |
+| **Make it a Reminder** / **Make it a Pocket session** | Changes the type. |
 | **Remove** | Deletes the task after one confirmation. |
 
 ## How it works
@@ -205,11 +212,11 @@ A `--due` time without an offset is read in the zone the command prints times in
 
 | Command | What it does |
 |---|---|
-| `add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>] [--personal] [--new]` | Adds a task. `--session` is a Claude session id, or `cx:<id>` for Codex; the server fills in its title and workspace. A relative `--dir` is taken from the current directory. `--due` also takes seconds and an offset. When an open task already says the same thing or looks related, nothing is added: the command lists those tasks and exits with code 6. `--new` adds the task regardless, for a different to-do. `--personal` files it as Personal: only when the user says it is personal, or it is plainly about their own life. |
-| `list [--all] [--personal \| --work] [--json]` | Open tasks, due first, as `[ ] text (id) due …`, with `personal` after the id of a personal one. `--all` adds finished ones; `--personal` or `--work` shows one label. |
+| `add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>] [--kind session\|reminder] [--new]` | Adds a task. `--session` is a Claude session id, or `cx:<id>` for Codex; the server fills in its title and workspace. A relative `--dir` is taken from the current directory. `--due` also takes seconds and an offset. When an open task already says the same thing or looks related, nothing is added: the command lists those tasks and exits with code 6. `--new` adds the task regardless, for a different to-do. `--kind session` is work the user opens a conversation for; `--kind reminder` is something they do themselves. Without it, a task with a session or a directory is a session and any other is a reminder. |
+| `list [--all] [--kind session\|reminder] [--json]` | Open tasks, due first, as `[ ] text (id) session due …`, with the kind after the id. `--all` adds finished ones; `--kind` shows one kind. |
 | `show <id> [--json]` | One task with its conversation, workspace, context and who added it. |
 | `done <id>` / `reopen <id>` | Finishes a task or reopens it. |
-| `edit <id> [--text "…"] [--due "…" \| --clear-due] [--summary "…" \| --add "…"] [--personal \| --work]` | Changes the text, due time, context or label. At least one is required. A new due time is announced again. `--add` puts a line under the context the task already has, dated in the owner's zone (`Added 2026-12-04: …`); the context holds 2,000 characters, and a line that does not fit is refused, not cut. |
+| `edit <id> [--text "…"] [--due "…" \| --clear-due] [--summary "…" \| --add "…"] [--kind session\|reminder]` | Changes the text, due time, context or kind. At least one is required. A new due time is announced again. `--add` puts a line under the context the task already has, dated in the owner's zone (`Added 2026-12-04: …`); the context holds 2,000 characters, and a line that does not fit is refused, not cut. |
 | `remove <id>` | Deletes the task. Only when the user asks. |
 | `help` | The usage summary. |
 
@@ -220,8 +227,8 @@ Commands that change a task print it; add `--json` for JSON.
 Here `pocket-tasks` stands for `node scripts/pocket-tasks.mjs`.
 
 ```bash
-pocket-tasks add "Call the supplier about the delayed order" --session 3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b
-pocket-tasks add "Recheck the traffic numbers" --due "2026-11-07T09:00" \
+pocket-tasks add "Call the supplier about the delayed order" --kind reminder --session 3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b
+pocket-tasks add "Recheck the traffic numbers" --kind session --due "2026-11-07T09:00" \
   --session 3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b \
   --summary "Comparing ad traffic before and after the landing page change. The new page went live Oct 31. Recheck once a week of data is in; the report script is reports/traffic.py."
 pocket-tasks list

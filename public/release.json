@@ -1,7 +1,7 @@
 {
-  "version": "1.185.0",
-  "assetV": 332,
+  "version": "1.186.0",
+  "assetV": 333,
   "notes": [
-    "Tasks can be Work or Personal. Mark one in its form or its sheet, or tell an agent it is personal; once you have one, All, Work and Personal filter the list and the rail. Every task you already have is Work."
+    "Every task is now a Pocket session (you open a conversation to get it done) or a Reminder (you do it yourself). Filter by either, change one with a tap, and get the same notifications for both. This replaces Work and Personal."
   ]
 }

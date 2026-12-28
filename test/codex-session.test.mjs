@@ -560,10 +560,10 @@ test('voice organizer creates an ordinary task and a Conductor card, and prepare
  const saved = await f.call('/voice/task',task,auth);
  assert.equal(saved.status,200,JSON.stringify(saved.body));
  assert.equal((await f.call('/voice/task',task,auth)).body.id,saved.body.id);
- assert.equal(saved.body.personal,false);
- const own = await f.call('/voice/task',{...msg('Renew the passport'),summary:'',workspace:'test',personal:true},auth);
- assert.deepEqual([own.status,own.body.personal],[200,true],'a spoken personal task is labelled Personal');
- assert.equal((await f.call('/tasks')).body.tasks.find(x=>x.id===own.body.id).personal,true);
+ assert.equal(saved.body.kind,'session','one for a workspace is a Pocket session');
+ const own = await f.call('/voice/task',{...msg('Renew the passport'),summary:'',workspace:'test',kind:'reminder'},auth);
+ assert.deepEqual([own.status,own.body.kind],[200,'reminder'],'a spoken reminder is a Reminder');
+ assert.equal((await f.call('/tasks')).body.tasks.find(x=>x.id===own.body.id).kind,'reminder');
  const make = {name:'Fixture project',summary:'Fixture only.',next:'Check result',workspace:'test',mode:'conductor',clientMessageId:randomUUID()};
  const project = await f.call('/voice/project',make,auth);
  assert.equal(project.status,200,JSON.stringify(project.body));
