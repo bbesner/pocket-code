@@ -344,6 +344,7 @@ const Automation = (() => {
     for (const k of Object.keys(HOSTS)) { const el = hostOf(k); if (el && html[k] != null) el.innerHTML = html[k]; }
     bindSettingsBody(host);
     if (typeof JobKeys !== 'undefined') { JobKeys.paintBadges(data.jobs?.requests || 0); JobKeys.bind(hostOf('jobs') || body); } // the requests and the key list under Job keys, while it is on
+    paintAgentBackupNote(host.querySelector('[data-auto-group="agentBackup"]'));
     if (focusKey) host.querySelector(`.automation-settings [${focusAttr}="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
   }
   const settingOf = (group, key) => (group === AP ? ap : data)?.groups?.find(g => g.key === group)?.settings.find(s => s.key === key);
@@ -371,6 +372,7 @@ const Automation = (() => {
         data = await api('/automation/settings', { method: 'POST', body: JSON.stringify({ group, ...payload }) });
         apply({ paused: data.paused ?? state.paused });
         if (group === 'checkbacks') followCheckbacksSwitch();
+        if (group === 'agentBackup') clearSpecialistRoster(); // the agent pages show or hide the backup at once
         if (group === 'jobs' && window.pocketFeatures) window.pocketFeatures.jobs = settingOf('jobs', 'jobs')?.value === true;
         paintSettings();
       }
