@@ -128,7 +128,7 @@ test('The preview route answers the signed-in owner for unsaved values, and noth
   assert.deepEqual((await s.ok(route, {})).backupResolved, { none: 'the backup model setting was switched off' });
   await s.turnOn(true);
   roster = await s.ok('/specialists');
-  assert.equal(roster.backupOn, true);
+  assert.deepEqual([roster.backupOn, roster.backupDefaults], [true, true]);
   assert.equal(roster.agents[0].backupResolved.model, m.astra.id);
   const preview = async body => (await s.ok(route, body)).backupResolved;
   assert.deepEqual(await preview({ engine: 'claude', model: '', effort: 'high' }), { engine: 'codex', model: m.astra.id, label: m.astra.label, effort: 'high' });
@@ -147,7 +147,7 @@ test('T48: each flag saves its field, a wrong combination is refused, and show p
   const s = await boot(t), m = await s.models();
   const { token } = await s.reply('full');
   const help = (await s.cli(['help'])).out;
-  assert.match(help, /--backup-engine/); assert.match(help, /POCKET_DATA_DIR and PORT as for the server\.\n$/);
+  assert.match(help, /--backup-engine takes claude, codex or acp\s+\(acp is OpenRouter/); assert.match(help, /POCKET_DATA_DIR and PORT as for the server\.\n$/);
   const created = JSON.parse(await s.run(['create', '--name', 'Mira', '--duty', 'Counts', '--engine', 'claude', '--effort', 'high', '--json'], token)).agent;
   const id = created.id, show = () => s.run(['show', id], token), update = (...a) => s.run(['update', id, ...a], token);
   assert.deepEqual(BACKUP_FIELDS.map(k => created[k]), ['', '', '', '']);
@@ -173,7 +173,7 @@ test('T48: each flag saves its field, a wrong combination is refused, and show p
   await update('--backup-engine', 'codex', '--backup-model', m.sol.id, '--backup-effort', 'low');
   assert.deepEqual(s.stored(id), { backup: 'custom', backupEngine: 'codex', backupModel: m.sol.id, backupEffort: 'low' });
   assert.ok((await show()).includes(`\nBackup: ${m.sol.label}, low\n`));
-  assert.ok((await s.run(['list'], token)).includes(`; backup ${m.sol.id}; `));
+  assert.ok((await s.run(['list'], token)).includes(`; backup ${m.sol.label}; `));
   const json = JSON.parse(await s.run(['show', id, '--json'], token));
   assert.deepEqual(BACKUP_FIELDS.map(k => json[k]), ['custom', 'codex', m.sol.id, 'low']);
   assert.deepEqual(json.backupResolved, { engine: 'codex', model: m.sol.id, label: m.sol.label, effort: 'low' });
@@ -195,9 +195,14 @@ test('T48: each flag saves its field, a wrong combination is refused, and show p
   assert.match(await s.run(['show', bea.id], token), /\nBackup: .+, (?:low|medium|high|xhigh|max|the model's own level)\n/);
 });
 
-test('T48: show says why there is no backup', { timeout: 60_000 }, async t => {
-  const s = await boot(t, { POCKET_CODEX: '0' });
+test('T48: show says why there is no backup, and an unknown engine is refused with the ones it takes', { timeout: 60_000 }, async t => {
+  const s = await boot(t, { POCKET_CODEX: '0', POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs') });
   const { token } = await s.reply('full');
+  const roster = await s.ok('/specialists');
+  assert.deepEqual([roster.engines, roster.backupDefaults], [['claude', 'acp'], false], 'two engines, and still no default backup');
+  const wrong = await s.cli(['update', 'sam-seo', '--backup-engine', 'openrouter'], token);
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.err, /The openrouter engine is not available here as a backup\. Choose one of: claude, acp \(OpenRouter\)\./);
   await s.turnOn(true);
   assert.match(await s.run(['show', 'sam-seo'], token), /\nBackup: none \(the backup engine is not available\)\n/);
 });

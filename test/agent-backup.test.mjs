@@ -490,8 +490,22 @@ test('T41. No slot for the backup: it waits with the slot message, then runs bef
   await s.act(other, hold.id, { action: 'cancel' });
   const [, backup] = pair(await s.settled(a.id, 2)), [later] = await s.settled(due.id, 1);
   assert.equal(backup.status, 'done');
-  assert.ok(backup.startedAt < later.startedAt, 'the backup came first');
+  const order = s.runs().map(r => r.run); // as reserved: startedAt holds whole seconds, and both can start in one
+  assert.ok(order.indexOf(backup.run) < order.indexOf(later.run), 'the backup came first');
   assert.equal((await s.view(agent, a.id)).held, null);
+});
+
+test('A due event behind a waiting backup is not logged on every tick, and runs after it', { timeout: 60_000 }, async t => {
+  const s = await boot(t, 19260, { env: HELD_BOOT }), agent = await s.agent(), a = await s.assign(agent, { task: 'Fails __APIERR__' });
+  await s.hook(a);
+  await s.until(() => s.runsOf(a.id)[0]?.backup?.state === 'pending', 'the pending backup');
+  const before = s.logs().length;
+  await s.hook(a, { id: 'event-2' });
+  await s.until(async () => (await s.view(agent, a.id)).queued === 1, 'the queued event');
+  await s.ticks(5);
+  assert.equal(s.runsOf(a.id).length, 1, 'still waiting');
+  assert.doesNotMatch(s.logs().slice(before), /already has a run in progress/);
+  assert.equal((await s.settled(a.id, 4)).filter(r => r.backupOf).length, 2, 'both events ran, each with its backup');
 });
 
 test('T42. Pause all while a backup is pending: it waits for Resume. Cancel while it is pending: it never starts', { timeout: 60_000 }, async t => {

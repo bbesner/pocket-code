@@ -12,7 +12,8 @@
 //   pocket-agent list [--json]          every agent: id, name, role, engine, access, assignments
 //   pocket-agent show <id> [--json]     one agent, standing instructions included
 // The backup is the model that runs an assignment once more when the agent's own can't start or fails. Without --backup-model
-// it is the engine's newest; without --backup-effort, the agent's own level.
+// it is the engine's newest; without --backup-effort, the agent's own level. --backup-engine takes claude, codex or acp
+// (acp is OpenRouter, and needs --backup-model), whichever of them this Pocket has.
 // Only a reply the owner started can create or change an agent; access is never more than that reply's. Assignments are
 // prepared with pocket-agent prepare --file <path|->. The signed-in owner approves the card to assign. Exit codes: 0 done, 1 refused or failed,
 // 2 no reply running or a limit, 4 not authorized, 5 Agents is off. Environment: POCKET_DATA_DIR and PORT as for the server.
@@ -39,7 +40,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 const [cmd, arg] = opts._;
 const die = (msg, code = 1) => { console.error(msg); process.exit(code); };
-if (!cmd || cmd === 'help' || cmd === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 18).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
+if (!cmd || cmd === 'help' || cmd === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 19).map(l => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(0); }
 if (!process.env.POCKET_RUNNER_TOKEN) die('pocket-agent works only inside a Pocket conversation, and this command is not running in one (no runner token: a terminal or code-server). The owner can choose Create agent in Agents.');
 
 let token = '';
@@ -76,8 +77,8 @@ function fields() {
 }
 const out = (data, text) => console.log(opts.json ? JSON.stringify(data, null, 1) : text);
 const ACCESS = { full: 'Full access', review: 'Review actions', '': 'the default access' };
-// In the list only when it is not the default: "backup off", "backup <model>".
-const backupPart = a => a.backup === 'off' ? '; backup off' : a.backup === 'custom' ? `; backup ${a.backupResolved?.model || a.backupModel || a.backupEngine}` : '';
+// In the list only when it is not the default: "backup off", "backup <model's label>".
+const backupPart = a => a.backup === 'off' ? '; backup off' : a.backup === 'custom' ? `; backup ${a.backupResolved?.label || a.backupModel || a.backupEngine}` : '';
 function backupLine(a) {
   const r = a.backupResolved;
   if (!r) return '';

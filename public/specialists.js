@@ -229,13 +229,13 @@ function bindAgentBackup(form, p, roster) {
   paint();
   preview();
 }
-// Settings → Unattended work, under the feature's switch: with one engine there is nothing to fall back to.
+// Settings → Unattended work, under the feature's switch: without both Claude Code and Codex no agent has a default backup.
 async function paintAgentBackupNote(section) {
   if (!section) return;
-  const { engines } = await loadSpecialistRoster().catch(() => ({}));
-  if (!section.isConnected || !engines || engines.length > 1 || section.querySelector('[data-backup-engines]')) return;
+  const { backupDefaults } = await loadSpecialistRoster().catch(() => ({}));
+  if (!section.isConnected || backupDefaults !== false || section.querySelector('[data-backup-engines]')) return;
   section.querySelector('.automation-row').insertAdjacentHTML('beforeend',
-    '<p class="title-note" data-backup-engines>Only one engine is available here, so agents have no default backup.</p>');
+    '<p class="title-note" data-backup-engines>Claude Code and Codex are not both available here, so agents have no default backup.</p>');
 }
 async function profileValues({ photo, resetPhoto, ...values }) {
   const avatarImage = resetPhoto ? null : await agentPhoto(photo);
@@ -1014,13 +1014,14 @@ function assignmentState(a) {
 function agentRunRow(run, title = '', runs = []) {
   const status = agentRunStatus(run);
   const label = run.conversation ? `<a href="${esc(tabHref(run.conversation))}">${esc(title || status)}</a>` : esc(title || status);
-  const meta = [title ? status : '', agentWhen(run.startedAt)].filter(Boolean).map(esc);
-  if (run.modelLabel) meta.push(`<span class="agent-run-model">${esc((run.backupOf ? 'Backup: ' : '') + run.modelLabel)}</span>`);
+  let meta = [title ? status : '', agentWhen(run.startedAt)].filter(Boolean).map(esc).join(' · ');
+  // The separator is inside the model's box, so on a narrow screen it wraps with the label and never ends a line.
+  if (run.modelLabel) meta += `${meta && ' '}<span class="agent-run-model">${meta && '· '}${esc((run.backupOf ? 'Backup: ' : '') + run.modelLabel)}</span>`;
   const note = run.backupNote ? `<p class="specialist-note">${esc(run.backupNote)}</p>` : '';
   const summary = note && run.status === 'failed' ? '' : run.summary?.trim();
   const took = run.backup?.state === 'started' && run.backup.run && runs.find(other => other.run === run.backup.run)?.conversation;
   return `<li class="specialist-run" data-run-status="${esc(run.status)}">${label}
-    ${meta.length ? `<p class="specialist-note">${meta.join(' · ')}</p>` : ''}${note}
+    ${meta ? `<p class="specialist-note">${meta}</p>` : ''}${note}
     ${took ? `<p class="specialist-note"><a class="agent-backup-link" href="${esc(tabHref(took))}">Open the backup run</a></p>` : ''}
     ${summary ? `<p class="specialist-note">${esc(summary.length > 280 ? summary.slice(0, 277) + '…' : summary)}</p>` : ''}</li>`;
 }

@@ -9378,7 +9378,9 @@ app.get('/api/specialists', requireAuth, (req, res) => {
     agentId: agent.id, name: agent.profile.name, assignment: visibleAssignment(agent.id, a, 1) }))) : [];
   const { total: activeRuns, byAgent } = specialistActiveRuns();
   res.json({ enabled: specialistsOn(), ...(source ? {} : { agents: agents.map(a => profileView(a, byAgent.get(a.id) || 0)) }), sourceAssignments, activeRuns,
-    engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), backupOn: backupOn(), createBlocked: specialistCreateBlock() });
+    engines: specialistEngines(), defaultEngine: specialistDefaultEngine(), backupOn: backupOn(),
+    backupDefaults: claudeInstalled() && CODEX_ON, // a default backup needs both (resolveBackup)
+    createBlocked: specialistCreateBlock() });
 });
 function getSpecialist(req, res, next) {
   req.specialist = specialistStore.get(req.params.agent);
@@ -9553,7 +9555,7 @@ function agentCliBackup(input, existing) {
   const saved = existing?.backup === 'custom' ? existing : null;
   if (!input.backupEngine && !saved) fail('Give --backup-engine too.');
   const usable = specialistEngines().filter(takesUnattended);
-  if (input.backupEngine && !usable.includes(input.backupEngine)) fail(`The ${input.backupEngine} engine is not available here as a backup. Choose one of: ${usable.join(', ')}.`);
+  if (input.backupEngine && !usable.includes(input.backupEngine)) fail(`The ${input.backupEngine} engine is not available here as a backup. Choose one of: ${usable.map(e => e === 'acp' ? 'acp (OpenRouter)' : e).join(', ')}.`);
   input.backup = 'custom';
   if (input.backupEngine && saved && input.backupEngine !== saved.backupEngine)
     for (const k of ['backupModel', 'backupEffort']) input[k] ??= '';
@@ -10842,7 +10844,8 @@ if (specialistsOn()) setInterval(async () => {
     for (const agent of specialistStore.state.agents) for (const a of agent.assignments) {
       if (agent.archived || a.paused || !(a.next && Date.parse(a.next) <= Date.now() || a.pendingEvents?.length && (settings.inbox || !needsInbox(a)))) continue;
       try { await runSpecialist(agent.id, a.id, false); } catch (e) {
-        if (!a.held) log('Agent assignment ' + a.id + ': ' + e.message);
+        // A due event behind a waiting backup is not news on every tick (the backup waits out the settling time after a start).
+        if (!a.held && !pendingBackup(specialistKey(agent.id, a.id))) log('Agent assignment ' + a.id + ': ' + e.message);
       }
     }
   } catch (e) { log('Agent scheduler: ' + e.message); }

@@ -1,7 +1,7 @@
 // The backup model on the agent screens (docs/plans/agent-backup-model.md, 6): T50 with the switch on, T51 with it off.
-// The profile form, the agent page and Settings use the real routes with the fake CLIs and fresh data. The run and
-// assignment fields (modelLabel, backupOf, backupNote, backup, lastFailure, backupPending) come from a stubbed answer of
-// GET /api/specialists/:agent, so every row state is on one page at once.
+// The profile form, the agent page, Settings and the run rows of a failed run with its finished backup use the real routes
+// with the fake CLIs and fresh data. The other run and assignment states (modelLabel, backupOf, backupNote, backup,
+// lastFailure, backupPending) come from a stubbed answer of GET /api/specialists/:agent, all on one page at once.
 // POCKET_AGENT_BACKUP_SHOTS=<dir> saves screenshots; POCKET_DESIGN_SCANNER_BIN adds a design scan of each.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -37,7 +37,7 @@ async function withServer(env, work) {
   const server = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: { ...cleanEnv,
     HOME: dir('home'), PORT: new URL(base).port, POCKET_SKILLS: '0', POCKET_ENV_FILE: '', POCKET_AUTO_TITLES: '0', POCKET_CLI_UPDATES: '0', POCKET_UPDATE_CHECK: '0',
     POCKET_PASSWORD: 'test-only', POCKET_SECRET: secret, POCKET_SESSION_ROOT: dir('sessions'), POCKET_DATA_DIR: data, POCKET_DOCUMENTS_DIR: dir('documents'),
-    POCKET_TEST_CALLS: path.join(temp, 'calls'), POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '150', POCKET_APPROVAL_MODE: 'review',
+    POCKET_TEST_CALLS: path.join(temp, 'calls'), POCKET_SPECIALISTS: '1', POCKET_SPECIALIST_TICK_MS: '150', POCKET_JOB_SETTLE_BOOT_MS: '600', POCKET_APPROVAL_MODE: 'review',
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'), FAKE_CODEX_MODELS: JSON.stringify(CODEX_LIST), ...env } });
   const exited = new Promise(resolve => server.once('exit', resolve));
   let log = '';
@@ -164,7 +164,7 @@ try {
     await page.click(backupSwitch);
     await page.waitForSelector(backupSwitch + '[aria-pressed="true"]');
     assert.equal(await page.evaluate(() => loadSpecialistRoster().then(roster => roster.backupOn)), true);
-    assert.equal(await page.$('[data-backup-engines]'), null, 'two engines: no extra line');
+    assert.equal(await page.$('[data-backup-engines]'), null, 'both engines: no extra line');
     await go(settings, fields);
     const options = name => page.$eval(field(name), select => [...select.options].map(option => option.text));
     const shown = name => page.$eval(field(name), select => !select.disabled && select.getClientRects().length > 0);
@@ -261,7 +261,31 @@ try {
     await scan('.agent-dash-facts');
     await shoot('agent-page', '.agent-dash-facts');
 
-    // ---- T50: the labels of 6.3 and 6.4, from a stubbed answer ----
+    // ---- the run rows of a real event: its run fails on Claude and its backup finishes on Codex ----
+    const real = (await call('/specialists', { name: 'Odo', avatar: 'O', duty: 'Shelf checks', instructions: 'Count the sample shelves.', engine: 'claude' })).id;
+    await call(`/specialists/${real}/assignments`, { type: 'task', task: 'Count the back shelf. __APIERR__', repeat: 'now' });
+    const event = await until(async () => {
+      const { runs } = (await call('/specialists/' + real)).assignments[0];
+      return runs.length === 2 && runs.every(run => ['done', 'failed'].includes(run.status)) && runs;
+    }, 'the failed run and its finished backup');
+    const ran = event.find(run => run.backupOf), broke = event.find(run => !run.backupOf);
+    assert.deepEqual([broke.status, broke.engine, ran.status, ran.engine, ran.backupOf], ['failed', 'claude', 'done', 'codex', broke.run]);
+    assert.ok(broke.modelLabel && ran.conversation && ran.conversation !== broke.conversation);
+    await go(`#/agents/${real}?view=history`, '.agent-backup-link');
+    const row = status => text(`.specialist-run[data-run-status="${status}"]`);
+    const backupRow = await row('done'), failedRow = await row('failed');
+    assert.match(backupRow, new RegExp(`Completed · .+ · Backup: ${astra.label}`));
+    assert.ok(backupRow.includes(`Ran on the backup because ${broke.modelLabel} failed: the model returned an error.`), backupRow);
+    assert.match(failedRow, new RegExp(`Failed · .+ · ${broke.modelLabel}`));
+    assert.ok(failedRow.includes('The model returned an error. The backup took over.'), failedRow);
+    assert.doesNotMatch(failedRow, /API Error|Internal server error/, "the engine's own text is not on the row");
+    await scan('[data-agent-rows]');
+    await page.click('.agent-backup-link');
+    await page.waitForFunction(id => decodeURIComponent(location.hash) === '#/chat/' + id, {}, ran.conversation);
+    await page.waitForFunction(() => /^Count the back shelf\..*\(backup\)$/.test(document.querySelector('#ctitle')?.innerText));
+    console.log('ok a real failed run and its real backup: the rows name the models and say why, and the link opens the backup run');
+
+    // ---- T50: the labels of 6.3 and 6.4, from a stubbed answer: the states that are hard to produce ----
     const run = (n, more) => ({ run: 'run-' + n, status: 'done', outcome: 'done', conversation: 'conversation-' + n, engine: 'claude', startedAt: `2026-12-0${n}T14:00:00Z`, endedAt: `2026-12-0${n}T14:05:00Z`,
       summary: '', modelLabel: opus.label, ...more });
     const failed = { status: 'failed', outcome: 'error', summary: 'raw engine text' };
@@ -290,6 +314,13 @@ try {
     await size(PHONE);
     assert.ok((await page.$eval('.agent-backup-link', link => link.getBoundingClientRect().height)) >= 44);
     assert.ok(await fits(page), 'the runs fit a phone');
+    // The backup's label does not fit beside the date here: it wraps with its separator, so no line ends in one.
+    const wrap = await page.$eval('.specialist-run .agent-run-model', label => {
+      const line = document.createRange(); line.selectNodeContents(label.previousSibling);
+      return { below: label.getBoundingClientRect().top >= line.getBoundingClientRect().bottom - 1, label: label.innerText, before: label.previousSibling.textContent.trim() };
+    });
+    assert.deepEqual([wrap.below, wrap.label], [true, `· Backup: ${astra.label}`]);
+    assert.doesNotMatch(wrap.before, /·$/);
     await size(DESKTOP);
     await scan('[data-agent-rows]');
     await shoot('runs', '.agent-backup-link');
@@ -306,16 +337,18 @@ try {
     console.log('ok T50: the three choices save and load, Default names the resolved model, the run and assignment labels appear, and the controls are 44px on touch');
   });
 
-  // ---- one engine: the extra help line in Settings, and an agent with nothing to fall back to ----
-  await withServer({ POCKET_CODEX: '0', POCKET_AUTOMATION_AGENT_BACKUP: '1' }, async ({ base }) => {
+  // ---- no Codex: the extra help line in Settings, and an agent with nothing to fall back to; OpenRouter does not change that ----
+  for (const openRouter of [false, true]) await withServer({ POCKET_CODEX: '0', POCKET_AUTOMATION_AGENT_BACKUP: '1',
+    ...(openRouter && { POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs') }) }, async ({ base, call }) => {
     const { page, go, text, waitForText, shoot } = await openPage(base);
+    assert.deepEqual((await call('/specialists')).engines, openRouter ? ['claude', 'acp'] : ['claude']);
     await go('#/agents/sam-seo?view=settings', fields);
     await waitForText(field('backup'), 'Default (none)');
     assert.match(await text(fields), /No backup: the backup engine is not available\./);
     await openBackupSetting(page, go);
     await page.waitForSelector('[data-backup-engines]');
-    assert.match(await text('[data-auto-group="agentBackup"]'), /Only one engine is available here, so agents have no default backup\./);
-    await shoot('settings-one-engine', '[data-backup-engines]');
+    assert.match(await text('[data-auto-group="agentBackup"]'), /Claude Code and Codex are not both available here, so agents have no default backup\./);
+    await shoot(openRouter ? 'settings-no-codex' : 'settings-one-engine', '[data-backup-engines]');
     await page.close();
   });
   assert.deepEqual(errors, []);
