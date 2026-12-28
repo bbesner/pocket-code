@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.185.0
+checked: 1.187.0
 sources: automation.mjs, agent-backup.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js, voice-agents.mjs
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work

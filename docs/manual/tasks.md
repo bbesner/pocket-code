@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.186.0
+checked: 1.187.0
 sources: tasks.mjs, task-match.mjs, checkbacks.mjs, job-keys.mjs, public/tasks.js, public/listtools.js, public/jobs.js, scripts/pocket-tasks.mjs, scripts/owner-zone.mjs, skills/pocket-tasks/SKILL.md
 -->
 # Tasks
