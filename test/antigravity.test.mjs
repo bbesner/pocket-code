@@ -207,10 +207,12 @@ test('model, thinking level and Plan first are set with the session\'s own optio
 test('the stand-in: reading a conversation\'s history leaves its record alone', async () => {
   const store = mkStore(), o = opts(store, { text: 'hello __NOASK__' });
   const turn = await acp.startAcpTurn(o); await turn.promptDone;
-  const file = path.join(store, `session-${turn.sessionId}.json`), was = { ino: fs.statSync(file).ino, text: fs.readFileSync(file, 'utf8') };
+  const records = () => fs.readdirSync(store).filter(f => f.startsWith('session-')).map(f => [f, fs.statSync(path.join(store, f)).ino]); // a record written again is a new file
+  const was = records(), said = sessOf(store, turn.sessionId);
+  assert.equal(was.length, 1);
   const read = acp.messagesFromEvents(await acp.readAcpTranscript({ sessionId: 'agy:' + turn.sessionId, cmd: o.cmd, args: o.args, env: o.env, runtime: 'antigravity' }));
   assert.ok(read.some(m => m.role === 'assistant' && /heard: hello/.test(m.text || '')), 'the history was read');
-  assert.deepEqual({ ino: fs.statSync(file).ino, text: fs.readFileSync(file, 'utf8') }, was);
+  assert.deepEqual(records(), was); assert.deepEqual(sessOf(store, turn.sessionId), said);
 });
 
 test('a question: a card to answer, not a tool line; a choice, an answer of your own, a skip and a stop each reach agy', async () => {
