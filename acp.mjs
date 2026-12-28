@@ -570,6 +570,7 @@ function wireTurnHandlers(turn) {
         return;
       }
       if (ev.type === 'tool') {
+        turn.usedTools = 'yes'; // an agent's backup run is then told that some steps may already be done
         const t = turn.tools.get(ev.id) || { info: {}, shown: false };
         t.info = mergeTool(t.info, ev); turn.tools.set(ev.id, t);
         if (TOOL_OVER.has(t.info.status)) turn.liveWaits?.delete(ev.id);

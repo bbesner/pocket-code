@@ -1385,6 +1385,10 @@ function voiceActivity(item) {
   }
 }
 
+// Items that are not a tool at work. Any other type, a new one included, marks the turn as having used tools
+// (turn.usedTools): an agent's backup run is then told that some steps may already be done.
+const NO_TOOL_ITEMS = new Set(['userMessage', 'agentMessage', 'reasoning', 'plan']);
+
 // The streaming channel. `item/agentMessage/delta` is the word-by-word feed; completed
 // items become finished bubbles; `turn/completed` closes the turn out with usage.
 function onTurnNotify(turn, method, params) {
@@ -1393,6 +1397,7 @@ function onTurnNotify(turn, method, params) {
     turn.agentItems ||= new Map();
     turn.agentItems.set(params.item.id, params.item);
   }
+  if ((method === 'item/started' || method === 'item/completed') && !NO_TOOL_ITEMS.has((params?.item || params)?.type)) turn.usedTools = 'yes';
   switch (method) {
     case 'serverRequest/resolved':
       turn.questions?.resolve(params.requestId);
