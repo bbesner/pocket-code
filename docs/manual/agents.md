@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.185.0
-sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
+sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, agent-backup.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
 
@@ -52,7 +52,8 @@ open.
   held and paused assignments, and active runs link directly to their conversations. **Recent
   activity** shows the last five chats and finished runs, with **Full history** for older work.
   **Run settings** shows the engine, model, reasoning level and profile permissions (an assignment
-  can override the profile's permissions). Choose **Open chat** to resume the latest conversation
+  can override the profile's permissions), and the [backup model](#backup-model) while that setting
+  is on. Choose **Open chat** to resume the latest conversation
   or your unsent first-message draft (Pocket saves an unfinished first message on this device).
   The arrow beside each agent opens it in a separate browser tab, and its chat header shows the
   avatar selected in its settings.
@@ -78,7 +79,8 @@ avatar, role and standing instructions. Choose an available engine, model, reaso
 permission mode, or keep the defaults. The engine default is the first available in the install’s
 standard order. Model and reasoning defaults follow that engine’s normal Pocket settings. Pocket
 creates the workspace automatically. You can edit these details later under **⋯ → Agent settings**.
-Links follow the agent across a rename.
+Links follow the agent across a rename. An agent can also have a [backup model](#backup-model) for
+the runs its own model can't finish.
 
 Archiving an agent pauses its assignments and preserves history; running conversations can finish.
 Active names must be unique when you create, rename or restore an agent. After restoring an
@@ -227,6 +229,161 @@ permission. The install-wide Full access restriction and each Vault item’s own
 Results and discussions use Pocket’s native transcript capture; where MemStem is configured, agents
 can search and read previous runs.
 
+## Backup model
+
+A backup is a second model for an agent's assignment runs. When a run can't start or its model
+fails, Pocket runs the same event once more on the backup. The backup run has the same assignment,
+standing instructions, folder and access. Only the engine, model and reasoning level differ.
+
+The feature is off until you turn on
+[**Settings → Unattended work → Backup model for agents**](automation.md#backup-model-for-agents).
+While it is off, runs behave as they did before, and the agent form and agent page show nothing
+about a backup. A run that already has backup details still shows them.
+
+Only assignment runs have a backup. Your chats with an agent and [job keys](automation.md#job-keys)
+have none.
+
+### Which model is the backup
+
+Every agent has a default backup that depends on its own engine:
+
+| The agent's engine | Default backup |
+|---|---|
+| Claude Code | The newest GPT Astra offered, on Codex |
+| Codex | The newest Opus offered, on Claude Code |
+| OpenRouter and other engines | No default. You can choose a model |
+
+- There is also no default when the other engine is not available on this Pocket.
+- Pocket picks the default model each time it needs it. A newer model is used as soon as it is
+  offered.
+- The backup uses the agent's reasoning level. If the backup model doesn't have that level, Pocket
+  uses the nearest level below it, or the model's lowest when every level is above it. A Claude
+  backup also keeps to the highest level your Claude Code policy allows.
+
+### Choose another model or switch it off
+
+While the setting is on, the agent form has a **Backup model** group under **Run settings**, both in
+**Create agent** and in **⋯ → Agent settings**. **Use** has three choices:
+
+- **Default.** The words in brackets name the model and reasoning level, for example
+  *Default (GPT-6 Astra, high)*. They change when you change the agent's engine, model or reasoning
+  level. When there is nothing to fall back to, it reads **Default (none)**, and a line says why:
+  *No backup: the backup engine is not available.* or *No backup: this engine has no default backup.*
+- **Choose a model.** Three fields appear: **Engine**, **Model** and **Reasoning**. **Engine** lists
+  the engines that can run background work. **Model** can stay at **Newest**; for OpenRouter you
+  choose a model. **Reasoning** can stay at **Same as the agent**. You may choose the agent's own
+  engine with another model, which helps when one model fails but not when the whole engine does.
+  The agent's own model is refused: *Choose a backup that differs from the agent's own model.*
+- **Off.** *If a run fails, Pocket tells you and doesn't try another model.*
+
+For an agent with Full access the form also says *The backup also runs with Full access.* When the
+backup runs, the task and the email, webhook body or earlier summary go to the backup's provider.
+Choose **Off** for an agent whose work should stay with one provider.
+
+A saved model that is no longer offered stays in the list, marked *(unavailable)*. You can still
+edit the rest of the agent. A model that a newer version replaced is marked *(runs as …)*.
+
+Changing the backup needs the same approval as changing the agent's engine or model.
+
+The agent page shows the result in a **Backup** row under **Run settings**, for example
+*GPT-6 Astra, high (default)*, *Opus 5.5, high*, *Off* or *None: the backup engine is not available*.
+
+### When the backup takes over
+
+| What happened to the run | Does the backup run? |
+|---|---|
+| The model returned an error | Yes |
+| The engine was not signed in, or the sign-in had expired | Yes |
+| The engine stopped, or its program is missing or broken | Yes |
+| The run could not start, for example because the engine is switched off or would not open | Yes |
+| The plan's usage limit was reached, or the provider is overloaded | Yes, at once, instead of waiting for the reset |
+| The run showed no activity for 30 minutes (unless the server sets another time) while nothing waited for you | Yes |
+| A restart cut the run off, or Pocket could not confirm afterwards that it had started | Yes |
+| The agent's engine is at its plan ceiling and the backup's engine is not | Yes |
+| The run finished, whatever the answer says, even if it is empty | No. The model did its work |
+| The run is only slow and still doing something | No |
+| You stopped it (**Cancel run**, **Stop** or **Pause all**), or the longest unattended reply stopped it | No |
+| You denied an approval during the run, and the run then failed | No. Another model must not try what you refused |
+| You wrote in the failed run's conversation before the backup started | No. You took over |
+| The folder is gone, the disk is full or Pocket could not write its files | No. The backup would fail the same way |
+| Pause all, the daily limit or a feature switched off holds the run before it starts | No. It waits, as before |
+| No slot is free, the assignment is paused, its trigger changed or the agent is archived | No. Nothing failed |
+| The backup run failed | No. One event gets one backup at most |
+
+When an agent has no backup (**Off**, or none available), a usage limit still waits for the reset, as
+before.
+
+### While the backup waits and runs
+
+- Pocket first closes the failed run's process. Background commands that run left behind end with
+  it. Two runs never work in the folder at the same time.
+- The backup run has its own conversation, with the first run's title and *(backup)*.
+- It runs with the agent's access. If you lowered the access after the event started, the lower
+  access applies.
+- It is an unattended reply like any other. It needs a background slot, counts toward
+  **Unattended replies per day**, and obeys **Pause all**, the plan ceilings and the longest
+  unattended reply.
+- With no free slot it waits, and takes the next free slot ahead of due assignments. With **Pause
+  all** on it waits until you resume.
+- **Cancel run** drops a waiting backup. Nothing starts and no follow-up assignment runs.
+- A waiting backup is also dropped if you pause the assignment, archive the agent or turn the
+  setting off.
+- A backup never waits for a plan to reset. If it reaches a usage limit, or the daily limit or its
+  engine's plan ceiling stops it from starting, the event ends as failed.
+
+### The note the backup gets
+
+If the first run may already have done something, Pocket puts this note above the task:
+
+> Note from Pocket: an earlier attempt at this same assignment, on another model, failed partway.
+> Some of its steps may already be done. Before you repeat any step that sends, posts, pays, deletes
+> or changes something, check whether it was already done, and do not do it twice. If you cannot
+> tell whether such a step was done, do not repeat it: say so in your report. Then finish the
+> assignment below.
+
+Pocket leaves the note out only when it knows the first run did nothing: it never started, or it
+ended with an error or a usage limit before using any tool. After a stall, a restart or an
+unconfirmed start the note is always there. The note is an instruction to the model, not a lock. For
+an agent that sends or pays, read the backup's report.
+
+### What you see
+
+A run row names its model, for example *Completed · Dec 3, 2026, 9:00 AM · Opus 5.5*. A backup run
+reads *Backup: GPT-6 Astra*. A note under the row says what happened, and on a failed run it replaces
+the summary:
+
+| Run | Note |
+|---|---|
+| The backup run | *Ran on the backup because Opus 5.5 failed: usage limit reached.* |
+| The first run, backup waiting | *Usage limit reached. The backup is about to start.* |
+| The first run, backup started | *Usage limit reached. The backup took over.* with **Open the backup run** |
+| The first run, no backup | *The model returned an error. No backup ran: the backup is off for this agent.* |
+
+An assignment row reads **Backup about to start** while a backup waits. **Run now** is off and
+**Cancel run** is there. When an event failed for good, the row adds a sentence such as *Last run
+failed: the model returned an error on Opus 5.5. The backup GPT-6 Astra failed too: the engine was
+not signed in.* It goes away when a later run finishes.
+
+### Pushes and follow-ups
+
+The push has the agent and task as its title. The first run's failure sends no push while the backup
+is about to run.
+
+| How the event ended | Push |
+|---|---|
+| The first run finished | The first line of its reply, or *Finished*, as before |
+| The backup finished | *On the backup (GPT-6 Astra):* and the first line, or *finished* |
+| Both runs failed | *Not finished. Opus 5.5: usage limit reached. Backup GPT-6 Astra: the model returned an error.* |
+| No backup ran | *Not finished. Opus 5.5: the model returned an error. No backup ran: the backup is off for this agent.* |
+
+A failed event never ends in a silent pause. If neither run of a scheduled or event-triggered
+assignment could start, Pocket pauses the assignment, shows why on its row and adds *The assignment
+is paused.* to the push. Choose **Resume** when the cause is fixed. A run you stop yourself, or a
+conversation you take over, sends no failure push.
+
+An assignment that follows this one starts once for the event. **When it finishes** counts a finish
+by either run. **When it fails** counts only when no run finished.
+
 ## For agents
 
 While Agents is on (and `POCKET_LOCK_CWD` is not set), Pocket installs the `pocket-agents` skill
@@ -242,6 +399,9 @@ pocket-agent update <id> [--name …] [--duty …] [--instructions-file <path|->
 pocket-agent propose-change <id> [--assignment <aid>] [--name …] [--duty …] [--instructions-file <path|->] [--engine …] [--model …] [--effort …] [--access review|full|default] [--task …] [--paused true|false] [--json]
 pocket-agent prepare --file <path|->
 ```
+
+`create`, `update` and `propose-change` also take the [backup model](#backup-model) options; see
+[For agents](for-agents.md#create-an-agent).
 
 - **Create or update only when the owner asks.** Pocket enforces this: only a reply the owner
   started, in a conversation no job or assignment has ever run in, can run `create`, `update` or
@@ -270,6 +430,7 @@ pocket-agent prepare --file <path|->
 | An email-triggered assignment never fires | Inbox Watch is off, the sender/subject/label didn't match all filled fields, or the mail is older than two days / sent by you | Turn on **Settings → Features → Inbox Watch**, check the filter fields, or tick **Include mail I sent**. |
 | A webhook call returns `409` | The assignment is paused, or its 50-event queue is full | Resume the assignment or wait for queued runs to finish. |
 | A scheduled assignment waits past its time | The agent's 2 slots or the install's `POCKET_SPECIALIST_INSTALL_SLOTS` are busy, or Pocket is paused / at an unattended-work limit | Check running agents, **Settings → Unattended work**, or Pause all. |
+| A run failed and no backup ran | The note under the run names the reason, for example the backup is off for this agent | Turn on **Settings → Unattended work → Backup model for agents**, and check the **Backup** row on the agent page. |
 | Two older agents share a name | Created before unique active-name checks | Use the agent's stable ID in commands or rename one under **⋯ → Agent settings**. |
 
 ## Installation and pilot migration
