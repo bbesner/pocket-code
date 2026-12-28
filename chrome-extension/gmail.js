@@ -1,16 +1,17 @@
-// Pocket for Chrome 0.8.1: Pocket in Gmail.
+// Pocket for Chrome 0.10.2: Pocket in Gmail.
 // Chrome runs this in Gmail (https://mail.google.com) only after the owner turned it on in the extension's Options.
 // What it shows:
 //   - on a conversation that is in the owner's Pocket Inbox, its status there (New, In Pocket, Working, Done, or Adding
 //     while it is on its way): a coloured word, first on the left, in the list and beside an open conversation's
 //     subject. A press opens that item in Pocket.
-//   - on a conversation that is not there, Add to Pocket Inbox: at the far right of the row's own buttons, and after the
-//     labels of an open conversation. The shortcut adds the ticked rows, else the open conversation, else the row the
+//   - on a conversation that is not there and does not carry the Pocket Inbox label, Add to Pocket Inbox: at the far
+//     right of the row's own buttons, and after the labels of an open conversation. The shortcut adds the ticked rows, else the open conversation, else the row the
 //     pointer is on.
 //   - Stop showing me these, beside Add: the owner picks one of the conversation's senders, and Pocket's inbox watcher
 //     makes a Gmail filter so that sender's mail skips the inbox.
 // What it reads from Gmail's page: the id of a conversation (an attribute Gmail puts on its row and on its subject) and
-// the mailbox address in the tab's title. When the owner presses Stop showing me these, and only then, the addresses of
+// the mailbox address in the tab's title, and whether one of the labels Gmail shows on it is the Pocket Inbox label
+// (0.10.2; looked at here, never sent). When the owner presses Stop showing me these, and only then, the addresses of
 // that one conversation's senders, to show them the choice. No subject and no text of an email, ever. What it reads goes
 // to the extension's worker, which talks to the owner's own Pocket with this browser's token; the token never comes here.
 // What it is told: which of this mailbox's conversations are in Pocket and the status word of each. No title or text.
@@ -42,7 +43,7 @@
   const pending = new Set();      // conversation ids being sent now
   const local = new Map();        // id -> when this page sent it: shown as Adding until Pocket's own answer has it
   const asked = new Map();        // sender -> the newest result Pocket had for it when this page asked
-  let status = { known: false, on: true, filter: false, filterLabel: 'Pocket Filtered', threads: new Map(), adding: new Set(), muted: [] };
+  let status = { known: false, on: true, label: 'Pocket Inbox', filter: false, filterLabel: 'Pocket Filtered', threads: new Map(), adding: new Set(), muted: [] };
   let dead = false, hovered = null, raf = 0, hideT = 0, toastT = 0, moT = 0, pollT = 0, fastUntil = 0, popFor = null;
 
   const alive = () => { try { return !dead && Boolean(chrome.runtime?.id) && host.isConnected; } catch { return false; } };
@@ -92,6 +93,21 @@
     }
     return [];
   }
+
+  // 0.10.2: does Gmail show the Pocket Inbox label on this conversation? A Gmail filter can put it on mail as it arrives, or
+  // the owner by hand, minutes before the watcher's next check puts the conversation on the list. Only the labels are
+  // looked at: in a row they stand before the subject, in an open conversation after it. The name is a label's own text
+  // or its name or title. (Below, `status.label` is the name the watcher gave it.)
+  function isLabel(n) {
+    const own = [...n.childNodes].filter(c => c.nodeType === 3).map(c => c.data).join('').trim();
+    return (own === status.label || n.getAttribute('name') === status.label || n.getAttribute('title') === status.label) && shown(n);
+  }
+  function labelled(subject, box, side) {
+    if (!status.label || !subject || !box) return false;
+    return [...box.querySelectorAll('*')].some(n => subject.compareDocumentPosition(n) === side && isLabel(n));
+  }
+  const rowLabelled = row => { const t = subjectIn(row); return labelled(t, t?.closest('td'), Node.DOCUMENT_POSITION_PRECEDING); };
+  const openLabelled = h => labelled(h, h.parentElement, Node.DOCUMENT_POSITION_FOLLOWING);
 
   // ---- colours taken from the page, so the buttons sit in any Gmail theme ----
   function rgbOf(color) {
@@ -266,7 +282,8 @@
     return t ? 'done' : '';
   }
   // Add is offered where the conversation is not on the list: never sent, or finished there (adding it again asks again).
-  const canAdd = s => status.on && (s === '' || s === 'done' || s === 'sending');
+  // Not where it carries the label already: the watcher puts it on the list at its next check, so there is nothing to add.
+  const canAdd = (s, hasLabel) => status.on && (s === 'sending' || ((s === '' || s === 'done') && !hasLabel()));
   const sayOf = s => `${STATES[s].say}. Open it in Pocket.`;
   const pathOf = id => { const e = status.threads.get(id)?.id; return ENTRY.test(e || '') ? '/#/inbox/' + e : '/#/inbox'; };
   function openInPocket(id) {
@@ -283,7 +300,7 @@
     if (v && v.known) {
       const threads = new Map();
       for (const [id, t] of Object.entries(v.threads || {})) if (HEX.test(id) && t && Object.hasOwn(STATES, t.state) && t.state !== 'adding') threads.set(id, { state: t.state, id: ENTRY.test(t.id || '') ? t.id : '' });
-      status = { known: true, on: v.on === true, filter: v.filter === true, filterLabel: String(v.filterLabel || 'Pocket Filtered').slice(0, 60), threads,
+      status = { known: true, on: v.on === true, label: String(v.label || 'Pocket Inbox').slice(0, 60), filter: v.filter === true, filterLabel: String(v.filterLabel || 'Pocket Filtered').slice(0, 60), threads,
         adding: new Set([].concat(v.adding || []).filter(id => HEX.test(id))), muted: [].concat(v.muted || []).filter(r => r && typeof r.from === 'string' && typeof r.at === 'string') };
       const now = Date.now();
       for (const [id, at] of local) if (now - at > LOCAL_MS || (threads.has(id) && threads.get(id).state !== 'done')) local.delete(id);
@@ -420,7 +437,7 @@
     if (!hovered || hovered.row !== row || !row.isConnected) return;
     const r = row.getBoundingClientRect();
     if (r.width < 320 || r.height < 18 || r.height > ROW_MAX) return hide();
-    const s = stateOf(hovered.id), add = canAdd(s), stop = status.filter;
+    const s = stateOf(hovered.id), add = canAdd(s, () => rowLabelled(row)), stop = status.filter;
     if (!add && !stop) { patch.box.removeAttribute('data-on'); rowHost.remove(); return; }
     const dark = darkAt(row), h = Math.min(36, Math.round(r.height) - 2), want = ACT_W * (Number(add) + Number(stop));
     // Gmail's own row buttons (Archive, Delete, Mark as unread, Snooze): these go at their far right end.
@@ -487,7 +504,7 @@
       }
       openT.toggleAttribute('data-dark', dark);
     } else { openHost.remove(); delete openHost.dataset.thread; }
-    const add = canAdd(s), stop = status.filter, line = h.parentElement;
+    const add = canAdd(s, () => openLabelled(h)), stop = status.filter, line = h.parentElement;
     if ((add || stop) && line) { // Stop showing me these, then Add: after Gmail's labels, at the end of the subject's line
       if (actHost.parentElement !== line || line.lastElementChild !== actHost) line.append(actHost);
       if (actHost.dataset.thread !== id) actHost.dataset.thread = id;

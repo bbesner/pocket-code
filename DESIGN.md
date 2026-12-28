@@ -253,7 +253,8 @@ Placement follows the pointer (0.8.0). What a conversation already is sits first
 What can be done to it sits last on the right, where the pointer rests among Gmail's row buttons: **Stop showing me
 these** (an eye with a stroke), then **Add to Pocket Inbox** (the `>_` mark in clay) as the last button. The row
 buttons are Gmail's size, with Gmail's round hover wash. In an open conversation the status follows the subject and the
-two actions follow Gmail's labels, as 28px pills.
+two actions follow Gmail's labels, as 28px pills. A conversation that carries the Pocket Inbox label has no Add, in the
+list or open (0.10.2): the label already says it.
 
 A status is an 18px pill, 11px/500, with the Pocket mark (a check when done), always a word and never colour alone. There are five, and no more:
 

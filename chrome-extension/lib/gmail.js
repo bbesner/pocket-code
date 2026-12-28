@@ -28,7 +28,8 @@ export function cleanStatus(d) {
   }
   const muted = [].concat(d?.muted || []).filter(r => r && cleanSender(r.from) && typeof r.at === 'string').slice(0, 10)
     .map(r => ({ from: cleanSender(r.from), at: r.at.slice(0, 40), ok: r.ok === true, moved: Number.isInteger(r.moved) && r.moved > 0 ? r.moved : 0, why: typeof r.why === 'string' ? r.why.slice(0, 200) : '' }));
-  return { known: true, on: d?.on === true, filter: d?.filter === true, filterLabel: typeof d?.filterLabel === 'string' && d.filterLabel.trim() ? d.filterLabel.trim().slice(0, 60) : 'Pocket Filtered',
+  const label = typeof d?.label === 'string' ? d.label.trim().slice(0, 60) : ''; // 0.10.2: the watcher's label in Gmail, so a conversation that carries it offers no Add
+  return { known: true, on: d?.on === true, label, filter: d?.filter === true, filterLabel: typeof d?.filterLabel === 'string' && d.filterLabel.trim() ? d.filterLabel.trim().slice(0, 60) : 'Pocket Filtered',
     threads, adding: cleanThreads(d?.adding).slice(0, 100), muted };
 }
 

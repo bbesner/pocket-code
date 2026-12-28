@@ -7997,8 +7997,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Settings → Agents → Default model and effort now covers Antigravity too. Choose the model and effort an Antigravity reply runs on when they are left on Default, for every device, from the next reply.",
-  "The Antigravity list is what your Google plan offers, and the efforts are the ones the chosen model has. Changing to a model without the saved effort clears it and says so."
+  "Pocket for Chrome 0.10.2: Add to Pocket Inbox no longer shows in Gmail on a conversation that already has the Pocket Inbox label, such as one a Gmail filter labelled as it arrived. Update the extension from Settings → Help & updates → Updates."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

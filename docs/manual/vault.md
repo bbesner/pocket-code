@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.184.0
+checked: 1.184.1
 sources: vault.mjs, intake-page.mjs, public/intake/intake.css, public/vault.js, scripts/pocket-vault.mjs, skills/pocket-vault/SKILL.md, public/secret-detect.js, scripts/pocket-mcp-proxy.mjs, push-text.mjs
 -->
 # Vault

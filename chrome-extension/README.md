@@ -1,6 +1,6 @@
 # Pocket for Chrome
 
-A Chrome extension that connects one browser to your own Pocket Code. Version 0.10.1.
+A Chrome extension that connects one browser to your own Pocket Code. Version 0.10.2.
 
 It does ten things:
 
@@ -110,7 +110,8 @@ Off until you turn it on in Options (**Gmail → Pocket in Gmail → Turn on**),
   Press it to open that entry in Pocket. A conversation that is not in your Pocket Inbox shows nothing;
 - on the row you point at, at the right-hand end of Gmail's own row buttons: **Stop showing me these** and, last,
   **Add to Pocket Inbox** (the `>_` mark). A row that is in your Pocket Inbox has no Add button, since its status is
-  there instead; one you finished can be added again;
+  there instead; one you finished can be added again. Nor has one that carries the Pocket Inbox label in Gmail already
+  (0.10.2; a filter of yours can put it on): it goes on your list at Inbox Watch's next check;
 - in an open conversation, the same two after Gmail's labels on the subject line;
 - **Alt+Shift+M**: add the ticked rows (up to 20), else the open conversation, else the row you are pointing at.
 
@@ -129,7 +130,7 @@ it, delete the filter in Gmail's **Settings → Filters and blocked addresses**.
 
 The statuses come from your Pocket, asked for with the mailbox address every minute while the Gmail tab is in view
 (every few seconds for a short while after you press something). The script reads the conversation's id from Gmail's
-page and the mailbox address from the tab's title, and, only when you press **Stop showing me these**, the addresses
+page, whether Gmail shows the Pocket Inbox label on it (0.10.2) and the mailbox address from the tab's title, and, only when you press **Stop showing me these**, the addresses
 of that conversation's senders. It reads no subject and no text of any email. It draws its own elements in closed
 shadow roots and leaves Gmail's controls alone. Gmail's page is recognised by things Gmail has kept for years: rows
 that carry `data-legacy-thread-id`, row buttons in a `role="toolbar"`, senders that carry an `email` attribute, and
@@ -353,7 +354,7 @@ redirect to a sign-in page shows as "Sign in to Pocket".
 | Optional host: the site of a tab under control (0.3.0) | Asked for when you give control of a tab (**This tab** under **Give control**, or **Give control of this tab**) or choose **Attach this page** when Pocket asks, for that site only (`https://<host>/*`). Given back when you take back control, the tab closes or goes to another site, or Chrome restarts. It lets the extension read the page's visible text and click and type in it when the conversation asks. |
 | Optional host: all sites, `<all_urls>` (0.4.0) | Asked for the first time you give control of all of Chrome or start an agent browser (or choose **Allow** in the **Reach all sites** row of Options). Chrome words it "Read and change all your data on all websites". **It stays once given**, also between sessions: Chrome removes every site a removed pattern covers, so giving it back would also take away the permission for your Pocket's own site. While Pocket controls nothing the extension uses it for nothing; a command runs only inside something you gave control of with a click, and never on your blocked sites. Remove it in Options with **Turn off** in the **Reach all sites** row; your Pocket stays connected (**Reconnect** shows if Chrome did not give its site back), and Chrome gives all sites back without asking the next time you start either mode. |
 | Allow in Incognito (0.4.0) | A switch in Chrome's settings for the extension, not a manifest permission (Options shows it as **Use private windows**, with a button to Chrome's page). Needed only for the agent browser, which is a private window. Your own private windows are never listed or used. |
-| Optional host: Gmail, `https://mail.google.com/*` (0.7.0) | Asked for when you turn on **Pocket in Gmail** in Options. Chrome words it "Read and change your data on mail.google.com". The script reads a conversation's id and your mailbox address there and, when you press **Stop showing me these** (0.8.0), the addresses of that conversation's senders. It reads no subject and no text of an email. Given back when you turn it off. |
+| Optional host: Gmail, `https://mail.google.com/*` (0.7.0) | Asked for when you turn on **Pocket in Gmail** in Options. Chrome words it "Read and change your data on mail.google.com". The script reads a conversation's id, whether it carries the Pocket Inbox label (0.10.2) and your mailbox address there and, when you press **Stop showing me these** (0.8.0), the addresses of that conversation's senders. It reads no subject and no text of an email. Given back when you turn it off. |
 | `declarativeNetRequest` (0.9.0) | Lets the extension tell Chrome not to ask for a picture. Chrome words it "Block content on any page", and does not allow it to be optional. The extension makes rules only while **Block email trackers** is on, only for Gmail tabs whose script is running, only for images asked for by `mail.google.com` from Google's image proxy, and only for Chrome's current session. It ships no rule. It cannot read a page or see a request with it (that would be `declarativeNetRequestFeedback` or `webRequest`, which it does not ask for). |
 | `commands` (0.4.0) | Keyboard shortcuts. Alt+Shift+M by default (0.7.0): in Gmail, add the conversation to your Pocket Inbox. Alt+Shift+K by default: take back control of everything. Alt+Shift+S by default (0.5.0): attach a screenshot of this tab to the conversation used last. The **Shortcut to take back control** and **Shortcut to attach a screenshot** rows of Options show the keys Chrome set, or **Not set** when Chrome kept them for something else; **Change** there opens `chrome://extensions/shortcuts` to pick others. No permission warning. (0.4.0 asked for Alt+Shift+P, which Chrome on Windows and Linux uses to start a tab group and never hands to an extension.) |
 | Optional host: your Pocket's address only | Asked for when you press Connect, for that one origin (`https://*/*`, `http://localhost/*` and `http://127.0.0.1/*` are the patterns it may ask within). Removed on Disconnect, and when a Connect does not go through. It is also what lets the extension see which of your tabs are Pocket's (and which conversation one shows), so a start card can open there and the popup knows the conversation; no other tab's address is visible to it. |
@@ -392,7 +393,8 @@ Running conversations and new Inbox items appear in the title and the popup, not
 - Pocket labels anything attached or sent this way as information from a web page, not instructions, before an agent
   sees it.
 - With **Add to Pocket Inbox in Gmail** on, the id of a conversation and your mailbox address go to your Pocket when
-  you press the button or its shortcut, and at no other time. The extension reads nothing else in Gmail. Your inbox
+  you press the button or its shortcut, and at no other time. Whether Gmail shows
+  the Pocket Inbox label on a conversation is looked at on the page and not sent. Your inbox
   watcher reads the email, with the access you already gave it.
 - With **Block email trackers** on (0.9.0), the extension reads the addresses and sizes of an email's pictures, and
   the addresses of its links, on Gmail's page, in your browser. Nothing about them goes to your Pocket or to any

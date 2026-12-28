@@ -436,6 +436,9 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     plain address is taken (letters, digits and `._+-` before the `@`, a host name after it): no wildcard, quote,
     brace, space or search operator, because the address goes into a Gmail filter and a Gmail search. The same pattern
     is applied in the page, in the worker, by Pocket and by the watcher.
+    Since 0.10.2 it also compares the labels Gmail shows on a conversation (the elements before the subject in a row,
+    or after it in an open conversation) with the name of the Pocket Inbox label, so it does not offer to add one that
+    has the label. The answer is used on the page only; no label goes to the worker or to Pocket.
   - *What it changes.* It adds elements of its own, each in a closed shadow root, built with DOM calls and never from
     HTML text (Gmail enforces Trusted Types): one over the page for the notice, the sender choice and the row buttons
     when they cannot go in the row; since 0.8.0 a status at the start of a listed conversation's subject line and one
@@ -450,7 +453,7 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
     (a tab, frame 0, `https:` and host exactly `mail.google.com`). Gmail's page may ask four things: `gmailSend` (ids and
     the mailbox address), `gmailOpen` (open Pocket's Inbox, or one entry of it; any other path becomes `/#/inbox`),
     and since 0.8.0 `gmailStatus` (the mailbox address; answered with conversation ids, each with one of four state
-    words and its entry's id, the ids being added, whether a filter can be made and the label's name, and the last
+    words and its entry's id, the ids being added, whether a filter can be made and that label's name, the Pocket Inbox label's name (0.10.2), and the last
     ten senders the watcher was asked to stop with the outcome; never a title, a summary or anything of an email) and
     `gmailMute` (one conversation id, one sender address and the mailbox address).
     It cannot take back or give control, connect or disconnect, read the status or the token, or change a setting; a
