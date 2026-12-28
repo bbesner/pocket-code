@@ -14,6 +14,10 @@
 //   no reply ended was ended: the server's fixed words, never text from the reply) }. status: starting (reserved before the gate, so two calls can't both
 // pass the per-key limits) · working · done · failed. A refusal is not a run; a start that failed is kept as failed with
 // outcome not_started and does not count toward the limits or a repeat.
+// An agent's run may also carry its backup's state (docs/plans/agent-backup-model.md 3.2), all optional and never in
+// runView. On the main run: backup { state ('pending' | 'started' | 'none'), reason, usedTools?, run?, why?, at? }, brief (the
+// text it was sent, until the event ends), access, usedTools ('yes'), refused, noticeDue. On the backup run: backupOf,
+// backupReason, failReason (why the backup itself failed), noticeDue. Reasons are agent-backup.mjs codes, never an engine's text.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,6 +44,10 @@ const PROPOSAL_STATUSES = ['pending', 'allowed', 'denied', 'expired'];
 const fail = (message, status = 400, code = undefined) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const hex = n => randomBytes(n).toString('hex');
+// A run with something still to do is never pruned: it works, or its follow-ups, recovery, backup or closing steps wait.
+const unfinished = r => ACTIVE.has(r.status) || Boolean(r.pendingAfter || r.afterRecovery || r.noticeDue || r.backup?.state === 'pending');
+// `r` with `patch` applied; a field set to undefined is removed.
+const patched = (r, patch) => Object.fromEntries(Object.entries({ ...r, ...patch }).filter(([, v]) => v !== undefined));
 
 // ---------- the key ----------
 export const newSecret = () => 'pjk_' + randomBytes(32).toString('base64url');
@@ -143,8 +151,10 @@ export class JobKeyStore {
     // A run left starting by a crash never started (the start happens after the reservation is saved and is settled at once).
     // Not quite always (1.124.4): a crash between the engine's start and the server's `working` save (for Codex and
     // OpenRouter, while their start call is answered), or after that save failed, leaves a reply that runs on, adopted.
-    if (this.runs.some(r => r.status === 'starting')) this.commit(this.keys, this.runs.map(r => r.status === 'starting' ? { ...r, status: 'failed', outcome: 'not_started', endedAt: iso(this.now()),
-      ...(r.specialistPhase === 'launching' && { afterRecovery: true }) } : r));
+    // An agent's run that was only reserved starts again as a new run, so its brief goes; one that was launching keeps it
+    // for a backup. A reserved backup run leaves its main run pending; a launching one was allowed to start and never starts again.
+    if (this.runs.some(r => r.status === 'starting')) this.commit(this.keys, this.runs.map(r => r.status === 'starting' ? patched(r, { status: 'failed', outcome: 'not_started', endedAt: iso(this.now()),
+      ...(r.specialistPhase === 'launching' ? { afterRecovery: true } : { brief: undefined }) }) : r));
   }
   write(data) {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -155,10 +165,10 @@ export class JobKeyStore {
   // A change is computed on copies, written, and installed only once the file holds it; a failed write changes nothing.
   commit(keys, runs, proposals = this.proposals) {
     const now = this.now(), keep = Math.max(KEEP.minMs, Number(this.keepMs()) || 0), ids = new Set(keys.map(k => k.id));
-    const finished = runs.filter(r => !ACTIVE.has(r.status) && !r.pendingAfter && !r.afterRecovery && (specialistJobKey(r.keyId) || (ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)))
+    const finished = runs.filter(r => !unfinished(r) && (specialistJobKey(r.keyId) || (ids.has(r.keyId) && now - Date.parse(r.endedAt || r.startedAt) < keep)))
       .reverse().sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, KEEP.runs); // a tie keeps the later start
     const kept = new Set(finished);
-    const next = runs.filter(r => ACTIVE.has(r.status) || r.pendingAfter || r.afterRecovery || kept.has(r));
+    const next = runs.filter(r => unfinished(r) || kept.has(r));
     // Pending proposals stay (the expiry pass marks them); answered and expired ones go after PROPOSAL.keepMs.
     const props = proposals.filter(p => p.status === 'pending' || now - Date.parse(p.answeredAt || p.expiresAt) < PROPOSAL.keepMs);
     this.write({ version: 1, keys, runs: next, proposals: props });
@@ -220,22 +230,63 @@ export class JobKeyStore {
     return this.runs.find(r => r.keyId === keyId && r.idempotencyKey === idem && r.outcome !== 'not_started' && Date.parse(r.startedAt) >= since) || null;
   }
   // Reserved before the gate: counted at once, so a second call can't pass the limits meanwhile.
-  reserve(key, { idempotencyKey, conversation, chainDepth } = {}) {
+  // brief, access: an agent's run, only while the backup setting is on.
+  reserve(key, { idempotencyKey, conversation, chainDepth, brief, access } = {}) {
     const r = { run: 'jr-' + hex(6), keyId: key.id, keyName: key.name, conversation: conversation || null, engine: key.engine, status: 'starting', startedAt: iso(this.now()),
-      ...(idempotencyKey ? { idempotencyKey } : {}), ...(specialistJobKey(key.id) ? { specialistPhase: 'reserved', ...(chainDepth && { chainDepth }) } : {}) };
+      ...(idempotencyKey ? { idempotencyKey } : {}), ...(specialistJobKey(key.id) ? { specialistPhase: 'reserved', ...(chainDepth && { chainDepth }), ...(brief !== undefined && { brief }), ...(access && { access }) } : {}) };
     while (this.run(r.run)) r.run = 'jr-' + hex(6);
     this.commit(this.keys, [...this.runs, r]);
     return r;
   }
   updateRun(id, patch) {
     const live = this.run(id); if (!live) return null;
-    const r = { ...live, ...patch };
-    for (const f of Object.keys(r)) if (r[f] === undefined) delete r[f];
+    const r = patched(live, patch);
     this.commit(this.keys, this.runs.map(x => x === live ? r : x));
     return r;
   }
   dropRun(id) { const live = this.run(id); if (live) this.commit(this.keys, this.runs.filter(x => x !== live)); }
-  finishRun(id, status, outcome, extra = {}) { return this.updateRun(id, { status, outcome, endedAt: iso(this.now()), ...extra }); }
+  // The brief (it can hold an email or a webhook's body) goes in the write that ends the event: this one, unless a backup is
+  // still to run. A backup run's end removes its main run's brief in the same write.
+  finishRun(id, status, outcome, extra = {}) {
+    const live = this.run(id); if (!live) return null;
+    let r = patched(live, { status, outcome, endedAt: iso(this.now()), ...extra });
+    if (r.backup?.state !== 'pending') r = patched(r, { brief: undefined });
+    this.commit(this.keys, this.runs.map(x => x === live ? r : live.backupOf && x.run === live.backupOf ? patched(x, { brief: undefined }) : x));
+    return r;
+  }
+
+  // ---------- an agent's backup run ----------
+  // The backup run of a main run whose backup is pending, reserved as `reserve` does. A row a restart left reserved for the
+  // same main run is dropped in the same write. Null when the main run's backup is not pending, or is already reserved.
+  reserveBackup(key, mainId) {
+    const main = this.run(mainId);
+    if (main?.backup?.state !== 'pending' || this.runs.some(x => x.backupOf === mainId && ACTIVE.has(x.status))) return null;
+    const r = { run: 'jr-' + hex(6), keyId: key.id, keyName: key.name, conversation: null, engine: key.engine, status: 'starting', startedAt: iso(this.now()), idempotencyKey: 'backup:' + mainId,
+      specialistPhase: 'reserved', ...(main.chainDepth && { chainDepth: main.chainDepth }), backupOf: mainId, backupReason: main.backup.reason };
+    while (this.run(r.run)) r.run = 'jr-' + hex(6);
+    this.commit(this.keys, [...this.runs.filter(x => !(x.backupOf === mainId && x.outcome === 'not_started' && x.specialistPhase === 'reserved')), r]);
+    return r;
+  }
+  // The one write that allows the backup to start and ends the main run's pending state, so an event can never start two.
+  // Null (and nothing written) unless the main run is pending and this is its reserved backup run: then do not start.
+  startBackup(mainId, backupId) {
+    const main = this.run(mainId), backup = this.run(backupId);
+    if (main?.backup?.state !== 'pending' || backup?.backupOf !== mainId || backup.status !== 'starting' || backup.specialistPhase !== 'reserved') return null;
+    const m = { ...main, backup: { ...main.backup, state: 'started', run: backupId } }, b = { ...backup, specialistPhase: 'launching' };
+    this.commit(this.keys, this.runs.map(x => x === main ? m : x === backup ? b : x));
+    return { main: m, backup: b };
+  }
+  // A pending backup that will not run: state none with its why code, the brief gone, and `extra` (pendingAfter, noticeDue)
+  // in the same write. Null when it was not pending.
+  noBackup(mainId, why, extra = {}) {
+    const main = this.run(mainId); if (main?.backup?.state !== 'pending') return null;
+    return this.updateRun(mainId, { brief: undefined, ...extra, backup: { ...main.backup, state: 'none', why } });
+  }
+  // One-way marks; no write when already so. usedTools is kept across a run's usage-limit retries.
+  markUsedTools(id) { const r = this.run(id); return !r || r.usedTools === 'yes' ? r : this.updateRun(id, { usedTools: 'yes' }); }
+  markRefused(id) { const r = this.run(id); return !r || r.refused ? r : this.updateRun(id, { refused: true }); }
+  clearNotice(id) { const r = this.run(id); return !r?.noticeDue ? r : this.updateRun(id, { noticeDue: undefined }); }
+  clearBrief(id) { const r = this.run(id); return r?.brief === undefined ? r : this.updateRun(id, { brief: undefined }); }
 
   // ---------- proposals ----------
   proposal(id) { return this.proposals.find(p => p.id === id) || null; }
