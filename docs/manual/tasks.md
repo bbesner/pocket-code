@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.179.0
+checked: 1.185.0
 sources: tasks.mjs, task-match.mjs, checkbacks.mjs, job-keys.mjs, public/tasks.js, public/listtools.js, public/jobs.js, scripts/pocket-tasks.mjs, scripts/owner-zone.mjs, skills/pocket-tasks/SKILL.md
 -->
 # Tasks
@@ -30,6 +30,14 @@ When Assistant mode is locked, ask the person who runs the install. Tapping **Ta
 With [Projects](projects.md) on as well, open project reminders appear in **To do** among the dated tasks, in time order. A reminder row names the reminder, its project and its step; it opens the project card, and its hourglass or **⋯** offers **Remind later** and **Dismiss**.
 
 The **Tasks** segment, the phone chip and the tab show how many items are due, counting due tasks and due project reminders together. When some of them are past due, the segment shows a second, smaller red number with how many, and its tooltip says both (*Tasks, 4 due, 3 past due*). With a name beside the icon the red number sits right after the count; when the icon stands over its name it takes the icon's other corner. The phone chip and the **To do** heading say it in words: *4 due (3 past due)*. The installed app's icon shows the due count unless you turn off **Settings → Notifications → Count on the app icon** on that device.
+
+### Work and Personal
+
+Every task is **Work** until you mark it **Personal** (Pocket Code 1.185). Mark one in the **Label** field of the form, with **Move to Personal** in the task's sheet, or by saying so to an agent or a voice assistant: "add a personal task to renew my passport".
+
+Once you have a personal task, **All**, **Work** and **Personal** sit above the list and in the rail, each with its count, and the rail's link to the full list reads **Full list**. The choice filters both, search included, and is kept on this device. With **All** on, a personal task says **Personal** on its row. **Add task** starts with the label you are looking at. Project reminders, check-backs and job keys count as work.
+
+The label only sorts. A personal task is announced like any other, on the same devices and by the same email, and the counts on the Tasks entry and the app icon stay everything that is due. It is not a privacy setting: anyone and any agent that can read your tasks can read these.
 
 ### Sort and search
 
@@ -73,6 +81,7 @@ The form has:
 
 - **Task**: what needs doing, up to 600 characters.
 - **Date and time (optional)**, in this device's time zone. **No date** clears it.
+- **Label**: **Work** or **Personal**.
 - From a conversation only, **Include a summary of this conversation**, on by default.
 
 With the summary on, Pocket asks the helper model chosen in **Settings → Conversations → Model for titles and summaries** for a few lines on what the conversation is doing, and keeps them with the task as its **Context**. If no helper is available or the conversation is too short, the task is added without context and a message says so.
@@ -125,7 +134,8 @@ Click a task to open its sheet: the text, the date, the conversation it came fro
 | **Open the conversation** | Goes back to the conversation the task came from. |
 | **Mark done** / **Reopen** | Finishes the task or puts it back on the list. A finished task is not announced. |
 | **Remind later** | For an open, dated task: **Tomorrow morning**, **In three days**, **Next Monday**, **In a week** (each at 9:00 on this device), or **Another time**. |
-| **Edit** | Changes the text, date and context. |
+| **Edit** | Changes the text, date, label and context. |
+| **Move to Personal** / **Move to Work** | Changes the label. |
 | **Remove** | Deletes the task after one confirmation. |
 
 ## How it works
@@ -195,11 +205,11 @@ A `--due` time without an offset is read in the zone the command prints times in
 
 | Command | What it does |
 |---|---|
-| `add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>] [--new]` | Adds a task. `--session` is a Claude session id, or `cx:<id>` for Codex; the server fills in its title and workspace. A relative `--dir` is taken from the current directory. `--due` also takes seconds and an offset. When an open task already says the same thing or looks related, nothing is added: the command lists those tasks and exits with code 6. `--new` adds the task regardless, for a different to-do. |
-| `list [--all] [--json]` | Open tasks, due first, as `[ ] text (id) due …`. `--all` adds finished ones. |
+| `add "text" [--due "YYYY-MM-DDTHH:MM"] [--session <id>] [--summary "…"] [--dir <path>] [--personal] [--new]` | Adds a task. `--session` is a Claude session id, or `cx:<id>` for Codex; the server fills in its title and workspace. A relative `--dir` is taken from the current directory. `--due` also takes seconds and an offset. When an open task already says the same thing or looks related, nothing is added: the command lists those tasks and exits with code 6. `--new` adds the task regardless, for a different to-do. `--personal` files it as Personal: only when the user says it is personal, or it is plainly about their own life. |
+| `list [--all] [--personal \| --work] [--json]` | Open tasks, due first, as `[ ] text (id) due …`, with `personal` after the id of a personal one. `--all` adds finished ones; `--personal` or `--work` shows one label. |
 | `show <id> [--json]` | One task with its conversation, workspace, context and who added it. |
 | `done <id>` / `reopen <id>` | Finishes a task or reopens it. |
-| `edit <id> [--text "…"] [--due "…" \| --clear-due] [--summary "…" \| --add "…"]` | Changes the text, due time or context. At least one is required. A new due time is announced again. `--add` puts a line under the context the task already has, dated in the owner's zone (`Added 2026-12-04: …`); the context holds 2,000 characters, and a line that does not fit is refused, not cut. |
+| `edit <id> [--text "…"] [--due "…" \| --clear-due] [--summary "…" \| --add "…"] [--personal \| --work]` | Changes the text, due time, context or label. At least one is required. A new due time is announced again. `--add` puts a line under the context the task already has, dated in the owner's zone (`Added 2026-12-04: …`); the context holds 2,000 characters, and a line that does not fit is refused, not cut. |
 | `remove <id>` | Deletes the task. Only when the user asks. |
 | `help` | The usage summary. |
 

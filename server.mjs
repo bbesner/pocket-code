@@ -7998,7 +7998,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Pocket for Chrome 0.10.2: Add to Pocket Inbox no longer shows in Gmail on a conversation that already has the Pocket Inbox label, such as one a Gmail filter labelled as it arrived. Update the extension from Settings → Help & updates → Updates."
+  "Tasks can be Work or Personal. Mark one in its form or its sheet, or tell an agent it is personal; once you have one, All, Work and Personal filter the list and the rail. Every task you already have is Work."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -9698,12 +9698,12 @@ app.get('/api/voice/agents', ...voiceOrganizerGate, specialistGate, (_req, res) 
     .map(a => ({ id: a.id, name: a.profile.name, duty: a.profile.duty })) });
 });
 app.post('/api/voice/task', ...voiceOrganizerGate, tasksOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
-  const { text, summary, dueAt, workspace } = req.body;
+  const { text, summary, dueAt, workspace, personal } = req.body;
   const directory = workspace ? await organizerWorkspace(workspace) : '';
   if (workspace && !directory) return res.status(403).json({ error: 'Workspace is unavailable.' });
   try {
-    const task = taskStore.act({ action: 'add', text, summary, dueAt, directory }, { actor: 'cli' });
-    res.json({ id: task.id, text: task.text, dueAt: task.dueAt || null });
+    const task = taskStore.act({ action: 'add', text, summary, dueAt, directory, personal }, { actor: 'cli' });
+    res.json({ id: task.id, text: task.text, dueAt: task.dueAt || null, personal: task.personal });
   } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 }));
 app.post('/api/voice/project', ...voiceOrganizerGate, boardOn, withDeliveryReceipt(deliveryReceipts, async (req, res) => {
