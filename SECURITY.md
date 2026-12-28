@@ -343,6 +343,28 @@ Pocket Agents assignments can start on a schedule, from an email, from another a
 - **Chains.** An assignment can't follow itself, and a chain of runs started by other runs stops after five steps.
 - **What an agent can do.** A runner can prepare an assignment proposal for its own conversation. The authenticated owner activates it by sending its confirmation in that conversation or by submitting the assignment form. Direct chat requests also use the authenticated message endpoint. Preparing a proposal never releases a webhook address. Managed webhook tokens use the normal Vault policy.
 
+## Backup model for agents
+
+When an agent's assignment run can't start or its model fails, Pocket can run the same event once more on a second
+engine and model ([Pocket Agents](docs/manual/agents.md#backup-model)). It is off until the owner turns it on.
+
+- **Access.** The backup runs with the agent's access, never more. If the access was lowered after the event started,
+  the lower one counts.
+- **A second engine.** A Full access agent's backup has Full access on another engine. The two engines enforce Full
+  access and Review actions in their own ways, so turning the setting on means trusting the second engine with the same
+  agents. A Review actions backup run asks through the same cards and pushes.
+- **A second provider.** The task, and the email, webhook body or earlier run's summary, go to another provider when the
+  backup runs. An owner who does not want that switches the backup off for the agent.
+- **Event data decides nothing.** The engine, model, reasoning level and access come only from the agent's profile and
+  the install's settings. The note the backup gets about an earlier attempt is fixed text. The reasons Pocket shows are
+  fixed words, never the engine's error text.
+- **A refusal is not a failure.** No backup follows a run in which the owner denied an approval.
+- **Changing it** follows the rules for changing the engine or model. A run cannot change its own backup.
+- **What is kept.** While an event is open, its text is also in `job-keys.json` (mode `0600`). It is removed when the
+  event ends.
+- **No loop.** One event gets one backup at most, so a failing agent can at most double its runs. The daily limit, the
+  plan ceilings, background slots, **Pause all** and the longest unattended reply apply to the backup too.
+
 <a id="browser-bridge"></a>
 
 ## Connected browsers (Pocket for Chrome)

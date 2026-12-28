@@ -236,9 +236,9 @@ When the user asks for a new Pocket agent, create it yourself. The `pocket-agent
 standing instructions say.
 
 ```text
-pocket-agent create --name <name> --duty "<role>" [--instructions-file <path|->] [--avatar <emoji>] [--engine claude|codex] [--model <id>] [--effort <e>] [--access review|full] [--json]
-pocket-agent update <id> [--name …] [--duty …] [--instructions-file <path|->] [--avatar …] [--engine …] [--model …] [--effort …] [--access review|full|default] [--json]
-pocket-agent propose-change <id> [--assignment <aid>] [--name …] [--duty …] [--instructions-file <path|->] [--engine …] [--model …] [--effort …] [--access review|full|default] [--task …] [--paused true|false] [--json]
+pocket-agent create --name <name> --duty "<role>" [--instructions-file <path|->] [--avatar <emoji>] [--engine claude|codex] [--model <id>] [--effort <e>] [--access review|full] [--backup off|default] [--backup-engine <engine>] [--backup-model <id>] [--backup-effort <e>] [--json]
+pocket-agent update <id> [--name …] [--duty …] [--instructions-file <path|->] [--avatar …] [--engine …] [--model …] [--effort …] [--access review|full|default] [--backup off|default] [--backup-engine <engine>] [--backup-model <id>] [--backup-effort <e>] [--json]
+pocket-agent propose-change <id> [--assignment <aid>] [--name …] [--duty …] [--instructions-file <path|->] [--engine …] [--model …] [--effort …] [--access review|full|default] [--task …] [--paused true|false] [--backup off|default] [--backup-engine <engine>] [--backup-model <id>] [--backup-effort <e>] [--json]
 pocket-agent list [--json]
 pocket-agent show <id|name> [--json]
 ```
@@ -258,6 +258,18 @@ pocket-agent show <id|name> [--json]
   matches the current values is refused (400 `nothing_to_change`). Tell the user the card is waiting, not that the
   change is made.
 - **Defaults:** avatar 🤖, and Pocket's default engine, model and reasoning level.
+- **Backup model.** The [backup](agents.md#backup-model) runs an assignment once more when the agent's own model can't
+  start or fails. Leave the options out to keep the default. `--backup off` switches it off and `--backup default` goes
+  back to the default. To choose a model, give `--backup-engine` (`claude`, `codex`, or `acp` for OpenRouter), with
+  `--backup-model` and `--backup-effort` if wanted: without them it is the engine's newest model at the agent's own
+  level. OpenRouter needs `--backup-model`. `--backup` can't be combined with the other three. `--backup-model` or
+  `--backup-effort` alone works only on an agent that already has a chosen backup. A new backup engine drops the old
+  one's model and level unless you give them again. The agent's own model is refused as its backup.
+- **What `show` says.** A `Backup:` line, for example `Backup: GPT-6 Astra, high (default)`, `Backup: Opus 5.5, high`,
+  `Backup: off` or `Backup: none (the backup engine is not available)`. It ends with `(switched off on this Pocket)`
+  while the owner's setting is off; you can't change that setting.
+- **Approval.** A backup change follows the rule for a change of engine or model. Where `update` is refused, use
+  `propose-change`.
 - **After creating it,** prepare the assignments with `pocket-agent prepare --file` and tell the owner the approval card is ready in this conversation. Choosing **Approve & assign** creates the work.
 - Exit codes: 0 done, 1 refused or failed, 2 no reply running or a limit, 4 not authorized, 5 Agents is off.
 

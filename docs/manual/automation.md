@@ -1,12 +1,12 @@
 <!-- manual
 checked: 1.185.0
-sources: automation.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js, voice-agents.mjs
+sources: automation.mjs, agent-backup.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js, voice-agents.mjs
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
 
-Some replies start without you: a queued message that runs when the last reply ends, a usage-limit retry, a conversation woken by a hold, and, if you turn them on, a check-back you asked for, a job key you made, or a [Pocket Agent](agents.md) assignment. **Pause all** is one switch that stops every reply and holds everything automatic. **Check-backs** let a conversation look again later, at a time you asked for. **Job keys** let a script on this server start a reply with an instruction you wrote. **Pocket Agents** add named specialists with their own built-in schedules, email triggers, Inbox Watch triggers, webhooks and chaining. **Limits on unattended work** keep all unattended work from using up your plan. **Pause all** and the limits are in **Settings → Unattended work**. The **Check-backs** and **Job keys** switches are in **Settings → Features**, and each has its own page there. What ran, and which limits held work back, is on the **Usage** page in Settings.
+Some replies start without you: a queued message that runs when the last reply ends, a usage-limit retry, a conversation woken by a hold, and, if you turn them on, a check-back you asked for, a job key you made, or a [Pocket Agent](agents.md) assignment. **Pause all** is one switch that stops every reply and holds everything automatic. **Check-backs** let a conversation look again later, at a time you asked for. **Job keys** let a script on this server start a reply with an instruction you wrote. **Pocket Agents** add named specialists with their own built-in schedules, email triggers, Inbox Watch triggers, webhooks and chaining. **Limits on unattended work** keep all unattended work from using up your plan. **Pause all** and the limits are in **Settings → Unattended work**, and so is the [backup model for agents](#backup-model-for-agents). The **Check-backs** and **Job keys** switches are in **Settings → Features**, and each has its own page there. What ran, and which limits held work back, is on the **Usage** page in Settings.
 
-Pause all is always available. Check-backs and job keys are off until you turn them on. Nothing else changes until you set it: with the defaults, 1.122.0 behaves as 1.121.
+Pause all is always available. Check-backs, job keys and the backup model for agents are off until you turn them on. Nothing else changes until you set it: with the defaults, 1.122.0 behaves as 1.121.
 
 The Settings page for this was called Automation before 1.124.9. It is now **Unattended work**. **Check-backs** and **Job keys** moved to **Settings → Features**, the unattended-replies table and the list of limits reached today moved to **Settings → Usage**, and the two "show in Tasks" switches moved to the Tasks page.
 
@@ -163,6 +163,22 @@ When a limit holds work, Pocket tells you once per reason per day, not once per 
 If Pocket can't write the day's counts to `automation-state.json` (a full disk, a data folder it can't write), it keeps them in memory, so the daily limits still hold, and the top of the page says *Today's counts of unattended replies and OpenRouter spend could not be saved, so after a restart they may be lower than they are and the daily limits could be passed.* The log says so once. Free the space before restarting Pocket; the warning goes, and the log says *saved again*, at the next save that works.
 
 If `automation-state.json` cannot be read or does not hold valid JSON when Pocket starts (a file damaged by a power cut, a hand edit, the wrong owner or mode), Pocket keeps it beside the original as `automation-state.json.corrupt-<time>`, names both in the server log, and starts the day's counts at zero, so the daily limits start again for the rest of that day. To get the counts back, stop Pocket, fix the kept copy and move it back to `automation-state.json`, then start Pocket.
+
+## Backup model for agents
+
+**Settings → Unattended work → Backup model for agents** is **off** by default. The group is there only while [Pocket Agents](agents.md) is on. Its help reads: *When an agent's run can't start or its model fails, Pocket runs the same assignment once on a second model. Claude agents use the newest GPT Astra, Codex agents the newest Opus. You can change or switch off the backup for each agent.*
+
+Turning it on gives every agent the default backup, unless you [choose another model or switch it off](agents.md#choose-another-model-or-switch-it-off) for that agent. It also means:
+
+- A second provider receives an agent's task and event data when its backup runs, with the agent's access, Full access included ([Security](../../SECURITY.md#backup-model-for-agents)).
+- A failed run that gets no backup sends a push that says why. This includes a run that could not start. With the setting off, such a run pauses the assignment without a push.
+- A usage limit starts the backup at once instead of waiting for the reset, when the agent has a backup available.
+
+When only one engine is available, the page adds *Only one engine is available here, so agents have no default backup.*
+
+A backup run is unattended work. It counts toward **Unattended replies per day**, and it obeys **Pause all**, the plan ceilings, the longest unattended reply and, on OpenRouter, the daily spend limit. An event gets one backup at most, so a failing agent can at most double its runs.
+
+Turning the setting off drops any backup that is still waiting. When the backup takes over, and what you see, is in [Pocket Agents](agents.md#backup-model).
 
 ## Check-backs
 
@@ -712,7 +728,7 @@ Restart Pocket after changing `.env`. A bad value is ignored and named in the pa
 | Variable (after `POCKET_AUTOMATION_`) | Sets |
 |---|---|
 | `OWN_MESSAGES` | `run` or `blocked` |
-| `INBOX_WATCH`, `BACKGROUND_JOBS`, `REARM_RETRIES`, `RUN_OVERDUE`, `CONFIRM`, `COUNT_OWNER_WORK`, `CEILINGS_HOLD_OWNER_WORK`, `COUNT_WAITING`, `CHECKBACKS`, `CHECKBACK_CLAUDE`, `CHECKBACK_CODEX`, `PUSH_WHEN_MUTED`, `SHOW_IN_TASKS` | On or off (`1`/`0`, `yes`/`no`, `on`/`off`, `true`/`false`) |
+| `INBOX_WATCH`, `BACKGROUND_JOBS`, `REARM_RETRIES`, `RUN_OVERDUE`, `CONFIRM`, `COUNT_OWNER_WORK`, `CEILINGS_HOLD_OWNER_WORK`, `COUNT_WAITING`, `CHECKBACKS`, `CHECKBACK_CLAUDE`, `CHECKBACK_CODEX`, `PUSH_WHEN_MUTED`, `SHOW_IN_TASKS`, `AGENT_BACKUP` | On or off (`1`/`0`, `yes`/`no`, `on`/`off`, `true`/`false`) |
 | `CLAUDE_WEEKLY`, `CLAUDE_FIVE_HOUR`, `CODEX_WEEKLY`, `CODEX_FIVE_HOUR` | A percentage, or `off`. `CLAUDE_WEEKLY_CEILING` also works |
 | `WEEKLY_CEILING`, `FIVE_HOUR_CEILING` | Both engines at once; an engine's own name wins |
 | `DAILY_REPLIES`, `OPENROUTER_DAILY` (dollars), `LONGEST_REPLY` (minutes) | A number, or `off` |
