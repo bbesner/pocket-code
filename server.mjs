@@ -623,7 +623,8 @@ for (const x of ENV_TRUSTED.ignored) console.warn(`POCKET_TRUSTED_ACTIONS: ignor
 const trustedRules = () => Array.isArray(settings.trustedActions) ? settings.trustedActions : ENV_TRUSTED.rules;
 const trustedSettings = () => ({ rules: trustedRules(), source: Array.isArray(settings.trustedActions) ? 'settings' : ENV_TRUSTED.rules.length ? 'env' : 'none',
   saved: Array.isArray(settings.trustedActions), env: ENV_TRUSTED.rules, envIgnored: ENV_TRUSTED.ignored });
-if (POCKET_DEFAULTS.claude.model && !isOffered(POCKET_DEFAULTS.claude.model)) console.warn(`POCKET_CLAUDE_MODEL=${POCKET_DEFAULTS.claude.model} is not offered (Settings, POCKET_CLAUDE_MODELS or this computer's Claude Code policy); Default uses the CLI's own default`);
+// Resolved the way a reply does: a version its family has replaced runs the newest one and is nothing to warn about.
+if (POCKET_DEFAULTS.claude.model && !claudeResolve(POCKET_DEFAULTS.claude.model)) console.warn(`POCKET_CLAUDE_MODEL=${POCKET_DEFAULTS.claude.model} is not offered (Settings, POCKET_CLAUDE_MODELS or this computer's Claude Code policy); Default uses the CLI's own default`);
 
 // ---------- 1.29: projects ----------
 // The tracked-project board (projects.mjs), off until Settings → Features turns it on. Agents reach it with the
