@@ -47,13 +47,14 @@ Archiving and deleting stay with the user.
 ## The backup model
 
 An assignment run whose model fails, or that can't start, runs once more on the agent's backup, if the owner turned on
-**Settings → Unattended work → Backup model for agents**. By default a Claude agent's backup is the newest GPT Astra and
-a Codex agent's is the newest Opus. Other engines have none. Leave it alone unless the user asks.
+**Settings → Unattended work → Backup model for agents**. By default a Claude agent's backup is the newest GPT Astra,
+when Codex is available. A Codex agent's is the newest Opus, when Claude Code is available. An OpenRouter agent has no
+default: one is chosen or it has none. Leave it alone unless the user asks.
 
 - `--backup off` switches it off; `--backup default` goes back to the default.
 - `--backup-engine <claude|codex|acp>` chooses one (`acp` is OpenRouter). Add `--backup-model <id>` and
-  `--backup-effort <level>` if wanted; without them it is the newest model at the agent's own level. OpenRouter needs a
-  model. Don't combine these with `--backup`.
+  `--backup-effort <level>` if wanted; without them it is the newest GPT Astra on Codex, or the newest Opus on Claude
+  Code, at the agent's own level. OpenRouter needs a model. Don't combine these with `--backup`.
 - `--backup-model` or `--backup-effort` alone works only on an agent that already has a chosen backup.
 - `create`, `update` and `propose-change` all take these options. `pocket-agent show <id>` prints a `Backup:` line, and
   says when the user's setting is off.

@@ -261,8 +261,8 @@ pocket-agent show <id|name> [--json]
 - **Backup model.** The [backup](agents.md#backup-model) runs an assignment once more when the agent's own model can't
   start or fails. Leave the options out to keep the default. `--backup off` switches it off and `--backup default` goes
   back to the default. To choose a model, give `--backup-engine` (`claude`, `codex`, or `acp` for OpenRouter), with
-  `--backup-model` and `--backup-effort` if wanted: without them it is the engine's newest model at the agent's own
-  level. OpenRouter needs `--backup-model`. `--backup` can't be combined with the other three. `--backup-model` or
+  `--backup-model` and `--backup-effort` if wanted: without them it is the newest GPT Astra on Codex, or the newest
+  Opus on Claude Code, at the agent's own level. OpenRouter needs `--backup-model`. `--backup` can't be combined with the other three. `--backup-model` or
   `--backup-effort` alone works only on an agent that already has a chosen backup. A new backup engine drops the old
   one's model and level unless you give them again. The agent's own model is refused as its backup. An engine this
   Pocket can't use is refused with the ones it can: `The gemini engine is not available here as a backup. Choose one of:

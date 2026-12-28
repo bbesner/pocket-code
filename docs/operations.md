@@ -591,7 +591,8 @@ kept in `job-keys.json` (mode `0600`), and it is removed when the event ends.
 
 Rolling back to a release without the backup model: that release ignores the four profile fields, and drops them the
 next time the agent is saved. It does not run a waiting backup, so turn the setting off, or let open events finish,
-before you roll back.
+before you roll back. A run still working when you roll back keeps its saved brief (`brief` field) in `job-keys.json`
+on the older release. It is harmless, and it is cleared when the newer release runs again.
 
 ## Delivery and queue recovery
 

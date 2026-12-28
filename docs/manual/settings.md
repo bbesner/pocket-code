@@ -494,7 +494,7 @@ Under **Advanced** (the defaults suit almost everyone):
 
 | Control | What it does | Default | Stored |
 |---|---|---|---|
-| **Backup model for agents** | When an agent's run can't start or its model fails, Pocket runs the same assignment once on a second model. Each agent's own choice is under **Agent settings → Backup model**. When Claude Code or Codex is missing, a line says agents have no default backup. See [Backup model for agents](automation.md#backup-model-for-agents) | Off | Server (`automation`) |
+| **Backup model for agents** | When an agent's run can't start or its model fails, Pocket runs the same assignment once on a second model. Each agent's own choice is under **Agent settings → Backup model**. A Claude agent's default is the newest GPT Astra and needs Codex. A Codex agent's default is the newest Opus and needs Claude Code. An OpenRouter agent has no default. See [Backup model for agents](automation.md#backup-model-for-agents) | Off | Server (`automation`) |
 
 Each group keeps its **Reset to defaults** button. A value is checked when it is saved: out of
 range, it is refused with a message that names the range. While any limit is set to No limit, a
