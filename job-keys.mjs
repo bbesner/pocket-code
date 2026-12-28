@@ -276,6 +276,14 @@ export class JobKeyStore {
     this.commit(this.keys, this.runs.map(x => x === main ? m : x === backup ? b : x));
     return { main: m, backup: b };
   }
+  // A backup run that did not start and is still to run: its row goes, and in the same write its main run is pending again
+  // (startBackup had ended that). Null, and nothing written, when the row is gone or no longer waits for its start.
+  releaseBackup(backupId) {
+    const backup = this.run(backupId); if (!backup?.backupOf || backup.status !== 'starting') return null;
+    this.commit(this.keys, this.runs.filter(x => x !== backup).map(x => x.run === backup.backupOf && x.backup?.state === 'started' && x.backup.run === backupId
+      ? { ...x, backup: patched(x.backup, { state: 'pending', run: undefined }) } : x));
+    return this.run(backup.backupOf);
+  }
   // A pending backup that will not run: state none with its why code, the brief gone, and `extra` (pendingAfter, noticeDue)
   // in the same write. Null when it was not pending.
   noBackup(mainId, why, extra = {}) {

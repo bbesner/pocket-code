@@ -1332,6 +1332,7 @@ export async function startCodexTurn({ threadId, forkFrom, cwd, text, model, eff
   }catch(e){
     finish(turn,{type:'result',ok:false,error:e.message});
     closeCodexSession(s, 'turn/start failed'); // don't hold the thread's writer lock on a failed start
+    e.startedIn = CX + turn.threadId; // the thread may have the message: an agent's backup is told so (server.mjs startFailure)
     throw e;
   }
 

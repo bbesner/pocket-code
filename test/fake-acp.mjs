@@ -92,7 +92,7 @@ async function handlePrompt(id, params) {
   const s = loadSess(sid) || { updates: [] };
   const c = confOf(sid);
   s.lastPrompt = text; s.ranOn = { model: c.model, effort: MODELS[c.model] ? c.effort : null }; s.seen = seen;
-  (s.prompts ||= []).push(text); s.runnerToken = process.env.POCKET_RUNNER_TOKEN;
+  (s.prompts ||= []).push(text); s.runnerToken = process.env.POCKET_RUNNER_TOKEN; s.pid = process.pid;
   // like OpenCode: the user's prompt is part of the replayed history, and the session gets a title from it
   s.updates.push({ sessionUpdate: 'user_message_chunk', messageId: 'u_' + randomUUID(), content: { type: 'text', text } });
   if (!s.titled) { s.title = text.slice(0, 40); s.titled = true; }
