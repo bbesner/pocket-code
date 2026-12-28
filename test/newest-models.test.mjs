@@ -122,6 +122,9 @@ test('HTTP Claude: a newer model in Anthropic\'s list joins the picker, replaces
   assert.equal((await s.call('/claude/models/refresh',{})).status,403);
   assert.equal(hits,2);
   const again=(await s.call('/claude/models')).body;assert.ok(again.models.some(x=>x.id==='claude-opus-6[1m]'));
+  // This start read Opus 6 before it checked POCKET_CLAUDE_MODEL=Opus 5.5: Default runs Opus 6, so the log must not say it cannot.
+  assert.equal(again.defaultLabel,'Opus 6');
+  assert.doesNotMatch(s.logs(),/POCKET_CLAUDE_MODEL=\S+ is not offered/);
   const r=await s.call('/new',{cwd:repo,text:'old pick',model:'claude-opus-5-5[1m]',clientMessageId:randomUUID()});
   assert.equal(r.status,202);assert.equal(r.body.modelFallback,undefined);
   assert.ok(await s.until(()=>s.read('calls').length>=1));
