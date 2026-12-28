@@ -306,6 +306,7 @@ test('1.122.2: a side chat on a working conversation shows its own cost and stay
   seen=await s.events(side,(e,all)=>resultsOf(all).length===3);
   assert.match(resultsOf(seen)[2].error,/spending cap/);assert.equal((await s.call(`/session/${id}/side`)).body.chat.busy,false);
   assert.equal((await s.call(`/side/${side}`,undefined,'DELETE')).status,200);
+  for(let i=0;i<150&&!/side chat close side=/.test(s.logs());i++)await sleep(20); // the server's output can arrive after its answer
   assert.match(s.logs(),/side chat close side=.* turns=3 cost=0\.7500/,'the close line reports the side chat\'s own spend');
 });
 

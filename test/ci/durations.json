@@ -6,6 +6,8 @@
   "test/acp-list.test.mjs": 10.1,
   "test/acp-turn-limit.test.mjs": 1.4,
   "test/acp.test.mjs": 6.9,
+  "test/agent-backup-jobs-on.test.mjs": 110,
+  "test/agent-backup.test.mjs": 310,
   "test/agent-cli.test.mjs": 6.5,
   "test/antigravity-http.test.mjs": 20.8,
   "test/antigravity-updates.test.mjs": 1.6,

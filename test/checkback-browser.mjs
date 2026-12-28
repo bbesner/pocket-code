@@ -125,7 +125,7 @@ export async function runCheckbackRegressions({p,base,out,repo,rows,conversation
  assert.ok(await p.$('.feature-open[data-settings-category="f-checkbacks"]'),'a › opens the Check-backs page');
  await p.keyboard.press('Escape');
  await openPage();
- assert.deepEqual(await p.$$eval('[data-auto-group]:not(.automation-switch)',e=>e.map(x=>x.dataset.autoGroup)),['pause','limits','checkbacks','jobs']);
+ assert.deepEqual(await p.$$eval('[data-auto-group]:not(.automation-switch)',e=>e.map(x=>x.dataset.autoGroup)),['pause','limits','agentBackup','checkbacks','jobs']);
  assert.equal(await p.$eval(FULL+' > h3',e=>e.textContent),'Check-backs');
  assert.equal(await p.$eval(FULL,e=>e.classList.contains('automation-group-off')),true,'reads inactive while off');
  assert.equal(await p.$eval(FULL+' .automation-inactive-note',e=>e.textContent),'These apply when Check-backs is on.');

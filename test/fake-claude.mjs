@@ -161,6 +161,10 @@ lines.on('line',line=>{
   // quiet but legitimately waiting on a background job: must not be treated as stuck
   if(text.includes('__BGHANG__')){console.log(JSON.stringify({type:'system',subtype:'background_tasks_changed',tasks:[{task_id:'bg2',task_type:'local_bash',description:'long build'}]}));return;}
   const reply=(t,more)=>{append({type:'assistant',message:{role:'assistant',content:[{type:'text',text:t}]}});console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));console.log(JSON.stringify({type:'assistant',message:{role:'assistant',content:[{type:'text',text:t}]}}));more?.();console.log(JSON.stringify({type:'result',subtype:text.includes('__FAIL__')?'error':'success',result:'Test result',duration_ms:300}));};
+  // __DRIP__: a line of output every half second (never silent for long), and the reply after 6 s.
+  if(text.includes('__DRIP__')){console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));
+    const drip=setInterval(()=>console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'. '}}})),500);
+    setTimeout(()=>{clearInterval(drip);reply('Test response.');working=false;},6000);return;}
   setTimeout(()=>{
     // __BG__: start a background job, end the turn, then (like the real CLI) start a
     // turn by itself when the job finishes. __BG_LONG__ keeps the job running.

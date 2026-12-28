@@ -13,6 +13,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { killStrays } from './stray-runners.mjs';
+import { backupSwitch } from './job-tests-switch.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -21,6 +22,7 @@ const tmpDir = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jobg
 const BAD_KEY = { status: 'refused', reason: 'bad_key', error: 'Unknown or disabled job key.', code: 'bad_key' };
 
 async function boot(t, port, { env = {} } = {}) {
+  const sw = await backupSwitch(port); port = sw.port;
   const dir = tmpDir();
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data');
   for (const d of [home, cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
@@ -31,7 +33,7 @@ async function boot(t, port, { env = {} } = {}) {
     POCKET_SESSION_ROOT: path.join(dir, 'sessions'), POCKET_DATA_DIR: data, POCKET_TEST_CALLS: path.join(dir, 'calls'),
     CLAUDE_BIN: path.join(repo, 'test/fake-claude.mjs'), CODEX_BIN: path.join(repo, 'test/fake-codex.mjs'),
     POCKET_ACP_ENABLE: '1', POCKET_ACP_CMD: process.execPath, POCKET_ACP_ARGS: path.join(repo, 'test/fake-acp.mjs'), POCKET_ACP_STORE: path.join(dir, 'acp-store'),
-    POCKET_RETRY_BUFFER_MS: '0', FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), FAKE_ACP_NO_ASK: '1', ...env,
+    POCKET_RETRY_BUFFER_MS: '0', FAKE_CLAUDE_HANG_FILE: path.join(dir, 'hang'), FAKE_ACP_NO_ASK: '1', ...sw.env, ...env,
   } });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));
