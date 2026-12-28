@@ -924,6 +924,8 @@ const startOrigin = o => { const origin = auto.normOrigin(o?.origin); return ori
 // `hold` (a job's run id; 1.124.3: or a check-back's id): a start that passes counts in the day's count at once, until
 // noteStart records it or the start fails, so calls that arrive together can't all pass while each one's start is awaited
 // (Codex, OpenRouter).
+// `quiet` (an agent's run that may go to its backup instead): a refusal is neither logged nor announced here; the caller
+// calls gateHeld when the work really waits.
 const startsPending = new Set();
 async function gateUnattended(info) {
   const lim = autoValues('limits'), root = auto.normRoot(info.rootOrigin), apply = auto.limitsApply(root, lim), paused = Boolean(pausedNow());
@@ -942,8 +944,12 @@ async function gateUnattended(info) {
     claude: apply.ceilings ? usage.accountSummary() : null, codex: codexReading, counts, nextDay: autoState.nextDay(), now: Date.now(),
   });
   if (r.ok && info.hold) startsPending.add(info.hold); // in the same step as the verdict, so no other gate reads in between
-  if (!r.ok) { log(`unattended start held (${r.reason}${r.limit ? ` ${r.limit}` : ''}${r.window ? ` ${r.engine} ${r.window}` : ''}) origin=${info.origin} session=${info.sessionId}`); autoNotice(r); }
+  if (!r.ok && !info.quiet) gateHeld(r, info);
   return r;
+}
+function gateHeld(r, info) {
+  log(`unattended start held (${r.reason}${r.limit ? ` ${r.limit}` : ''}${r.window ? ` ${r.engine} ${r.window}` : ''}) origin=${info.origin} session=${info.sessionId}`);
+  autoNotice(r);
 }
 // Once per reason per day: in Settings → Usage, and by push unless the owner chose Settings only.
 function autoNotice(r) {
@@ -995,7 +1001,8 @@ function shownOriginRef(t) {
   return jobStore.run(t.originRef)?.keyName || t.originRef;
 }
 // A finished unattended reply: the day's totals and one audit line. Returns the label the push leads with (null for owner).
-function noteFinish(id, turn, { cost, tokens, durationMs, outcome }) {
+// error: the engine's own words for a failed reply; read for an agent's reason code (jobFinished), never stored or sent.
+function noteFinish(id, turn, { cost, tokens, durationMs, outcome, error }) {
   if (repliesToOwner(turn)) tabHub.touch(id); // 1.163: the time unused control of Chrome has left starts here
   if (turn?.ownerCheckback) { // 1.124.5: before, the next pass settled it as "Pocket lost track of its reply"
     try { checkbackFinished(id, turn, outcome, { ref: turn.ownerCheckback, byOwner: true }); } catch (e) { log(`check-back not recorded id=${turn.ownerCheckback} session=${id}: ${e.message}`); }
@@ -1012,7 +1019,7 @@ function noteFinish(id, turn, { cost, tokens, durationMs, outcome }) {
     try { checkbackFinished(id, turn, outcome); } catch (e) { log(`check-back not recorded id=${turn.originRef} session=${id}: ${e.message}`); } // failed write is settled by the next pass
   }
   if (rootOrigin === 'job' && turn.originRef && !turn.autonomous) { // a job's run, its retry's included: the run's status and its own push (turn.jobHandled)
-    try { jobFinished(id, turn, { outcome, cost, tokens }); } catch (e) { log(`job run not recorded run=${turn.originRef} session=${id}: ${e.message}`); }
+    try { jobFinished(id, turn, { outcome, cost, tokens, error }); } catch (e) { log(`job run not recorded run=${turn.originRef} session=${id}: ${e.message}`); }
   }
   return auto.originLabel(turn.origin, shownOriginRef(turn));
 }
@@ -2854,7 +2861,8 @@ async function finalizeTurn(sessionId, turn, code) {
   }
   const settled = recordOutcome(sessionId, turn, [...turn.events].reverse().find(e => e.type === 'result'), retryAt);
   const lastResult = [...turn.events].reverse().find(e => e.type === 'result');
-  const originLabel = noteFinish(sessionId, turn, { cost: lastResult?.cost, durationMs: lastResult?.duration_ms, outcome: turn.stopped ? 'stopped' : retryAt ? 'limit' : lastResult?.ok ? 'ok' : 'error' }); // 1.117
+  const originLabel = noteFinish(sessionId, turn, { cost: lastResult?.cost, durationMs: lastResult?.duration_ms, outcome: turn.stopped ? 'stopped' : retryAt ? 'limit' : lastResult?.ok ? 'ok' : 'error',
+    error: `${lastResult?.error || ''} ${stderrTail}` }); // 1.117
   retitler.request(sessionId); // 1.29.1: does the title still fit?
   const watching = turn.subs.size > 0;
   broadcast(turn, { type: 'done' });
@@ -4429,7 +4437,7 @@ async function codexTurnFinished(id, turn, ev) {
     return;
   }
   const settled = recordOutcome(id, turn, ev);
-  const originLabel = noteFinish(id, turn, { tokens: ev.tokens, durationMs: ev.duration_ms, outcome: turn.stopped ? 'stopped' : ev.ok ? 'ok' : 'error' }); // 1.117
+  const originLabel = noteFinish(id, turn, { tokens: ev.tokens, durationMs: ev.duration_ms, outcome: turn.stopped ? 'stopped' : ev.ok ? 'ok' : 'error', error: ev.error }); // 1.117
   retitler.request(id); // 1.29.1
   if (!turn.stopped) autoKeepTurnFiles(id, turn.startedAt || 0);
   if (!turn.stopped && !pausedNow() && ev.ok && followups.list(id)[0]?.status === 'pending') { // 1.117: paused, the queue waits and the reply's push goes out
@@ -4867,7 +4875,9 @@ async function acpTurnFinished(id, turn, ev) {
     return;
   }
   const settled = recordOutcome(id, turn, ev);
-  const originLabel = noteFinish(id, turn, { cost: acpReplyCost(turn), outcome: turn.stopped ? 'stopped' : ev.ok ? 'ok' : 'error' }); // 1.117
+  // The stall watchdog stops a reply here as Stop does, with its own note. For an agent with a backup model it is a failure.
+  if (turn.stopped && /^Stopped: no activity/.test(turn.stopNote || '') && backupApplies(jobStore.run(turn.originRef))) turn.stalled = true;
+  const originLabel = noteFinish(id, turn, { cost: acpReplyCost(turn), outcome: turn.stopped && !turn.stalled ? 'stopped' : ev.ok ? 'ok' : 'error', error: ev.error }); // 1.117
   retitler.request(id);
   // the reply's own messages carry times (the replayed history does not), which auto-keep matches files by
   if (!turn.stopped) autoKeepTurnFiles(id, turn.startedAt || 0, turn.events.filter(e => e.type === 'assistant').map(e => e.msg));
@@ -9054,7 +9064,7 @@ function jobEndRun(runId, outcome, why) {
   const r = jobStore.run(runId);
   if (!r || r.status !== 'working') return null;
   jobBootWorking.delete(r.run); jobOrphanSeen.delete(r.run);
-  const done = finishAgentAwareRun(r.run, 'failed', outcome, { error: JOB_ENDED[outcome] || JOB_ENDED.interrupted });
+  const done = finishAgentAwareRun(r.run, 'failed', outcome, { error: JOB_ENDED[outcome] || JOB_ENDED.interrupted }, { retryLost: outcome === 'limit' || outcome === 'jobs_off' });
   log(`job run ${outcome} run=${r.run} key=${r.keyId} session=${r.conversation} (${why})`);
   jobEnded(done, r.conversation, outcome);
   return done;
@@ -9105,7 +9115,7 @@ function jobReplyText(turn) {
 // done or failed, one audit line is written, and the job's push replaces the ordinary one: kind automation, the job's name,
 // the reply's first line; none when the key says so, when the conversation is muted (unless the owner turned that off), or
 // when the reply was stopped (the owner, Pause all or the longest-reply limit did that, and said so).
-function jobFinished(id, turn, { outcome, cost, tokens }) {
+function jobFinished(id, turn, { outcome, cost, tokens, error }) {
   const r = jobStore.run(turn.originRef);
   if (!r || (r.status !== 'working' && r.status !== 'starting')) return;
   jobBootWorking.delete(r.run);
@@ -9116,9 +9126,18 @@ function jobFinished(id, turn, { outcome, cost, tokens }) {
   const ok = outcome === 'ok', line = ok ? replyFirstLine(turn.events.filter(e => e.type === 'assistant').map(e => e.msg)) : '';
   if (ok) { jobReplies.set(r.run, jobReplyText(turn)); while (jobReplies.size > JOB_REPLY_KEEP) jobReplies.delete(jobReplies.keys().next().value); }
   jobOrphanSeen.delete(r.run);
-  const done = finishAgentAwareRun(r.run, ok ? 'done' : 'failed', outcome, { conversation: r.conversation || id, ...(line ? { reply: line } : {}), ...spent });
+  const done = finishAgentAwareRun(r.run, ok ? 'done' : 'failed', outcome, { conversation: r.conversation || id, ...(line ? { reply: line } : {}), ...spent }, turnEndInfo(id, turn, r, { outcome, error }));
   log(`job run ${ok ? 'done' : outcome} run=${r.run} key=${r.keyId} session=${id}`);
   jobEnded(done, id, outcome, line);
+}
+// What a finished reply tells an agent's backup (agent-backup.mjs): codes only, nothing of the engine's text.
+function turnEndInfo(id, turn, run, { outcome, error }) {
+  if (!backupApplies(run)) return {};
+  const engine = engineForSessionId(id), text = String(error || '');
+  return { modelLabel: agentModelLabel(engine, turn.effectiveModel || turn.model) || undefined,
+    reason: detectRateLimit(text) && !turn.stalled ? 'limit' : agentBackup.errorReason(text, { stalled: turn.stalled }),
+    // Known to be 'no' only for a reply followed from its start to its end whose run had no earlier attempt.
+    usedTools: turn.usedTools === 'yes' ? 'yes' : turn.adopted || turn.stalled || run.limited || (engine === 'codex' && !turn.turnId) ? 'unknown' : 'no' };
 }
 // A run that just ended: its one `finished` audit line (these fields only: never text from the reply or the data) and the
 // job's push (kind automation, the job's name, the reply's first line or "Something went wrong"); no push for a stopped run,
@@ -9128,17 +9147,22 @@ function jobEnded(done, id, outcome, line = '') {
   const k = jobStore.key(done.keyId), ok = done.status === 'done';
   if (outcome === 'stopped') return;
   if(isSpecialistRun(done.run)){
+    if (done.backup?.state === 'pending') return; // the event goes on, on the backup model
+    if (done.noticeDue) { closeFailedEvent(done.run); return; }
     deliverAfterEvents(done);
-    if(id && mutes.has(id) && jobSettings().jobPushRespectsMute)return;
-    const source = specialistStore?.state.agents.flatMap(agent => agent.assignments
-      .filter(a => specialistKey(agent.id, a.id) === done.keyId)).at(0)?.source;
-    pushRaw(done.keyName,ok ? line || 'Finished' : 'The assignment needs attention',{tag:'specialist:'+done.run,url:source?'/#/chat/'+source:id?'/#/chat/'+id:'/#/agents',kind:'automation'}).catch(e=>log('Specialist notification: '+e.message));
+    agentRunPush(done, id, !ok ? 'The assignment needs attention' : done.backupOf ? agentBackup.finishedPush({ line, backupLabel: done.modelLabel }) : line || 'Finished');
     return;
   }
   if (!k || k.pushWhenDone === false) return;
   if (id && mutes.has(id) && jobSettings().jobPushRespectsMute) return log(`job push muted run=${done.run} session=${id}`);
   pushRaw(jobTitle(done.keyName), ok ? line || 'Done' : 'Something went wrong. Tap to see what happened', { tag: 'job:' + done.run, url: id ? '/#/chat/' + id : '/', kind: 'automation' })
     .then(devices => { if (devices != null) log(`job push sent (${devices} devices) run=${done.run}`); }).catch(e => log(`job push: ${e.message}`));
+}
+// Both runs of an event (its main run and its backup) push under one tag, so a later push replaces an earlier one.
+function agentRunPush(done, id, body) {
+  if(id && mutes.has(id) && jobSettings().jobPushRespectsMute)return Promise.resolve(null);
+  const source = runAssignment(done).a?.source;
+  return pushRaw(done.keyName,body,{tag:'specialist:'+(done.backupOf || done.run),url:source?'/#/chat/'+source:id?'/#/chat/'+id:'/#/agents',kind:'automation'}).catch(e=>log('Specialist notification: '+e.message));
 }
 // The start: a new conversation on the key's engine, or the next reply in one this key started.
 // When the data came in, in the owner's zone, with the date: a run can be read long after it started.
@@ -10192,10 +10216,228 @@ app.post('/api/agent-hooks/:secret', (req, res) => {
 // 1.131: chaining. When an agent run ends, every assignment set to follow it queues one event with the result.
 // A chain stops after 5 steps, so two assignments that follow each other cannot loop forever.
 const CHAIN_MAX = 5;
-function finishAgentAwareRun(id, status, outcome, extra) {
+// With a backup model (agent-backup.mjs; docs/plans/agent-backup-model.md) the same write also decides whether the event
+// goes on: `backup.state` 'pending' (runBackups starts it; no follow-ups yet), or its final failure (`noticeDue`:
+// closeFailedEvent). So a run holds a pending backup or pending follow-ups, never both. info: decideEnd's, and modelLabel.
+function finishAgentAwareRun(id, status, outcome, extra, info = {}) {
   const run = jobStore.run(id);
-  const after = run && outcome !== 'stopped' && planAfterEvents({ ...run, ...extra, status });
-  return jobStore.finishRun(id, status, outcome, { ...extra, ...(after && { pendingAfter: after }) });
+  const end = agentBackup.decideEnd({ agentRun: Boolean(run) && isSpecialistRun(id), on: backupOn(), status, outcome, run: run || {}, info, at: new Date().toISOString(),
+    resolved: () => { const { agent } = runAssignment(run); return agent ? resolveBackup(agent.profile) : { none: 'gone' }; } });
+  if (end.action === 'today') {
+    const after = run && outcome !== 'stopped' && planAfterEvents({ ...run, ...extra, status });
+    return jobStore.finishRun(id, status, outcome, { ...extra, ...(after && { pendingAfter: after }) });
+  }
+  const after = (end.action === 'done' || end.action === 'failed') && planAfterEvents({ ...run, ...extra, status });
+  const done = jobStore.finishRun(id, status, outcome, { ...extra, modelLabel: info.modelLabel || runModelLabel(run), ...(after && { pendingAfter: after }),
+    ...(end.backup && { backup: end.backup }), ...(end.action === 'failed' && { noticeDue: true, ...(run.backupOf && { failReason: end.reason }) }) });
+  if (end.action === 'pending') setImmediate(runBackups);
+  else if (end.backup) backupAudit('backup-not-run', done, { code: end.why });
+  return done;
+}
+// Does this feature have a say in this run: an agent's run, with the setting on or with a backup already recorded on it.
+const backupApplies = run => Boolean(run && isSpecialistRun(run.run) && (backupOn() || run.backup || run.backupOf));
+// The agent and the assignment a run belongs to; {} when either is gone.
+function runAssignment(run) {
+  for (const agent of specialistStore?.state.agents || []) for (const a of agent.assignments) if (specialistKey(agent.id, a.id) === run?.keyId) return { agent, a };
+  return {};
+}
+// Claude Code names the model of a reply without the list's [1m] ending.
+const agentModelLabel = (engine, id) => engine === 'claude' && id
+  ? CLAUDE_MODELS.find(m => m.id.replace(/\[1m\]$/i, '') === id.replace(/\[1m\]$/i, ''))?.label || id : projectModelLabel(engine, id);
+// The model a run was started with, for one whose reply never named it.
+function runModelLabel(run) {
+  const model = run.model && run.model !== 'default' ? run.model : pocketDefault(run.engine)?.model;
+  return agentModelLabel(run.engine, model) || ENGINES[run.engine]?.label || run.engine;
+}
+const stallMinutes = () => Math.round(STALL_MS / 60_000);
+// Codes and ids only: never a task, an event's data or an engine's words.
+const backupAudit = (event, main, extra) => autoAudit({ action: 'agent', event, agent: specialistAgentId(main.keyId), run: main.run, ...extra });
+// How an event finally failed, from its last run, for the words of agent-backup.mjs.
+function eventFailure(last) {
+  const main = (last.backupOf && jobStore.run(last.backupOf)) || last;
+  return { main, label: main.modelLabel || runModelLabel(main), reason: main.backup?.reason || last.backupReason, minutes: stallMinutes(),
+    ...(last.backupOf ? { backup: { label: last.modelLabel || runModelLabel(last), reason: last.failReason } } : { why: last.backup?.why }) };
+}
+// The closing steps of an event that finally failed: its follow-ups, the pause when no run of it could start, and the push.
+// Every step is safe to repeat; the tick calls this again while `noticeDue` is still on the run.
+const closingEvents = new Set(); // runs whose push is on its way
+function closeFailedEvent(runId) {
+  const last = jobStore.run(runId);
+  if (!last?.noticeDue || closingEvents.has(runId)) return;
+  try { closeEvent(last); } catch (e) { closingEvents.delete(runId); log(`agent run's closing steps pending run=${runId}: ${e.message}`); }
+}
+function closeEvent(last) {
+  const runId = last.run;
+  deliverAfterEvents(last);
+  const { main, ...failure } = eventFailure(last), { agent, a } = runAssignment(last);
+  // Only an event or a due time pauses its assignment, as before; Run now has nothing that would start again by itself.
+  const timed = /^(?:inbox:|event:|\d{4}-\d\d-\d\dT)/.test(main.idempotencyKey || '');
+  const paused = Boolean(a && timed && main.outcome === 'not_started' && last.outcome === 'not_started');
+  if (paused) changeAssignment(agent.id, a.id, x => { x.paused = true; x.held = agentBackup.startFailedHeld(failure); });
+  closingEvents.add(runId);
+  agentRunPush(last, last.conversation, agentBackup.failedPush({ ...failure, paused })).then(() => { jobStore.clearNotice(runId); })
+    .catch(e => log(`agent run's closing steps pending run=${runId}: ${e.message}`)).finally(() => closingEvents.delete(runId));
+}
+// A run a restart left with its start not confirmed, and not adopted.
+function settleUnconfirmed(run) {
+  if (backupApplies(run)) return finishAgentAwareRun(run.run, 'failed', 'not_started', { afterRecovery: undefined }, { reason: 'unconfirmed' });
+  return jobStore.updateRun(run.run, { afterRecovery: undefined, pendingAfter: planAfterEvents(run), brief: undefined });
+}
+const pendingBackup = keyId => jobStore.runs.find(r => r.backup?.state === 'pending' && (!keyId || r.keyId === keyId)) || null;
+// A pending backup that will not run: the event ends here. The owner who took over in the conversation gets no push.
+function dropBackup(main, why) {
+  const after = why !== 'cancelled' && planAfterEvents({ ...main, status: 'failed' }), quiet = why === 'cancelled' || why === 'owner_took_over';
+  const done = jobStore.noBackup(main.run, why, { ...(after && { pendingAfter: after }), ...(!quiet && { noticeDue: true }) });
+  if (!done) return null;
+  log(`agent backup not run (${why}) run=${main.run}`);
+  backupAudit('backup-not-run', done, { code: why });
+  slotWait(main, false);
+  if (quiet) deliverAfterEvents(done); else closeFailedEvent(done.run);
+  return done;
+}
+const SLOT_WAIT = 'Waiting for a background slot';
+function slotWait(run, waits) {
+  const { agent, a } = runAssignment(run);
+  if (!a || (a.held === SLOT_WAIT) === waits) return;
+  try { changeAssignment(agent.id, a.id, x => { x.held = waits ? SLOT_WAIT : null; }); } catch (e) { log('Agent slot note: ' + e.message); }
+}
+// The owner wrote in the failed run's conversation: a reply of theirs is running, waits in the queue, or has already ended
+// (their start clears the work the conversation carried, noteStart's lastRoot).
+function ownerTookOver(run) {
+  const id = run.conversation; if (!id) return false;
+  const t = ownedTurn(id);
+  if (t && !t.finalized && !t.done && !t.autonomous && !t.controlOnly && t.originRef !== run.run) return true;
+  return followups.list(id).some(f => !f.origin) || Boolean(smeta[id]?.jobRan && !smeta[id].lastRoot);
+}
+// Why this pending backup must not start any more (a code), or null.
+function backupBlocked(run) {
+  const { agent, a } = runAssignment(run);
+  if (!a || agent.archived) return 'gone';
+  if (a.paused) return 'paused';
+  if (!backupOn()) return 'feature_off';
+  return ownerTookOver(run) ? 'owner_took_over' : null;
+}
+// Ends the failed run's process and waits until it has gone, with any background command it left, so two runs never work in
+// the folder at once. Throws when it is still there: the backup stays pending and the next pass tries again.
+async function closeRunProcess(id) {
+  if (!id) return;
+  const why = 'its backup run is about to start', gone = async (p, ms) => {
+    let timer; const late = new Promise(resolve => { timer = setTimeout(resolve, ms, 'late'); });
+    try { if (await Promise.race([p, late]) === 'late') throw new Error('the failed run\'s process has not exited yet'); } finally { clearTimeout(timer); }
+  };
+  if (isAcpId(id)) {
+    const proc = acp.acpSessions.get(acp.bareAcpId(id))?.client.proc;
+    if (!proc) return;
+    const exited = proc.exitCode !== null || proc.signalCode !== null ? Promise.resolve() : new Promise(resolve => proc.once('exit', resolve));
+    const kill = setTimeout(() => { try { proc.kill('SIGKILL'); } catch { } }, 5000);
+    acp.closeAcpSession(id);
+    try { return await gone(exited, 10_000); } finally { clearTimeout(kill); }
+  }
+  if (isCx(id)) {
+    const s = codex.codexSessions.get(codex.bareId(id));
+    if (!s) return;
+    if (s.turn) s.turn.stopped = true; // work the agent carried on by itself: stopped, not failed
+    return gone(codex.closeCodexSession(s, why), 15_000);
+  }
+  const r = runners.get(id);
+  if (!r || r.exited) return;
+  if (r.turn) r.turn.stopped = true;
+  if (r.closing) escalateClose(r); else closeRunner(r, why, { waiting: true });
+  return gone(runnerGone(r), 15_000);
+}
+// Codex's model list, read before a backup is worked out for a start (none is known until it was read once), 4 s at most.
+async function backupModelsRead() {
+  if (!CODEX_ON || codex.codexKnownModels().length) return;
+  await Promise.race([codex.codexModels().catch(() => { }), new Promise(resolve => setTimeout(resolve, 4000).unref())]);
+}
+// The exact text the failed run got. It is saved with the run; a run started before the setting was on has it in its conversation.
+async function runBrief(run) {
+  if (run.brief !== undefined) return run.brief;
+  const { a } = runAssignment(run), head = 'Assignment ' + a.id + '\n';
+  if (run.conversation) try {
+    for (const m of (await engineOf(run.conversation).transcript(run.conversation, Infinity)).msgs) {
+      const text = m.role === 'user' ? m.text ?? (m.blocks || []).filter(b => b?.t === 'text').map(b => b.text).join('\n') : '';
+      if (text.startsWith(head)) return text;
+    }
+  } catch (e) { log(`agent backup: conversation not read run=${run.run}: ${e.message}`); }
+  return /^(?:inbox|event):/.test(run.idempotencyKey || '') ? null : assignmentBrief(a); // an event's data is nowhere else
+}
+const BACKUP_MODELS_WAIT_MS = 120_000;
+const modelsAwaited = new Map(); // main run -> since when its backup waits for the model list
+// Everything after the main run's end, for each pending backup, oldest first. One pass at a time; a caller meanwhile gets
+// that pass. Not before the runs found at boot are settled.
+let backupPass = null, backupPassAgain = false;
+function runBackups() {
+  if (!specialistStore || Date.now() - JOB_BOOT_AT < JOB_SETTLE_BOOT_MS) return Promise.resolve();
+  if (backupPass) { backupPassAgain = true; return backupPass; }
+  return backupPass = (async () => {
+    do {
+      backupPassAgain = false;
+      for (const { run } of jobStore.runs.filter(r => r.backup?.state === 'pending').sort((x, y) => String(x.startedAt).localeCompare(String(y.startedAt)))) {
+        try { await startBackupRun(run); } catch (e) { log(`agent backup pending run=${run}: ${e.message}`); }
+      }
+    } while (backupPassAgain);
+  })().finally(() => { backupPass = null; });
+}
+async function startBackupRun(mainId) {
+  let main = jobStore.run(mainId);
+  const still = () => { // the main run while its backup may go ahead; null when it ended, or waits for Resume
+    main = jobStore.run(mainId);
+    if (main?.backup?.state !== 'pending') return null;
+    const why = backupBlocked(main);
+    if (why) { dropBackup(main, why); return null; }
+    return pausedNow() ? null : main;
+  };
+  if (!still() || specialistStarting.has(main.keyId)) return;
+  await backupModelsRead();
+  if (!still()) return;
+  const { agent } = runAssignment(main), b = resolveBackup(agent.profile);
+  if (b.none === 'not_loaded') {
+    if (!modelsAwaited.has(mainId)) modelsAwaited.set(mainId, Date.now());
+    if (Date.now() - modelsAwaited.get(mainId) < BACKUP_MODELS_WAIT_MS) return;
+  }
+  modelsAwaited.delete(mainId);
+  if (b.none) { dropBackup(main, b.none === 'not_loaded' ? 'model_unavailable' : b.none); return; }
+  if (agentSlotsFull(agent.id)) return slotWait(main, true);
+  await closeRunProcess(main.conversation);
+  const brief = await runBrief(main);
+  if (!still()) return;
+  if (brief === null) { dropBackup(main, 'same_problem'); return; }
+  if (agentSlotsFull(agent.id)) return slotWait(main, true); // taken while the process closed
+  const keyId = main.keyId;
+  const k = { id: keyId, specialistId: agent.id, name: main.keyName, engine: b.engine, model: b.model, effort: b.effort, workspace: specialistWorkspace(agent.id) };
+  const run = jobStore.reserveBackup(k, mainId);
+  if (!run) return;
+  let started = false;
+  specialistStarting.add(keyId); jobStarting.add(run.run);
+  try {
+    jobStore.updateRun(run.run, { model: b.model, effort: b.effort });
+    const gate = await gateUnattended({ origin: 'job', rootOrigin: 'job', originRef: run.run, engine: b.engine, hold: run.run });
+    // Asked again after the wait: the assignment, the setting, the owner's own message, Pause all.
+    if (!gate.ok || !still()) {
+      jobStore.dropRun(run.run);
+      if (!gate.ok && gate.reason !== 'paused' && jobStore.run(mainId)?.backup?.state === 'pending')
+        dropBackup(main, ['plan_ceiling', 'daily_limit', 'feature_off'].includes(gate.reason) ? gate.reason : 'engine_unavailable');
+      return;
+    }
+    // The failed run's access or what the assignment has now, whichever is lower.
+    const { agent: owner, a } = runAssignment(main), ran = main.access || smeta[main.conversation]?.replyApprovalMode;
+    k.access = ran === 'full' && specialistMode(null, a.approvalMode || owner.profile.approvalMode) === 'full' ? 'full' : 'review';
+    if (!jobStore.startBackup(mainId, run.run)) { jobStore.dropRun(run.run); return; }
+    log(`agent backup starting run=${run.run} main=${mainId} engine=${b.engine}`);
+    backupAudit('backup-started', main, { backupRun: run.run, engine: b.engine, model: b.model, code: main.backup.reason });
+    slotWait(main, false);
+    const conversation = await startJobTurn(k, run, agentBackup.backupText(brief, main.backup.usedTools), null);
+    started = true;
+    agentRunStarted(run, conversation, k, k.name + ' (backup)');
+  } catch (e) {
+    if (started || jobStore.run(run.run)?.status !== 'starting') throw e; // the engine ended the run itself: its end is settled there
+    if (jobStore.run(run.run).specialistPhase === 'reserved') { jobStore.dropRun(run.run); throw e; } // nothing was allowed to start
+    log(`agent backup did not start run=${run.run}: ${e.message}`);
+    finishFailedSpecialistStart(run.run, startFailure(k, e));
+  } finally {
+    specialistStarting.delete(keyId); jobStarting.delete(run.run); startsPending.delete(run.run);
+  }
 }
 function planAfterEvents(done) {
   if (!specialistStore || !isSpecialistRun(done.run)) return;
@@ -10227,14 +10469,32 @@ function deliverAfterEvents(run) {
 const specialistStarting = new Set();
 // An engine refusal is known in this daemon even when its final state cannot
 // be written. Retry that one write before the next scheduling pass.
-const failedSpecialistStarts = new Set();
-function finishFailedSpecialistStart(runId) {
-  const done = finishAgentAwareRun(runId, 'failed', 'not_started', { error: 'Could not start the agent run.' });
-  deliverAfterEvents(done);
+const failedSpecialistStarts = new Map(); // run -> why (decideEnd's info)
+function finishFailedSpecialistStart(runId, info = {}) {
+  failedSpecialistStarts.set(runId, info);
+  const done = finishAgentAwareRun(runId, 'failed', 'not_started', { error: 'Could not start the agent run.' }, info);
+  if (done?.noticeDue) closeFailedEvent(done.run); else deliverAfterEvents(done);
   failedSpecialistStarts.delete(runId);
+}
+// A start that threw before a reply existed: the engine's own failure, or one a backup would meet too (notStarted: the folder
+// is gone, the disk is full).
+function startFailure(k, e) {
+  const off = !jobEngineOn(k.engine);
+  return { reason: off ? 'engine_off' : 'not_started', sameProblem: e.notStarted === true && !off, usedTools: 'no' };
+}
+// The start is running: its conversation on the run, and the conversation's title.
+function agentRunStarted(run, conversation, k, name = k.name) {
+  const live = jobStore.run(run.run);
+  try { jobStore.updateRun(run.run, { conversation, ...(live.status === 'starting' ? { status: 'working' } : {}) }); }
+  catch (e) { log('Agent run started, conversation metadata not saved run=' + run.run + ': ' + e.message); }
+  try { setSmeta(conversation, { specialist: k.specialistId, name }); } catch (e) { log('Agent title: ' + e.message); }
 }
 const slotSetting = Number(process.env.POCKET_SPECIALIST_INSTALL_SLOTS);
 const specialistInstallSlots = Number.isSafeInteger(slotSetting) && slotSetting > 0 ? slotSetting : 4;
+function agentSlotsFull(agentId) {
+  const active = jobActive().filter(r => specialistJobKey(r.keyId)), prefix = specialistKey(agentId, '');
+  return active.length >= specialistInstallSlots || active.filter(r => r.keyId.startsWith(prefix)).length >= 2;
+}
 function specialistReportingTools(profile) {
   if (profile.id !== SAM) return '';
   const reader = path.join(import.meta.dirname, 'scripts', 'pocket-seo-performance.mjs');
@@ -10279,58 +10539,83 @@ async function runSpecialist(agentId, id, manual) {
   const timed = Boolean(event || due);
   if (!manual && !timed) return;
   const occurrence = event ? (a.repeat === 'inbox' ? 'inbox:' : 'event:') + event.id : due ? scheduled : randomUUID();
-  if (specialistStarting.has(keyId) || jobActive(keyId).length) throw Error('This assignment already has a run in progress.');
+  if (specialistStarting.has(keyId) || jobActive(keyId).length || pendingBackup(keyId) || jobStore.runsFor(keyId).some(r => r.afterRecovery && backupApplies(r)))
+    throw Error('This assignment already has a run in progress.');
   const update = change => changeAssignment(agentId, id, change);
   const prior = timed && jobStore.runsFor(keyId).find(r => r.idempotencyKey === occurrence &&
-    !(r.outcome === 'not_started' && r.specialistPhase === 'reserved'));
+    !(r.outcome === 'not_started' && r.specialistPhase === 'reserved' && !r.backup));
   if (prior) {
     update(x => {
       consumeOccurrence(x, event, scheduled);
-      if (prior.outcome === 'not_started') {
+      if (prior.outcome === 'not_started' && !prior.backup) { // with a backup recorded, the event's end decides about the pause
         x.paused = true;
         x.held = 'Start could not be confirmed. Review the last run before resuming.';
       }
     });
     return prior.conversation;
   }
-  const active = jobActive().filter(r => specialistJobKey(r.keyId));
-  const prefix = specialistKey(agentId, '');
-  if (active.length >= specialistInstallSlots || active.filter(r => r.keyId.startsWith(prefix)).length >= 2) {
-    if (!manual && a.held !== 'Waiting for a background slot') update(x => { x.held = 'Waiting for a background slot'; });
+  if (agentSlotsFull(agentId)) {
+    if (!manual && a.held !== SLOT_WAIT) update(x => { x.held = SLOT_WAIT; });
     throw Error('Background slots are in use. Scheduled assignments will wait.');
   }
   const p = agent.profile, title = a.type === 'seo' ? a.keywords.join(', ') : a.task;
   const k = { id: keyId, specialistId: agentId, name: p.name + ' · ' + title.slice(0, 80), engine: p.engine || specialistDefaultEngine(),
     model: p.model, effort: p.effort, access: specialistMode(null, a.approvalMode || p.approvalMode), workspace: specialistWorkspace(agentId) };
+  const on = backupOn(), brief = assignmentBrief(a, event);
   specialistStarting.add(keyId);
   let run, started = false;
   try {
-    run = jobStore.reserve(k, { idempotencyKey: occurrence, chainDepth: event?.depth });
+    run = jobStore.reserve(k, { idempotencyKey: occurrence, chainDepth: event?.depth, ...(on && { brief, access: k.access }) });
     jobStarting.add(run.run);
     jobStore.updateRun(run.run, { model: p.model, effort: p.effort });
-    const gate = await gateUnattended({ origin: 'job', rootOrigin: 'job', originRef: run.run, engine: k.engine, hold: run.run });
+    const start = { origin: 'job', rootOrigin: 'job', originRef: run.run, engine: k.engine, hold: run.run, quiet: on };
+    const gate = await gateUnattended(start);
+    // The main engine is at its plan ceiling and the backup's engine is not: the event goes to the backup at once.
+    let toBackup = false;
+    if (on && gate.reason === 'plan_ceiling') {
+      await backupModelsRead();
+      const b = resolveBackup(p);
+      toBackup = Boolean(b.engine) && b.engine !== k.engine && (await gateUnattended({ ...start, engine: b.engine, hold: null })).ok;
+    }
     const current = specialistStore.get(agentId);
     const fresh = current.assignments.find(x => x.id === id);
     const changed = event ? fresh.pendingEvents?.[0]?.id !== event.id : due && fresh.next !== scheduled;
-    if (!gate.ok || pausedNow() || current.archived || fresh.paused || changed || (event && needsInbox(fresh) && !settings.inbox)) {
+    const stays = pausedNow() || current.archived || fresh.paused || changed || (event && needsInbox(fresh) && !settings.inbox);
+    if (toBackup && !stays) {
+      finishFailedSpecialistStart(run.run, { reason: 'plan_ceiling', usedTools: 'no' }); // saved before the event is used up, so a stop in between loses nothing
+      update(x => { if (timed) consumeOccurrence(x, event, scheduled); else x.held = null; });
+      return null;
+    }
+    if (!gate.ok || stays) {
       jobStore.dropRun(run.run);
+      if (on && !gate.ok) gateHeld(gate, start);
       const reason = gate.reason || 'paused';
       if (a.held !== reason) update(x => { x.held = reason; });
       throw Error('Held: ' + reason);
     }
     jobStore.updateRun(run.run, { specialistPhase: 'launching' });
-    const conversation = await startJobTurn(k, run, assignmentBrief(a, event), null);
+    const conversation = await startJobTurn(k, run, brief, null);
     started = true;
-    const live = jobStore.run(run.run);
-    try { jobStore.updateRun(run.run, { conversation, ...(live.status === 'starting' ? { status: 'working' } : {}) }); }
-    catch (e) { log('Agent run started, conversation metadata not saved run=' + run.run + ': ' + e.message); }
-    try { setSmeta(conversation, { specialist: agentId, name: k.name }); } catch (e) { log('Agent title: ' + e.message); }
+    agentRunStarted(run, conversation, k);
     try { update(x => { if (timed) consumeOccurrence(x, event, scheduled); else x.held = null; }); }
     catch (e) { log('Agent run started, schedule update pending run=' + run.run + ': ' + e.message); }
     return conversation;
   } catch (e) {
-    if (!started && run && jobStore.run(run.run)?.status === 'starting') {
-      failedSpecialistStarts.add(run.run);
+    const live = !started && run ? jobStore.run(run.run) : null;
+    if (backupApplies(live) && live.backup?.reason !== 'plan_ceiling') {
+      const starting = live.status === 'starting', reserved = live.specialistPhase === 'reserved';
+      if (e.paused && starting) { // Pause all came between the gate and the start: the event waits, as at the gate
+        jobStore.dropRun(run.run);
+        update(x => { x.held = 'paused'; });
+        throw Error('Held: paused');
+      }
+      // reserved: the write before the start failed, and a backup would meet the same disk.
+      if (starting) finishFailedSpecialistStart(run.run, reserved ? { reason: 'not_started', sameProblem: true, usedTools: 'no' } : startFailure(k, e));
+      // The event is used up, also when the engine had already ended the run before it threw. The run's end comes first, so
+      // a stop in between loses nothing; it may have paused the assignment (closeFailedEvent), and that note stays.
+      if (timed) update(x => { const { held } = x; consumeOccurrence(x, event, scheduled); if (x.paused) x.held = held; });
+      if (['pending', 'started'].includes(jobStore.run(run.run)?.backup?.state)) { log(`agent run did not start run=${run.run}: ${e.message}`); return null; }
+    } else if (live?.status === 'starting') {
       finishFailedSpecialistStart(run.run);
       if (timed) update(x => { consumeOccurrence(x, event, scheduled); x.paused = true; x.held = 'Start failed. Review the last run.'; });
     }
@@ -10346,6 +10631,8 @@ app.post('/api/specialists/:agent/assignments/:id', requireAuth, ownerControl, s
   const { action } = req.body, key = specialistKey(agent.id, id);
   try {
     if (action === 'cancel') {
+      const waiting = pendingBackup(key);
+      if (waiting) { dropBackup(waiting, 'cancelled'); return res.json({ ok: true }); }
       const run = jobActive(key)[0];
       if (!run?.conversation) throw Error('No running conversation to cancel.');
       if (!stopNativeTurn(run.conversation)) cancelRetry(run.conversation);
@@ -10400,14 +10687,16 @@ if (specialistsOn()) setInterval(async () => {
   if (specialistTickBusy) return;
   specialistTickBusy = true;
   try {
-    for (const runId of failedSpecialistStarts) finishFailedSpecialistStart(runId);
+    for (const [runId, info] of failedSpecialistStarts) finishFailedSpecialistStart(runId, info);
     for (let run of jobStore.runs) {
       // Adoption at boot has already restored any surviving native turn.
-      if (run.afterRecovery) run = jobStore.updateRun(run.run, { afterRecovery: undefined, pendingAfter: planAfterEvents(run) });
-      if (run.pendingAfter) deliverAfterEvents(run);
+      if (run.afterRecovery) run = settleUnconfirmed(run);
+      if (run.noticeDue) closeFailedEvent(run.run);
+      else if (run.pendingAfter) deliverAfterEvents(run);
     }
     flushAgentChats();
     receiveSpecialistEvents();
+    await runBackups(); // before the due assignments, so the next free slot goes to a waiting backup
     for (const agent of specialistStore.state.agents) for (const a of agent.assignments) {
       if (agent.archived || a.paused || !(a.next && Date.parse(a.next) <= Date.now() || a.pendingEvents?.length && (settings.inbox || !needsInbox(a)))) continue;
       try { await runSpecialist(agent.id, a.id, false); } catch (e) {

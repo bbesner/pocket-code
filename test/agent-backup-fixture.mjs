@@ -101,11 +101,16 @@ export async function boot(t, port, { on = true, env = {}, from = null } = {}) {
   const view = async (agentId, id) => (await ok(`/specialists/${agentId}`)).assignments.find(a => a.id === id);
   const runsOf = id => runs().filter(r => r.keyId.endsWith(':' + id));
   const callsOf = id => [...claudeCalls().map(c => ({ ...c, engine: 'claude' })), ...codexCalls().map(c => ({ ...c, engine: 'codex' }))].filter(c => c.text.includes('Assignment ' + id));
-  // Every run of the event has ended, nothing is still to do, and the follow-ups and closing steps are done.
-  const settled = (id, n, what) => until(() => {
-    const list = runsOf(id);
-    return list.length >= n && list.every(r => ['done', 'failed'].includes(r.status) && !r.pendingAfter && !r.noticeDue && !r.afterRecovery && r.backup?.state !== 'pending') ? list : null;
-  }, what || `${n} settled run(s) of ${id}`);
+  // Every run of the event has ended, nothing is still to do, and the follow-ups and closing steps are done. However it ended,
+  // the task's text is gone from the store by then (T44), and no run holds an engine's words (T45).
+  const settled = async (id, n, what) => {
+    const all = await until(() => {
+      const list = runsOf(id);
+      return list.length >= n && list.every(r => ['done', 'failed'].includes(r.status) && !r.pendingAfter && !r.noticeDue && !r.afterRecovery && r.backup?.state !== 'pending') ? list : null;
+    }, what || `${n} settled run(s) of ${id}`);
+    for (const r of all) { assert.ok(!('brief' in r), JSON.stringify(r)); assert.doesNotMatch(JSON.stringify(r), ENGINE_TEXT); }
+    return all;
+  };
   const agentPushes = () => push.got.filter(p => String(p.tag || '').startsWith('specialist:'));
   const audit = () => lines(path.join(data, 'automation-audit.jsonl'));
   const settings = (group, values) => ok('/automation/settings', { group, values });

@@ -183,7 +183,7 @@ test('The words: pushes, notes, last failure and the pause; an unknown code neve
   assert.equal(B.whyWords('token=abc'), 'the backup model is not available');
   assert.equal(B.reasonWords('stalled', { minutes: 1 }), 'no activity for 1 minute');
   assert.equal(new Set(B.REASON_CODES.map(c => B.reasonWords(c))).size, 10);
-  assert.equal(new Set(B.WHY_CODES.map(c => B.whyWords(c))).size, 14);
+  assert.equal(new Set(B.WHY_CODES.map(c => B.whyWords(c))).size, 15);
 });
 
 // ---------- the store ----------

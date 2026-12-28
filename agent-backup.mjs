@@ -33,6 +33,7 @@ const WHYS = {
   daily_limit: 'the daily limit was reached',
   plan_ceiling: "the backup engine's plan ceiling was reached",
   feature_off: 'the backup model setting was switched off',
+  cancelled: 'you cancelled the run',
 };
 export const REASON_CODES = Object.freeze(Object.keys(REASONS));
 export const WHY_CODES = Object.freeze(Object.keys(WHYS));
