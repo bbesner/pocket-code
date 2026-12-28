@@ -46,11 +46,13 @@ async function pushService(t, dir) {
 
 // on: the backup setting, by its preset (a saved setting wins). from: an earlier boot of this test to start again on (its
 // folder, port and push service).
-export async function boot(t, { on = true, env = {}, from = null } = {}) {
-  const port = from?.port || await freePort(); // the system's choice, so two copies of a test file can run at once
+export async function boot(t, { on = true, env = {}, from = null, tries = 0 } = {}) {
+  // The system's choice, so two copies of a test file can run at once. Another process can still take it before the server
+  // listens; then a first boot starts again on another port, and a restart (its webhook addresses hold the port) on the same.
+  const port = from?.port || await freePort();
   const dir = from?.dir || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agentbackup-')));
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data');
-  const secret = 'agentbackup-' + port, exp = Date.now() + 3600_000;
+  const secret = 'agentbackup-' + path.basename(dir), exp = Date.now() + 3600_000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   let live = null;
   if (!from) {
@@ -79,7 +81,8 @@ export async function boot(t, { on = true, env = {}, from = null } = {}) {
   stops.push(stop);
   child.once('exit', () => { live = false; });
   for (let i = 0; ; i++) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { }
+    try { if (logs.includes('listening on 127.0.0.1:' + port) && (await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { }
+    if (live === false && logs.includes('EADDRINUSE') && tries < 5) { await sleep(500); return boot(t, { on, env, from: { dir, port: from?.port, stops, push, opts }, tries: tries + 1 }); }
     if (i > 400 || live === false) throw new Error('server did not start: ' + logs.slice(-3000));
     await sleep(30);
   }
