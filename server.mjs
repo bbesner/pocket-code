@@ -10240,11 +10240,15 @@ function finishAgentAwareRun(id, status, outcome, extra, info = {}) {
   const after = (end.action === 'done' || end.action === 'failed') && planAfterEvents({ ...run, ...extra, status });
   const done = jobStore.finishRun(id, status, outcome, { ...extra, modelLabel: info.modelLabel || runModelLabel(run), ...(after && { pendingAfter: after }),
     ...(end.backup && { backup: end.backup }), ...(end.action === 'failed' && { noticeDue: true, ...(run.backupOf && { failReason: end.reason }) }) });
+  if (TEST_BACKUP_STOP && end.action === 'pending') testBackupStop('pending');
   if (end.action === 'pending') setImmediate(runBackups);
   else if (end.backup) backupAudit('backup-not-run', done, { code: end.why });
   return done;
 }
 // Does this feature have a say in this run: an agent's run, with the setting on or with a backup already recorded on it.
+// Tests only: Pocket dies on the spot at the step the file POCKET_TEST_BACKUP_STOP names (test/agent-backup-restart.test.mjs).
+const TEST_BACKUP_STOP = process.env.POCKET_TEST_BACKUP_STOP || '';
+const testBackupStop = step => { if (fs.existsSync(TEST_BACKUP_STOP) && fs.readFileSync(TEST_BACKUP_STOP, 'utf8').trim() === step) process.kill(process.pid, 'SIGKILL'); };
 const backupApplies = run => Boolean(run && isSpecialistRun(run.run) && (backupOn() || run.backup || run.backupOf));
 const agentTurn = turn => turn.rootOrigin === 'job' && !turn.autonomous && isSpecialistRun(turn.originRef);
 // A reply of an agent's run hit a usage limit: does its backup take over now, so nothing waits for the reset? Always yes for
@@ -10309,8 +10313,9 @@ function closeEvent(last) {
   const timed = /^(?:inbox:|event:|\d{4}-\d\d-\d\dT)/.test(main.idempotencyKey || '');
   const paused = Boolean(a && timed && main.outcome === 'not_started' && last.outcome === 'not_started');
   if (paused) changeAssignment(agent.id, a.id, x => { x.paused = true; x.held = agentBackup.startFailedHeld(failure); });
+  if (TEST_BACKUP_STOP) testBackupStop('closing');
   closingEvents.add(runId);
-  agentRunPush(last, last.conversation, agentBackup.failedPush({ ...failure, paused })).then(() => { jobStore.clearNotice(runId); })
+  agentRunPush(last, last.conversation, agentBackup.failedPush({ ...failure, paused })).then(() => { if (TEST_BACKUP_STOP) testBackupStop('pushed'); jobStore.clearNotice(runId); })
     .catch(e => log(`agent run's closing steps pending run=${runId}: ${e.message}`)).finally(() => closingEvents.delete(runId));
 }
 // A run a restart left with its start not confirmed, and not adopted.
@@ -10444,6 +10449,7 @@ async function startBackupRun(mainId) {
   const k = { id: keyId, specialistId: agent.id, name: main.keyName, engine: b.engine, model: b.model, effort: b.effort, workspace: specialistWorkspace(agent.id) };
   const run = jobStore.reserveBackup(k, mainId);
   if (!run) return;
+  if (TEST_BACKUP_STOP) testBackupStop('reserved');
   let started = false;
   specialistStarting.add(keyId); jobStarting.add(run.run);
   try {
@@ -10460,6 +10466,7 @@ async function startBackupRun(mainId) {
     const { agent: owner, a } = runAssignment(main), ran = main.access || smeta[main.conversation]?.replyApprovalMode;
     k.access = ran === 'full' && specialistMode(null, a.approvalMode || owner.profile.approvalMode) === 'full' ? 'full' : 'review';
     if (!jobStore.startBackup(mainId, run.run)) { jobStore.dropRun(run.run); return; }
+    if (TEST_BACKUP_STOP) testBackupStop('started');
     log(`agent backup starting run=${run.run} main=${mainId} engine=${b.engine}`);
     backupAudit('backup-started', main, { backupRun: run.run, engine: b.engine, model: b.model, code: main.backup.reason });
     slotWait(main, false);
@@ -10619,6 +10626,7 @@ async function runSpecialist(agentId, id, manual) {
     const stays = pausedNow() || current.archived || fresh.paused || changed || (event && needsInbox(fresh) && !settings.inbox);
     if (toBackup && !stays) {
       finishFailedSpecialistStart(run.run, { reason: 'plan_ceiling', usedTools: 'no' }); // saved before the event is used up, so a stop in between loses nothing
+      if (TEST_BACKUP_STOP) testBackupStop('handed over');
       update(x => { if (timed) consumeOccurrence(x, event, scheduled); else x.held = null; });
       return null;
     }
@@ -10630,6 +10638,7 @@ async function runSpecialist(agentId, id, manual) {
       throw Error('Held: ' + reason);
     }
     jobStore.updateRun(run.run, { specialistPhase: 'launching' });
+    if (TEST_BACKUP_STOP) testBackupStop('launching');
     const conversation = await startJobTurn(k, run, brief, null);
     started = true;
     agentRunStarted(run, conversation, k);
