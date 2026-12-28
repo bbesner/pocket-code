@@ -1785,6 +1785,11 @@ Mira · Weekly counts finishes*, *When its webhook is called*) and the state lin
 queued count. **Edit** replaces **Reschedule** and opens the same sheet titled *Edit assignment* with the agent and
 type fixed, the stored schedule decoded back into the simplest pattern that fits (custom rule otherwise).
 
+**Backup model.** The agent form's group after **Run settings** is another `.specialist-fields` fieldset; its notes span
+the grid. On a run row the model is words in the `--dim` meta line (*Backup: …* for a backup run), never a colour. A
+note says why a backup ran or did not, and on a failed run it takes the summary's place, so engine error text never
+shows on the row.
+
 ## Agent active-run badges and agent-managed tabs and rows
 
 Pinned Operate refinement (design-studio → impeccable): VARIANCE 2, MOTION 1, DENSITY 7; existing warm-ink tokens,

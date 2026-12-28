@@ -92,7 +92,7 @@ async function handlePrompt(id, params) {
   const s = loadSess(sid) || { updates: [] };
   const c = confOf(sid);
   s.lastPrompt = text; s.ranOn = { model: c.model, effort: MODELS[c.model] ? c.effort : null }; s.seen = seen;
-  (s.prompts ||= []).push(text); s.runnerToken = process.env.POCKET_RUNNER_TOKEN;
+  (s.prompts ||= []).push(text); s.runnerToken = process.env.POCKET_RUNNER_TOKEN; s.pid = process.pid;
   // like OpenCode: the user's prompt is part of the replayed history, and the session gets a title from it
   s.updates.push({ sessionUpdate: 'user_message_chunk', messageId: 'u_' + randomUUID(), content: { type: 'text', text } });
   if (!s.titled) { s.title = text.slice(0, 40); s.titled = true; }
@@ -124,10 +124,11 @@ async function handlePrompt(id, params) {
   if (cancelled.has(sid)) { cancelled.delete(sid); saveSess(sid, s); return reply(id, { stopReason: 'cancelled' }); }
   if (process.env.FAKE_ACP_DELAY_MS) await new Promise(r => setTimeout(r, Number(process.env.FAKE_ACP_DELAY_MS))); // "running" the tool
   if (text.includes('__SLOW__')) await new Promise(r => setTimeout(r, 1500));
-  if (text.includes('__HANG__')) { saveSess(sid, s); await new Promise(r => { const t = setInterval(() => { if (cancelled.has(sid)) { clearInterval(t); r(); } }, 50); }); cancelled.delete(sid); return reply(id, { stopReason: 'cancelled' }); }
+  // (__ACP_HANG__ and __ACP_LIMIT__: the same on this fake only, for an agent's backup, whose task text reaches both engines' fakes)
+  if (text.includes('__HANG__') || text.includes('__ACP_HANG__')) { saveSess(sid, s); await new Promise(r => { const t = setInterval(() => { if (cancelled.has(sid)) { clearInterval(t); r(); } }, 50); }); cancelled.delete(sid); return reply(id, { stopReason: 'cancelled' }); }
   let heard = '';
   // 1.87 parity markers: __PLAN__ (an ACP plan), __EDIT__ (an edit tool call with its diff), __LIMIT__ (OpenRouter's 429)
-  if (text.includes('__LIMIT__')) { saveSess(sid, s); return send({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Rate limit exceeded (429). Retry after 2 seconds.' } }); }
+  if (text.includes('__LIMIT__') || text.includes('__ACP_LIMIT__')) { saveSess(sid, s); return send({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Rate limit exceeded (429). Retry after 2 seconds.' } }); }
   if (text.includes('__PLAN__')) { const u = { sessionUpdate: 'plan', entries: [{ content: 'Read the code', status: 'completed', priority: 'medium' }, { content: 'Fix the bug', status: 'in_progress', priority: 'high' }] }; notify('session/update', { sessionId: sid, update: u }); s.updates.push(u); }
   if (text.includes('__EDIT__')) {
     const eid = randomUUID(), file = path.join(s.cwd || '/tmp', 'parity.txt');

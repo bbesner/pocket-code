@@ -3021,6 +3021,9 @@ span.specialist-avatar { display: grid; place-items: center; font-size: 0.9rem; 
 .specialist-form textarea:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
 .specialist-form > .specialist-fields { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 10px; }
 .specialist-form fieldset { margin: 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); }
+.agent-backup > :is(p, div) { grid-column: 1 / -1; }
+.agent-backup .specialist-note { text-wrap: pretty; max-width: 62ch; }
+.agent-backup [data-backup-note]:not(:empty) { margin-top: 6px; }
 .specialist-form legend { padding: 0 6px 0 0; font-size: 0.875rem; font-weight: 650; }
 .specialist-details { margin-block: 12px 2px; }
 .specialist-form .specialist-details { margin: 0; }
@@ -3095,6 +3098,10 @@ header.bar h1:has(.agent-chat-identity) #ctitle { color: var(--dim); font-size: 
 .specialist-run-list { list-style: none; padding: 0; margin-top: 8px; }
 .specialist-run-list .specialist-run { padding: 0; }
 .specialist-run > a, [data-specialist-source] li > a { display: inline-flex; align-items: center; min-height: 44px; }
+.specialist-run .specialist-note { text-wrap: pretty; }
+.agent-run-model { display: inline-block; }
+.agent-backup-link { display: inline-flex; align-items: center; min-height: 44px; }
+@media (pointer: fine) { .agent-backup-link { min-height: 36px; } }
 .specialist-run[data-run-status="failed"] > a { color: var(--err); }
 .specialist-run[data-run-status="needs_you"] > a { color: var(--warn); }
 .specialist-run[data-run-status="done"] > a { color: var(--ok); }

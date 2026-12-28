@@ -104,7 +104,28 @@ async function agentPhoto(file) {
     image.close();
   }
 }
-function profileFields(p, { engines, defaultEngine }) {
+// The backup model (docs/plans/agent-backup-model.md, 6.1). The server says which model a backup is; this only shows it.
+const backupWords = ({ label, effort }) =>
+  label + ', ' + (effort ? (EFFORT_NAMES[effort] || effort).toLowerCase() : "the model's own level");
+function backupFields(p, { engines, defaultEngine }) {
+  const usable = engines.filter(engine => engineHas(engine, 'unattended'));
+  const name = engine => engine === 'claude' ? 'Claude Code' : ENGINE_LABELS[engine] || engine;
+  const choices = usable.map(engine => [engine, name(engine)]);
+  if (p.backupEngine && !usable.includes(p.backupEngine)) choices.push([p.backupEngine, name(p.backupEngine) + ' (unavailable)']);
+  const engine = p.backupEngine || usable.find(key => key !== (p.engine || defaultEngine)) || usable[0];
+  const off = p.backup === 'custom' ? '' : ' hidden', disabled = off && ' disabled';
+  return `<fieldset class="specialist-fields agent-backup"><legend>Backup model</legend>
+    <p class="specialist-note">Used when the agent's own model can't start or fails. It runs the same assignment, in the same folder, with the same permissions.</p>
+    <div><label class="voice-field">Use<select name="backup" aria-describedby="agent-backup-note">${[['', 'Default'], ['custom', 'Choose a model'], ['off', 'Off']]
+      .map(([key, label]) => agentOption(key, label, p.backup || '')).join('')}</select></label>
+    <p class="specialist-note" id="agent-backup-note" data-backup-note role="status" aria-live="polite"></p></div>
+    <label class="voice-field"${off}>Engine<select name="backupEngine"${disabled}>${choices.map(([key, label]) => agentOption(key, label, engine)).join('')}</select></label>
+    <label class="voice-field"${off}>Model<select name="backupModel"${disabled}>${agentOption('', 'Newest', p.backupModel)}${p.backupModel ? agentOption(p.backupModel, p.backupModel, p.backupModel) : ''}</select></label>
+    <label class="voice-field"${off}>Reasoning<select name="backupEffort"${disabled}>${agentOption('', 'Same as the agent', p.backupEffort)}${p.backupEffort ? agentOption(p.backupEffort, EFFORT_NAMES[p.backupEffort] || p.backupEffort, p.backupEffort) : ''}</select></label>
+    <p class="specialist-note" data-backup-access hidden>The backup also runs with Full access.</p>
+  </fieldset>`;
+}
+function profileFields(p, { engines, defaultEngine, backupOn }) {
   const settings = [
     ['', `Pocket default (${ENGINE_LABELS[defaultEngine] || 'Claude'})`],
     ...engines.map(engine => [engine, engine === 'claude' ? 'Claude Code' : ENGINE_LABELS[engine] || engine]),
@@ -125,23 +146,26 @@ function profileFields(p, { engines, defaultEngine }) {
     <label class="voice-field">Model<select name="model">${agentOption('', 'Engine default', p.model)}${p.model ? agentOption(p.model, p.model, p.model) : ''}</select></label>
     <label class="voice-field">Reasoning<select name="effort">${agentOption('', 'Engine default', p.effort)}${p.effort ? agentOption(p.effort, EFFORT_NAMES[p.effort] || p.effort, p.effort) : ''}</select></label>
     ${agentPermissions(p.approvalMode, null, 'Pocket default')}
-  </fieldset>`;
+  </fieldset>${backupOn ? backupFields(p, { engines, defaultEngine }) : ''}`;
 }
 function bindAgentModel(form, roster) {
-  const { engine, model, effort } = form.elements;
-  const engineForForm = () => engine.value || roster.defaultEngine || 'claude';
+  bindModelSelects(form, form.elements, { engineForForm: () => form.elements.engine.value || roster.defaultEngine || 'claude' });
+}
+// Fills a Model and a Reasoning select for the engine beside them; the agent's own and its backup's.
+function bindModelSelects(form, { engine, model, effort }, { engineForForm, modelFirst = () => 'Engine default', effortFirst = 'Engine default', unlisted = id => id,
+  emptyModel = provider => providerDefaults[provider].model }) {
   const reasoning = () => {
     const provider = engineForForm();
     const current = effort.value;
     const levels = provider === 'acp'
-      ? acpEfforts.get(model.value || providerDefaults.acp.model) || []
+      ? acpEfforts.get(model.value || emptyModel(provider)) || []
       : provider === 'codex'
-        ? codexEfforts.get(model.value || providerDefaults.codex.model) || EFFORTS.map(([key]) => key)
+        ? codexEfforts.get(model.value || emptyModel(provider)) || EFFORTS.map(([key]) => key)
         : provider === 'antigravity'
-          ? agyEfforts.get(model.value || providerDefaults.antigravity.model) || []
+          ? agyEfforts.get(model.value || emptyModel(provider)) || []
           : EFFORTS.slice(Math.max(0, EFFORTS.findIndex(([key]) => key === providerDefaults.claude.maxEffort))).map(([key]) => key);
     const choices = [...new Set([...levels, ...(current ? [current] : [])])];
-    effort.innerHTML = agentOption('', 'Engine default', current) +
+    effort.innerHTML = agentOption('', effortFirst, current) +
       choices.map(key => agentOption(key, EFFORT_NAMES[key] || key, current)).join('');
   };
   const update = async () => {
@@ -150,14 +174,86 @@ function bindAgentModel(form, roster) {
     if (!form.isConnected || provider !== engineForForm()) return;
     const current = model.value;
     const catalog = modelsOf(provider).filter(([key]) => key !== 'default');
-    if (current && !catalog.some(([key]) => key === current)) catalog.push([current, current]);
-    model.innerHTML = agentOption('', 'Engine default', current) +
+    if (current && !catalog.some(([key]) => key === current)) catalog.push([current, unlisted(current)]);
+    model.innerHTML = agentOption('', modelFirst(provider), current) +
       catalog.map(([key, label]) => agentOption(key, label, current)).join('');
     reasoning();
   };
   engine.onchange = () => { model.value = ''; effort.value = ''; update(); };
   model.onchange = () => { effort.value = ''; reasoning(); };
   update();
+  return update;
+}
+function bindAgentBackup(form, p, roster) {
+  const { backup: use, backupEngine, backupModel, backupEffort, engine, model, effort, approvalMode } = form.elements;
+  if (!use) return;
+  const note = form.querySelector('[data-backup-note]'), access = form.querySelector('[data-backup-access]');
+  const details = [backupEngine, backupModel, backupEffort];
+  let standard = p.id && !p.backup ? p.backupResolved : null, asked = 0, chosen = Boolean(p.backupEngine), spoken = '';
+  const refill = bindModelSelects(form, { engine: backupEngine, model: backupModel, effort: backupEffort }, {
+    engineForForm: () => backupEngine.value,
+    modelFirst: provider => provider === 'acp' ? 'Choose a model' : 'Newest',
+    effortFirst: 'Same as the agent',
+    emptyModel: provider => provider === 'codex' ? roster.backupNewestCodex : null, // "Newest", not Codex's own default
+    // A replaced version still runs, as its successor; anything else that left the list doesn't. Without a list nothing is known.
+    unlisted: id => {
+      const runs = id === p.backupModel && p.backupResolved;
+      if (runs?.model && runs.model !== id) return `${id} (runs as ${runs.label})`;
+      return id + (modelsOf(backupEngine.value).some(([key]) => key !== 'default') ? ' (unavailable)' : '');
+    },
+  });
+  const paint = () => {
+    const custom = use.value === 'custom', none = !use.value && standard?.none;
+    use.options[0].textContent = 'Default' + (standard ? ` (${standard.none ? 'none' : backupWords(standard)})` : '');
+    for (const field of details) {
+      field.disabled = !custom;
+      field.closest('label').hidden = !custom;
+    }
+    backupModel.required = backupEngine.value === 'acp';
+    // Default's new words are in an option, which a screen reader does not read when they change: this live line says them.
+    const words = use.value === 'off' ? "If a run fails, Pocket tells you and doesn't try another model." : none ? `No backup: ${none}.` : '';
+    const heard = use.value ? '' : spoken;
+    if (note.textContent !== words + heard) {
+      note.textContent = words;
+      if (heard) note.insertAdjacentHTML('beforeend', `<span class="vh">${esc(heard)}</span>`);
+    }
+    access.hidden = use.value === 'off' || Boolean(none) || nextApprovalMode({ approvalMode: approvalMode.value }) !== 'full';
+  };
+  // What Default means depends on the engine, model and reasoning chosen above.
+  const preview = async changed => {
+    const at = ++asked;
+    const answer = await specialistPost('/specialists/backup-preview', { engine: engine.value, model: model.value, effort: effort.value }).catch(() => null);
+    if (!form.isConnected || at !== asked) return;
+    standard = answer?.backupResolved;
+    spoken = changed && standard && !standard.none ? `Default backup: ${backupWords(standard)}.` : '';
+    paint();
+  };
+  form.addEventListener('change', ({ target }) => {
+    if (target === backupEngine) chosen = true;
+    if (target === use && use.value === 'custom' && !chosen) {
+      chosen = true;
+      const main = engine.value || roster.defaultEngine;
+      const other = [...backupEngine.options].find(option => option.value !== main);
+      if (other && other.value !== backupEngine.value) { backupEngine.value = other.value; refill(); }
+    }
+    if ([engine, model, effort].includes(target)) preview(true);
+    paint();
+  });
+  paint();
+  preview();
+}
+// Settings → Unattended work, under the feature's switch: whose agents have no default backup, because the other engine is missing.
+async function paintAgentBackupNote(section) {
+  if (!section) return;
+  const { backupDefaults } = await loadSpecialistRoster().catch(() => ({}));
+  if (!section.isConnected || !backupDefaults || section.querySelector('[data-backup-engines]')) return;
+  const { claude, codex } = backupDefaults;
+  if (claude && codex) return;
+  const words = claude ? 'Claude Code is not available here, so Codex agents have no default backup.'
+    : codex ? 'Codex is not available here, so Claude Code agents have no default backup.'
+      : 'Claude Code and Codex are not available here, so agents have no default backup.';
+  section.querySelector('.automation-row').insertAdjacentHTML('beforeend',
+    `<p class="title-note" data-backup-engines>${words}</p>`);
 }
 async function profileValues({ photo, resetPhoto, ...values }) {
   const avatarImage = resetPhoto ? null : await agentPhoto(photo);
@@ -172,6 +268,7 @@ function createSpecialist(roster, trigger) {
   const form = element.querySelector('form');
   form.querySelector('[data-agent-cancel]').onclick = close;
   bindAgentModel(form, roster);
+  bindAgentBackup(form, {}, roster);
   bindAgentForm(form, async values => {
     const { id, profile } = await specialistPost('/specialists', await profileValues(values));
     clearSpecialistRoster();
@@ -298,6 +395,7 @@ function paintAgentSettings(main, p, roster) {
   const form = main.querySelector('form');
   const original = new FormData(form);
   bindAgentModel(form, roster);
+  bindAgentBackup(form, p, roster);
   bindAgentForm(form, async values => {
     const patch = await profileValues(values);
     for (const field of Object.keys(patch)) {
@@ -912,6 +1010,7 @@ function agentWhen(value, timeZone) {
 }
 const agentTaskName = item => item.type === 'seo' || item.keywords ? item.keywords.join(', ') : item.task;
 function assignmentState(a) {
+  if (a.backupPending) return 'Backup about to start';
   const held = { paused: 'Pause all is on', busy: 'Another run is in progress', plan_ceiling: 'Plan ceiling reached',
     daily_limit: 'Daily limit reached', attended_only: 'This engine requires a person to send each message',
   };
@@ -929,13 +1028,19 @@ function assignmentState(a) {
   if (a.repeat === 'schedule') return (a.scheduleLabel ? a.scheduleLabel + ' · ' : '') + 'Ended';
   return a.runs?.length ? 'No next run' : 'Waiting';
 }
-function agentRunRow(run, title = '') {
+// runs: the assignment's runs, to link a failed run to the backup that took over. The server writes backupNote.
+function agentRunRow(run, title = '', runs = []) {
   const status = agentRunStatus(run);
   const label = run.conversation ? `<a href="${esc(tabHref(run.conversation))}">${esc(title || status)}</a>` : esc(title || status);
-  const meta = [title ? status : '', agentWhen(run.startedAt)].filter(Boolean).join(' · ');
-  const summary = run.summary?.trim();
+  let meta = [title ? status : '', agentWhen(run.startedAt)].filter(Boolean).map(esc).join(' · ');
+  // The separator is inside the model's box, so on a narrow screen it wraps with the label and never ends a line.
+  if (run.modelLabel) meta += `${meta && ' '}<span class="agent-run-model">${meta && '· '}${esc((run.backupOf ? 'Backup: ' : '') + run.modelLabel)}</span>`;
+  const note = run.backupNote ? `<p class="specialist-note">${esc(run.backupNote)}</p>` : '';
+  const summary = note && run.status === 'failed' ? '' : run.summary?.trim();
+  const took = run.backup?.state === 'started' && run.backup.run && runs.find(other => other.run === run.backup.run)?.conversation;
   return `<li class="specialist-run" data-run-status="${esc(run.status)}">${label}
-    ${meta ? `<p class="specialist-note">${esc(meta)}</p>` : ''}
+    ${meta ? `<p class="specialist-note">${meta}</p>` : ''}${note}
+    ${took ? `<p class="specialist-note"><a class="agent-backup-link" href="${esc(tabHref(took))}">Open the backup run</a></p>` : ''}
     ${summary ? `<p class="specialist-note">${esc(summary.length > 280 ? summary.slice(0, 277) + '…' : summary)}</p>` : ''}</li>`;
 }
 const specialistButton = (action, label, disabled = false) =>
@@ -965,7 +1070,7 @@ function agentAssignmentRow(item, profile) {
   const rule = ruleText ? `<p class="specialist-note">${esc(ruleText)}</p>` : '';
   const repeats = ['daily', 'schedule', 'inbox', 'email', 'webhook', 'after'].includes(item.repeat);
   const controls = profile.archived ? '' : [
-    specialistButton('run', 'Run now', item.paused || running),
+    specialistButton('run', 'Run now', item.paused || running || item.backupPending),
     item.next || repeats || item.paused ? specialistButton(item.paused ? 'resume' : 'pause', item.paused ? 'Resume' : 'Pause') : '',
     specialistButton('edit', 'Edit'),
     item.repeat === 'webhook' ? specialistButton('rotate-hook', 'New webhook address') : '',
@@ -973,9 +1078,10 @@ function agentAssignmentRow(item, profile) {
   return `<li class="specialist-assignment" data-agent-item="${esc(item.id)}">
     <h3>${esc(agentTaskName(item))}</h3>${property}${rule}
     <p class="specialist-note">${esc(assignmentState(item))}</p>
-    ${latest ? `<ul class="specialist-run-list">${agentRunRow(latest)}</ul>` : ''}
+    ${item.lastFailure ? `<p class="specialist-note">${esc(item.lastFailure)}</p>` : ''}
+    ${latest ? `<ul class="specialist-run-list">${agentRunRow(latest, '', item.runs)}</ul>` : ''}
     <div class="specialist-actions">${controls}
-      ${running ? specialistButton('cancel', 'Cancel run', !item.runs.some(run => liveAgentRun(run) && run.conversation)) : ''}
+      ${running || item.backupPending ? specialistButton('cancel', 'Cancel run', !item.backupPending && !item.runs.some(run => liveAgentRun(run) && run.conversation)) : ''}
       ${item.source ? `<a class="chip" href="${esc(tabHref(item.source))}">Source conversation</a>` : ''}
     </div>
   </li>`;
@@ -985,7 +1091,7 @@ function agentHistory(assignments, chats, limit = Infinity, includeActive = true
     .map(run => ({ at: run.startedAt, run, item })));
   entries.push(...chats.map(chat => ({ at: chat.at, chat })));
   entries.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const rows = entries.slice(0, limit).map(({ run, item, chat }) => run ? agentRunRow(run, agentTaskName(item)) :
+  const rows = entries.slice(0, limit).map(({ run, item, chat }) => run ? agentRunRow(run, agentTaskName(item), item.runs) :
     `<li class="specialist-run"><a href="${esc(tabHref(chat.id))}">${esc(chat.title)}</a><p class="specialist-note">Chat · ${esc(agentWhen(chat.at))}</p></li>`);
   return rows.length ? `<ul class="specialist-list">${rows.join('')}</ul>` :
     '<p class="specialist-note">Chats and finished runs will appear here.</p>';
@@ -997,14 +1103,17 @@ function agentDashboard({ profile, assignments, chats }, roster) {
   const inherited = value => value && value !== 'Default' && value !== 'CLI default' ? value + ' (default)' : 'Engine default';
   const defaultEffort = engine === 'antigravity' ? agyDefaultEffort(profile.model || providerDefaults.antigravity.model)
     : providerDefaults[engine]?.effort;
+  const backup = roster.backupOn && profile.backupResolved;
   const facts = [
     ['Engine', engineName + (profile.engine ? '' : ' (Pocket default)')],
     ['Model', profile.model && profile.model !== 'default' ? profile.model : inherited(defaultModel)],
     ['Reasoning', EFFORT_NAMES[profile.effort] || profile.effort || inherited(EFFORT_NAMES[defaultEffort] || defaultEffort)],
+    ...(backup ? [['Backup', profile.backup === 'off' ? 'Off' : backup.none ? 'None: ' + backup.none
+      : backupWords(backup) + (profile.backup === 'custom' ? '' : ' (default)')]] : []),
     ['Permissions', permissionLabel(nextApprovalMode(profile)) + (profile.approvalMode ? '' : ' (Pocket default)')],
   ];
-  const live = assignments.flatMap(item => item.runs.filter(liveAgentRun).map(run => agentRunRow(run, agentTaskName(item))));
-  const upcoming = assignments.filter(a => a.next || a.held || a.paused || ['email', 'webhook', 'inbox', 'after'].includes(a.repeat));
+  const live = assignments.flatMap(item => item.runs.filter(liveAgentRun).map(run => agentRunRow(run, agentTaskName(item), item.runs)));
+  const upcoming = assignments.filter(a => a.next || a.held || a.paused || a.backupPending || ['email', 'webhook', 'inbox', 'after'].includes(a.repeat));
   const nextTime = a => a.next ? Date.parse(a.next) : Number.MAX_SAFE_INTEGER;
   upcoming.sort((a, b) => Number(!!a.paused) - Number(!!b.paused) || nextTime(a) - nextTime(b));
   const work = upcoming.map(a => {

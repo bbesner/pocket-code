@@ -107,12 +107,13 @@ setInterval(()=>{if(!fs.existsSync(root))process.exit(0)},300).unref();
 // spent: the process's running cost, as the real CLI reports it. 1.122.2: like the real CLI (2.1.328), a process on an
 // existing transcript starts it at that transcript's last cost-state line (the conversation's spend so far).
 const carried=fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(o=>o?.type==='cost-state').map(o=>Number(o.totalCostUSD)||0).at(-1)||0:0;
-let working=false,questionKeepAlive,spent=carried,many=null; // many: 1.126 __REQS__ requests still waiting
+let working=false,questionKeepAlive,spent=carried,many=null,limitAfter=false; // many: 1.126 __REQS__ requests still waiting; limitAfter: with __CLAUDE_LIMIT__, their last answer meets a usage limit
 const append=o=>fs.appendFileSync(file,JSON.stringify({sessionId:id,cwd:process.cwd(),timestamp:new Date().toISOString(),...o})+'\n');
 lines.on('line',line=>{
   const obj=JSON.parse(line);
   // 1.126: while __REQS__ requests wait, each answer is recorded and the reply ends only on the last
   if(obj.type==='control_response'&&many?.has(obj.response.request_id)){many.delete(obj.response.request_id);if(many.size){fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.responses',JSON.stringify({id,request_id:obj.response.request_id,behavior:obj.response.response?.behavior})+'\n');return;}many=null;}
+  if(obj.type==='control_response'&&limitAfter){limitAfter=false;clearInterval(questionKeepAlive);console.log(JSON.stringify({type:'result',subtype:'success',is_error:true,api_error_status:429,result:'Claude AI usage limit reached|'+Math.ceil((Date.now()+2000)/1000),duration_ms:100}));return;}
   if(obj.type==='control_response'){clearInterval(questionKeepAlive);fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.responses',JSON.stringify({id,request_id:obj.response.request_id,behavior:obj.response.response?.behavior})+'\n');
     // 1.82: the background agent's request answered: the agent finishes a moment later, and the CLI reports it in a turn of its own
     if(obj.response.request_id==='bg-ask'){setTimeout(()=>{console.log(JSON.stringify({type:'system',subtype:'background_tasks_changed',tasks:[]}));const msg={type:'assistant',message:{role:'assistant',content:[{type:'text',text:'The background agent finished.'}]}};append(msg);console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));console.log(JSON.stringify(msg));console.log(JSON.stringify({type:'result',subtype:'success'}));},Number(process.env.POCKET_TEST_BG_MS||600));return;}if(obj.response.request_id==='native-approval'&&obj.response.response.behavior==='allow')fs.appendFileSync(process.env.POCKET_TEST_CALLS+'.approved',id+'\n');const msg={type:'assistant',message:{role:'assistant',content:[{type:'text',text:'Blue'}]}};append(msg);console.log(JSON.stringify(msg));console.log(JSON.stringify({type:'result',subtype:'success'}));return;}
@@ -127,7 +128,7 @@ lines.on('line',line=>{
   // 1.126 __REQS__ {"reqs":[{"id":…,"tool":…,"input":{…}}],"cancel":id?,"cancelMs":ms?} (to the end of its line, so it
   // also works inside a job's fenced data): ask several at once and end the reply on the last answer; `cancel` withdraws
   // that one (control_cancel_request) cancelMs later
-  if(text.includes('__REQS__ ')){questionKeepAlive=setInterval(()=>{},1000);const q=JSON.parse(text.slice(text.indexOf('__REQS__ ')+9).split('\n')[0]);many=new Set(q.reqs.map(r=>r.id));for(const r of q.reqs)console.log(JSON.stringify({type:'control_request',request_id:r.id,request:{subtype:'can_use_tool',tool_name:r.tool,input:r.input}}));if(q.cancel)setTimeout(()=>{many?.delete(q.cancel);console.log(JSON.stringify({type:'control_cancel_request',request_id:q.cancel}));},q.cancelMs||500);return;}
+  if(text.includes('__REQS__ ')){questionKeepAlive=setInterval(()=>{},1000);const q=JSON.parse(text.slice(text.indexOf('__REQS__ ')+9).split('\n')[0]);many=new Set(q.reqs.map(r=>r.id));limitAfter=text.includes('__CLAUDE_LIMIT__');for(const r of q.reqs)console.log(JSON.stringify({type:'control_request',request_id:r.id,request:{subtype:'can_use_tool',tool_name:r.tool,input:r.input}}));if(q.cancel)setTimeout(()=>{many?.delete(q.cancel);console.log(JSON.stringify({type:'control_cancel_request',request_id:q.cancel}));},q.cancelMs||500);return;}
   if(text.includes('__QUESTION__')){questionKeepAlive=setInterval(()=>{},1000);console.log(JSON.stringify({type:'control_request',request_id:'native-test',request:{subtype:'can_use_tool',tool_name:'AskUserQuestion',input:{questions:[{header:'Color',question:'Which color?',options:[{label:'Blue',description:'Cool'},{label:'Red',description:'Warm'}],multiSelect:false}]}}}));return;}
   if (working) return;
   working=true;
@@ -160,6 +161,10 @@ lines.on('line',line=>{
   // quiet but legitimately waiting on a background job: must not be treated as stuck
   if(text.includes('__BGHANG__')){console.log(JSON.stringify({type:'system',subtype:'background_tasks_changed',tasks:[{task_id:'bg2',task_type:'local_bash',description:'long build'}]}));return;}
   const reply=(t,more)=>{append({type:'assistant',message:{role:'assistant',content:[{type:'text',text:t}]}});console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));console.log(JSON.stringify({type:'assistant',message:{role:'assistant',content:[{type:'text',text:t}]}}));more?.();console.log(JSON.stringify({type:'result',subtype:text.includes('__FAIL__')?'error':'success',result:'Test result',duration_ms:300}));};
+  // __DRIP__: a line of output every half second (never silent for long), and the reply after 6 s.
+  if(text.includes('__DRIP__')){console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));
+    const drip=setInterval(()=>console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'. '}}})),500);
+    setTimeout(()=>{clearInterval(drip);reply('Test response.');working=false;},6000);return;}
   setTimeout(()=>{
     // __BG__: start a background job, end the turn, then (like the real CLI) start a
     // turn by itself when the job finishes. __BG_LONG__ keeps the job running.
@@ -178,9 +183,13 @@ lines.on('line',line=>{
     // FAKE_CLAUDE_LIMIT_TEXT when set (the current CLI's "You've hit your … limit · resets …"), else the older
     // "Claude AI usage limit reached|<epoch>". __LIMITERR__ ends on an error subtype instead, which carries `errors`
     // and no `result`; __APIERR__ on an API error that is not a limit (a 500), in the same shape as a limit.
-    if(text.includes('__LIMIT__')||text.includes('__LIMITERR__')||text.includes('__APIERR__')){const at=Math.ceil((Date.now()+2000)/1000),words=process.env.FAKE_CLAUDE_LIMIT_TEXT||'Claude AI usage limit reached|'+at;console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));
+    // For an agent's backup, whose task text reaches both engines' fakes: __CLAUDE_LIMIT__ is __LIMIT__ on this one only
+    // (the Codex fake ignores it), and __CLAUDE_TOOLFAIL__ is a finished tool call, then __APIERR__'s error (with __CLAUDE_LIMIT__: the limit).
+    if(text.includes('__CLAUDE_TOOLFAIL__')){const tid='toolu_fail_'+Date.now();
+      for(const m of [{type:'assistant',message:{role:'assistant',content:[{type:'tool_use',id:tid,name:'Bash',input:{command:'true'}}]}},{type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:tid,content:'done'}]}}]){append(m);console.log(JSON.stringify(m));}}
+    if(text.includes('__LIMIT__')||text.includes('__CLAUDE_LIMIT__')||text.includes('__LIMITERR__')||text.includes('__APIERR__')||text.includes('__CLAUDE_TOOLFAIL__')){const at=Math.ceil((Date.now()+2000)/1000),words=process.env.FAKE_CLAUDE_LIMIT_TEXT||'Claude AI usage limit reached|'+at;console.log(JSON.stringify({type:'system',subtype:'init',session_id:id}));
       console.log(JSON.stringify(text.includes('__LIMITERR__')?{type:'result',subtype:'error_during_execution',is_error:true,errors:[words],duration_ms:100}
-        :text.includes('__APIERR__')?{type:'result',subtype:'success',is_error:true,api_error_status:500,result:'API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}',duration_ms:100}
+        :text.includes('__APIERR__')||(text.includes('__CLAUDE_TOOLFAIL__')&&!text.includes('__CLAUDE_LIMIT__'))?{type:'result',subtype:'success',is_error:true,api_error_status:500,result:'API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}',duration_ms:100}
         :{type:'result',subtype:'success',is_error:true,api_error_status:429,result:words,duration_ms:100}));working=false;return;}
     if(text.includes('__PLAN__')){const m={type:'assistant',message:{role:'assistant',content:[{type:'tool_use',id:'toolu_plan_'+Date.now(),name:'TodoWrite',input:{todos:[{content:'Read the code',status:'completed',activeForm:'Reading the code'},{content:'Fix the bug',status:'in_progress',activeForm:'Fixing the bug'}]}}]}};append(m);console.log(JSON.stringify(m));}
     if(text.includes('__EDIT__')){const tid='toolu_edit_'+Date.now(),m={type:'assistant',message:{role:'assistant',content:[{type:'tool_use',id:tid,name:'Edit',input:{file_path:path.join(process.cwd(),'parity.txt'),old_string:'old line',new_string:'new line'}}]}};append(m);console.log(JSON.stringify(m));const r={type:'user',message:{role:'user',content:[{type:'tool_result',tool_use_id:tid,content:'The file was edited.'}]}};append(r);console.log(JSON.stringify(r));}
@@ -189,7 +198,9 @@ lines.on('line',line=>{
     const model='claude-opus-5-5[1m]';
     console.log(JSON.stringify({type:'system',subtype:'init',session_id:id,model:process.env.FAKE_CLAUDE_INIT_MODEL||'claude-opus-5-5',slash_commands:['context','compact','init','anthropic-skills:pdf','__remote-workflow']}));
     if(usage)console.log(JSON.stringify({type:'rate_limit_event',rate_limit_info:{status:'allowed',resetsAt:1791141000,rateLimitType:'five_hour',overageStatus:'rejected',overageDisabledReason:'out_of_credits',isUsingOverage:false,unifiedWindows:{five_hour:{utilization:0.07,resetsAt:1791141000},seven_day:{utilization:0.02,resetsAt:1791295200}}},session_id:id}));
-    const assistantMsg={type:'assistant',message:{role:'assistant',content:[{type:'text',text:text.includes('__DONE__')?'The release is out and the tests pass.\n\n```done\nReleased 2.4.1; tests pass\n```':text.includes('__CHOICES__')?'Tests pass. Should I merge and deploy?\n\n```choices\nMerge and deploy\nDon\'t merge yet\n```':text.includes('__FILE__ ')?'Here it is: [The deck]('+text.slice(text.indexOf('__FILE__ ')+9).split(/\s/)[0]+')':'Test response.'}],...(usage?{model,usage:{input_tokens:900,cache_read_input_tokens:800,cache_creation_input_tokens:300,cache_creation:{ephemeral_1h_input_tokens:300,ephemeral_5m_input_tokens:0}}}:{})}};
+    // __EMPTY__: a finished reply with no text at all; __SAYSFAILED__: a finished reply that says it could not do the work.
+    if(text.includes('__EMPTY__')){console.log(JSON.stringify({type:'result',subtype:'success',result:'',duration_ms:300}));working=false;return;}
+    const assistantMsg={type:'assistant',message:{role:'assistant',content:[{type:'text',text:text.includes('__SAYSFAILED__')?'I failed: this could not be done.':text.includes('__DONE__')?'The release is out and the tests pass.\n\n```done\nReleased 2.4.1; tests pass\n```':text.includes('__CHOICES__')?'Tests pass. Should I merge and deploy?\n\n```choices\nMerge and deploy\nDon\'t merge yet\n```':text.includes('__FILE__ ')?'Here it is: [The deck]('+text.slice(text.indexOf('__FILE__ ')+9).split(/\s/)[0]+')':'Test response.'}],...(usage?{model,usage:{input_tokens:900,cache_read_input_tokens:800,cache_creation_input_tokens:300,cache_creation:{ephemeral_1h_input_tokens:300,ephemeral_5m_input_tokens:0}}}:{})}};
     append(assistantMsg);
     console.log(JSON.stringify(assistantMsg));
     const result={type:'result',subtype:text.includes('__FAIL__')?'error':'success',result:'Test result',duration_ms:300};

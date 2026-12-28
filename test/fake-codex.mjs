@@ -61,7 +61,11 @@ const limitFile=path.join(root,'.limit');
 const limitAt=()=>{try{return Number(fs.readFileSync(limitFile,'utf8'))||0;}catch{return 0;}};
 const persist=(threadId,turnId,item)=>{const f=path.join(root,threadId+'.items.json');let items=[];try{items=JSON.parse(fs.readFileSync(f,'utf8'));}catch{}fs.writeFileSync(f,JSON.stringify([...items,{turnId,item}]));};
 const askPocket=(method,params)=>new Promise(r=>{const id='fake-ask-'+(++askSeq);asked.set(id,r);send({jsonrpc:'2.0',id,method,params});});
-readline.createInterface({input:process.stdin}).on('line',line=>{
+// A request held while its marker file exists is noted, and handled as if it had just come once the file is gone.
+const heldBy=(marker,line)=>{if(!marker||!fs.existsSync(marker))return false;fs.appendFileSync(marker+'.held','{}\n');
+  const timer=setInterval(()=>{if(fs.existsSync(marker))return;clearInterval(timer);rpc.emit('line',line);},50);return true;};
+const rpc=readline.createInterface({input:process.stdin});
+rpc.on('line',line=>{
   let m;try{m=JSON.parse(line)}catch{return}
   if(m.id!=null&&!m.method&&asked.has(m.id)){const r=asked.get(m.id);asked.delete(m.id);return r(m.result);}
   if(m.id==null)return; // notifications and responses
@@ -73,7 +77,9 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       // between reply() and close(), so it succeeds and waits for a response instead of EPIPE.
       if(process.env.FAKE_CODEX_CLOSE_STDIN){fs.closeSync(0);setInterval(()=>{},1000);}
       reply(m.id,{});return;
-    case 'thread/start':{const id=randomUUID();takeLock(id);if(p.cwd)fs.writeFileSync(path.join(root,id+'.cwd'),p.cwd);return reply(m.id,{thread:{id},model:'gpt-test',reasoningEffort:null});} // 1.86: remembers its folder for thread/read
+    // FAKE_CODEX_HOLD_START / FAKE_CODEX_HOLD_MODELS name marker files: while one exists, a new thread / the model list waits.
+    // Each held request is recorded in <marker>.held.
+    case 'thread/start':if(heldBy(process.env.FAKE_CODEX_HOLD_START,line))return;{const id=randomUUID();takeLock(id);if(p.cwd)fs.writeFileSync(path.join(root,id+'.cwd'),p.cwd);return reply(m.id,{thread:{id},model:'gpt-test',reasoningEffort:null});} // 1.86: remembers its folder for thread/read
     case 'thread/resume':{
       if(!takeLock(p.threadId))return fail(m.id,`thread ${p.threadId} already has an active writer`);
       if(calls)fs.appendFileSync(calls+'.resumes',JSON.stringify({threadId:p.threadId,cwd:p.cwd||null})+'\n');
@@ -86,6 +92,9 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
     case 'turn/start':{
       const text=p.input?.[0]?.text||'',turnId=randomUUID();
       fs.appendFileSync(calls+'.codex',JSON.stringify({threadId:p.threadId,pid:process.pid,text,model:p.model,effort:p.effort??null,collaborationModel:p.collaborationMode?.settings?.model,runnerToken:process.env.POCKET_RUNNER_TOKEN})+'\n');
+      // __CODEX_LIMIT_NOSTART__: the turn meets a usage limit first, and only then turn/start itself is answered, with an error
+      if(text.includes('__CODEX_LIMIT_NOSTART__')){fs.writeFileSync(limitFile,String(Date.now()+2000));const error={message:"You've hit your usage limit.",codexErrorInfo:'usageLimitExceeded'};
+        notify('error',{threadId:p.threadId,turnId,willRetry:false,error});notify('turn/completed',{turn:{id:turnId,status:'failed',error}});setTimeout(()=>fail(m.id,'turn/start failed'),200);return;}
       reply(m.id,{turn:{id:turnId}});
       notify('turn/started',{turnId});
       if (text.includes('__PEER_STEER__')) steerFixtures.set(p.threadId, turnId);
@@ -147,7 +156,13 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       }
       if(text.includes('__PLAN__'))notify('turn/plan/updated',{threadId:p.threadId,turnId,plan:[{step:'Read the code',status:'completed'},{step:'Fix the bug',status:'inProgress'}]});
       if(text.includes('__EDIT__')){const item={type:'fileChange',id:randomUUID(),status:'completed',changes:[{path:path.join(fs.existsSync(path.join(root,p.threadId+'.cwd'))?fs.readFileSync(path.join(root,p.threadId+'.cwd'),'utf8'):process.cwd(),'parity.txt'),kind:{type:'update'},diff:'@@ -1 +1 @@\n-old line\n+new line\n'}]};persist(p.threadId,turnId,item);notify('item/completed',{threadId:p.threadId,turnId,item});}
-      if(text.includes('__LIMIT__')){fs.writeFileSync(limitFile,String(Date.now()+2000));const error={message:"You've hit your usage limit.",codexErrorInfo:'usageLimitExceeded'};setTimeout(()=>{notify('error',{threadId:p.threadId,turnId,willRetry:false,error});notify('turn/completed',{turn:{id:turnId,status:'failed',error}});},150);return;}
+      // For an agent's backup, whose task text reaches both engines' fakes: __CODEX_LIMIT__ is __LIMIT__ on this one only (the
+      // Claude fake ignores it), __CODEX_FAIL__ a failed turn, __CODEX_TOOLFAIL__ a finished command, then the same failure.
+      if(text.includes('__CODEX_TOOLFAIL__')){const item={type:'commandExecution',id:randomUUID(),command:'true'};notify('item/started',{threadId:p.threadId,turnId,item:{...item,status:'inProgress'}});notify('item/completed',{threadId:p.threadId,turnId,item:{...item,status:'completed',exitCode:0}});}
+      if(text.includes('__CODEX_FAIL__')||text.includes('__CODEX_TOOLFAIL__')){setTimeout(()=>notify('turn/completed',{turn:{id:turnId,status:'failed',error:{message:'Codex fixture failure'}}}),150);return;}
+      if(text.includes('__LIMIT__')||text.includes('__CODEX_LIMIT__')){fs.writeFileSync(limitFile,String(Date.now()+2000));const error={message:"You've hit your usage limit.",codexErrorInfo:'usageLimitExceeded'};setTimeout(()=>{notify('error',{threadId:p.threadId,turnId,willRetry:false,error});notify('turn/completed',{turn:{id:turnId,status:'failed',error}});},150);return;}
+      // __DRIP__: a piece of output every half second (never silent for long), and the reply after 6 s.
+      if(text.includes('__DRIP__')){const drip=setInterval(()=>notify('item/agentMessage/delta',{delta:'. '}),500);setTimeout(()=>{clearInterval(drip);finish('Codex test response.');},6000);return;}
       // 1.126 __CXREQ__ {"method":…,"params":{…},"item":{…}?}: one approval request of any kind (item, when given, is
       // announced first with item/started, as a fileChange is), then the reply ends on the answer
       if(text.includes('__CXREQ__ ')){const q=JSON.parse(text.slice(text.indexOf('__CXREQ__ ')+10));if(q.item)notify('item/started',{threadId:p.threadId,turnId,item:q.item});askPocket(q.method,{threadId:p.threadId,turnId,itemId:q.item?.id||randomUUID(),...q.params}).then(r=>{fs.appendFileSync(calls+'.cxapprovals',JSON.stringify({decision:r?.decision??null,result:r??null})+'\n');finish('Codex heard: '+JSON.stringify(r??null));});return;}
@@ -184,10 +199,14 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       return reply(m.id,{data:page,nextCursor:end<data.length?JSON.stringify({o:end,desc:p.sortDirection==='desc'}):null});
     }
     case 'thread/list':if(takeMarker(process.env.FAKE_CODEX_DIE_ON))process.exit(0);
-    case 'model/list':return reply(m.id,{data:process.env.FAKE_CODEX_MODELS?JSON.parse(process.env.FAKE_CODEX_MODELS):[],nextCursor:null}); // FAKE_CODEX_MODELS: the models to list, in the app-server's shape
+    case 'model/list':if(heldBy(process.env.FAKE_CODEX_HOLD_MODELS,line))return;return reply(m.id,{data:process.env.FAKE_CODEX_MODELS?JSON.parse(process.env.FAKE_CODEX_MODELS):[],nextCursor:null}); // FAKE_CODEX_MODELS: the models to list, in the app-server's shape
     case 'skills/list':return reply(m.id,{data:[],nextCursor:null});
     case 'thread/read':{let cwd=process.cwd();try{cwd=fs.readFileSync(path.join(root,p.threadId+'.cwd'),'utf8');}catch{}return reply(m.id,{thread:{id:p.threadId,turns:[],preview:'',cwd}});}
-    case 'account/rateLimits/read':{const at=limitAt();return reply(m.id,{rateLimits:{primary:{usedPercent:at>Date.now()?100:12,resetsAt:Math.ceil((at>Date.now()?at:Date.now()+3600_000)/1000),windowDurationMins:300},secondary:{usedPercent:5,resetsAt:Math.ceil(Date.now()/1000)+604800,windowDurationMins:10080}}});}
+    // FAKE_CODEX_HOLD_LIMITS names a marker file: while it exists, this read (what a start's gate waits on) is recorded and not answered
+    case 'account/rateLimits/read':{const hold=process.env.FAKE_CODEX_HOLD_LIMITS;
+      if(hold&&fs.existsSync(hold)){fs.appendFileSync(calls+'.limit-reads','{}\n');const timer=setInterval(()=>{if(fs.existsSync(hold))return;clearInterval(timer);answer();},50);return;}
+      return answer();
+      function answer(){const at=limitAt();reply(m.id,{rateLimits:{primary:{usedPercent:at>Date.now()?100:12,resetsAt:Math.ceil((at>Date.now()?at:Date.now()+3600_000)/1000),windowDurationMins:300},secondary:{usedPercent:5,resetsAt:Math.ceil(Date.now()/1000)+604800,windowDurationMins:10080}}});}}
     case 'thread/compact/start':case 'review/start':{ // 1.87: Codex's own turns on the thread
       const turnId=randomUUID(),kind=m.method==='review/start'?'review':'compact';
       fs.appendFileSync(calls+'.codex',JSON.stringify({threadId:p.threadId,pid:process.pid,text:'['+kind+']',target:p.target||null})+'\n');

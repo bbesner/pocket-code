@@ -58,6 +58,7 @@ const DEFAULTS = {
     jobAtOnce: 1, jobDataMax: 20000, jobWaitMax: 300, jobRepeatDays: 7, jobPush: true, jobPushRespectsMute: true,
     jobKeyFolder: '~/.config/pocket/jobs/',
   },
+  agentBackup: { agentBackup: false },
 };
 // [key, min, max, integer?, offAllowed?]
 const NUMBERS = [
@@ -94,14 +95,14 @@ test('originLabel: labels, null cases, no escaping', () => {
 
 // ======================= 2. schema =======================
 test('GROUPS: order and exact setting keys per group', () => {
-  assert.deepEqual(groupList.map(g => g.key), ['pause', 'limits', 'checkbacks', 'jobs']);
+  assert.deepEqual(groupList.map(g => g.key), ['pause', 'limits', 'checkbacks', 'jobs', 'agentBackup']);
   for (const g of groupList) assert.deepEqual(g.settings.map(s => s.key).sort(), Object.keys(DEFAULTS[g.key]).sort(), g.key);
 });
 
 test('values/groupValues: defaults with empty saved and env', () => {
   for (const gk of Object.keys(DEFAULTS)) assert.deepEqual(groupValues({}, gk, {}), DEFAULTS[gk], gk);
   const v = values({}, {});
-  assert.deepEqual(Object.keys(v), ['pause', 'limits', 'checkbacks', 'jobs']);
+  assert.deepEqual(Object.keys(v), ['pause', 'limits', 'checkbacks', 'jobs', 'agentBackup']);
   assert.deepEqual(v, DEFAULTS);
 });
 
@@ -247,7 +248,7 @@ test('groupValues: invalid saved value ignored', () => {
 test('describe: shape, flags, choices copied', () => {
   const saved = applySave({}, { group: 'limits', values: { dailyReplies: 12 } }).automation;
   const d = describe(saved, { POCKET_AUTOMATION_LONGEST_REPLY: '30' });
-  assert.deepEqual(d.groups.map(g => g.key), ['pause', 'limits', 'checkbacks', 'jobs']);
+  assert.deepEqual(d.groups.map(g => g.key), ['pause', 'limits', 'checkbacks', 'jobs', 'agentBackup']);
   for (const g of d.groups) {
     assert.equal(typeof g.title, 'string');
     for (const s of g.settings) {
@@ -286,7 +287,7 @@ test('describe: warnings for bad presets and off, deduped, bad preset warns desp
 
 // ======================= applySave =======================
 test('applySave: exact 400 errors', () => {
-  const unk = { error: 'Unknown settings group. Use one of: pause, limits, checkbacks, jobs.', status: 400 };
+  const unk = { error: 'Unknown settings group. Use one of: pause, limits, checkbacks, jobs, agentBackup.', status: 400 };
   assert.deepEqual(applySave({}, { group: 'nope', values: { x: 1 } }), unk);
   assert.deepEqual(applySave({}, { values: { dailyReplies: 5 } }), unk);
   const sv = { error: 'Send values to save, or reset: true.', status: 400 };

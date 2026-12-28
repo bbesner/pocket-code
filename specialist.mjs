@@ -21,6 +21,21 @@ export const initialProfile = {
   effort: '',
 };
 const trimmed = value => (typeof value === 'string' ? value.trim() : '');
+const MODEL_ID = /^[\w.:/\[\]-]{0,200}$/;
+const EFFORT_ID = /^[\w-]{0,32}$/;
+// The backup model (docs/plans/agent-backup-model.md): '' the default, 'off', or 'custom' with its own engine, model and
+// effort. An empty field is left out, so an untouched agent's stored profile does not change.
+export const BACKUP_FIELDS = ['backup', 'backupEngine', 'backupModel', 'backupEffort'];
+function cleanBackup(input) {
+  const pick = key => (trimmed(input[key]) === 'default' ? '' : trimmed(input[key]));
+  const backup = pick('backup');
+  if (!['', 'off', 'custom'].includes(backup)) throw Error('Choose Default, a model or Off for the backup.');
+  if (backup !== 'custom') return backup ? { backup } : {};
+  const [backupEngine, backupModel, backupEffort] = BACKUP_FIELDS.slice(1).map(pick);
+  if (!ENGINE_IDS.includes(backupEngine)) throw Error('Choose an engine for the backup.');
+  if (!MODEL_ID.test(backupModel) || !EFFORT_ID.test(backupEffort)) throw Error('Check the backup model and reasoning settings.');
+  return { backup, backupEngine, ...(backupModel && { backupModel }), ...(backupEffort && { backupEffort }) };
+}
 
 export function cleanProfile(input = {}, id) {
   const profile = {
@@ -32,6 +47,7 @@ export function cleanProfile(input = {}, id) {
     engine: input.engine ?? '',
     model: trimmed(input.model),
     effort: input.effort === 'default' ? '' : trimmed(input.effort),
+    ...cleanBackup(input),
   };
   if (input.avatarImage) {
     if (
@@ -47,8 +63,8 @@ export function cleanProfile(input = {}, id) {
     !profile.avatar ||
     !profile.duty ||
     !['', ...ENGINE_IDS].includes(profile.engine) ||
-    !/^[\w.:/\[\]-]{0,200}$/.test(profile.model) ||
-    !/^[\w-]{0,32}$/.test(profile.effort)
+    !MODEL_ID.test(profile.model) ||
+    !EFFORT_ID.test(profile.effort)
   )
     throw Error('Check the name, role, model and reasoning settings.');
   if (profile.instructions.length > 20000) throw Error('Standing instructions can be up to 20,000 characters.');

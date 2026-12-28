@@ -3,6 +3,22 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.187.0] — 2026-12-28 · build 334
+
+- **A backup model for Pocket Agents.** When an agent's assignment run can't start or its model fails, Pocket can run the same event once more on a second model. It is the same assignment, standing instructions and folder, never with more access.
+- **Off until you turn it on:** Settings → Unattended work → *Backup model for agents*.
+- **Claude Code and Codex agents get a default.** A Claude agent falls back to the newest GPT Astra when Codex is available. A Codex agent falls back to the newest Opus when Claude Code is available. In the agent's settings, **Backup model** lets you choose another or switch it off. An OpenRouter agent has no default: choose one or it has none.
+- **A usage limit no longer means waiting** for an agent that has a backup: the backup starts at once.
+- **Careful about doing things twice.** When the first run may already have done something, the backup is told to check before it sends, posts, pays, deletes or changes anything. No backup runs after you stop a run or write in its conversation yourself. None runs after you deny a tool approval, Vault request, Files share or publish request, agent-change card or job-key proposal in it. A request that was withdrawn or timed out does not count.
+- **You hear how it ended.** A push says it finished on the backup, or why it did not finish. By default a muted conversation gets no push, as for any other run. Run rows name the model and say what happened, and a failed run links to its backup.
+- **Cancel run** also works while a backup is waiting to start. The event then ends with no backup and no push.
+- Not changed: your chats with agents and job keys have no backup. With the setting off, runs, pushes and pauses work as before.
+- Worth knowing: when a backup runs, the task and any email or webhook text go to the backup's provider, with the first run's access or less, Full access included. It counts toward your daily limit of unattended replies and obeys Pause all, the plan ceilings and the longest unattended reply. A backup that is due while Pause all is on waits and starts when the pause ends.
+- For agents: `pocket-agent create`, `update` and `propose-change` take `--backup off|default`, `--backup-engine`, `--backup-model` and `--backup-effort`, and `show` prints a `Backup:` line.
+- For operators: `POCKET_AUTOMATION_AGENT_BACKUP` presets the setting.
+- Migration: none. An agent's profile gains up to four optional backup fields. An older release ignores them, and drops them when that agent is next saved.
+- Tests: `test/agent-backup.test.mjs`, `test/agent-backup-store.test.mjs`, `test/agent-backup-cli.test.mjs`, `test/agent-backup-restart.test.mjs` and `test/agent-backup-browser.mjs`.
+
 ## [1.186.0] — 2026-12-28 · build 333
 
 - **Every task is now a Pocket session or a Reminder.** A Pocket session is work you open a conversation for. A Reminder is something you do yourself: a call, a deposit, an errand, for business or not. This replaces Work and Personal.

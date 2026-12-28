@@ -359,7 +359,8 @@ Pocket-owned persistent state includes:
   outside the data directory and hold the keys themselves, so keep them out of backups that leave the server and out of
   the folders agents work in. A key file is a file the server's user can read, and agents run as that user, so an agent
   with Full access could read one and start its job: a job key is no stronger a boundary than that user account
-  ([SECURITY.md](../SECURITY.md#job-keys));
+  ([SECURITY.md](../SECURITY.md#job-keys)). While the backup model for agents is on, the file also holds the text sent
+  to an agent's assignment run, which can include an email or webhook body, until that event ends;
 - `cli-token` and `cli-url`, the loopback CLI token and address. They are rewritten at every
   start, so do not back them up or copy them to another instance.
 
@@ -581,6 +582,17 @@ Rolling back to 1.116 ignores the pause and arms held retries again at start. 1.
 resume after the upgrade. If Pause all had paused Inbox Watch, it stays paused under 1.116 until it is resumed in Inbox
 Watch's settings. `POCKET_AUTOMATION_<NAME>` variables in
 `.env` preset the Automation defaults for an install; a value the owner saved wins.
+
+**Backup model for agents** ([Pocket Agents](manual/agents.md#backup-model)) is off until the owner turns it on in
+**Settings → Unattended work**. `POCKET_AUTOMATION_AGENT_BACKUP=1` in `.env` starts an install with it on; a value the
+owner saved wins. There is no migration. An agent's backup choice is four new optional fields on its profile in
+`specialists.json`, written only when an agent's backup is not the default. While an event is open, its text is also
+kept in `job-keys.json` (mode `0600`), and it is removed when the event ends.
+
+Rolling back to a release without the backup model: that release ignores the four profile fields, and drops them the
+next time the agent is saved. It does not run a waiting backup, so turn the setting off, or let open events finish,
+before you roll back. A run still working when you roll back keeps its saved brief (`brief` field) in `job-keys.json`
+on the older release. It is harmless: the older release does not read it.
 
 ## Delivery and queue recovery
 

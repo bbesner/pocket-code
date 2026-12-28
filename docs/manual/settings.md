@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.186.0
+checked: 1.187.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -489,6 +489,12 @@ Under **Advanced** (the defaults suit almost everyone):
 | **Plan limits also hold my queued messages and retries** | Off: the plan percentages hold back only check-backs and jobs | Off |
 | **Count time waiting for me toward the longest reply** | Off: time a reply spends waiting for your approval or answer does not count toward **Longest unattended reply** | Off |
 | **Treat a plan reading older than this as stale** | Pocket learns your plan usage from each reply. A reading older than this many hours does not hold work back; the next reply refreshes it | 6 h |
+
+**Backup model for agents.** Shown while [Pocket Agents](agents.md) is on.
+
+| Control | What it does | Default | Stored |
+|---|---|---|---|
+| **Backup model for agents** | When an agent's run can't start or its model fails, Pocket runs the same assignment once on a second model. Each agent's own choice is under **Agent settings → Backup model**. A Claude agent's default is the newest GPT Astra and needs Codex. A Codex agent's default is the newest Opus and needs Claude Code. An OpenRouter agent has no default. See [Backup model for agents](automation.md#backup-model-for-agents) | Off | Server (`automation`) |
 
 Each group keeps its **Reset to defaults** button. A value is checked when it is saved: out of
 range, it is refused with a message that names the range. While any limit is set to No limit, a
