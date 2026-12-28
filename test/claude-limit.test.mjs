@@ -61,7 +61,6 @@ async function boot(t, port, env = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'claudelimit-')));
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data');
   for (const d of [home, cwd, path.join(home, 'pocket-uploads'), path.join(dir, 'sessions'), data]) fs.mkdirSync(d, { recursive: true });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const secret = 'claudelimit-' + port, exp = Date.now() + 3600_000;
   const cookie = 'pc_auth=' + exp + '.' + createHmac('sha256', secret).update(String(exp)).digest('hex');
   const child = spawn(process.execPath, ['server.mjs'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: {
@@ -72,6 +71,8 @@ async function boot(t, port, env = {}) {
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
   const exited = new Promise(r => child.once('exit', r));
   t.after(async () => { try { child.kill('SIGKILL'); } catch { } await exited; killStrays(data); });
+  // Removed after the server has stopped (hooks run in order): a failed delete skips the hooks after it, and the server left running hangs this file.
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   for (let i = 0; ; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { } if (i > 300) throw new Error('server did not start: ' + logs); await sleep(30); }
   const raw = async (method, p, body, headers = {}) => {
     const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers }, body: body !== undefined ? JSON.stringify(body) : undefined });

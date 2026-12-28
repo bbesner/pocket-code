@@ -13,6 +13,7 @@ import webpush from 'web-push';
 import ece from 'http_ece';
 import { SpecialistStore } from '../specialist.mjs';
 import { proposeAgentChange, pendingAgentChanges, collectSessionApprovals } from '../session-approvals.mjs';
+import { killStrays } from './stray-runners.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -109,7 +110,6 @@ test('HTTP end-to-end: /api/changelog + inline agent assignment and change propo
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-sa-e2e-')));
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data'), docsDir = path.join(dir, 'docs'), callsFile = path.join(dir, 'calls');
   for (const d of [home, cwd, data, docsDir, path.join(dir, 'sessions')]) fs.mkdirSync(d, { recursive: true });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   // Local HTTPS push service that decrypts web-push payloads
   const key = path.join(dir, 'key.pem'), cert = path.join(dir, 'cert.pem');
@@ -162,7 +162,10 @@ test('HTTP end-to-end: /api/changelog + inline agent assignment and change propo
   let logs = '';
   proc.stdout.on('data', d => { logs += d; });
   proc.stderr.on('data', d => { logs += d; });
-  t.after(async () => { proc.kill('SIGKILL'); await new Promise(r => proc.once('exit', r)); });
+  const exited = new Promise(r => proc.once('exit', r));
+  t.after(async () => { proc.kill('SIGKILL'); await exited; killStrays(data); });
+  // Removed after the server has stopped (hooks run in order): a failed delete skips the hooks after it, and the server left running hangs this file.
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 
   const req = async (p, { method = 'GET', body, headers = {}, cookie = '' } = {}) => {
     const h = { ...headers };
@@ -329,7 +332,6 @@ test('Antigravity and OpenRouter conversations can inspect agents and surface in
   const home = path.join(dir, 'home'), cwd = path.join(home, 'work'), data = path.join(dir, 'data'), docsDir = path.join(dir, 'docs');
   const acpStore = path.join(dir, 'acp-store'), agyStore = path.join(dir, 'agy-store');
   for (const d of [home, cwd, data, docsDir, path.join(dir, 'sessions'), acpStore, agyStore]) fs.mkdirSync(d, { recursive: true });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 
   const key = path.join(dir, 'key.pem'), cert = path.join(dir, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=127.0.0.1'], { stdio: 'ignore' });
@@ -388,7 +390,10 @@ test('Antigravity and OpenRouter conversations can inspect agents and surface in
   let logs = '';
   proc.stdout.on('data', d => { logs += d; });
   proc.stderr.on('data', d => { logs += d; });
-  t.after(async () => { proc.kill('SIGKILL'); await new Promise(r => proc.once('exit', r)); });
+  const exited = new Promise(r => proc.once('exit', r));
+  t.after(async () => { proc.kill('SIGKILL'); await exited; killStrays(data); });
+  // Removed after the server has stopped (hooks run in order): a failed delete skips the hooks after it, and the server left running hangs this file.
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 
   const req = async (p, { method = 'GET', body, headers = {}, cookie = '' } = {}) => {
     const h = { ...headers };
