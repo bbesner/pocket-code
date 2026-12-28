@@ -233,7 +233,8 @@ can search and read previous runs.
 
 A backup is a second model for an agent's assignment runs. When a run can't start or its model
 fails, Pocket runs the same event once more on the backup. The backup run has the same assignment,
-standing instructions, folder and access. Only the engine, model and reasoning level differ.
+standing instructions and folder. It never has more access than the first run. The engine, model and
+reasoning level differ.
 
 The feature is off until you turn on
 [**Settings → Unattended work → Backup model for agents**](automation.md#backup-model-for-agents).
@@ -245,20 +246,23 @@ have none.
 
 ### Which model is the backup
 
-Every agent has a default backup that depends on its own engine:
+Claude Code and Codex agents have a default backup. It depends on the agent's own engine:
 
 | The agent's engine | Default backup |
 |---|---|
-| Claude Code | The newest GPT Astra offered, on Codex |
-| Codex | The newest Opus offered, on Claude Code |
-| OpenRouter and other engines | No default. You can choose a model |
+| Claude Code | The newest GPT Astra offered, on Codex, when Codex is available |
+| Codex | The newest Opus offered, on Claude Code, when Claude Code is available |
+| OpenRouter and other engines | No default. Choose a backup, or the agent has none |
 
-- There is also no default when the other engine is not available on this Pocket.
+- The default depends only on the other engine being available on this Pocket.
 - Pocket picks the default model each time it needs it. A newer model is used as soon as it is
   offered.
-- The backup uses the agent's reasoning level. If the backup model doesn't have that level, Pocket
-  uses the nearest level below it, or the model's lowest when every level is above it. A Claude
-  backup also keeps to the highest level your Claude Code policy allows.
+- The backup uses the agent's reasoning level, unless you chose one for the backup.
+- On Claude Code and Codex, Pocket fits the level to the backup model. If the model doesn't have
+  that level, Pocket uses the nearest level below it, or the model's lowest when every level is above
+  it. A Claude backup also keeps to the highest level your Claude Code policy allows.
+- On OpenRouter, a level the model doesn't support is left out, and the model uses its own default.
+  The agent page still shows the level you chose.
 
 ### Choose another model or switch it off
 
@@ -270,10 +274,13 @@ While the setting is on, the agent form has a **Backup model** group under **Run
   level. When there is nothing to fall back to, it reads **Default (none)**, and a line says why:
   *No backup: the backup engine is not available.* or *No backup: this engine has no default backup.*
 - **Choose a model.** Three fields appear: **Engine**, **Model** and **Reasoning**. **Engine** lists
-  the engines that can run background work. **Model** can stay at **Newest**; for OpenRouter you
-  choose a model. **Reasoning** can stay at **Same as the agent**. You may choose the agent's own
-  engine with another model, which helps when one model fails but not when the whole engine does.
-  The agent's own model is refused: *Choose a backup that differs from the agent's own model.*
+  the engines that can run background work. **Model** can stay at **Newest**, which is the newest
+  GPT Astra on Codex and the newest Opus on Claude Code. For OpenRouter you choose a model.
+  **Reasoning** can stay at **Same as the agent**. You may choose the agent's own engine with another
+  model, which helps when one model fails but not when the whole engine does. The agent's own model
+  is refused: *Choose a backup that differs from the agent's own model.* When you save, Pocket also
+  refuses an OpenRouter model that is not in the loaded model list, and a reasoning level that is not
+  one of Pocket's levels.
 - **Off.** *If a run fails, Pocket tells you and doesn't try another model.*
 
 For an agent with Full access the form also says *The backup also runs with Full access.* When the
@@ -303,28 +310,34 @@ The agent page shows the result in a **Backup** row under **Run settings**, for 
 | The run finished, whatever the answer says, even if it is empty | No. The model did its work |
 | The run is only slow and still doing something | No |
 | You stopped it (**Cancel run**, **Stop** or **Pause all**), or the longest unattended reply stopped it | No |
-| You denied an approval during the run, and the run then failed | No. Another model must not try what you refused |
+| You denied a tool approval, a Vault request, a Files share or publish request, an agent-change card or a job-key proposal in the run, and the run then failed | No. Another model must not try what you refused |
 | You wrote in the failed run's conversation before the backup started | No. You took over |
 | The folder is gone, the disk is full or Pocket could not write its files | No. The backup would fail the same way |
 | Pause all, the daily limit or a feature switched off holds the run before it starts | No. It waits, as before |
 | No slot is free, the assignment is paused, its trigger changed or the agent is archived | No. Nothing failed |
 | The backup run failed | No. One event gets one backup at most |
 
+A request that was withdrawn or timed out does not count as a denial.
+
 When an agent has no backup (**Off**, or none available), a usage limit still waits for the reset, as
 before.
 
 ### While the backup waits and runs
 
-- Pocket first closes the failed run's process. Background commands that run left behind end with
-  it. Two runs never work in the folder at the same time.
+- Pocket first closes the failed run's process, if Pocket still tracks it. Background commands that
+  run left behind end with it. The failed run and its own backup then never work at the same time.
+- After a server restart, Pocket cannot close a process it no longer tracks. Such a process may still
+  be working when the backup starts.
+- Other assignments of the same agent share its folder and can run at the same time.
 - The backup run has its own conversation, with the first run's title and *(backup)*.
-- It runs with the agent's access. If you lowered the access after the event started, the lower
-  access applies.
+- It runs with the lower of the failed run's access and the current setting. The current setting is
+  the assignment's own access where it has one, and otherwise the agent's.
 - It is an unattended reply like any other. It needs a background slot, counts toward
   **Unattended replies per day**, and obeys **Pause all**, the plan ceilings and the longest
   unattended reply.
-- With no free slot it waits, and takes the next free slot ahead of due assignments. With **Pause
-  all** on it waits until you resume.
+- With no free slot it waits, and takes the next free slot ahead of due assignments. This wait has
+  no time limit: it lasts until a slot frees.
+- A backup that is due while **Pause all** is on waits. It starts when the pause ends.
 - **Cancel run** drops a waiting backup and ends the event: no backup, no push and no follow-up
   assignment.
 - If you write in the failed run's conversation before the backup starts, no backup runs and no push
@@ -370,7 +383,8 @@ not signed in.* It goes away when a later run finishes.
 ### Pushes and follow-ups
 
 The push has the agent and task as its title. The first run's failure sends no push while the backup
-is about to run.
+is about to run. A muted conversation gets no push for a backup's result, as for any other run, while
+**Job pushes respect the conversation's mute** is on (it is on by default).
 
 | How the event ended | Push |
 |---|---|

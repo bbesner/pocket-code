@@ -168,15 +168,15 @@ If `automation-state.json` cannot be read or does not hold valid JSON when Pocke
 
 **Settings → Unattended work → Backup model for agents** is **off** by default. The group is there only while [Pocket Agents](agents.md) is on. Its help reads: *When an agent's run can't start or its model fails, Pocket runs the same assignment once on a second model. Claude agents use the newest GPT Astra, Codex agents the newest Opus. You can change or switch off the backup for each agent.*
 
-Turning it on gives every agent the default backup, unless you [choose another model or switch it off](agents.md#choose-another-model-or-switch-it-off) for that agent. It also means:
+Turning it on gives Claude Code and Codex agents their default backup, unless you [choose another model or switch it off](agents.md#choose-another-model-or-switch-it-off) for an agent. A Claude agent's default is the newest GPT Astra and needs Codex. A Codex agent's default is the newest Opus and needs Claude Code. An OpenRouter agent has no default backup: choose one or it has none. Turning the setting on also means:
 
-- A second provider receives an agent's task and event data when its backup runs, with the agent's access, Full access included ([Security](../../SECURITY.md#backup-model-for-agents)).
-- A failed run that gets no backup sends a push that says why, unless you cancelled it or wrote in its conversation yourself. This includes a run that could not start. With the setting off, a scheduled or event-triggered run that could not start pauses the assignment without a push.
+- A second provider receives an agent's task and event data when its backup runs. The backup has the first run's access or less, Full access included ([Security](../../SECURITY.md#backup-model-for-agents)).
+- A failed run that gets no backup sends a push that says why, unless you cancelled it or wrote in its conversation yourself. This includes a run that could not start. By default a muted conversation gets no push, as for any other run. With the setting off, a scheduled or event-triggered run that could not start pauses the assignment without a push.
 - A usage limit starts the backup at once instead of waiting for the reset, when the agent has a backup available.
 
-When Claude Code or Codex is missing, the page adds *Claude Code and Codex are not both available here, so agents have no default backup.* You can still choose a backup for an agent on an engine this Pocket has.
+When Claude Code or Codex is missing, the page adds a line about default backups. A default depends only on the other engine, so a Claude Code or Codex agent whose other engine is available still has one. You can also choose a backup for an agent on an engine this Pocket has.
 
-A backup run is unattended work. It counts toward **Unattended replies per day**, and it obeys **Pause all**, the plan ceilings, the longest unattended reply and, on OpenRouter, the daily spend limit. An event gets one backup at most, so a failing agent can at most double its runs.
+A backup run is unattended work. It counts toward **Unattended replies per day**, and it obeys **Pause all**, the plan ceilings, the longest unattended reply and, on OpenRouter, the daily spend limit. A backup that is due while **Pause all** is on waits, and starts when the pause ends. An event gets one backup at most, so a failing agent can at most double its runs.
 
 Turning the setting off drops any backup that is still waiting, and a push says so. When the backup takes over, and what you see, is in [Pocket Agents](agents.md#backup-model).
 
