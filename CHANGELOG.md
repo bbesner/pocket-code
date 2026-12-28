@@ -8,6 +8,7 @@ build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-co
 - **Tasks can be Work or Personal.** Keep your own to-dos on the same list and look at one kind at a time. Mark a task in the **Label** field of its form, or with **Move to Personal** in its sheet.
 - **All, Work and Personal** appear above the list and in the rail once you have a personal task, each with its count. The choice is kept on each device, and **Add task** starts with the label you are looking at. A personal task says so on its row when everything is shown.
 - **Ask for one.** "Add a personal task to renew my passport" files it as Personal, typed or spoken. Agents leave a task as Work unless you say it is personal or it is plainly about your own life.
+- The server log no longer says a `POCKET_CLAUDE_MODEL` that has a newer version "is not offered". Default was already running the newest version of that family.
 - Not changed: reminders. A personal task is announced like any other, and the counts on the Tasks entry and the app icon stay everything that is due. The label sorts; it does not hide a task from anyone who can read your list.
 - Every task you already have is Work. Project reminders, check-backs and job keys count as Work.
 - For agents: `pocket-tasks add --personal`, `list --personal` or `--work`, and `edit <id> --personal` or `--work`. `POST /api/voice/task` takes `personal` and returns it.
