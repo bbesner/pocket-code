@@ -273,9 +273,11 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       const load = () => {
         const s = loadSess(p.sessionId); if (!s) return fail(m.id, 'unknown session');
         for (const u of s.updates) update(p.sessionId, u);
-        // Reopened to carry on (Pocket's instructions come with it): noted. Reopened only to read the history: counted.
-        if (metaAppend(p) != null) { s.append = metaAppend(p); s.mcpServers = p.mcpServers || []; s.opened = 'load'; }
-        s.loads = (s.loads || 0) + 1; saveSess(p.sessionId, s); live.set(p.sessionId, s);
+        // Reopened to carry on (Pocket's instructions come with it): noted. Reopened only to read the history: nothing is
+        // written. Another process may be running a reply in this conversation, and a record written back from here
+        // would undo what that reply saved since it was read (its last message went missing that way, now and then).
+        if (metaAppend(p) != null) { s.append = metaAppend(p); s.mcpServers = p.mcpServers || []; s.opened = 'load'; saveSess(p.sessionId, s); }
+        live.set(p.sessionId, s);
         conf.delete(p.sessionId); // a session opened in this process starts on the CLI's own model again
         return reply(m.id, { configOptions: configOptions(confOf(p.sessionId)) });
       };

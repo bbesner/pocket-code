@@ -107,6 +107,9 @@ export function appParts(n = APP_PARTS) {
 // The stages POCKET_BROWSER_PART=<k>/<n> runs.
 export const appPart = text => { const [k, n] = shardArg(text, APP_PARTS); return appParts(n)[k - 1].names; };
 
+// Which attempt of the run this is: 2 once "Re-run failed jobs" was used. Every record carries it (verify.mjs).
+export const runAttempt = () => Number(process.env.GITHUB_RUN_ATTEMPT) || 1;
+
 // "3/8" → [3, 8]
 export function shardArg(text, of) {
   const m = /^(\d+)\/(\d+)$/.exec(String(text || ''));

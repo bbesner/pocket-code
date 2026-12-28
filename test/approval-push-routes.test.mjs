@@ -958,10 +958,17 @@ test('X13, X31, B15-B19 (server): a device test expires; the CLI token and anoth
   }
   assert.equal(s.push.of('a', 'approval-test').length, 0, 'none of those sent a test');
   const codesOf = g => { const [l1, l2] = g.payload.body.split('\n'); return [l1.slice(-2), l2.slice(-2)]; };
+  // A code is two characters, so it is looked for as a word of its own, or as both codes together, where only words
+  // Pocket chose can be. The times are left out: 46 can be a code and a minute. (Found anywhere before, a code of ED or
+  // EY met the end of an ordinary capital word in the server's start-up lines, about one run in 90.)
+  const shows = (text, codes) => { const t = text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, ''); return codes.some(c => new RegExp(`(?<![A-Za-z0-9])${c}(?![A-Za-z0-9])`).test(t)) || t.includes(codes.join('')); };
+  assert.ok(['codes=AC,DE', 'codes: ["XX","DE"]', 'ACDE', 'Runs: echo AC', 'In: ~/x/DE'].every(x => shows(x, ['AC', 'DE'])), 'a code that is there is found');
+  assert.ok(!shows('2026-12-28T02:43:46.050Z VAULT_KEY is not used', ['EY', '46']), 'a time or the end of a word is not a code');
+  const logged = s.logs().length;
   const send = async n => { const r = await s.call('/push/approval-test', { endpoint: ep }); assert.equal(r.status, 200); return { r, codes: codesOf(await s.until(() => s.push.of('a', 'approval-test')[n], 5000, 'test push ' + n)) }; };
   // B16, B17: never in the answer or the log
   const first = await send(0);
-  for (const c of first.codes) assert.ok(!new RegExp('\\b' + reEscape(c) + '\\b').test(JSON.stringify(first.r.body)), 'not in the answer');
+  assert.ok(!shows(JSON.stringify(first.r.body), first.codes), 'not in the answer: ' + JSON.stringify(first.r.body));
   // B19: a second test cancels the first's codes; B18: the codes differ from one test to the next
   const second = await send(1), third = await send(2);
   assert.ok(new Set([first.codes.join(''), second.codes.join(''), third.codes.join('')]).size > 1, 'the codes change');
@@ -972,8 +979,9 @@ test('X13, X31, B15-B19 (server): a device test expires; the CLI token and anoth
   const confirm = await s.call('/push/approval-test/confirm', { endpoint: ep, actionCode: third.codes[0], folderCode: third.codes[1] });
   assert.equal(confirm.status, 200);
   for (const c of [...first.codes, ...second.codes, ...third.codes]) assert.ok(!JSON.stringify(confirm.body).includes('"' + c + '"'), 'not in the confirm answer');
-  const log = s.logs();
-  for (const x of [first, second, third]) assert.ok(!log.includes(x.codes.join('')) && !log.includes(x.codes[0] + ' ') && !new RegExp('code[s]?[=: ]+' + reEscape(x.codes[0])).test(log), 'not in the log');
+  const log = await s.until(() => { const l = s.logs().slice(logged); return l.includes('Allow button on device=') && l; }, 5000, 'the log line of the confirmed test');
+  assert.equal(log.split('approval test notification sent device=').length - 1, 3, 'each test is in the log');
+  for (const x of [first, second, third]) assert.ok(!shows(log, x.codes), `not in the log (${x.codes}): ${log}`);
   // X13: a test expires (here after 1.2 s)
   const fourth = await (async () => { await s.call('/push/approval-test', { endpoint: s.push.endpoint('b') }); return codesOf(await s.until(() => s.push.of('b', 'approval-test')[0], 5000, 'b test')); })();
   await sleep(1500);

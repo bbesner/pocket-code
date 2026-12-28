@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { repo, UNIT_SHARDS, UNIT_LANES, unitShards, shardArg } from './plan.mjs';
+import { repo, UNIT_SHARDS, UNIT_LANES, unitShards, shardArg, runAttempt } from './plan.mjs';
 
 const [k, n] = shardArg(process.argv[2], UNIT_SHARDS);
 const shard = unitShards(n)[k - 1];
@@ -27,7 +27,7 @@ if (run.error) throw run.error;
 let files = {}; try { files = JSON.parse(fs.readFileSync(times, 'utf8')).files; } catch { }
 fs.rmSync(times, { force: true });
 const missing = shard.names.filter(f => !files[f]), extra = Object.keys(files).filter(f => !shard.names.includes(f));
-fs.writeFileSync(record, JSON.stringify({ kind: 'unit', shard: k, of: n, planned: shard.names, files, seconds: Math.round((Date.now() - began) / 100) / 10, exit: run.status, signal: run.signal }, null, 1));
+fs.writeFileSync(record, JSON.stringify({ kind: 'unit', shard: k, of: n, attempt: runAttempt(), planned: shard.names, files, seconds: Math.round((Date.now() - began) / 100) / 10, exit: run.status, signal: run.signal }, null, 1));
 const slow = Object.entries(files).sort((a, b) => b[1].seconds - a[1].seconds).slice(0, 8).map(([f, v]) => `${v.seconds} s ${f}`);
 console.log(`# shard ${k} of ${n} took ${Math.round((Date.now() - began) / 1000)} s; slowest files: ${slow.join(', ')}`);
 if (missing.length || extra.length) { console.error(`shard ${k} of ${n} did not run what the plan gave it. Not run: ${missing.join(' ') || 'none'}. Not planned: ${extra.join(' ') || 'none'}.`); process.exit(run.status || 1); }
