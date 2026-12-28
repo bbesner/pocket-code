@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PREFACE } from '../agent-backup.mjs';
-import { boot } from './agent-backup-fixture.mjs';
+import { boot, repo } from './agent-backup-fixture.mjs';
 
 const pair = list => [list.find(r => !r.backupOf), list.find(r => r.backupOf)];
 const pushesOf = (s, main) => s.agentPushes().filter(p => p.tag === 'specialist:' + main.run);
@@ -166,3 +166,25 @@ test('T17. Pocket stops between handing an event to the backup at the plan ceili
   await onlyTwo(s, a);
   assert.deepEqual([(await s.view(agent, a.id)).paused, s.claudeCalls().length], [false, 0]);
 });
+
+// With the switch off this event pauses its assignment (test/job-routes.test.mjs, "A failed scheduled launch stays paused").
+for (const [when, port, restart] of [['once the disk has room again', 19260, false], ['after a restart', 19261, true]]) {
+  test(`T12, T36. A failed start that could not be saved (disk full) starts one backup ${when}`, { timeout: 60_000 }, async t => {
+    let s = await boot(t, port); const file = path.join(s.dir, 'store-fault');
+    s = await s.restart({ env: { NODE_OPTIONS: '--import ' + path.join(repo, 'test/store-fault.mjs'), STORE_FAULT_FILE: file } });
+    const agent = await s.agent({ engine: 'codex' });
+    fs.writeFileSync(path.join(s.dir, 'codex-init-fail'), '1');
+    fs.writeFileSync(file, JSON.stringify({ store: 'job-keys.json', nth: 4, times: 0 })); // the run's end is its fourth write
+    const a = await s.assign(agent, { repeat: 'now' });
+    await s.until(() => s.logs().includes('ENOSPC'), 'the write that failed');
+    assert.deepEqual(s.runsOf(a.id).map(r => [r.status, r.specialistPhase]), [['starting', 'launching']]);
+    if (restart) await s.stop();
+    fs.unlinkSync(file);
+    if (restart) s = await s.restart();
+    const [main, backup] = pair(await s.settled(a.id, 2));
+    assert.deepEqual([main.outcome, main.backup.reason, backup.engine, backup.status], ['not_started', restart ? 'unconfirmed' : 'not_started', 'claude', 'done']);
+    const v = await s.until(async () => { const x = await s.view(agent, a.id); return x.next === null && x; }, 'the event used up');
+    await s.ticks(10);
+    assert.deepEqual([v.paused, s.runsOf(a.id).length, s.callsOf(a.id).length], [false, 2, 1]);
+  });
+}
