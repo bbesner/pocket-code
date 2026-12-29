@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.187.1] — 2026-12-28 · build 335
+
+- **Opt-in heredoc guard for unattended Claude Code agents.** Operators can list specific specialist IDs in `POCKET_CLAUDE_NO_HEREDOC_AGENTS` to attach a Claude `PreToolUse` Bash hook (`scripts/pocket-heredoc-guard.mjs`) that blocks interpreter and file-writing heredocs (`python3 - <<EOF`, `node - <<EOF`, `cat > file <<EOF`, `cat <<EOF | python3`, including chained commands) before Claude's built-in shell parser can raise an unattended approval prompt, and directs the agent to write a script file with `Write` and run it by path instead.
+- **Off globally by default.** When `POCKET_CLAUDE_NO_HEREDOC_AGENTS` is unset or empty, no hook is attached. Unlisted specialists, ordinary conversations, and existing approval boundaries are unchanged.
+- Migration: none.
+- Tests: `test/heredoc-guard.test.mjs`.
+
 ## [1.187.0] — 2026-12-28 · build 334
 
 - **A backup model for Pocket Agents.** When an agent's assignment run can't start or its model fails, Pocket can run the same event once more on a second model. It is the same assignment, standing instructions and folder, never with more access.

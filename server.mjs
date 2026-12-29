@@ -8045,7 +8045,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Agents can have a backup model. When an agent's run can't start or its model fails, Pocket runs the same assignment once more on a second model and tells you how it ended. Off until you turn it on in Settings → Unattended work."
+  "Unattended Claude Code agents can opt into a heredoc guard (POCKET_CLAUDE_NO_HEREDOC_AGENTS) that blocks interpreter and file-writing heredocs before Claude's shell parser can stop a run for approval, directing the agent to write a script file and run it by path instead. Off by default; other agents and conversations are unchanged."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

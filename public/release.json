@@ -1,7 +1,7 @@
 {
-  "version": "1.187.0",
-  "assetV": 334,
+  "version": "1.187.1",
+  "assetV": 335,
   "notes": [
-    "Agents can have a backup model. When an agent's run can't start or its model fails, Pocket runs the same assignment once more on a second model and tells you how it ended. Off until you turn it on in Settings → Unattended work."
+    "Unattended Claude Code agents can opt into a heredoc guard (POCKET_CLAUDE_NO_HEREDOC_AGENTS) that blocks interpreter and file-writing heredocs before Claude's shell parser can stop a run for approval, directing the agent to write a script file and run it by path instead. Off by default; other agents and conversations are unchanged."
   ]
 }
