@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.188.0
+checked: 1.188.1
 sources: server.mjs, desk-hub.mjs, public/desk.js, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -343,7 +343,7 @@ With **Settings → Unattended work → Backup model for agents** on (off by def
 
 **Agents' interface.** `pocket-jarvis` (`status`, `windows`, `screenshot`, `read`, `open`, `front`, `click`, `fill`, `type`, `key`, `scroll`, `act`, `arrange`, `run`, `ls`, `cat`, `grep`, `write`, `pull`, `push`, `say`, `ask`, `do`); skill `pocket-jarvis`. Only owner-started Claude Code and Codex replies can use it.
 
-**Limits and gotchas.** Risky steps are confirmed by Jarvis on the device, not in Pocket. Control ends on **Take back control**, **Release** in Jarvis, completing or closing the conversation, **Pause all**, switching the feature off, a Pocket restart, going unused for the time set under Connected browsers (an hour unless changed), or the device not answering for two minutes. Files copied either way are 8 MB at most. Phones are not supported yet.
+**Limits and gotchas.** While a conversation has control, Jarvis 0.4.19 and later does not stop to ask you to allow a step; it still refuses passwords, keys and hands-off apps. Control ends on **Take back control**, **Release** in Jarvis, completing or closing the conversation, **Pause all**, switching the feature off, a Pocket restart, going unused for the time set under Connected browsers (an hour unless changed), or the device not answering for two minutes. Files copied either way are 8 MB at most. Phones are not supported yet.
 
 **More.** [Jarvis control](jarvis-control.md), [Give a conversation control](jarvis-control.md#give-a-conversation-control), [What still protects you](jarvis-control.md#what-still-protects-you).
 

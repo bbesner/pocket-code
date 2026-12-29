@@ -8061,7 +8061,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Jarvis control (off until you turn it on in Settings → Features): choose Give Pocket control in Jarvis on one of your own computers and pick a conversation, and that conversation can use the computer through Jarvis (screen, apps, files, commands) while Jarvis says what it is doing. Take back control in the message box, or Release in Jarvis, ends it at once."
+  "Jarvis control: with Jarvis 0.4.19 or later, a conversation you gave control works without Allow prompts on the computer. Giving control is your yes, Jarvis still refuses passwords, keys and hands-off apps, and Take back control ends it at once."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
