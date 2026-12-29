@@ -1,6 +1,6 @@
 <!-- manual
 checked: 1.187.0
-sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, agent-backup.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
+sources: chat-assignments.mjs, session-approvals.mjs, scripts/pocket-agent.mjs, skills/pocket-agents/SKILL.md, specialist.mjs, agent-backup.mjs, heredoc-guard.mjs, scripts/pocket-heredoc-guard.mjs, schedule.mjs, public/specialists.js, public/session-approvals.js, server.mjs, job-keys.mjs, inbox.mjs, inbox-watch/inbox_monitor/engine.py
 -->
 # Pocket Agents
 
@@ -455,7 +455,10 @@ pocket-agent prepare --file <path|->
 ## Installation and pilot migration
 
 The operator enables this feature with `POCKET_SPECIALISTS=1`. `POCKET_SPECIALIST_INSTALL_SLOTS`
-sets the install-wide background slot limit (default 4). Use one daemon per data directory. Before
+sets the install-wide background slot limit (default 4). To block interpreter and file-writing
+heredocs on specific unattended Claude Code agents (before Claude's built-in shell parser can raise
+an unattended approval prompt), list those agent IDs in `POCKET_CLAUDE_NO_HEREDOC_AGENTS` (empty by
+default; other agents and conversations are unaffected). Use one daemon per data directory. Before
 upgrading a pilot installation, back up its private data, including `specialists.json`, the
 `agents/` directory, job runs and session metadata. The release atomically migrates Sam's profile,
 chats, assignments and permissions; its stable ID and stored job keys keep existing history and
