@@ -3,6 +3,14 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.187.2] — 2026-12-29 · build 336
+
+- **In-app Pocket Code updates no longer wait for running Claude Code or Codex sessions.** Claude Code and Codex processes run detached and are adopted back across a Pocket restart without losing work, so ordinary running replies no longer hold up an in-app update until it times out.
+- **Updates still wait for work a restart would interrupt:** Antigravity and OpenRouter replies, answering side chats, and any Claude Code or Codex turn waiting on an unanswered native question or tool approval prompt (which a restart declines).
+- For operators: `GET /api/health` adds `restartBlocking` alongside `active` and `busy`. `scripts/pocket-self-update.sh` reads `restartBlocking` when present and falls back to `busy` on older daemons.
+- Migration: none.
+- Tests: `test/self-update.test.mjs`, `test/cli-updates-http.test.mjs`.
+
 ## [1.187.1] — 2026-12-28 · build 335
 
 - **Opt-in heredoc guard for unattended Claude Code agents.** Operators can list specific specialist IDs in `POCKET_CLAUDE_NO_HEREDOC_AGENTS` to attach a Claude `PreToolUse` Bash hook (`scripts/pocket-heredoc-guard.mjs`) that blocks interpreter and file-writing heredocs (`python3 - <<EOF`, `node - <<EOF`, `cat > file <<EOF`, `cat <<EOF | python3`, including chained commands) before Claude's built-in shell parser can raise an unattended approval prompt, and directs the agent to write a script file with `Write` and run it by path instead.

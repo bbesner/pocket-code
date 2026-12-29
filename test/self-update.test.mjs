@@ -148,7 +148,7 @@ function release(src,v,extra){
 // 1.124.3: /api/health's busy is the number in pm2/busy (99: a reply that never ends); each answer counts one down, a reply finishing.
 const SERVER=`import http from 'node:http';import fs from 'node:fs';const [dir,port]=process.argv.slice(2);
 if(JSON.parse(fs.readFileSync(dir+'/package.json','utf8')).broken)process.exit(1);
-http.createServer((q,r)=>{if(q.url==='/release.json'){r.end(fs.readFileSync(dir+'/public/release.json'));}else if(q.url==='/api/health'){const f=import.meta.dirname+'/busy';let n=0;try{n=Number(fs.readFileSync(f,'utf8'))||0;}catch{}if(n>0&&n<99)fs.writeFileSync(f,String(n-1));r.end(JSON.stringify({ok:true,busy:n}));}else{r.statusCode=404;r.end();}}).listen(Number(port),'127.0.0.1');`;
+http.createServer((q,r)=>{if(q.url==='/release.json'){r.end(fs.readFileSync(dir+'/public/release.json'));}else if(q.url==='/api/health'){const f=import.meta.dirname+'/busy',rb=import.meta.dirname+'/restartBlocking';let n=0;try{n=Number(fs.readFileSync(f,'utf8'))||0;}catch{}if(n>0&&n<99)fs.writeFileSync(f,String(n-1));const body={ok:true,busy:n};if(fs.existsSync(rb)){let m=Number(fs.readFileSync(rb,'utf8'))||0;if(m>0&&m<99)fs.writeFileSync(rb,String(m-1));body.restartBlocking=m;}r.end(JSON.stringify(body));}else{r.statusCode=404;r.end();}}).listen(Number(port),'127.0.0.1');`;
 // A stand-in PM2 for one app (pm_id 0): jlist, pid (empty for an id, as PM2 does), restart (stop the old process, start a new one), save.
 const PM2=`#!/usr/bin/env bash
 st="$FAKE_PM2_STATE"
@@ -506,4 +506,32 @@ test('1.180: while replies run before the restart the script says waiting and ho
   assert.ok(seen.includes('waiting:2'),'the progress file said waiting for 2: '+seen.join(' > '));
   assert.ok(seen.indexOf('restarting')>seen.indexOf('waiting:2'),'restarting follows the wait: '+seen.join(' > '));
   assert.match(out,/waiting for 2 replies to finish/);assert.equal(await served(),'1.1.0');
+});
+
+test('1.187.2: the script prefers restartBlocking over busy so adoptable Claude/Codex replies do not hold up the restart',{timeout:120000},async t=>{
+  // Case 1: busy=99 (adoptable replies keep running), restartBlocking=0 -> restarts immediately without waiting.
+  const port1=await freePort(),s1=await setup(t,{port:port1});
+  fs.writeFileSync(path.join(s1.st,'busy'),'99');
+  fs.writeFileSync(path.join(s1.st,'restartBlocking'),'0');
+  const r1=s1.run('1.1.0','1.0.0');
+  assert.equal(r1.status,0,r1.stdout+r1.stderr);
+  assert.equal(r1.job.phase,'complete');
+  assert.doesNotMatch(r1.stdout,/waiting for \d+ replies/,'never waited on adoptable replies');
+  assert.equal(await s1.served(),'1.1.0');
+
+  // Case 2: busy=99, restartBlocking=1 -> waits only for restartBlocking to hit 0, then restarts while busy is still 99.
+  const port2=await freePort(),s2=await setup(t,{port:port2});
+  const status2=path.join(s2.dir,'data','pocket-self-update.json');
+  fs.writeFileSync(status2,JSON.stringify({id:'t2',from:'1.0.0',to:'1.1.0',phase:'queued'}));
+  fs.writeFileSync(path.join(s2.st,'busy'),'99');
+  fs.writeFileSync(path.join(s2.st,'restartBlocking'),'1');
+  const child=spawn('bash',[path.join(repo,'scripts','pocket-self-update.sh'),s2.dir,'1.1.0',sh(s2.dir,'rev-parse','HEAD'),'0',String(port2),status2,process.execPath,'test/pocket','1.0.0'],{env:s2.env,stdio:['ignore','pipe','pipe']});
+  let out='';child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>out+=b);
+  const done=new Promise(r=>child.on('close',r));
+  const seen=[];let exited=false;done.then(()=>exited=true);
+  while(!exited){try{const j=JSON.parse(fs.readFileSync(status2,'utf8'));const mark=j.phase+(j.busy?':'+j.busy:'');if(seen.at(-1)!==mark)seen.push(mark);}catch{}await new Promise(r=>setTimeout(r,50));}
+  assert.equal(await done,0,out);
+  assert.equal(JSON.parse(fs.readFileSync(status2,'utf8')).phase,'complete',out);
+  assert.ok(seen.includes('waiting:1'),'waited for the 1 blocking reply: '+seen.join(' > '));
+  assert.equal(await s2.served(),'1.1.0');
 });

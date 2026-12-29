@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.182.0
+checked: 1.187.2
 sources: checkbacks.mjs, job-keys.mjs, automation.mjs, cli-updates.mjs, antigravity-updates.mjs, cli-update-worker.mjs, self-update.mjs, scripts/pocket-self-update.sh, ecosystem.config.cjs, environment.mjs, pipes.mjs, codex.mjs, sidechat.mjs, skills.mjs, vault.mjs, scripts/pocket-mcp-proxy.mjs, scripts/pocket-run.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Operations, upgrades and recovery
@@ -272,8 +272,10 @@ curl --fail http://127.0.0.1:3610/api/health
 pm2 status pocket-claude
 ```
 
-Health returns `ok`, `active`, `codexActive`, `processes`, `codexProcesses` and uptime.
-`active` includes both providers; `processes` counts Claude runners and
+Health returns `ok`, `active`, `busy`, `restartBlocking`, `codexActive`, `processes`, `codexProcesses` and uptime.
+`active` includes Claude and Codex turns; `busy` includes all running replies (Claude, Codex, ACP and answering side chats);
+`restartBlocking` (1.187.2) counts only replies a daemon restart would disrupt (Antigravity, OpenRouter, answering side chats,
+and Claude or Codex turns waiting on an unanswered native question or approval prompt); `processes` counts Claude runners and
 `codexProcesses` counts Codex app-servers. Zero active turns does not mean all session
 processes are closed. Health does not enumerate their IDs or prove end-to-end provider access.
 
@@ -427,12 +429,15 @@ in `.env` and restart. The **Pocket Code** row in **Updates** then has an **Upda
 by **Upgrade selected** with any CLIs ticked (1.180; a separate button before). It is
 for an install whose owner runs the server; on a managed install leave it unset, so only the operator updates.
 
-Since 1.180 an update asked for while a CLI upgrade or a reply is running is not refused. The daemon keeps it in
-memory and looks every three seconds: it starts once the CLI upgrade it was chosen with has completed and no reply is
-running. It is dropped, with the reason shown in the row, when that CLI upgrade fails or is replaced, when replies
+Since 1.180 an update asked for while a CLI upgrade or a reply is running is not refused. Since 1.187.2, ordinary
+Claude Code and Codex turns do not hold up the update because they survive the restart and are adopted back; only
+replies a restart would disrupt (`restartBlocking` on `/api/health`: Antigravity, OpenRouter, answering side chats, and
+Claude or Codex turns with an unanswered native question or approval prompt) make the update wait. The daemon keeps it in
+memory and looks every three seconds: it starts once the CLI upgrade it was chosen with has completed and no
+restart-blocking reply is running. It is dropped, with the reason shown in the row, when that CLI upgrade fails or is replaced, when replies
 are still running 30 minutes after the CLIs finished, or when the owner presses **Cancel update**
 (`POST /api/cli-updates/pocket/cancel`). A daemon restart forgets it. `POST /api/cli-updates/pocket` waits only
-when sent `wait: true`; without it a running reply is refused as before. `POST /api/cli-updates/upgrade` takes
+when sent `wait: true`; without it a restart-blocking reply is refused as before. `POST /api/cli-updates/upgrade` takes
 `pocket: "<version>"` beside `selections` to queue the Pocket Code update behind the CLIs.
 
 Starting the update runs `scripts/pocket-self-update.sh`, detached from the daemon (through `setsid -f` on Linux)
@@ -448,9 +453,10 @@ folders and removes older ones (1.157.10; `POCKET_UPDATE_BACKUPS=<n>` in `.env` 
 the time in the name, and only folders with exactly that name pattern are touched, never a symlink. A backup `tar` could not finish, or one that does
 not list back, is removed and the update stops with nothing changed (1.124.2), as it does when the private files cannot be
 listed or the archive holds none of the files listed (1.124.4). It then runs `npm ci` and `check:release --released`,
-then waits until no reply is running (`busy` from `/api/health`; a reply can start after the button was pressed) for up to
-10 minutes, putting the previous version back if replies keep running (1.124.3; since 1.180 the job's phase is `waiting` with the number of replies in `busy` during that wait, so the sheet can say it); it asks once more right before the
-restart and goes back to waiting if a reply started meanwhile (1.124.4). When `/api/health` does not answer after three
+then waits until no restart-blocking reply is running (`restartBlocking` from `/api/health`, falling back to `busy` on
+older daemons; a blocking reply can start after the button was pressed) for up to
+10 minutes, putting the previous version back if blocking replies keep running (1.124.3; since 1.180 the job's phase is `waiting` with the number of replies in `busy` during that wait, so the sheet can say it); it asks once more right before the
+restart and goes back to waiting if a blocking reply started meanwhile (1.124.4). When `/api/health` does not answer after three
 tries a second apart, the number is unknown: the restart goes ahead and the log says so (1.124.4). Then `pm2 restart <its pm_id>` (the stored PM2 environment is kept; Pocket reads `.env` itself) and waits up
 to 90 seconds for a new process that serves the release and answers `/api/health`, and is still the same
 process 10 seconds later. Then `pm2 save`. If any step after the checkout moves fails, the checkout and

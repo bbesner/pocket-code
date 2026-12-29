@@ -7958,14 +7958,18 @@ app.get('/api/file', requireAuth, (req, res) => {
 // 1.118 (PC-10): the counts (what is running, for how long) go to the signed-in owner and to a request made on this box
 // straight to the port (pocket-init, deploy scripts: curl localhost:3610/api/health). Anyone else, a caller through the
 // tunnel included, learns only that Pocket answers.
-// 1.124.3: busy is every reply a restart would cut short, OpenRouter's and Antigravity's included: the self-update script asks
-// for it just before its PM2 restart, since replies can start in the minutes after the Update press was checked.
-// 1.124.5: and a side chat that is answering (a restart ends it, and its answer with it)
-const repliesRunning = () => turns.size + codex.codexTurns.size + [...acp.acpTurns.values()].filter(t => !t.stopped && !t.done).length + liveSides().length;
+// 1.124.3: busy is every reply running, OpenRouter's, Antigravity's and answering side chats included (1.124.5).
+// 1.187.2: restartBlocking is only the replies a daemon restart would actually disrupt: Antigravity, OpenRouter,
+// answering side chats, and Claude/Codex turns waiting on an unanswered native question or approval prompt (which a
+// restart declines). Ordinary Claude Code and Codex turns run detached and are adopted back across a restart.
+const pendingPromptTurns = map => [...map.values()].filter(t => t.questions?.list().length || t.approvals?.list().length).length;
+const acpRepliesRunning = () => [...acp.acpTurns.values()].filter(t => !t.stopped && !t.done).length;
+const repliesRunning = () => turns.size + codex.codexTurns.size + acpRepliesRunning() + liveSides().length;
+const restartBlockingReplies = () => acpRepliesRunning() + liveSides().length + pendingPromptTurns(turns) + pendingPromptTurns(codex.codexTurns);
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!directLoopback(req) && !checkCookie(getCookie(req, 'pc_auth'))) return res.json({ ok: true });
-  res.json({ ok: true, active: turns.size + codex.codexTurns.size, busy: repliesRunning(), codexActive: codex.codexTurns.size, processes: runners.size, codexProcesses: codex.codexSessions.size, uptime: process.uptime() });
+  res.json({ ok: true, active: turns.size + codex.codexTurns.size, busy: repliesRunning(), restartBlocking: restartBlockingReplies(), codexActive: codex.codexTurns.size, processes: runners.size, codexProcesses: codex.codexSessions.size, uptime: process.uptime() });
 });
 
 // model picker options — Claude's from CLAUDE_MODELS, Codex's straight from its app-server
@@ -8045,7 +8049,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Unattended Claude Code agents can opt into a heredoc guard (POCKET_CLAUDE_NO_HEREDOC_AGENTS) that blocks interpreter and file-writing heredocs before Claude's shell parser can stop a run for approval, directing the agent to write a script file and run it by path instead. Off by default; other agents and conversations are unchanged."
+  "In-app Pocket Code updates no longer wait for running Claude Code or Codex turns to finish — those sessions survive the restart and are adopted back. Updates still wait for Antigravity, OpenRouter, answering side chats, and any unanswered native question or approval prompt."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
@@ -8133,7 +8137,7 @@ app.get('/api/cli-updates',requireAuth,async(_req,res)=>{
 app.post('/api/cli-updates/pocket',requireAuth,cliUpdateAction,(req,res)=>{
   const pk=cliUpdates.pocketSnapshot();
   if(!pk.available||req.body?.version!==pk.latest)return res.status(409).json({error:'No newer Pocket Code release was found. Check again.'});
-  const busy=repliesRunning(),otherJob=cliUpdates.busy||cliUpdates.checking;
+  const busy=restartBlockingReplies(),otherJob=cliUpdates.busy||cliUpdates.checking;
   try{
     if(selfUpdate.pending)return res.status(409).json({error:'A Pocket Code update is already waiting to start.'});
     // 1.180: with wait, an update that a running reply or CLI upgrade would have refused waits for them instead.
@@ -8150,7 +8154,7 @@ app.post('/api/cli-updates/pocket/cancel',requireAuth,cliUpdateAction,(_req,res)
 // A waiting update starts once the CLI upgrade it follows has finished and no reply is running (self-update.mjs, advance).
 function advancePocketUpdate(){
   if(!selfUpdate.pending)return;
-  try{if(selfUpdate.advance({busy:repliesRunning(),cli:cliUpdates.state.job,checking:cliUpdates.checking}))log(`pocket update: started after waiting`);}
+  try{if(selfUpdate.advance({busy:restartBlockingReplies(),cli:cliUpdates.state.job,checking:cliUpdates.checking}))log(`pocket update: started after waiting`);}
   catch(e){log(`pocket update: could not advance the waiting update: ${e.message}`);}
 }
 setInterval(advancePocketUpdate,3000).unref();

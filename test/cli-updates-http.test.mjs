@@ -85,12 +85,17 @@ test('1.180: a Pocket Code update asked for while a reply runs waits and says fo
  // A CLI selection that cannot be installed refuses the whole request, and Pocket Code is not left waiting.
  const bad=await post('/upgrade',{selections:[{key:'claude',version:'1.2.3'}],pocket:'99.0.0'});assert.equal(bad.status,409);
  assert.equal((await view()).self.pending,null,'nothing waits after a refused request');
- // A reply that is running: the update waits for it.
+ // 1.187.2: an ordinary running Claude turn is adoptable across a restart (restartBlocking: 0), so it does not block the update.
  const made=await fetch('http://127.0.0.1:'+port+'/api/new',{method:'POST',headers,body:JSON.stringify({cwd:dir,provider:'claude',text:'__HANG__ working',clientMessageId:crypto.randomUUID()})});assert.ok(made.ok,await made.clone().text());
- const busy=async()=>(await(await fetch('http://127.0.0.1:'+port+'/api/health',{headers})).json()).busy;
- for(let i=0;i<200&&!(await busy());i++)await new Promise(r=>setTimeout(r,30));
- assert.equal(await busy(),1,output.slice(-800));
- const refused=await post('/pocket',{version:'99.0.0'});assert.equal(refused.status,409,'without wait it is refused, as before');assert.match((await refused.json()).error,/Replies are running/);
+ const health=async()=>(await fetch('http://127.0.0.1:'+port+'/api/health',{headers})).json();
+ for(let i=0;i<200&&!(await health()).busy;i++)await new Promise(r=>setTimeout(r,30));
+ let h=await health();assert.equal(h.active,1,output.slice(-800));assert.equal(h.busy,1);assert.equal(h.restartBlocking,0,'ordinary Claude turns survive restart and do not block self-update');
+ // A Claude turn waiting on an unanswered native approval DOES block a restart (restart would decline it).
+ const appTurn=await fetch('http://127.0.0.1:'+port+'/api/new',{method:'POST',headers,body:JSON.stringify({cwd:dir,provider:'claude',approvalMode:'review',text:'__APPROVAL__ check',clientMessageId:crypto.randomUUID()})});assert.ok(appTurn.ok,await appTurn.clone().text());
+ const appId=(await appTurn.json()).id;
+ for(let i=0;i<200&&!(await health()).restartBlocking;i++)await new Promise(r=>setTimeout(r,30));
+ h=await health();assert.equal(h.active,2);assert.equal(h.busy,2);assert.equal(h.restartBlocking,1,'only the turn with a pending native approval counts as restartBlocking');
+ const refused=await post('/pocket',{version:'99.0.0'});assert.equal(refused.status,409,'without wait it is refused when a restart-blocking reply runs');assert.match((await refused.json()).error,/Replies are running/);
  const waited=await post('/pocket',{version:'99.0.0',wait:true});assert.equal(waited.status,202,await waited.clone().text());
  const self=(await waited.json()).pocket.self;assert.equal(self.pending.to,'99.0.0');assert.equal(self.pending.waitingFor,'replies');assert.equal(self.pending.busy,1);assert.equal(self.job,null,'nothing started');
  assert.equal((await post('/pocket',{version:'99.0.0',wait:true})).status,409,'one waiting update at a time');
@@ -100,4 +105,20 @@ test('1.180: a Pocket Code update asked for while a reply runs waits and says fo
  const cancelled=await post('/pocket/cancel',{});assert.equal(cancelled.status,200);
  const after=(await cancelled.json()).pocket.self;assert.equal(after.pending,null);assert.equal(after.stopped,null);assert.equal(after.job,null);
  assert.equal(fs.existsSync(path.join(dir,'pocket-self-update.json')),false,'no update was started');
+ // Answering the pending approval drops restartBlocking back to 0 even while the other Claude turn keeps running.
+ const reqs=(await(await fetch(`http://127.0.0.1:${port}/api/session/${appId}/approvals`,{headers})).json()).requests;
+ assert.equal(reqs.length,1);
+ const ans=await fetch(`http://127.0.0.1:${port}/api/session/${appId}/approvals/${reqs[0].id}/decision`,{method:'POST',headers,body:JSON.stringify({decision:'allow'})});assert.ok(ans.ok,await ans.clone().text());
+ for(let i=0;i<200&&(await health()).restartBlocking!==0;i++)await new Promise(r=>setTimeout(r,30));
+ h=await health();assert.equal(h.restartBlocking,0,'answering the approval clears restartBlocking');assert.ok(h.active>=1,'Claude turn(s) still running');
+ for(let i=0;i<200&&(await health()).active>1;i++)await new Promise(r=>setTimeout(r,30));
+ // A side chat that is answering also counts as restartBlocking (restart ends side chats).
+ const side=await fetch(`http://127.0.0.1:${port}/api/session/${appId}/side`,{method:'POST',headers,body:JSON.stringify({text:'__SIDEHANG__ side check'})});assert.equal(side.status,202,await side.clone().text());
+ const sideId=(await side.json()).side;
+ for(let i=0;i<200&&!(await health()).restartBlocking;i++)await new Promise(r=>setTimeout(r,30));
+ h=await health();assert.equal(h.restartBlocking,1,'answering side chat blocks restart');assert.equal(h.active,1);assert.equal(h.busy,2);
+ const refusedSide=await post('/pocket',{version:'99.0.0'});assert.equal(refusedSide.status,409);assert.match((await refusedSide.json()).error,/Replies are running/);
+ await fetch(`http://127.0.0.1:${port}/api/side/${sideId}/stop`,{method:'POST',headers,body:'{}'});
+ for(let i=0;i<200&&(await health()).restartBlocking!==0;i++)await new Promise(r=>setTimeout(r,30));
+ assert.equal((await health()).restartBlocking,0);
 });
