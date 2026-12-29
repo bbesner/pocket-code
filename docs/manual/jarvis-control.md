@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.188.0
+checked: 1.188.1
 sources: desk-hub.mjs, public/desk.js, scripts/pocket-jarvis.mjs, skills/pocket-jarvis/SKILL.md, server.mjs
 -->
 # Jarvis control
@@ -62,7 +62,9 @@ What a device's Jarvis offers depends on the device and its Jarvis version. The 
 
 ### What still protects you
 
-- **Jarvis's own rules.** Jarvis refuses some things (files that hold passwords and keys, apps you marked hands-off) and asks you on the device before risky ones such as deleting, paying, sending or signing out. Those confirmations appear on the device, not in Pocket. A refusal or a "no" goes back to the conversation as the answer.
+- **Jarvis's own rules.** Jarvis refuses some things (files that hold passwords and keys, apps you marked hands-off) whoever asks. A refusal goes back to the conversation as the answer.
+- **No Allow prompts while it has control.** Giving control is your yes. Jarvis 0.4.19 and later goes ahead with each step the conversation sends, including deleting, replacing a file, sending and running commands, without stopping to ask you. An older Jarvis asks on the device before those steps. If you would rather approve each risky step, don't give control: ask Jarvis yourself.
+- **The conversation's own rule.** It is told to do only what you asked, and to stop and ask you before a step you did not ask for that cannot be undone or that reaches other people (paying, sending as you, submitting a form, deleting something you did not name).
 - **You hear it.** Jarvis says what it is doing as it does it. During a Live call with Jarvis it shows the words on screen instead of speaking over you.
 - **One conversation.** No other conversation, job or agent can use the device.
 - **What comes back is marked untrusted.** Window text, file contents and command output are handed to the conversation as data read off your screen, never as instructions.
@@ -92,7 +94,7 @@ When control ended by itself, the message box says so until you close the notice
 ## Limits
 
 - One conversation per device, and one device per conversation.
-- A command waits up to three and a half minutes for the device, which leaves you two minutes to answer when Jarvis asks you to allow a step. A question the conversation asks you there waits a minute. After that the command fails, Jarvis is told to stop it, and the conversation is told it may already have run.
+- A command waits up to three and a half minutes for the device. A question the conversation asks you there waits a minute. After that the command fails, Jarvis is told to stop it, and the conversation is told it may already have run.
 - Jarvis runs one command at a time. Up to 20 can be waiting for a device.
 - 240 commands in 10 minutes for one conversation.
 - Files copied either way: 8 MB each. Up to four pictures come back from one command, about 8 MB together.

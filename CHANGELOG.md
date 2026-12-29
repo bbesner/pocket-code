@@ -3,6 +3,15 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.188.1] — 2026-12-29 · build 338
+
+- **Jarvis control runs without Allow prompts.** On its first real run, Jarvis stopped three times in 26 steps to ask for a click at the computer (replacing a file, deleting a folder, a command it was unsure of). With Jarvis 0.4.19 or later it goes ahead: giving control is your yes, Jarvis says each step as it does it, and **Take back control** (or **Release** in Jarvis) ends it at once. An older Jarvis keeps asking.
+- **What Jarvis refuses, it still refuses:** files that hold passwords and keys, and apps you marked hands-off.
+- **The conversation's rule changed to match.** It was told to get your yes before deleting, sending or changing settings. Now what you asked for needs no second yes. It stops and asks only before a step you did not ask for that cannot be undone or that reaches other people: paying, sending as you, submitting a form, deleting something you did not name.
+- Worth knowing: nothing on the computer stops a wrong step any more, so give control for work you would hand to someone at your keyboard. To approve each risky step yourself, ask Jarvis directly instead.
+- For agents: the `pocket-jarvis` skill's rules and the manual page ([Jarvis control](docs/manual/jarvis-control.md)). No change to the command, the server or the screen.
+- Migration: none.
+
 ## [1.188.0] — 2026-12-29 · build 337
 
 - **Jarvis control: a conversation can use your own computer through Jarvis.** If you run Jarvis, the desktop assistant, one Claude Code or Codex conversation can now work one of your computers through it: see the screen, read and click in any app, open sites and files, arrange windows, run commands and copy files. It is everything Jarvis does when you talk to it, done by Jarvis itself with its own safety rules, and Jarvis says what it is doing as it goes.
