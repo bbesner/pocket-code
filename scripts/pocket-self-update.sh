@@ -39,14 +39,15 @@ served() { # the version Pocket serves on its port, or nothing
 app_pid() {
   pm2 jlist 9>&- 2>/dev/null | "$node" -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{try{const a=JSON.parse(t.slice(t.indexOf("[")));const p=a.find(x=>String(x.pm_id)===process.argv[1]);process.stdout.write(String(p?.pid||""));}catch{}})' "$pmid"
 }
-# The replies a restart would cut short, from the daemon's /api/health (1.124.3); 0 when a good answer does not say (an older
-# daemon). 1.124.4: a probe that fails was taken for 0 at once. It is tried three times a second apart; if it still fails the
-# number is unknown and the restart goes ahead (a daemon that cannot answer its health check is not helped by waiting), with
-# a line in the log that says so.
+# The replies a restart would cut short, from the daemon's /api/health (1.124.3; 1.187.2: prefers restartBlocking when
+# reported so adoptable Claude Code and Codex turns do not hold up the restart, falling back to busy on older daemons);
+# 0 when a good answer does not say. 1.124.4: a probe that fails was taken for 0 at once. It is tried three times a second
+# apart; if it still fails the number is unknown and the restart goes ahead (a daemon that cannot answer its health check is
+# not helped by waiting), with a line in the log that says so.
 busy() {
   local i n
   for i in 1 2 3; do
-    n=$("$node" -e 'fetch(`http://127.0.0.1:${process.argv[1]}/api/health`,{signal:AbortSignal.timeout(5000)}).then(r=>{if(!r.ok)throw new Error();return r.json();}).then(j=>process.stdout.write(String(Number(j.busy)||0))).catch(()=>process.exit(1))' "$port") && { echo "$n"; return 0; }
+    n=$("$node" -e 'fetch(`http://127.0.0.1:${process.argv[1]}/api/health`,{signal:AbortSignal.timeout(5000)}).then(r=>{if(!r.ok)throw new Error();return r.json();}).then(j=>{const v=j.restartBlocking!==undefined?j.restartBlocking:j.busy;process.stdout.write(String(Math.max(0,Number(v)||0)));}).catch(()=>process.exit(1))' "$port") && { echo "$n"; return 0; }
     [ "$i" = 3 ] || sleep 1
   done
   echo "$(date -u +%H:%M:%S) /api/health did not answer, so the number of running replies is unknown; restarting anyway" >&2

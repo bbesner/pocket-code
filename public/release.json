@@ -1,7 +1,7 @@
 {
-  "version": "1.187.1",
-  "assetV": 335,
+  "version": "1.187.2",
+  "assetV": 336,
   "notes": [
-    "Unattended Claude Code agents can opt into a heredoc guard (POCKET_CLAUDE_NO_HEREDOC_AGENTS) that blocks interpreter and file-writing heredocs before Claude's shell parser can stop a run for approval, directing the agent to write a script file and run it by path instead. Off by default; other agents and conversations are unchanged."
+    "In-app Pocket Code updates no longer wait for running Claude Code or Codex turns to finish — those sessions survive the restart and are adopted back. Updates still wait for Antigravity, OpenRouter, answering side chats, and any unanswered native question or approval prompt."
   ]
 }

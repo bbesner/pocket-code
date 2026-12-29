@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.187.0
+checked: 1.187.2
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -562,7 +562,9 @@ version, not the files on disk.
 releases (`POCKET_SELF_UPDATE=1` in `.env`, then a restart), the row has an **Update to …** checkbox
 instead of the link to the upgrade steps. Since 1.180 it is ticked like the CLIs' and **Upgrade selected** installs
 everything ticked in one press (before, it was a separate button). Pocket Code always goes last: once the CLI
-upgrades have finished and no reply is running. Until then the row says what it is waiting for (*Waiting for the CLI
+upgrades have finished and no reply that a restart would disrupt is running. Since 1.187.2, ordinary Claude Code and
+Codex turns do not hold up the update because they survive the restart and are adopted back; only Antigravity,
+OpenRouter, answering side chats, and unanswered native question or approval prompts make the update wait. Until then the row says what it is waiting for (*Waiting for the CLI
 upgrade to finish* or *Waiting for 2 replies to finish before Pocket Code can update*) and has **Cancel update**,
 which changes nothing. If a CLI upgrade fails, or replies are still running after 30 minutes, Pocket Code is not
 updated and the row says so; tick it and upgrade again. A waiting update is not kept across a restart of Pocket.
