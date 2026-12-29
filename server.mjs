@@ -42,6 +42,7 @@ import {readClaudeIdentity,agentEnv} from './environment.mjs';
 import {QuestionInbox} from './questions.mjs';
 import {descendantCpu, commandLine, signalGroup, startTime, BOOT_ID} from './proctree.mjs';
 import {ApprovalInbox,approvalAudit,approvalMode,claudePermissionSettings} from './approvals.mjs';
+import {parseGuardedAgents,claudeGuardHooks} from './heredoc-guard.mjs';
 import {parseRuleList, validateRules, matchTrusted} from './trusted.mjs';
 import { chatAssignment, assignmentReply, directAssignment, prepareAssignments, applyAssignments } from './chat-assignments.mjs';
 import {SAM, SpecialistStore, cleanProfile, BACKUP_FIELDS, newAssignment, assignmentTiming, advance, specialistBrief, EVENTS as AGENT_EVENTS, mailMatches, queueEvent, deliverCompletion} from './specialist.mjs';
@@ -2521,7 +2522,15 @@ function spawnRunner({ sessionId, cwd, resume, fork, model, effort, mode, specia
   const extra = pocketInstructions('claude', sessionId, { specialistId });
   if (extra) args.push('--append-system-prompt', extra);
   const ctx = claudePolicyLaunch(model, sessionId); // 1.92: the context limit and subagent model, in --settings env (it outranks ~/.claude/settings.json)
-  args.push('--settings', JSON.stringify({ permissions: policy.permissions, ...(effort && EFFORTS.has(effort) ? { effortLevel: effort } : {}), ...(ctx.key ? { env: ctx.env } : {}) }));
+  const effectiveSpecialistId = specialistId || smeta[sessionId]?.specialist ||
+    (specialistStore?.state.agents || []).find(a => a.chats.some(c => c.id === sessionId))?.id || null;
+  const guardHooks = claudeGuardHooks({
+    specialistId: effectiveSpecialistId,
+    guardedAgents: parseGuardedAgents(process.env.POCKET_CLAUDE_NO_HEREDOC_AGENTS),
+    nodeBin: process.execPath,
+    guardScript: path.join(import.meta.dirname, 'scripts', 'pocket-heredoc-guard.mjs'),
+  });
+  args.push('--settings', JSON.stringify({ permissions: policy.permissions, ...(effort && EFFORTS.has(effort) ? { effortLevel: effort } : {}), ...(ctx.key ? { env: ctx.env } : {}), ...(guardHooks ? { hooks: guardHooks } : {}) }));
   // 1.79 Branch: a new saved session, with this id, that starts with everything in `fork`; that transcript is only read.
   if (fork) args.push('--resume', fork, '--fork-session', '--session-id', sessionId);
   else args.push(resume ? '--resume' : '--session-id', sessionId);
@@ -8036,7 +8045,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Agents can have a backup model. When an agent's run can't start or its model fails, Pocket runs the same assignment once more on a second model and tells you how it ended. Off until you turn it on in Settings → Unattended work."
+  "Unattended Claude Code agents can opt into a heredoc guard (POCKET_CLAUDE_NO_HEREDOC_AGENTS) that blocks interpreter and file-writing heredocs before Claude's shell parser can stop a run for approval, directing the agent to write a script file and run it by path instead. Off by default; other agents and conversations are unchanged."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the
