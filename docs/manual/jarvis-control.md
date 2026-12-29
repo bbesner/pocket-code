@@ -95,7 +95,8 @@ When control ended by itself, the message box says so until you close the notice
 - A command waits up to three and a half minutes for the device, which leaves you two minutes to answer when Jarvis asks you to allow a step. A question the conversation asks you there waits a minute. After that the command fails, Jarvis is told to stop it, and the conversation is told it may already have run.
 - Jarvis runs one command at a time. Up to 20 can be waiting for a device.
 - 240 commands in 10 minutes for one conversation.
-- Files copied either way: 8 MB each. Up to four pictures come back from one command.
+- Files copied either way: 8 MB each. Up to four pictures come back from one command, about 8 MB together.
+- When a command fails, the conversation gets up to 20,000 characters of what it printed.
 - Screenshots and files copied from the device are saved in Pocket's uploads folder on the server, readable by the server's user only.
 - A Pocket restart ends control. Give it again from Jarvis.
 - Phones: not yet. Jarvis on Android can't operate the phone for a conversation in this release.
@@ -122,7 +123,7 @@ Jarvis reaches Pocket through the voice bridge it already signs in to, not direc
 
 Also set `POCKET_VOICE_AGENT_SESSIONS=1`. Without it a message a voice assistant sends into a conversation counts as yours, so a reply it started could use the device that conversation controls.
 
-When a command's caller goes away (Stop, the reply ending, `pocket-jarvis` killed) or its time runs out, Pocket withdraws it: Jarvis gets a `cancel` for a command it already took, and never gets one it had not.
+When a command's caller goes away (Stop, the reply ending, `pocket-jarvis` killed) or its time runs out, Pocket withdraws it: Jarvis gets a `cancel` for a command it already took, and never gets one it had not. Stop withdraws everything the reply was waiting for together, in one answer to Jarvis, so a command waiting on the device behind the one that is stopped never starts.
 
 The bridge calls Pocket on the loopback address with the voice key and the device's fingerprint (`/api/voice/desk/*`). Those routes refuse anything that did not come from the same machine, anything without the key, and any device that is not enrolled. Jarvis holds a request open (up to 20 seconds at a time) only while it has control; it does not poll otherwise. It drops that request whenever it has something else to ask Pocket, so a command a poll took and nobody answered is handed out again after two seconds, and once more eight seconds after that; Jarvis runs a command id once.
 

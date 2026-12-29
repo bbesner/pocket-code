@@ -43,7 +43,7 @@ export const TOOLS = Object.freeze(['list_windows', 'take_screenshot', 'read_win
   'run_command', 'read_file', 'write_file', 'list_files', 'search_files', 'status', 'say', 'ask', 'pull_file', 'push_file']);
 export const PLATFORMS = Object.freeze(['win32', 'darwin', 'linux', 'android']);
 export const RELEASE_REASONS = Object.freeze(['owner', 'device', 'replaced', 'paused', 'completed', 'idle', 'lost', 'off', 'unenrolled']);
-export const LIMITS = Object.freeze({ args: 256_000, pushData: 11_500_000, text: 200_000, images: 4, imageData: 11_500_000, fileData: 11_500_000, name: 200 });
+export const LIMITS = Object.freeze({ args: 256_000, pushData: 11_500_000, text: 200_000, failText: 20_000, images: 4, imageData: 11_500_000, fileData: 11_500_000, name: 200 });
 export const LOG_MAX = 100, PAST_MAX = 30, PAST_MS = 24 * 3600_000;
 
 export const GRANT_ID_RE = /^dg_[0-9a-f]{12}$/;
@@ -51,7 +51,11 @@ export const MSG_ID_RE = /^dm_[0-9a-f]{12}$/;
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const newId = prefix => prefix + randomBytes(6).toString('hex');
 const fail = (message, status, code) => Object.assign(new Error(message), { status, code });
-const line = (v, n) => String(typeof v === 'string' ? v : '').replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+// Text is cut by length, and a cut can fall inside an emoji and leave half of one. The bridge cannot carry that, so
+// the call it rides in fails whole: every cut here, and every string a command carries, is made well formed.
+const line = (v, n) => String(typeof v === 'string' ? v : '').replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, n).toWellFormed();
+const whole = v => typeof v === 'string' ? v.toWellFormed() : Array.isArray(v) ? v.map(whole)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toWellFormed(), whole(x)])) : v;
 const plain = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 // ---- validation of what Jarvis and the agent send ----
@@ -81,7 +85,7 @@ export function readCommand(body) {
   if (size > (tool === 'push_file' ? LIMITS.pushData + 10_000 : LIMITS.args)) throw fail(tool === 'push_file' ? 'That file is larger than 8 MB.' : 'Those arguments are too large to send.', 400, 'too_large');
   if (tool === 'push_file' && (typeof args.data !== 'string' || !B64_RE.test(args.data))) throw fail('Give the file to copy.', 400, 'bad_args');
   if ((tool === 'say' || tool === 'ask') && !line(tool === 'say' ? args.text : args.question, 600)) throw fail(tool === 'say' ? 'Give the words to say.' : 'Give the question to ask.', 400, 'bad_args');
-  return { tool, args };
+  return { tool, args: whole(args) };
 }
 
 // Jarvis's answer to a command: { ok, text, images:[{ext, data}], file:{name, data}, error, code }, or a refusal when it
@@ -90,14 +94,18 @@ const MAGIC = { jpg: Buffer.from([0xff, 0xd8, 0xff]), png: Buffer.from([0x89, 0x
 export function readReply(body) {
   const b = plain(body) ? body : {};
   const out = { ok: b.ok === true, text: '', cut: false, images: [], file: null, error: '', code: '' };
+  const clean = v => String(typeof v === 'string' ? v : '').replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b-\x1f\x7f]/g, '');
   if (!out.ok) {
+    // One line of why, and with it what the failure printed (a command's output, say): the start of it, as data.
     out.error = line(b.error, 500) || 'Jarvis refused.';
     out.code = typeof b.code === 'string' && /^[a-z_]{1,40}$/.test(b.code) ? b.code : 'refused';
+    const said = clean(b.text);
+    out.text = said.slice(0, LIMITS.failText).toWellFormed(); out.cut = said.length > LIMITS.failText;
     return out;
   }
   if (b.text !== undefined && typeof b.text !== 'string') throw fail('The answer’s text is not text.', 400, 'bad_reply');
-  const text = String(b.text || '').replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b-\x1f\x7f]/g, '');
-  out.text = text.slice(0, LIMITS.text); out.cut = text.length > LIMITS.text;
+  const text = clean(b.text);
+  out.text = text.slice(0, LIMITS.text).toWellFormed(); out.cut = text.length > LIMITS.text;
   let total = 0;
   for (const im of (Array.isArray(b.images) ? b.images : []).slice(0, LIMITS.images)) {
     const ext = im?.mime === 'image/jpeg' ? 'jpg' : im?.mime === 'image/png' ? 'png' : '';
@@ -248,7 +256,7 @@ export class DeskHub {
   // time ran out ('timeout'). One the device has not taken is never handed to it. One it has taken is withdrawn there
   // too, by a `cancel` message at its next polls: Jarvis stops it, or never starts it. Answers false when no such
   // command is waiting.
-  withdraw(mid, why = 'cancelled') {
+  withdraw(mid, why = 'cancelled', { wake = true } = {}) {
     const p = this.pending.get(mid);
     if (!p) return false;
     this.pending.delete(mid);
@@ -262,7 +270,7 @@ export class DeskHub {
         taken = true;
         g.cancels.set(mid, { left: this.limits.cancelSends, at: -Infinity });
         while (g.cancels.size > 200) g.cancels.delete(g.cancels.keys().next().value);
-        this.wake(g);
+        if (wake) this.wake(g);
       }
     }
     const name = g?.deviceName || 'The device';
@@ -273,10 +281,13 @@ export class DeskHub {
     return true;
   }
   // Every command still waiting in `session`: its reply ended or the owner pressed Stop, so nothing it asked for runs on.
+  // All of them are withdrawn before Jarvis is told, in one poll: told of the running one alone, it would stop that and
+  // start the next one waiting behind it before the next poll could say that one was withdrawn too.
   withdrawFor(session) {
     const g = this.grantFor(session);
     let n = 0;
-    if (g) for (const [mid, p] of [...this.pending]) if (p.grant === g.id && this.withdraw(mid, 'cancelled')) n++;
+    if (g) for (const [mid, p] of [...this.pending]) if (p.grant === g.id && this.withdraw(mid, 'cancelled', { wake: false })) n++;
+    if (n) this.wake(g);
     return n;
   }
   // Hands what is waiting to the poll that is being held open, when one is.
@@ -357,7 +368,8 @@ export class DeskHub {
     clearTimeout(p.timer);
     g.out.delete(mid);
     if (answer.ok) p.resolve(answer);
-    else p.reject(Object.assign(fail(answer.error || 'Jarvis refused.', 409, answer.code || 'refused'), { device: true })); // the device's words: data
+    else p.reject(Object.assign(fail(answer.error || 'Jarvis refused.', 409, answer.code || 'refused'),
+      { device: true, said: answer.text ? `${answer.text}${answer.cut ? '\n…(cut here)' : ''}` : '' })); // the device's words: data
     return true;
   }
 
@@ -366,7 +378,7 @@ export class DeskHub {
   noteCommand(id, words, failed = '') {
     const g = this.grants.get(id);
     if (!g) return;
-    const did = String(words || '').slice(0, 120), code = /^[a-z_]{1,40}$/.test(String(failed)) ? String(failed) : failed ? 'failed' : '';
+    const did = String(words || '').slice(0, 120).toWellFormed(), code = /^[a-z_]{1,40}$/.test(String(failed)) ? String(failed) : failed ? 'failed' : '';
     g.activeAt = this.now();
     if (!code) { g.actions += 1; g.last = did; }
     g.log.push({ at: this.now(), did, ...(code ? { failed: code } : {}) });

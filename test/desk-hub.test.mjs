@@ -55,7 +55,7 @@ test('readReply: text is cleaned and cut, pictures must be what they say, a file
   assert.throws(() => readReply({ ok: true, images: [{ mime: 'image/png', data: JPG }] }), e => e.code === 'bad_reply', 'a JPEG called a PNG');
   assert.throws(() => readReply({ ok: true, text: { toString() { return 'x'; } } }), e => e.code === 'bad_reply');
   assert.throws(() => readReply({ ok: true, file: { name: 'a', data: 'A'.repeat(11_600_000) } }), e => e.code === 'too_large');
-  assert.deepEqual(readReply({ ok: false, error: 'The owner said no.\nReally.', code: 'declined', text: 'ignored' }), { ok: false, text: '', cut: false, images: [], file: null, error: 'The owner said no. Really.', code: 'declined' });
+  assert.deepEqual(readReply({ ok: false, error: 'The owner said no.\nReally.', code: 'declined', text: 'what it printed', images: [{ mime: 'image/svg+xml', data: JPG }] }), { ok: false, text: 'what it printed', cut: false, images: [], file: null, error: 'The owner said no. Really.', code: 'declined' });
   assert.equal(readReply({ ok: false, code: 'DROP TABLE' }).code, 'refused');
   assert.equal(readReply({ ok: 'yes' }).ok, false, 'only true is a yes');
 });
@@ -243,6 +243,52 @@ test('withdrawFor: everything a conversation still waits for, and nobody else\'s
   assert.equal(mc.tool, 'say', 'the other conversation\'s command still goes');
   h.reply(LAPTOP, other.id, mc.id, { ok: true, text: '' }); await c;
   assert.equal(h.withdrawFor('sess-one'), 0); assert.equal(h.withdrawFor('nobody'), 0);
+});
+
+test('no half of an emoji leaves Pocket: cuts and a command\'s own strings are made well formed', async () => {
+  const half = '\ud83d', smile = '\ud83d\ude00';
+  assert.equal(readDevice({ name: 'x'.repeat(79) + smile, platform: 'win32', version: '1', tools: ['open'] }).name.isWellFormed(), true);
+  const c = readCommand({ tool: 'write_file', args: { path: 'a.txt', content: `fine ${smile} ${half}`, ['k' + half]: [half, { deep: half }], n: 3, yes: true, none: null } });
+  assert.deepEqual(c.args, { path: 'a.txt', content: `fine ${smile} \ufffd`, 'k\ufffd': ['\ufffd', { deep: '\ufffd' }], n: 3, yes: true, none: null });
+  assert.equal(JSON.stringify(c).isWellFormed(), true);
+  const cutText = readReply({ ok: true, text: 'y'.repeat(199_999) + smile });
+  assert.deepEqual([cutText.text.length, cutText.text.isWellFormed(), cutText.cut], [200_000, true, true]);
+  const failed = readReply({ ok: false, code: 'failed', error: 'e'.repeat(499) + smile, text: 'o'.repeat(19_999) + smile });
+  assert.deepEqual([failed.error.isWellFormed(), failed.text.isWellFormed()], [true, true]);
+});
+
+test('withdrawFor tells Jarvis of every command it holds in one poll, so none starts as another stops', async () => {
+  const { h } = hub();
+  const g = give(h);
+  // Jarvis runs one at a time: the first is running there and the second waits behind it, on the device.
+  const a = h.send(g.id, { tool: 'run_command', args: { command: 'slow' } }), b = h.send(g.id, { tool: 'run_command', args: { command: 'next' } });
+  const took = (await h.poll(g.id, PC, 0).promise).msgs;
+  assert.equal(took.length, 2);
+  const held = h.poll(g.id, PC, 20_000);
+  assert.equal(h.withdrawFor('sess-one'), 2);
+  await assert.rejects(a, e => e.code === 'cancelled' && e.taken === true);
+  await assert.rejects(b, e => e.code === 'cancelled' && e.taken === true);
+  assert.deepEqual((await held.promise).msgs, took.map(m => ({ type: 'cancel', id: m.id })), 'both withdrawals in the poll that was held');
+});
+
+test('a failure keeps what it printed: one line of why, and the output apart, cut at its limit', async () => {
+  const out = 'Exit 1\n' + 'line of output\n'.repeat(300);
+  const r = readReply({ ok: false, code: 'failed', error: 'Exit 1 line of output', text: out + '\u0000' });
+  assert.deepEqual([r.ok, r.code, r.error, r.text, r.cut], [false, 'failed', 'Exit 1 line of output', out, false]);
+  const big = readReply({ ok: false, code: 'failed', error: 'x', text: 'y'.repeat(20_500) });
+  assert.deepEqual([big.text.length, big.cut], [20_000, true]);
+  assert.equal(readReply({ ok: false, code: 'declined', error: 'No.', text: { toString() { return 'x'; } } }).text, '', 'text that is not text is dropped');
+
+  const { h } = hub();
+  const g = give(h);
+  const ran = h.send(g.id, { tool: 'run_command', args: { command: 'x' } });
+  const m = (await h.poll(g.id, PC, 0).promise).msgs[0];
+  h.reply(PC, g.id, m.id, big);
+  await assert.rejects(ran, e => e.code === 'failed' && e.device === true && e.message === 'x' && e.said === 'y'.repeat(20_000) + '\n…(cut here)');
+  const plain = h.send(g.id, { tool: 'run_command', args: { command: 'x' } });
+  const m2 = (await h.poll(g.id, PC, 0).promise).msgs[0];
+  h.reply(PC, g.id, m2.id, readReply({ ok: false, code: 'declined', error: 'You said no.' }));
+  await assert.rejects(plain, e => e.code === 'declined' && e.said === '');
 });
 
 test('activity: the tool\'s words while control lasts, and the last grant\'s for a day after', () => {

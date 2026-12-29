@@ -810,7 +810,8 @@ what leaves a trace, not on what Jarvis may do.
 - **Stop reaches the device.** A command waits in Pocket only while its caller does. Stop on the reply, the reply
   ending, `pocket-jarvis` being killed and the command's deadline each withdraw it: a command Jarvis has not taken is
   never handed over, and one it has taken is cancelled there (a `cancel` message at its next polls), so Jarvis stops
-  the tool or never starts it. A command stopped part-way may have partly run; the agent and the Activity list are told.
+  the tool or never starts it. Stop withdraws all of a reply's commands before Jarvis is told, in one poll, so a
+  command waiting on the device behind the running one cannot start in between. A command stopped part-way may have partly run; the agent and the Activity list are told.
 - **Taking it back is the owner's.** `POST /api/desk/release` and `POST /api/desk/ended-seen` need the signed-in owner
   (cookie and Pocket's own origin). `GET /api/desk/state` and `GET /api/desk/activity` need the owner's cookie; as
   reads they carry no origin check. The CLI token is refused on all four. Control also ends

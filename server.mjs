@@ -12171,7 +12171,7 @@ app.get('/api/voice/desk/conversations', deskGate, async (req, res) => {
   let rows;
   try { rows = await listAllSessions(200); } catch (e) { log(`desk conversations: ${e.message}`); return res.status(503).json({ error: 'Pocket\'s conversations are unavailable. Please retry.', code: 'unavailable' }); }
   const conversations = rows.filter(s => BRIDGE_SESSION_RE.test(String(s.id)) && !deskCan(s.id)).sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0)).slice(0, BRIDGE_PICK)
-    .map(s => ({ session: s.id, title: String(s.title || 'Untitled').slice(0, 120), running: Boolean(s.active || s.state?.kind === 'running') }));
+    .map(s => ({ session: s.id, title: String(s.title || 'Untitled').slice(0, 120).toWellFormed(), running: Boolean(s.active || s.state?.kind === 'running') }));
   res.json({ ok: true, conversations, grant: grantView(deskHub.grantOf(req.voiceActor)), paused: Boolean(pausedNow()) });
 });
 
@@ -12194,7 +12194,7 @@ app.post('/api/voice/desk/grant', deskGate, async (req, res) => {
   if (!row) return res.status(404).json(BRIDGE_NO_CONVERSATION);
   const cant = deskCan(id);
   if (cant) return res.status(409).json({ error: cant, code: 'engine_unsupported' });
-  const title = String(row.title || 'Untitled').slice(0, 120);
+  const title = String(row.title || 'Untitled').slice(0, 120).toWellFormed(); // a cut inside an emoji would fail the whole answer at the bridge
   const { grant, ended } = deskHub.give({ session: id, conversation: title, device: req.voiceActor, deviceName: device.name, platform: device.platform, version: device.version, tools: device.tools });
   endDesk(ended, 'replaced');
   deskAudit('desk_granted', { ...deskDev(grant), session: id, platform: device.platform, ...(device.version ? { version: device.version } : {}), tools: device.tools.length });
@@ -12295,10 +12295,11 @@ const DESK_REFUSED = {
   busy: 'Jarvis has too many commands waiting. Wait for their answers.', timeout: 'Jarvis stopped that after its own time limit. It may have partly run: look before you repeat it.',
   no_answer: 'Nobody answered on the device.', bad_args: 'Jarvis could not use those arguments.', unknown_tool: 'That Jarvis has no such tool.',
   released: 'Control of the device ended while the command waited.', cancelled: 'The command was withdrawn and stopped. It may have partly run.',
-  bad_reply: 'Jarvis\'s answer could not be read.', too_large: 'Jarvis\'s answer was too large to take.', failed: 'That failed on the device.',
+  bad_reply: 'Jarvis\'s answer could not be read.', too_large: 'Jarvis\'s answer was too large to send back. The command itself may have run: look before you repeat it.',
+  unsent: 'Jarvis\'s answer could not be sent back. The command itself may have run: look before you repeat it.', failed: 'That failed on the device.',
 };
 function deskRefusal(g, e) {
-  const code = e.code || 'refused', said = String(e.message || '');
+  const code = e.code || 'refused', said = String(e.said || e.message || '');
   const out = { error: `${DESK_REFUSED[code] || 'Jarvis refused that.'} (Jarvis on ${g.deviceName}: ${code})`, code };
   if (said && said !== 'Jarvis refused.') {
     const f = fenceFor(said);
