@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.187.2 / build 336**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.188.0 / build 337**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -137,6 +137,19 @@ Pocket Code:
   updates → Updates** lets you update your unpacked extension folder in place or download a ZIP.
 
 See [Connected browsers (Pocket for Chrome)](docs/manual/browser-bridge.md).
+
+### Jarvis control
+
+Off by default (**Settings → Features → Jarvis control**, Developer mode). If you run Jarvis, the desktop assistant,
+on your own computers, one Claude Code or Codex conversation can use one of them through it: see the
+screen, read and click in any app, open sites and files, run commands and copy files
+(`pocket-jarvis`). Control always starts with your click on **Give Pocket control** in Jarvis on that
+computer (Jarvis for Windows) and goes to the one conversation you pick. Jarvis does the work with its own tools and
+safety rules and says aloud what it does. **Take back control** in Pocket's message box, or
+**Release** in Jarvis, ends it at once; so do Pause all, completing the conversation, an hour unused
+and a device that stops answering.
+
+See [Jarvis control](docs/manual/jarvis-control.md).
 
 <table>
 <tr>
@@ -437,7 +450,8 @@ device, and when you open them, so an item an agent adds shows up without a relo
   a briefing the agent writes and the agreed date.
 - **Skills and commands.** While each feature is on, Pocket installs its skill
   (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-vault`, `pocket-inbox`,
-  `pocket-coord`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`, plus
+  `pocket-coord`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`,
+  `pocket-jarvis`, plus
   `pocket-google` which is always installed) for Claude Code and Codex, so any agent on the server,
   in Pocket or a terminal, knows how to use every enabled feature through the
   [agent commands](#agent-commands).

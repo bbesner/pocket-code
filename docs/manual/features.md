@@ -1,6 +1,6 @@
 <!-- manual
-checked: 1.187.2
-sources: server.mjs, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
+checked: 1.188.0
+sources: server.mjs, desk-hub.mjs, public/desk.js, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
 
@@ -33,9 +33,9 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 
 **Developer mode and Assistant mode.** Two faces over the same conversations, files, tasks and vault. Developer mode (the default) shows every tool and setting. Assistant mode, set with **Layout** at the top of Settings, opens on a message box ("What would you like done?"), hides the model chips, the workbench, the Agents page and Conductor mode, uses [Automatic model choice](#automatic-model-choice) and **Try harder**, and calls the installed app **Pocket Assistant**. `POCKET_ASSISTANT_MODE` sets the starting mode (`on`, `1` or `true`), or keeps Assistant mode on and out of Settings (`locked`). A setting hidden in Assistant mode keeps its value and still applies. See [Developer mode or Assistant mode](getting-started.md#developer-mode-or-assistant-mode).
 
-**What agents are told.** When Pocket starts an agent it appends plain-language lines to the agent's instructions (suggested replies, the Complete card, and one line for each feature that is on, plus a pointer to this manual). It also installs agent skills (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-coord`, `pocket-inbox`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`, `pocket-vault` and `pocket-google`) while the matching feature is on, and the agents run `pocket-*` commands that call the daemon over loopback with a token in `cli-token`. Pocket's own secrets are removed from the agent's environment. See [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends), [The skills Pocket installs](for-agents.md#the-skills-pocket-installs) and [The commands](for-agents.md#the-commands).
+**What agents are told.** When Pocket starts an agent it appends plain-language lines to the agent's instructions (suggested replies, the Complete card, and one line for each feature that is on, plus a pointer to this manual). It also installs agent skills (`pocket-projects`, `pocket-files`, `pocket-tasks`, `pocket-coord`, `pocket-inbox`, `pocket-checkback`, `pocket-jobs`, `pocket-agents`, `pocket-chrome`, `pocket-jarvis`, `pocket-vault` and `pocket-google`) while the matching feature is on, and the agents run `pocket-*` commands that call the daemon over loopback with a token in `cli-token`. Pocket's own secrets are removed from the agent's environment. See [The instructions Pocket appends](for-agents.md#the-instructions-pocket-appends), [The skills Pocket installs](for-agents.md#the-skills-pocket-installs) and [The commands](for-agents.md#the-commands).
 
-**Optional features.** Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Coordination, Connected browsers and Automatic model choice are all off on a new install and are switched on in **Settings → Features** for the whole install. Pocket Agents is enabled with `POCKET_SPECIALISTS=1`. Live voice is opt-in on each device.
+**Optional features.** Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Coordination, Connected browsers, Jarvis control and Automatic model choice are all off on a new install and are switched on in **Settings → Features** for the whole install. Pocket Agents is enabled with `POCKET_SPECIALISTS=1`. Live voice is opt-in on each device.
 
 ## Features at a glance
 
@@ -60,6 +60,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Coordination](#coordination) | Holds on shared things such as staging | Off | Developer | **Features → Coordination** | [coordination.md](coordination.md) |
 | [Pocket Agents](#pocket-agents) | Named specialists with standing instructions, per-agent dashboards, side-pane chat and scheduled, email, Inbox Watch, webhook or chained assignments | Off (`POCKET_SPECIALISTS=1`) | Developer (chat pills in Both) | **Agents** rail; **Settings → Agents** (open agents) | [agents.md](agents.md) |
 | [Connected browsers (Pocket for Chrome)](#connected-browsers-pocket-for-chrome) | Toolbar status badge, page/screenshot attach (`Alt+Shift+S`), live control of a tab, all of Chrome or an agent browser, and guided updates | Off | Developer | **Features → Connected browsers** | [browser-bridge.md](browser-bridge.md) |
+| [Jarvis control](#jarvis-control) | One conversation uses one of your own computers through Jarvis (screen, apps, files, commands), given from Jarvis on that computer | Off | Developer | **Features → Jarvis control** | [jarvis-control.md](jarvis-control.md) |
 | [Pause all and unattended-work limits](#pause-all-and-unattended-work-limits) | Emergency stop, and caps on automatic work | Always available; limits preset | Both | **Unattended work** | [automation.md](automation.md#pause-all) |
 | [Check-backs](#check-backs) | A conversation looks again later and reports | Off | Both | **Features → Check-backs** | [automation.md](automation.md#check-backs) |
 | [Job keys](#job-keys) | A script on the server starts a conversation | Off | Both | **Features → Job keys** | [automation.md](automation.md#job-keys) |
@@ -332,6 +333,20 @@ With **Settings → Unattended work → Backup model for agents** on (off by def
 
 **More.** [Connected browsers (Pocket for Chrome)](browser-bridge.md), [Give a conversation control of all of Chrome](browser-bridge.md#give-a-conversation-control-of-all-of-chrome), [Update the Chrome extension](browser-bridge.md#update-the-chrome-extension).
 
+### Jarvis control
+
+**What it is.** Lets one Claude Code or Codex conversation use one of your own computers through Jarvis, the assistant running on it: see the screen, read and click in any app, open sites and files, arrange windows, run commands and copy files. Jarvis does the work with its own tools and safety rules and says aloud what it does.
+
+**How it works.** Control always starts with your click on **Give Pocket control** in Jarvis on that computer, where you pick one of your six newest conversations. Jarvis reaches Pocket through the voice bridge it already signs in to (`/api/voice/desk/*`, loopback, voice key and an enrolled device fingerprint) and holds a request open only while it has control. The conversation's `pocket-jarvis` commands go to that one device; answers come back marked as untrusted data. One conversation per device and one device per conversation.
+
+**Where to control it.** **Settings → Features → Jarvis control** (Developer mode only; off on a new install). While a conversation has control its message box shows **Controlling Jarvis on <device>** with **Activity** and **Take back control**; Jarvis shows a bar with **Release** on that computer, and **Ctrl+Shift+Backspace** releases too.
+
+**Agents' interface.** `pocket-jarvis` (`status`, `windows`, `screenshot`, `read`, `open`, `front`, `click`, `fill`, `type`, `key`, `scroll`, `act`, `arrange`, `run`, `ls`, `cat`, `grep`, `write`, `pull`, `push`, `say`, `ask`, `do`); skill `pocket-jarvis`. Only owner-started Claude Code and Codex replies can use it.
+
+**Limits and gotchas.** Risky steps are confirmed by Jarvis on the device, not in Pocket. Control ends on **Take back control**, **Release** in Jarvis, completing or closing the conversation, **Pause all**, switching the feature off, a Pocket restart, going unused for the time set under Connected browsers (an hour unless changed), or the device not answering for two minutes. Files copied either way are 8 MB at most. Phones are not supported yet.
+
+**More.** [Jarvis control](jarvis-control.md), [Give a conversation control](jarvis-control.md#give-a-conversation-control), [What still protects you](jarvis-control.md#what-still-protects-you).
+
 ## Unattended work
 
 ### Pause all and unattended-work limits
@@ -564,7 +579,7 @@ Settings opens on a list. At the top are **Search settings** (it finds any row o
 | **Voice (beta)** | GPT-Live 1.2, Speak replies, spoken length, hands-free mode, send delay and tap confirmation in review mode |
 | **Accounts & sign-in** | Claude and Codex accounts, Connectors, Sign in with Cloudflare Access (Developer mode), Sign out |
 | **Agents** (Developer mode) | Open agents (when Pocket Agents is enabled), Models offered in the picker, Default model and effort, Long conversations and helpers (Compact conversations, Offer a handoff, Helper model, Helper effort), Actions that run without asking |
-| **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Connected browsers (Developer mode) and Automatic model choice. Tapping a name opens that feature's page (**›**) |
+| **Features** | A switch for Projects, Files, Tasks, Inbox Watch, Vault, Check-backs, Job keys, Answer approvals from notifications, Coordination (Developer mode), Connected browsers (Developer mode), Jarvis control (Developer mode) and Automatic model choice. Tapping a name opens that feature's page (**›**) |
 | **Features → Projects** | Open projects (this device) |
 | **Features → Files** | Keep files from replies, Files button, Open files and links |
 | **Features → Tasks** | Show check-backs in Tasks, Show job keys in Tasks |

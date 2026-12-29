@@ -5,6 +5,7 @@ const app = $('#app');
 
 /* ---------- drawn icons (1.8px stroke, round caps) ---------- */
 const IC = {
+  desktop: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5"/><path d="M8.5 20h7M12 16v4"/></svg>', // Jarvis control: the device a conversation controls
   back: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   inbox: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l2.5-7.5h11L20 13v6H4zM4 13h5l1.5 2.5h3L15 13h5"/></svg>', // 1.69
   vault: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>', // 1.69: the rail's Vault entry
@@ -566,6 +567,7 @@ function renderToolbar() {
   paintChatMode(); // 1.106: Conductor or Solo, beside it
   if (typeof paintChatTask === 'function') paintChatTask(); // 1.36: Add task beside it
   SideChat.paintButton(); // 1.78.2: Side chat beside them on a desktop
+  if (typeof Desk !== 'undefined') Desk.paint(); // Jarvis control: the strip for a device this conversation controls
   if (typeof ChromeTabs !== 'undefined') ChromeTabs.paint(); // 1.138: the Chrome tab button beside the paperclip, and the strip for a tab in use
   if (typeof VoiceAgent !== 'undefined') VoiceAgent.paint(); // the voice assistant whose conversation this is, and Take back
   bindToolbarScroll(bar);
@@ -1240,6 +1242,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     <div class="title-settings" id="s-tasks-order-wrap"><label class="voice-field">Default order<select id="s-tasks-order" aria-describedby="s-tasks-order-note">${TASK_ORDERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label><p class="title-note" id="s-tasks-order-note">How the Tasks list is sorted when it opens, on every device. Picking an order in the list changes this too.</p></div>
     ${assistantMode() ? '' : '<button class="opt" id="s-coordination" disabled aria-pressed="false"><span class="dot"></span><span>Coordination<span class="sub" id="s-coordination-state">Loading the Coordination setting…</span></span></button>'}
     ${Bridge.settingsHTML()}
+    <button class="opt" id="s-desk" disabled aria-pressed="false"><span class="dot"></span><span>Jarvis control<span class="sub" id="s-desk-state">Loading the Jarvis control setting…</span></span></button>
     ${typeof VoiceAgent !== 'undefined' ? VoiceAgent.settingsHTML() : ''}
     <button class="opt" id="s-inbox" disabled aria-pressed="false"><span class="dot"></span><span>Inbox Watch<span class="sub" id="s-inbox-state">Loading the Inbox setting…</span></span></button>
     <button class="opt" id="s-inbox-watch" hidden>${IC.sliders}<span>${assistantMode() ? 'Inbox Watch schedule' : 'Schedule, models and cost'}<span class="sub">${assistantMode() ? 'When it checks your mail, quiet hours, the digest and look-ahead' : 'When Inbox Watch checks your mail, which models judge it, what it cost each day'}</span></span></button>
@@ -1873,6 +1876,23 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
       document.querySelectorAll('.session-home, aside.rail').length && route();
     } catch (err) { toast('Could not save: ' + (err.message || 'error')); btn.disabled = false; }
   };
+  // Jarvis control: one switch. Control itself is always given from Jarvis on the device, never from here.
+  const paintDeskSetting = () => {
+    const btn = sh.querySelector('#s-desk'); if (!btn || !srv) return;
+    const on = Boolean(srv.desk);
+    btn.disabled = false; btn.setAttribute('aria-pressed', String(on)); btn.querySelector('.dot').classList.toggle('on', on);
+    sh.querySelector('#s-desk-state').textContent = on ? 'On: a conversation can use Jarvis on one of your devices after you choose Give Pocket control in Jarvis there. Take back control in the message box or in Jarvis' : 'Off. Turn on so you can give a conversation control of Jarvis on your PC, from Jarvis';
+  };
+  const deskBtn = sh.querySelector('#s-desk');
+  if (deskBtn) deskBtn.onclick = async e => {
+    const btn = e.currentTarget; if (!srv) return; btn.disabled = true;
+    try {
+      srv = await api('/settings', { method: 'POST', body: JSON.stringify({ desk: !srv.desk }), signal: AbortSignal.timeout(8000) });
+      window.pocketFeatures = { ...(window.pocketFeatures || {}), desk: Boolean(srv.desk) };
+      paintDeskSetting(); toast(srv.desk ? 'Jarvis control is on' : 'Jarvis control is off');
+      if (typeof Desk !== 'undefined') Desk.kick();
+    } catch (err) { toast('Could not save: ' + (err.message || 'error')); btn.disabled = false; }
+  };
   // 1.99: Coordination, the same way; Assistant mode has no such row.
   const paintCoordSetting = () => {
     const btn = sh.querySelector('#s-coordination'); if (!btn || !srv) return;
@@ -1996,7 +2016,7 @@ async function settingsSheet({about = false, category = '', scrollTop = 0, appro
     try {
       srv = await api('/settings', {signal:AbortSignal.timeout(8000)});
       if (!sh.isConnected) return;
-      paintTitles(); paintNotifySettings(); paintModelOffer(); paintDefaults(); paintContext(); paintTrusted(); paintRouter(); paintAccess(); paintProjectsSetting(); paintDocumentsSetting(); paintTasksSetting(); paintOrderSettings(); paintCoordSetting(); paintInboxSetting(); paintVaultSetting(); paintSecretsSetting(); paintFeaturesNote(); Bridge.fromSettings(srv);
+      paintTitles(); paintNotifySettings(); paintModelOffer(); paintDefaults(); paintContext(); paintTrusted(); paintRouter(); paintAccess(); paintDeskSetting(); paintProjectsSetting(); paintDocumentsSetting(); paintTasksSetting(); paintOrderSettings(); paintCoordSetting(); paintInboxSetting(); paintVaultSetting(); paintSecretsSetting(); paintFeaturesNote(); Bridge.fromSettings(srv);
       btn.disabled = false; btn.setAttribute('aria-pressed', String(Boolean(srv.titleSync)));
       btn.querySelector('.dot').classList.toggle('on', Boolean(srv.titleSync));
       paintSyncState();
@@ -4706,6 +4726,7 @@ function setComposer(working) {
   if (typeof paintChatTask === 'function') paintChatTask();
   SideChat.paintButton();
   if (working && typeof VoiceAgent !== 'undefined') VoiceAgent.paint(); // Take back stays in reach while a reply runs
+  if (working && typeof Desk !== 'undefined') Desk.paint();
   if (working && typeof ChromeTabs !== 'undefined') ChromeTabs.paint(); // the Chrome tab button and the tab in use stay in reach while a reply runs
   if (working) {
     paintRunConfirmation();

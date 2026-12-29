@@ -782,6 +782,64 @@ Connected browsers (in code and routes, the browser bridge) lets a browser the o
   context under the same information-not-instructions label a start card has, with the selected text fenced. **Start** on
   that task copies the context into the message box; you read and send that message yourself.
 
+## Jarvis control
+
+Off by default. With it on, one conversation can use one of the owner's own computers through Jarvis, the desktop
+assistant on that computer. This is the widest thing a conversation can be given: the owner's screen, apps, files and
+shell, signed in as them. The owner asked for full control, so the limits are on who can give it, who can use it and
+what leaves a trace, not on what Jarvis may do.
+
+- **Only a click in Jarvis gives control.** The grant comes from the device (`POST /api/voice/desk/grant`), names one
+  conversation and replaces any other grant of that device or that conversation. No route lets a conversation, the CLI
+  token, a runner token or a connected browser give control, ask a device for it or list devices. The route looks the
+  conversation up before it grants; pause, the switch and the device's enrollment are checked again after that wait, and
+  a grant that was being made while the owner took control back, completed the conversation, paused or switched the
+  feature off is refused, not made a moment later.
+- **Who may call the device routes.** `/api/voice/desk/*` takes only a direct loopback connection carrying the voice
+  key and an `X-Pocket-Voice-Actor` fingerprint that is enrolled in `POCKET_VOICE_AGENTS`. Pocket sits behind
+  Cloudflare Access, so Jarvis reaches these routes through the voice bridge it signs in to; the bridge offers its
+  desktop tools only with `VOICE_JARVIS_DESKTOP=1`. A poll or an answer is accepted only from the device that holds
+  the grant.
+- **Who may use the device.** `POST /api/desk/agent` takes the CLI token plus the runner token of a running reply, the
+  same proof Chrome control uses, and only for a reply the owner started in the conversation that holds the grant.
+  Replies started by a job key, a check-back, the queue or a Pocket Agent assignment are refused. Only Claude Code and
+  Codex conversations can hold a grant. A reply a voice agent started is told from the owner's own only with
+  `POCKET_VOICE_AGENT_SESSIONS=1`. Without it (the default) a voice write counts as the owner's own, as it always
+  has, so a message any enrolled voice connector sends into the conversation that holds a grant starts a reply that
+  can use the device. Set it to 1 where Jarvis control is on.
+- **Stop reaches the device.** A command waits in Pocket only while its caller does. Stop on the reply, the reply
+  ending, `pocket-jarvis` being killed and the command's deadline each withdraw it: a command Jarvis has not taken is
+  never handed over, and one it has taken is cancelled there (a `cancel` message at its next polls), so Jarvis stops
+  the tool or never starts it. Stop withdraws all of a reply's commands before Jarvis is told, in one poll, so a
+  command waiting on the device behind the running one cannot start in between. A command stopped part-way may have partly run; the agent and the Activity list are told.
+- **Taking it back is the owner's.** `POST /api/desk/release` and `POST /api/desk/ended-seen` need the signed-in owner
+  (cookie and Pocket's own origin). `GET /api/desk/state` and `GET /api/desk/activity` need the owner's cookie; as
+  reads they carry no origin check. The CLI token is refused on all four. Control also ends
+  on **Release** in Jarvis, completing or closing the conversation, Pause all, switching the feature off, a restart
+  (grants are held in memory only), unused time and a device that stops answering for two minutes.
+- **Jarvis keeps its own rules.** Pocket sends a tool name from a fixed list and the arguments; Jarvis runs it through
+  the same safety checks as a spoken request (refused paths and apps, confirmation on the device before deleting,
+  paying, sending, signing out or an unusual command) and narrates it. Those confirmations are answered on the device.
+  Pocket adds none of its own for a single step: the owner's click and their presence at the device are the approval.
+- **What comes back is untrusted.** Text from windows, files and commands is fenced and labelled as data read off the
+  owner's screen before the agent sees it. So are Jarvis's own words when it refuses or fails, which can quote the
+  screen: the agent gets Pocket's sentence for the refusal's code, and the device's words apart, in the same fence.
+  Pictures are checked for a PNG or JPEG signature; pictures and pulled files are written under the uploads folder with
+  mode 0600 and a name Pocket makes safe.
+- **What is recorded.** The audit log gets `desk` entries for grant, release and each command, finished or not: the
+  conversation, the tool's name, the outcome's code, the device's name as Jarvis gave it and the first 12 characters of
+  its fingerprint. The Activity list the owner reads holds the tool's words, an outcome for what did not finish, and at
+  most an app's name (up to three plain words; a file's name is never taken for one) or a site's host. Neither holds
+  arguments, typed text, paths, file names, file contents or results, and the server log does not either.
+- **Limits.** 240 commands per conversation in 10 minutes, 20 commands unanswered for one device (waiting or handed to
+  it) and 36 MB of arguments among them, 12 MB of arguments in one poll after the first command, 30 grants in 10
+  minutes, 900 device calls a minute, 8 MB a file, a 20 MB body limit on the two routes that carry files (loopback
+  only; every other route keeps 2 MB).
+- **Residual risk.** A conversation with control can do on that computer whatever the owner could, within Jarvis's
+  rules, for as long as control lasts, and it reads untrusted pages and files while doing so. A prompt injection on the
+  screen is contained only by the agent's instructions, Jarvis's confirmations and the owner watching. Give control for
+  a task and take it back after.
+
 ## Answering action approvals away from the app
 
 Since 1.126.0 the owner can answer an agent's action approval from its notification. It is off on every install until
