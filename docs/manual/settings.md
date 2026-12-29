@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.187.2
+checked: 1.188.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -280,6 +280,7 @@ that it has one. The switches apply to the whole install.
 | **Answer approvals from notifications** | Answer an agent's action approval from its notification, without opening Pocket. **Allow** appears only on a device you tested, only for a short action in plain characters, once per request, and never as Always allow. See [Answer from the notification](approvals.md#answer-from-the-notification) | [Answers from notifications page](#answers-from-notifications-page) |
 | **Coordination** (Developer mode) | Lets your conversations message each other and claim shared things, like a staging site, so two agents do not work on the same thing at once. See [Coordination](coordination.md) | A switch only |
 | **Connected browsers** (Developer mode) | Connects the Pocket for Chrome browser extension, so its toolbar button shows what is waiting in Pocket, it can attach a page to a conversation or make a start card or a task of it, and you can give a conversation control of Chrome. See [Connected browsers](browser-bridge.md) | Its page: what Pocket controls now, when control that goes unused or waits for a first message is taken back, connect a browser (the token is shown once) and disconnect connected browsers |
+| **Jarvis control** (Developer mode) | Lets you give one conversation control of one of your own computers through Jarvis, by choosing **Give Pocket control** in Jarvis there. Turning it off ends control of every device. See [Jarvis control](jarvis-control.md) | No page: the switch is the whole setting |
 | **Automatic model choice** | A small, fast model reads each new request you type and picks the lightest of four levels that will do it well, so quick questions do not use your strongest model. Works in Assistant mode only | [Automatic model choice page](#automatic-model-choice-page) |
 
 All switches are Off by default and are stored on the server. A name opens a page, and shows its

@@ -1,7 +1,7 @@
 {
-  "version": "1.187.2",
-  "assetV": 336,
+  "version": "1.188.0",
+  "assetV": 337,
   "notes": [
-    "In-app Pocket Code updates no longer wait for running Claude Code or Codex turns to finish — those sessions survive the restart and are adopted back. Updates still wait for Antigravity, OpenRouter, answering side chats, and any unanswered native question or approval prompt."
+    "Jarvis control (off until you turn it on in Settings → Features): choose Give Pocket control in Jarvis on one of your own computers and pick a conversation, and that conversation can use the computer through Jarvis (screen, apps, files, commands) while Jarvis says what it is doing. Take back control in the message box, or Release in Jarvis, ends it at once."
   ]
 }

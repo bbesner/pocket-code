@@ -3,6 +3,19 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.188.0] — 2026-12-29 · build 337
+
+- **Jarvis control: a conversation can use your own computer through Jarvis.** If you run Jarvis, the desktop assistant, one Claude Code or Codex conversation can now work one of your computers through it: see the screen, read and click in any app, open sites and files, arrange windows, run commands and copy files. It is everything Jarvis does when you talk to it, done by Jarvis itself with its own safety rules, and Jarvis says what it is doing as it goes.
+- **It starts with your click in Jarvis, every time.** On that computer choose **Give Pocket control** (Jarvis's settings, under Speaking) and pick one of your six newest conversations. Nothing in Pocket, and no conversation, can take control of a device or ask for it. Control goes to that one conversation; giving it to another moves it.
+- **You can see it and end it from either side.** The conversation's message box shows **Controlling Jarvis on <device>** with what it last did, **Activity** (what it did, in the tool's words, never what was typed or read) and **Take back control**. Jarvis shows a bar with **Release** on that computer. Completing the conversation, Pause all, switching the feature off, an hour unused (the time you set for Chrome) and a device that stops answering for two minutes end it too, and the message box says why.
+- **Off until you turn it on:** Settings → Features → *Jarvis control* (Developer mode, beside Connected browsers).
+- **Stop stops it there too.** Pressing Stop on the reply withdraws what it asked Jarvis for: the step under way is stopped and one that was waiting never runs. Control stays until you take it back. Activity lists a step that was blocked, not allowed, stopped or got no answer, with what became of it.
+- Worth knowing: this is full control of that computer, signed in as you, for as long as it lasts. Only a reply you started can use it: a job, a check-back, the queue and an agent's assignment are refused. When Jarvis asks before a risky step (deleting, paying, sending), it asks on that computer, not in Pocket. What comes back from the device is handed to the agent as untrusted data.
+- Needs: Jarvis for Windows with Pocket control (a Jarvis release that ships separately), the voice bridge with its desktop tools switched on, and that computer's connector on Pocket's list of voice devices. Phones are not supported yet. See the manual's Jarvis control page, For operators.
+- For agents: the `pocket-jarvis` command and skill (`status`, `windows`, `screenshot`, `read`, `open`, `click`, `fill`, `type`, `key`, `scroll`, `act`, `arrange`, `run`, `ls`, `cat`, `grep`, `write`, `pull`, `push`, `say`, `ask`, `do`). A command waits up to three and a half minutes for the device.
+- Migration: none. One new setting, off. Control is held in memory only, so a restart ends it.
+- Tests: `test/desk-hub.test.mjs`, `test/desk-routes.test.mjs` and `test/desk-live-browser.mjs`.
+
 ## [1.187.2] — 2026-12-29 · build 336
 
 - **In-app Pocket Code updates no longer wait for running Claude Code or Codex sessions.** Claude Code and Codex processes run detached and are adopted back across a Pocket restart without losing work, so ordinary running replies no longer hold up an in-app update until it times out.

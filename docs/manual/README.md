@@ -28,6 +28,7 @@ conversation.
 | [Conversation notes](conversation-notes.md) | Send notes between conversations across engines and follow delivery |
 | [Coordination](coordination.md) | Which conversation holds staging or a deploy, who is waiting, and the `pocket-coord` command |
 | [Connected browsers (Pocket for Chrome)](browser-bridge.md) | Connect the Pocket for Chrome extension to see what is waiting, attach a page or a screenshot (`Alt+Shift+S`), give a conversation control of a tab, all of Chrome or an agent browser (including on a new conversation), and update the extension |
+| [Jarvis control](jarvis-control.md) | Give one conversation control of one of your own computers through Jarvis, from the Pocket control button in Jarvis there; the strip in the message box, Activity, taking back control, and the `pocket-jarvis` command |
 | [Agents](agents.md) | Build named specialists with their own instructions, model and workspace; chat beside your work; assign repeating schedules, email triggers, Inbox Watch triggers, webhooks and chained runs |
 | [Automation](automation.md) | Pause all, check-backs (a conversation looks again later), job keys (a script on the server starts a reply, and a conversation can ask you to allow one), who started a reply, and limits on work that runs without you |
 | [Inbox Watch](inbox-watch.md) | Alerts, digests and look-aheads from your mailbox, setup, and the `pocket-inbox` command |
@@ -62,6 +63,7 @@ Code, and [Operations](../operations.md) covers upgrades, restarts, backups and 
 | What are good examples of how to use Pocket Agents? | [Agents](agents.md#what-people-use-pocket-agents-for) |
 | How do I see what is waiting in Pocket from Chrome, attach a screenshot or give a conversation control of Chrome? | [Connected browsers](browser-bridge.md#connect-a-browser) |
 | How do I update the Pocket for Chrome extension? | [Connected browsers](browser-bridge.md#update-the-chrome-extension) |
+| How do I let a conversation use my own PC through Jarvis, and take it back? | [Jarvis control](jarvis-control.md#give-a-conversation-control) |
 | How do I give an agent an API key without pasting it? | [Vault](vault.md#store-a-secret-from-a-conversation) |
 | Where is a setting, and is it per device? | [Settings](settings.md) |
 

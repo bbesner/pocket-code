@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.187.2
+checked: 1.188.0
 sources: automation.mjs, agent-backup.mjs, checkbacks.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, scripts/pocket-checkback.mjs, scripts/pocket-run.mjs, scripts/pocket-jobkey.mjs, skills/pocket-checkback/SKILL.md, skills/pocket-jobs/SKILL.md, server.mjs, queue.mjs, codex.mjs, acp.mjs, sidechat.mjs, coordination.mjs, usage.mjs, inbox-runner.mjs, public/voice-text.js, voice-agents.mjs
 -->
 # Automation: Pause all, check-backs, job keys and limits on unattended work
@@ -21,6 +21,7 @@ The Settings page for this was called Automation before 1.124.9. It is now **Una
 - **Holds every waiting check-back.** A check-back is kept, not cancelled, and does not run while Pocket is paused. One a conversation sets while Pocket is paused starts out held. See [Check-backs](#check-backs).
 - **Stops job replies and refuses new job calls.** A reply a [job key](#job-keys) or [Pocket Agent assignment](agents.md#assign-work) started is stopped with the other running replies, and its run ends as failed (stopped). While Pocket is paused, new job calls and agent assignment runs are refused or held until you resume.
 - **Ends browser control.** While [Connected browsers](browser-bridge.md) is on, Pause all ends active control of all of Chrome or an agent browser (and waiting control on a new conversation) and refuses `pocket-chrome` tab commands until you resume.
+- **Ends Jarvis control.** While [Jarvis control](jarvis-control.md) is on, Pause all ends a conversation's control of a device, refuses `pocket-jarvis` commands and refuses a new grant from Jarvis until you resume.
 - **Pauses Inbox Watch** (its checks, digests and look-aheads), unless you turned that off in the settings below.
 - **Keeps the follow-up queue still.** Queued messages stay in their queue and show **Queue paused**.
 - **Lets a coordination wake add its message** to the waiting conversation's queue without starting it.

@@ -893,7 +893,7 @@ const SETTINGS_ALIASES={appearance:'display',conversation:'conversations',librar
 const SETTINGS_FEATURES=[ // [switch selector, page key or 'inbox' (its own sheet), name for the open button]
  ['#s-projects','f-projects','Projects'],['#s-documents','f-files','Files'],['#s-tasks','f-tasks','Tasks'],
  ['#s-inbox','inbox','Inbox Watch'],['#s-vault','f-vault','Vault'],['#s-checkbacks-switch','f-checkbacks','Check-backs'],
- ['#s-jobs-switch','f-jobs','Job keys'],['#s-answers-switch','f-answers','Answers from notifications'],['!#s-coordination','',''],['!#s-bridge','f-bridge','Connected browsers'],['#s-router-on','f-router','Automatic model choice'],
+ ['#s-jobs-switch','f-jobs','Job keys'],['#s-answers-switch','f-answers','Answers from notifications'],['!#s-coordination','',''],['!#s-bridge','f-bridge','Connected browsers'],['!#s-desk','',''],['#s-router-on','f-router','Automatic model choice'],
 ];
 function organizeSettings(sh, {category='',scrollTop=0}={}) {
  const am=assistantMode(),locked=am&&featuresLocked(),DEVICE='This device only',ALL='All your devices';

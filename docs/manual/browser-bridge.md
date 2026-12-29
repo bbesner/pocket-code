@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.187.2
+checked: 1.188.0
 sources: chrome-updates.mjs, public/chrome-updates.js, bridge.mjs, bridge-tabs.mjs, public/bridge.js, public/chrome-tabs.js, scripts/pocket-chrome.mjs, server.mjs, chrome-extension/popup.js, chrome-extension/options.html, chrome-extension/background.js, chrome-extension/lib/pocket.js, chrome-extension/gmail.js, chrome-extension/lib/gmail.js, chrome-extension/gmail-block.js, chrome-extension/gmail-trackers.js
 -->
 # Connected browsers (Pocket for Chrome)
@@ -304,6 +304,8 @@ What counts as use:
 A reply you did not start, such as one from a job, a check-back or the agent carrying on by itself, does not count.
 
 To change the time, open **Settings → Features → Connected browsers → Control that goes unused → Take back control after no activity for** and choose **15 minutes**, **1 hour** (the default), **4 hours** or **No limit**. A new choice applies to control you have already given. Pocket checks once a minute. With **No limit**, control stays until it ends in one of the other ways.
+
+The same time applies to a computer a conversation controls through Jarvis (see [Jarvis control](jarvis-control.md#control-that-goes-unused)).
 
 When it ends this way, that conversation's message box says **Control of Chrome ended: not used for 1 hour** (or **Control of the Chrome tab ended**, or **The agent browser closed**, with the time you chose). Choose **Give control again** to ask for the same thing; you confirm in Chrome as usual. For a single tab, Pocket opens the list so you can pick the tab. The button is there while that browser is online and Pocket is not paused. **✕** closes the notice on all your devices. It also goes when the conversation's next reply finishes without needing Chrome, and after a day. A Pocket restart clears it.
 

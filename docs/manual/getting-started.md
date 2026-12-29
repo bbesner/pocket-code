@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.187.2
+checked: 1.188.0
 sources: docs/install.md, scripts/pocket-init.mjs, access.mjs, public/manifest.webmanifest, public/sw.js, public/workspace.js
 -->
 # Getting started
@@ -121,6 +121,7 @@ modes, with **Check-backs**, **Job keys** and **Automatic model choice** beside 
 | **Inbox Watch** | Reads your Gmail on a schedule and lists only what needs you, through the Gmail connector of Claude Code or Codex | [Inbox Watch](inbox-watch.md) |
 | **Vault** | API keys, tokens and logins, encrypted on the server, that agents use by name, kept out of the conversation in normal use. Turning it on creates the key and shows a recovery key to save once | [Vault](vault.md) |
 | **Connected browsers (Pocket for Chrome)** | Connects desktop Chrome so its toolbar badge shows what is waiting, attaches pages or screenshots (`Alt+Shift+S`) to any conversation unsent, and lets you give a conversation control of a tab, all of Chrome or a private agent browser. Developer mode only | [Connected browsers](browser-bridge.md) |
+| **Jarvis control** | Lets one conversation use one of your own computers through Jarvis (screen, apps, files, commands), after you choose **Give Pocket control** in Jarvis there. Developer mode only | [Jarvis control](jarvis-control.md) |
 | **Pocket Agents** | Named specialists with their own instructions, model, workspace and independent scheduled, email, Inbox Watch, webhook or chained assignments. Enabled with `POCKET_SPECIALISTS=1` in `.env` | [Agents](agents.md) |
 | **Voice** (beta) | Enable GPT-Live 1.2 on this device in Settings → Voice (beta). Sign in to Codex with ChatGPT. | [Voice](voice.md) |
 

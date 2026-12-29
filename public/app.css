@@ -424,8 +424,8 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 .sheet.tab-sheet .tab-one { margin: 14px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--text); }
 .sheet.tab-sheet #tab-ask-list { margin: 0 14px 16px; }
 .afile.tab-live { gap: 8px; padding: 4px 4px 4px 10px; }
-.afile.tab-live svg.i { width: 15px; height: 15px; color: var(--clay); flex: none; }
-.afile.tab-live .h { color: var(--dim); }
+.afile.tab-live svg.i, .afile.desk-live svg.i { width: 15px; height: 15px; color: var(--clay); flex: none; }
+.afile.tab-live .h, .afile.desk-live .h { color: var(--dim); }
 .afile.tab-held svg.i { color: var(--dim); } /* given in the New conversation box: nothing controls it until the first message */
 .afile.tab-idle svg.i { color: var(--dim); } /* control ended unused: a notice, so its words wrap instead of being cut, and its buttons are full size */
 .afile.tab-idle { max-width: 100%; padding-block: 0; padding-right: 0; }
@@ -448,6 +448,14 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 .afile.va-live .n { min-width: 0; flex: 1 1 14ch; padding-block: 5px; }
 .afile.va-live .chip { min-height: 44px; padding: 0 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 42px; }
 @media (pointer: fine) { .afile.va-live .chip { min-height: 36px; line-height: 34px; } }
+/* Jarvis control: the Chrome strip's look with the Take back strip's full-size targets. Take back control of a whole
+   device must never be missed, so the words give way to the buttons, and on a narrow screen the buttons drop to their own line. */
+.afile.desk-live { gap: 8px; padding: 0 4px 0 10px; max-width: 100%; flex-wrap: wrap; row-gap: 0; }
+.afile.desk-live .n { min-width: 0; flex: 1 1 14ch; padding-block: 5px; }
+.afile.desk-live .chip { flex: none; white-space: nowrap; min-height: 44px; padding: 0 12px; color: var(--text); }
+.afile.desk-live.tab-idle { flex-wrap: nowrap; }
+@media (max-width: 600px) { .afile.desk-live:not(.tab-idle) { width: 100%; padding-bottom: 4px; } .afile.desk-live:not(.tab-idle) .n { flex-basis: calc(100% - 23px); white-space: normal; text-wrap: pretty; } }
+@media (pointer: fine) { .afile.desk-live .chip { min-height: 36px; } }
 /* Settings → Agents → Voice assistants: a name is prose, so the field reads in the interface face, not the command one */
 .va-names .trusted-add-row input { font: inherit; font-size: 15px; }
 .va-names .trusted-add + .trusted-add { margin-top: 16px; }
