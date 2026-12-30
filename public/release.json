@@ -1,7 +1,8 @@
 {
-  "version": "1.189.0",
-  "assetV": 339,
+  "version": "1.190.0",
+  "assetV": 340,
   "notes": [
-    "Voice assistants can take over a conversation you started (off until you turn it on in Settings → Agents → Voice assistants). Ask by voice and the assistant's next message there makes it the assistant's, marked Agent · Name, with Take back. Take back is no longer for good: ask again and it takes over again."
+    "Inbox: an alert now says what the mail asks and suggests a next step, on its row and at the top of its sheet, with the deadline when the story has one. The full text is under Full alert.",
+    "Start from the alert: type your instruction, pick the model and effort, and press Start conversation. With an instruction the conversation checks the mail briefly and then acts, so you no longer wait for its report first."
   ]
 }

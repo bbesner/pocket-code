@@ -135,6 +135,15 @@ Fictional example of the style (not real data):
 
 `digest` user_message: one sentence, with a citation.
 
+## How to write `ask`
+
+Every `notify` also carries `ask`: the line {owner} reads on the list before opening anything, and the first thing shown when they open the alert. It has to let them decide what to do without reading further.
+- One or two plain sentences, at most 300 characters. No citations, no markdown, no greeting.
+- Say what is being asked for or what happened, with the specifics that decide the response: the amount, the site, the date, who is waiting. "Dana asks for a quote for 12 cameras at the Harbor gate by Friday." "The 4:10 p.m. notice says 11 of 12 units shipped; one is backordered."
+- Do not repeat the title, and do not spend words on who sent it, when it arrived or how ("Pat wrote at 9:52 a.m.", "sent by an assistant", "new email from"). The entry already shows the title and the time.
+- State only what the mail establishes. When the mail asks for nothing, say what it reports.
+- `next_step` stays what it is: one concrete action, written so it reads well after the words "Suggested next step:".
+
 ## Output
 
 Return ONLY a JSON object, no prose before or after, shaped exactly like this:
@@ -156,6 +165,7 @@ Return ONLY a JSON object, no prose before or after, shaped exactly like this:
       "confidence": 0.0,
       "evidence": [ { "message_id": "<id you were shown>", "excerpt": "<short quote>" } ],
       "user_message": "<the alert text for {owner}, or null when action is not notify/digest>",
+      "ask": "<with notify: one or two plain sentences on what this mail asks of {owner} or tells them; else null>",
       "next_step": "<one concrete suggested action for {owner} or for a session that opens from the alert, or null>",
       "interrupt": "emergency | outage | money | security | waiting | deadline | null",
       "why_now": "<with an interrupt: one sentence on what gets worse if it waits; else null>"
@@ -169,4 +179,5 @@ Rules for the fields:
 - `evidence` message_ids must be ids you were shown. Do not invent ids or quotes.
 - `confidence` is your own 0 to 1 estimate that {owner} will agree this deserved the chosen action.
 - `interrupt` and `why_now` matter only for `notify`; give `null` for every other action.
+- `ask` is required for `notify` and `null` for every other action.
 - `priority` `critical` is reserved for live outages {owner} is the escalation for, security incidents, and money leaving an account that looks unauthorized or unexpected. A routine threshold or balance notice ("a transfer over the limit you set", "balance is low") is not critical. Critical alerts bypass quiet hours; nothing else does.

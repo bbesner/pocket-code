@@ -65,7 +65,7 @@ try {
   const inboxRow = '#inbox-main [data-item="' + alert.id + '"]';
   await page.locator(inboxRow + ' [data-inbox-open]').click();
   assert.equal(await page.$(inboxRow + ' .inbox-chat'), null);
-  await page.locator('.inbox-sheet [data-go]').click();
+  await page.locator('.inbox-sheet [data-more]').click(); // 1.190: the draft is behind More options
   await page.waitForSelector('#apick [data-a="antigravity"]:not([hidden])');
   await page.waitForFunction(() => /Gemini 4 Neon/.test(document.querySelector('#c-model')?.textContent || ''));
   assert.equal((await mp.chosen()).agent, 'antigravity', 'Antigravity is the agent');

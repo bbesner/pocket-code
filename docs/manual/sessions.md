@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.187.0
+checked: 1.190.0
 sources: limits.mjs, checkbacks.mjs, prompts.mjs, starts.mjs, project-mode.mjs, scripts/pocket-start.mjs, search.mjs, titles.mjs, usage.mjs, models.mjs, claude-catalog.mjs, codex.mjs, session-state.mjs, acp.mjs, openrouter.mjs, engines.mjs
 -->
 # Conversations (sessions)
@@ -638,12 +638,13 @@ A start link made from a web page in [Pocket for Chrome](browser-bridge.md#what-
 text and a screenshot. They open as attachments on the unsent conversation, and you can remove either before Start.
 
 On a computer each unsent conversation has a tab, named after the link's title or the briefing's first
-line, so you can open several (**Start a conversation** on one Inbox alert, then on another) and send
+line, so you can open several (**More options** on one Inbox alert, then on another) and send
 them in any order. Starting another, or pressing the plus for a plain New conversation, never replaces
 one you have not sent. Each keeps its own text, agent, workspace, model and attachments; it starts from
 New conversation's model and effort. Sending it replaces the tab with the conversation's. Closing the
 tab keeps what you typed: opening the same link again (from the Inbox, say) brings it back as you left
-it.
+it. An Inbox alert's own sheet can also start its conversation directly, with your instruction, model and
+effort, without the draft (see [Read the Inbox](inbox-watch.md#read-the-inbox)).
 
 A [handoff](conversation.md#hand-off-to-a-fresh-conversation) is a start link an agent writes from a conversation. It shows as a card
 in the reply, and it starts once.

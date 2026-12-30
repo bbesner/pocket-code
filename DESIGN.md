@@ -397,6 +397,39 @@ The first block of the Inbox Watch sheet, both modes: the set head *Your rules*,
 useful adds to them, a plain textarea (the field style of *Name*, 200px tall, vertical resize, three example rules as the
 placeholder) and a character count as a `.title-note`. No new colour.
 
+## Inbox: the sheet says what the mail asks and starts the conversation (1.190)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 2, density 5; the existing sheet, `.opt`,
+`.chip`, `.primary` and `.voice-field` components and tokens only, no new colour, no new font, no kicker. Read: an owner
+going through a work queue, phone first, who often already knows what he wants done and picks the model for the job.
+Asked for by the owner after a colleague's prototype of a separate review view; the row and the sheet were improved
+instead of adding a view.
+
+- **The row.** Under the title an alert shows `ask`, the watcher's one or two sentences on what the mail asks or says,
+  in place of the text's first sentence. It clamps at four lines. An open alert with a deadline adds `.due-label` to the
+  facts (**Due Jan 8**, `--warn`; `--err` once past), the same mark Tasks uses, so a deadline reads the same everywhere.
+- **The sheet's order.** Title, the facts on one wrapping line (the due label with weekday and time), `ask` at 16px
+  `--text`, then **Suggested next step** (a 13px `--dim` label over 15px text, not an uppercase kicker). Both hold 64ch.
+  Then the start block, the entry's other choices, and the decisions. The whole text moves under a `details` named
+  **Full alert**, closed, only when there is an `ask`; an alert without one shows its text where it always did.
+- **The start block** (`.inbox-start`) sits between two `--line` rules, the one place the sheet groups controls, because
+  it is the one thing the sheet is for. Top to bottom: **Your instruction (optional)**, a two-row textarea that never
+  takes focus when the sheet opens (a phone would raise its keyboard over the summary); one `.title-note` saying what an
+  instruction changes; **Model** and **Effort** as native `select`s (the model list in `optgroup`s by agent, Effort hidden
+  when the model has none; side by side on a desk, stacked at 480px and below so a model's name is never cut); then
+  **Start conversation**, the sheet's only `.primary`, with **More options** beside it as a `.chip`.
+- **One primary.** Before, starting was the second of several equal `.opt` rows. An entry that already has a
+  conversation keeps **Open the conversation** as its first row and the start block stays closed behind **Start another
+  conversation** (`aria-expanded`, `aria-controls`), so the sheet never shows two competing first actions.
+- **States.** Start disables itself while the request is out and reads **Starting…**; a refusal the server is sure of
+  shows under the buttons in `--err` (`role="alert"`); a start it could not confirm, and a draft the secret check held,
+  open the full draft with a toast, where Retry already lives. No new motion: the block appears and the sheet's existing
+  transition carries it.
+- **Targets.** Selects, Start, More options and the Full alert summary are 44px (36px for the chip at `pointer: fine`).
+
+Rendered checks: `test/inbox-start-browser.mjs` at 1280 and 390, dark and light, with axe on the sheet in each state,
+and the Impeccable detector on the rendered list and sheet at both sizes.
+
 ## Inbox: the conversation badge (1.135.1)
 
 Pinned Operate refinement (design-studio → impeccable): variance 2, motion 1, density 7; existing tokens and the existing

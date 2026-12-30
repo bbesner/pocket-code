@@ -5105,8 +5105,13 @@ async function openStartLink(id) {
     if (s.startedSession) { forgetNewSlot(id); location.replace('#/chat/' + s.startedSession); return; } // 1.96: a handoff starts once
     // 1.112: the link's own draft. Opened again (from the Inbox, say), it comes back as you left it: the briefing goes in
     // only while the draft is empty, and a start still being delivered is never touched.
+    // 1.190: what the Inbox sheet held for this link (More options there): the instruction goes under the briefing, and
+    // the agent, model and effort picked there are the draft's. Taken once, so a draft edited afterwards is left alone.
+    const carry = readLocal('pc-inbox-carry-' + id, null), typed = typeof inboxNoteBlock === 'function' && typeof carry?.note === 'string' ? inboxNoteBlock(carry.note) : '';
+    try { localStorage.removeItem('pc-inbox-carry-' + id); } catch { }
+    if (typed && loadDraft(key) && !loadOutbox(key) && !loadDraft(key).includes(typed.trim())) saveDraft(key, loadDraft(key) + typed);
     if (!loadDraft(key) && !loadOutbox(key)) {
-      saveDraft(key, s.text || ''); writeLocal('pc-new-briefing-' + key, s.text || '');
+      saveDraft(key, (s.text || '') + typed); writeLocal('pc-new-briefing-' + key, s.text || '');
       // 1.137: files Pocket saved with the link (a page's text and screenshot from the paired browser) come as attachments.
       const files = (Array.isArray(s.attachments) ? s.attachments : []).filter(f => f && typeof f.path === 'string' && typeof f.name === 'string').slice(0, 10).map(f => ({ path: f.path, name: f.name }));
       if (files.length && !loadAttachments(key).length) try { localStorage.setItem('pc-attachments-' + key, JSON.stringify(files)); } catch { }
@@ -5122,6 +5127,10 @@ async function openStartLink(id) {
       writeLocal(startKey, { start: id, cwd: s.directory || '', ...(!isHandoff && START_PROVIDERS.includes(s.provider) ? { provider: s.provider } : {}), title, ...carried });
       try { if (localStorage.getItem('pc-prefs-' + key) === null) localStorage.setItem('pc-prefs-' + key, localStorage.getItem('pc-prefs-' + NEW_BASE) || '{}'); } catch { }
     }
+    if (START_PROVIDERS.includes(carry?.provider) && !loadOutbox(key)) { // 1.190: the sheet's picks, over whatever the draft had
+      const rec = readLocal(startKey, null); if (rec) writeLocal(startKey, { ...rec, provider: carry.provider });
+      setPrefs(key, { ...getPrefs(key), model: carry.model || 'default', effort: carry.effort || 'default' });
+    }
   } catch (e) { if (e.message === 'login') return; toast(e.status === 404 ? 'That start link has expired.' : 'Could not load the start link.'); if (!loadDraft(key) && !loadOutbox(key)) { location.replace('#/new'); return; } }
   location.replace('#/new/' + id);
 }
@@ -5133,7 +5142,7 @@ function briefingTitle(text) {
 // A start link's draft is done with: sent, or started elsewhere. Its keys go, and its tab closes.
 function forgetNewSlot(id) {
   const key = newSlotKey(id);
-  try { ['pc-new-start-' + key, 'pc-new-briefing-' + key, 'pc-attachments-' + key, 'pc-prefs-' + key].forEach(k => localStorage.removeItem(k)); } catch { }
+  try { ['pc-new-start-' + key, 'pc-new-briefing-' + key, 'pc-attachments-' + key, 'pc-prefs-' + key, 'pc-inbox-carry-' + id].forEach(k => localStorage.removeItem(k)); } catch { }
   if (typeof ChromeTabs !== 'undefined') ChromeTabs.forget(key, { release: true }); // 1.143: nothing after a send (the key is forgotten by then); started elsewhere, what Chrome held goes back
   clearDraft(key);
   if (typeof forgetOpenSession === 'function') forgetOpenSession('new/' + id);

@@ -3136,7 +3136,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
      if(w===390)await scan('inbox-all-390');else await scan('inbox-all-1440');
     }
     // 1.69.1: a tap on the row reads it (the sheet), and only the sheet starts a conversation
-    await clickControl(page,'.inbox-item.state-new .row[data-inbox-open]');await page.waitForSelector('.inbox-sheet');assert.equal(await page.$eval('.inbox-sheet [data-go]',e=>e.textContent.includes('Start a conversation')),true);await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.inbox-sheet'));
+    await clickControl(page,'.inbox-item.state-new .row[data-inbox-open]');await page.waitForSelector('.inbox-sheet');assert.equal(await page.$eval('.inbox-sheet [data-start]',e=>e.textContent),'Start conversation');await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.inbox-sheet'));
     // 1.69.2: reading cleared the dot but the row stays in Open; the row menu: Resolved moves it to Done; X there dismisses; Restore brings it back
     await page.waitForFunction(()=>document.querySelectorAll('.inbox-view .inbox-item').length===2&&!document.querySelector('.inbox-view .inbox-item.state-new'));
     // The list repaints when the server answers an action; a click that lands on the row just replaced is tried again.
@@ -3149,9 +3149,9 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await clickRow('[data-inbox-read][aria-label="Mark as read: Elmstead dispatch conflict"]');await page.waitForFunction(()=>!document.querySelector('.inbox-view .inbox-item.state-new'));
     assert.equal(await page.$eval('[data-inbox-read][aria-label="Mark as unread: Elmstead dispatch conflict"] .i circle',c=>getComputedStyle(c).fill),'none','read is a ring');
     // 1.77: Start a conversation from the alert: New carries the start link, and the row then shows the conversation
-    await clickRow('.inbox-item:has([aria-label="Mark as unread: Elmstead dispatch conflict"]) .row[data-inbox-open]');await page.waitForSelector('.inbox-sheet [data-go]');
+    await clickRow('.inbox-item:has([aria-label="Mark as unread: Elmstead dispatch conflict"]) .row[data-inbox-open]');await page.waitForSelector('.inbox-sheet [data-more]');
     assert.equal(await page.$('.inbox-sheet [data-chat]'),null,'no conversation yet');
-    await clickControl(page,'.inbox-sheet [data-go]');await page.waitForFunction(()=>location.hash==='#/new/0123456789ab'&&/Reach Jordan/.test(document.querySelector('#first')?.value||'')); // 1.112: its own unsent conversation
+    await clickControl(page,'.inbox-sheet [data-more]');await page.waitForFunction(()=>location.hash==='#/new/0123456789ab'&&/Reach Jordan/.test(document.querySelector('#first')?.value||'')); // 1.112: its own unsent conversation
     const sentBefore=received.length;await clickControl(page,'#start');await page.waitForFunction(n=>location.hash.startsWith('#/chat/')||false,{},sentBefore);
     assert.equal(received.at(-1).start,'0123456789ab','the start link reaches /api/new');
     await page.goto(base+'/#/inbox');await page.waitForSelector('.inbox-view .inbox-item .inbox-chat');
@@ -3164,7 +3164,7 @@ export async function runUIRegressions({browser,base,rows,out,setMode,getMode=()
     await page.goto(base+'/#/inbox');await page.waitForSelector('.inbox-view [data-inbox-more][aria-label="Options for Elmstead dispatch conflict"]');
     await clickRow('[data-inbox-more][aria-label="Options for Elmstead dispatch conflict"]');await page.waitForSelector('.inbox-sheet');await page.waitForFunction(()=>[...document.querySelectorAll('.inbox-sheet')].every(e=>e.getAnimations({subtree:true}).every(a=>a.playState==='finished')));
     assert.match(await page.$eval('.inbox-sheet .inbox-body',e=>e.innerHTML),/<a href="https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/19f0aa01b2c3d4f1"/,'a citation is a Gmail link');
-    assert.deepEqual(await page.evaluate(()=>['[data-go]','a.opt[href^="https://mail.google.com/"]','[data-resolve]','[data-useless]','[data-dismiss]','[data-restore]'].map(q=>Boolean(document.querySelector('.inbox-sheet '+q)))),[true,true,true,true,true,false],'the choices: open, Gmail, Resolved, Not useful, Dismiss; no Restore on a new entry');
+    assert.deepEqual(await page.evaluate(()=>['[data-another]','a.opt[href^="https://mail.google.com/"]','[data-resolve]','[data-useless]','[data-dismiss]','[data-restore]'].map(q=>Boolean(document.querySelector('.inbox-sheet '+q)))),[true,true,true,true,true,false],'the choices: open, Gmail, Resolved, Not useful, Dismiss; no Restore on a new entry');
     assert.equal(await page.$eval('.inbox-sheet [data-dismiss] .sub',e=>e.textContent),'Off your list and out of Pocket Inbox in Gmail; the watcher learns nothing','1.103: Dismiss says what it does in Gmail');
     await clickControl(page,'.inbox-sheet [data-resolve]');await page.waitForFunction(()=>!document.querySelector('.inbox-sheet'));
     await page.waitForFunction(()=>document.querySelectorAll('.inbox-view .inbox-item').length===1,'Elmstead leaves Open');

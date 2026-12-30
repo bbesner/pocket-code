@@ -329,6 +329,7 @@ JUDGE_CALL_COLUMNS = {"turns": "integer", "tool_calls": "integer", "tools": "tex
 ISSUE_COLUMNS = {"title": "text", "unknowns": "text", "memory_at": "text", "not_useful_at": "text"}  # 1.109: Not useful keeps a story off the list
 ALERT_COLUMNS = {"memory_at": "text", "push_kind": "text", "why_now": "text", "pushed": "integer",  # 1.105: the push split
                  "tries": "integer",  # 1.124.2: failed deliveries, for deliver_left_queued's retries
+                 "ask": "text",  # 1.190: what the mail asks or says, in a sentence or two (the Inbox row's line)
                  "missed": "text"}  # 1.124.3: 'pocket' when Pocket refused an alert another channel took, for the same retries
 
 ARCHIVE_SCHEMA = """
@@ -861,10 +862,10 @@ class Store:
     def queue_alert(self, dedupe_key: str, **f) -> int | None:
         try:
             cur = self.db.execute(
-                """insert into alerts(dedupe_key,issue_key,thread_id,kind,priority,text,next_step,subject,sender,created_at,status,push_kind,why_now)
-                   values(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                """insert into alerts(dedupe_key,issue_key,thread_id,kind,priority,text,next_step,subject,sender,created_at,status,push_kind,why_now,ask)
+                   values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (dedupe_key, f["issue_key"], f["thread_id"], f["kind"], f["priority"], f["text"], f.get("next_step"), f.get("subject"), f.get("sender"), iso(), f["status"],
-                 f.get("push_kind"), f.get("why_now")),
+                 f.get("push_kind"), f.get("why_now"), f.get("ask")),
             )
             return cur.lastrowid
         except sqlite3.IntegrityError:
@@ -887,9 +888,9 @@ class Store:
             return False
         rank = {"low": 0, "normal": 1, "high": 2, "critical": 3}
         prio = waiting["priority"] if rank.get(waiting["priority"], 0) >= rank.get(d["priority"], 0) else d["priority"]
-        self.db.execute("update alerts set text=?, next_step=coalesce(?, next_step), priority=?, subject=coalesce(?, subject), "
+        self.db.execute("update alerts set text=?, ask=?, next_step=coalesce(?, next_step), priority=?, subject=coalesce(?, subject), "
                         "push_kind=coalesce(?, push_kind), why_now=coalesce(?, why_now) where id=?",
-                        (d["user_message"], d.get("next_step"), prio, title, d.get("interrupt"), d.get("why_now"), waiting["id"]))
+                        (d["user_message"], d.get("ask"), d.get("next_step"), prio, title, d.get("interrupt"), d.get("why_now"), waiting["id"]))
         return True
 
     def pending(self, kinds: tuple[str, ...], statuses: tuple[str, ...]) -> list[sqlite3.Row]:
@@ -1386,7 +1387,16 @@ def validate_story_fields(d: dict, valid_ids: set[str]) -> dict:
     # 1.105: the kind of urgency that may push this alert to the owner's devices (schedmod.PUSH_KINDS), or None
     d["interrupt"] = d.get("interrupt") if d.get("interrupt") in schedmod.PUSH_KINDS else None
     d["why_now"] = str(d["why_now"])[:200] if d.get("why_now") and d["interrupt"] else None
+    d["ask"] = clean_ask(d.get("ask"))
     return d
+
+
+def clean_ask(v) -> str | None:
+    """1.190: the alert's summary line as plain text on one line: citations become their labels, at most 400 characters."""
+    if not isinstance(v, str):
+        return None
+    s = " ".join(CITE_RX.sub(lambda m: m.group(1), v).split())
+    return (s[:399].rstrip() + "…" if len(s) > 400 else s) or None
 
 
 # ---------------------------------------------------------------- the owner's memory: sessions and notes since and before
@@ -1733,6 +1743,8 @@ def deliver(store: Store, alert_id: int, thread: dict | None, dry_run: bool, hel
         store.mark_sent(alert_id, None, None, "dry-run")
         return True
     pocket = start_link(CFG.pocket, briefing_for(store, alert, thread), title, log) if CFG.pocket.get("root") else None
+    story = store.story(a["issue_key"]) if a.get("issue_key") else None  # 1.190: an open story's deadline shows on the entry
+    a["due"] = story["deadline"] if story and story["deadline"] and story["status"] != "resolved" else None
     push, why = push_decision(store, a)
     store.db.execute("update alerts set pushed=? where id=?", (1 if push else 0, alert_id))
     log(f"push {'yes' if push else 'no'} for {a['subject']!r}: {why or '-'}")
@@ -3027,7 +3039,7 @@ def _process_batch(store: Store, archive: Archive, gmail: Gmail, run_id: int, ba
             aid = store.queue_alert(key, issue_key=d["issue_key"], thread_id=d["thread_id"], kind="notify",
                                     priority=d["priority"], text=d["user_message"], next_step=d.get("next_step"), subject=title,
                                     sender=th["messages"][-1]["from"], status="held" if hold else "queued",
-                                    push_kind=d.get("interrupt"), why_now=d.get("why_now"))
+                                    push_kind=d.get("interrupt"), why_now=d.get("why_now"), ask=d.get("ask"))
             if aid and not hold:
                 pending[aid] = th
             elif aid:
@@ -3086,7 +3098,7 @@ def apply_item_feedback(store: Store, it: dict, dry_run: bool) -> bool:
         dedupe = f"escalate:{a['id']}:{it.get('at') or iso()}"
         store.queue_alert(dedupe, issue_key=a["issue_key"], thread_id=a["thread_id"], kind="notify",
                                    priority=a["priority"] if a["priority"] in ("high", "critical") else "normal", text=a["text"], next_step=a["next_step"],
-                                   subject=a["subject"], sender=a["sender"], status="queued")
+                                   subject=a["subject"], sender=a["sender"], status="queued", ask=a["ask"] if "ask" in a.keys() else None)
         row = store.db.execute("select id, status from alerts where dedupe_key=?", (dedupe,)).fetchone()  # this run's, or the one a failed run left
         if row and row["status"] not in ("sent", "dry-run") and not deliver(store, row["id"], None, dry_run):
             log(f"feedback alert on digest item {ref!r}: delivery failed; trying again next run")
@@ -4060,7 +4072,8 @@ def notify_cli(a: argparse.Namespace) -> int:
     hold = in_quiet_hours() and a.priority != "critical"
     aid = store.queue_alert(f"ext|{key}", issue_key=f"ext-{key}", thread_id=a.thread_id or "", kind="notify", priority=a.priority, text=a.text,
                             next_step=a.next_step, subject=a.subject, sender=a.sender, status="held" if hold else "queued",
-                            push_kind=getattr(a, "urgency", None), why_now=getattr(a, "why_now", None) if getattr(a, "urgency", None) else None)
+                            push_kind=getattr(a, "urgency", None), why_now=getattr(a, "why_now", None) if getattr(a, "urgency", None) else None,
+                            ask=clean_ask(getattr(a, "ask", None)))
     if a.dry_run:
         # Say what would happen and keep nothing. (2026-10-24: a dry run left its alert row behind, so the real send with
         # the same key that followed it was refused as a duplicate.)
@@ -4095,6 +4108,7 @@ def _main(argv: list[str] | None = None) -> int:
     n.add_argument("--subject", required=True)
     n.add_argument("--text", required=True, help="two or three plain lines: what, why now, next step")
     n.add_argument("--next-step", default=None)
+    n.add_argument("--ask", default=None, help="one or two sentences: what this asks of the owner or tells them (the Inbox row's line)")
     n.add_argument("--sender", default=None)
     n.add_argument("--thread-id", default=None, help="Gmail thread id, when the alert is about an email")
     n.add_argument("--priority", default="normal", choices=["critical", "high", "normal", "low"])

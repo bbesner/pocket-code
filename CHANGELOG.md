@@ -3,6 +3,20 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.190.0] — 2026-12-30 · build 340
+
+- **An Inbox alert says what the mail asks.** The row under each alert's title used to be the first sentence of the alert text, which often repeated the subject. The watcher now writes one or two plain sentences on what the mail asks or says, and that is the row's line, the top of the alert's sheet and the push text.
+- **The sheet is shorter and leads with what to do.** It opens on that summary and a **Suggested next step**. The whole text with its Gmail citations is one tap away under **Full alert**.
+- **Start the conversation from the sheet, with your instruction.** A box, **Your instruction (optional)**, takes what you want done (*draft a reply that we will look at it next week*). With an instruction the conversation keeps its opening check of the mail short and then does what you asked in the same reply. Before, you started it, waited for its report, and only then told it. Without an instruction it reports on the email and waits, as it did.
+- **You choose the model and effort for every start.** The sheet has **Model** (grouped by agent: Claude Code, Codex, and OpenRouter or Antigravity when set up) and **Effort**. They open on what a new conversation would use, apply to this start only, stay with the alert until you start it, and are added to Recent.
+- **Start conversation** starts it and opens it; a second tap sends nothing more. **More options** opens the full draft with your instruction and picks carried over, for an attachment, another workspace or a permission mode.
+- **A due date on the row.** When the story has a deadline an open alert shows **Due** with the day, in red once it is past, and the sheet gives the time.
+- Worth knowing: the summary and next step come with alerts made after this update. Older alerts show their text as before. An instruction approves nothing by itself: a send, a permission or a live change still asks as usual. A start the server did not confirm waits in the draft with **Retry**, which cannot start it twice.
+- On an alert that already has a conversation, the sheet leads with **Open the conversation**; another start is behind **Start another conversation**.
+- For agents and jobs: `pocket-inbox add` takes `--ask "…"`, `--next "…"` and `--due <date>` for an alert, all optional, and `show` prints them. The watcher's judge writes `ask` with each alert.
+- Migration: none. The watcher adds one column to its alerts table by itself. `inbox.json` entries gain `ask`, `next` and `due`, empty on what is already there.
+- Tests: `test/inbox-start-browser.mjs` (a stage of `test/browser.mjs`), `test/inbox.test.mjs`, and `inbox-watch/tests/test_delivery.py` and `test_process.py`.
+
 ## [1.189.0] — 2026-12-30 · build 339
 
 - **A voice assistant can take over a conversation you started.** Until now an assistant such as Dot could keep working only in a conversation it had started itself; every other conversation was read-only to it. If you started the work in Pocket and later wanted the assistant to carry on while you were on the phone, it could not. Now you ask it by voice, and its next message in that conversation, or its answer to a question the conversation is waiting on, makes the conversation the assistant's. There is no step in Pocket.

@@ -30,7 +30,10 @@ import { readStore } from './store-file.mjs';
 // (section 'ahead', in the order the look-ahead gave them). Item decisions are feedback too
 // (kind 'digest-item', id '<entry>/<ref>'), so the watcher can promote a line to an alert, close a story or learn a rule
 // from one line of the digest instead of from the whole digest. A digest's text may run to digestText characters.
-export const LIMITS = { entries: 500, text: 2000, digestText: 12000, title: 160, story: 120, source: 60, items: 200, itemText: 1200, ref: 40, keepDays: 60, dismissedDays: 30 };
+// 1.190: an alert may carry `ask` (what the mail asks or says, in a sentence or two: the row's line and the sheet's lead),
+// `next` (the watcher's suggested next step) and `due` (the story's deadline). All three are optional; an entry without
+// `ask` shows as before.
+export const LIMITS = { entries: 500, text: 2000, digestText: 12000, ask: 400, next: 300, title: 160, story: 120, source: 60, items: 200, itemText: 1200, ref: 40, keepDays: 60, dismissedDays: 30 };
 export const KINDS = ['alert', 'digest', 'lookahead'];
 export const PRIORITIES = ['critical', 'high', 'normal', 'low'];
 export const STATES = ['new', 'opened', 'dismissed', 'resolved', 'not_useful'];
@@ -71,13 +74,15 @@ const NEWS_MAX = 6, ENTRY_RE = /^[0-9a-f]{12}$/;
 const checkWas = w => {
   if (!w || typeof w !== 'object') return null;
   const keep = (f, x) => { try { return f(x); } catch { return ''; } };
-  return { title: line(w.title, LIMITS.title), gmail: keep(checkGmail, w.gmail), url: keep(checkUrl, w.url), priority: PRIORITIES.includes(w.priority) ? w.priority : '', at: Number.isNaN(ms(w.at)) ? null : w.at, state: w.state === 'new' ? 'new' : 'opened' };
+  return { title: line(w.title, LIMITS.title), gmail: keep(checkGmail, w.gmail), url: keep(checkUrl, w.url), priority: PRIORITIES.includes(w.priority) ? w.priority : '', at: Number.isNaN(ms(w.at)) ? null : w.at, state: w.state === 'new' ? 'new' : 'opened',
+    ask: line(w.ask, LIMITS.ask), next: line(w.next, LIMITS.next), due: checkDue(w.due) }; // 1.190
 };
 const checkNews = v => Array.isArray(v) ? v.filter(x => x && Number.isInteger(x.n) && x.n > 0).map(x => {
   const keep = (f, y) => { try { return f(y); } catch { return ''; } };
   const was = checkWas(x.was);
   return { n: x.n, at: Number.isNaN(ms(x.at)) ? null : x.at, kind: x.kind === 'merge' ? 'merge' : 'update', title: line(x.title, LIMITS.title), text: str(x.text, LIMITS.text), gmail: keep(checkGmail, x.gmail),
-    ...(keep(checkUrl, x.url) ? { url: keep(checkUrl, x.url) } : {}), ...(PRIORITIES.includes(x.priority) ? { priority: x.priority } : {}), ...(typeof x.from === 'string' && ENTRY_RE.test(x.from) ? { from: x.from } : {}), ...(was ? { was } : {}) };
+    ...(keep(checkUrl, x.url) ? { url: keep(checkUrl, x.url) } : {}), ...(PRIORITIES.includes(x.priority) ? { priority: x.priority } : {}), ...(typeof x.from === 'string' && ENTRY_RE.test(x.from) ? { from: x.from } : {}), ...(was ? { was } : {}),
+    ...(line(x.ask, LIMITS.ask) ? { ask: line(x.ask, LIMITS.ask) } : {}), ...(line(x.next, LIMITS.next) ? { next: line(x.next, LIMITS.next) } : {}), ...(checkDue(x.due) ? { due: checkDue(x.due) } : {}) }; // 1.190
 }).slice(-NEWS_MAX) : [];
 const fail = (message, status = 400, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 const str = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
@@ -90,6 +95,10 @@ const after = (prev, at) => prev && ms(prev) >= ms(at) ? iso(ms(prev) + 1000) : 
 // A link the row opens: a Pocket path (/#/start/<id>, /#/chat/<id>) or an absolute web address. `//host` is neither.
 const checkUrl = v => { const u = str(v, URL_MAX); if (!u) return ''; if ((u.startsWith('/') && !u.startsWith('//')) || /^https?:\/\/[^\s/]+/i.test(u)) return u; throw fail('The link must be a Pocket path (/#/…) or a web address.', 400, { code: 'bad_url' }); };
 const checkGmail = v => { const u = str(v, URL_MAX); if (!u) return ''; if (u.startsWith('https://mail.google.com/')) return u; throw fail('The Gmail link must start with https://mail.google.com/.', 400, { code: 'bad_gmail' }); };
+// A deadline: any date and time Date.parse reads, kept as ISO. A date with no time (2027-01-03) stays a date, so it reads
+// as that day in every time zone. A value that does not read as either is dropped, never an error (the alert matters more
+// than its flag).
+const checkDue = v => { const s = typeof v === 'string' ? v.trim() : '', t = s ? Date.parse(s) : NaN; return Number.isNaN(t) ? '' : /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : iso(t); };
 const checkDoc = v => { const d = str(v, 40); if (!d) return ''; if (DOC_RE.test(d)) return d; throw fail('The file must be a Files id (12 letters and digits).', 400, { code: 'bad_doc' }); };
 const pick = (v, list, fallback, what) => { const s = str(v, 40); if (!s) return fallback; if (list.includes(s)) return s; throw fail(`Unknown ${what}. Use ${list.join(', ')}.`, 400, { code: 'bad_' + what }); };
 const checkSince = v => { if (v == null || v === '') return null; const t = Date.parse(String(v)); if (Number.isNaN(t)) throw fail('since must be a date and time (ISO).', 400, { code: 'bad_since' }); return t; };
@@ -274,6 +283,7 @@ export class InboxStore {
     const keep = (f, v) => { try { return f(v); } catch { return ''; } };
     const kind = ok(e.kind, KINDS, 'alert');
     return { id: e.id, kind, priority: ok(e.priority, PRIORITIES, 'normal'), title: line(e.title, LIMITS.title), text: str(e.text, textMax(kind)),
+      ask: kind === 'alert' ? line(e.ask, LIMITS.ask) : '', next: kind === 'alert' ? line(e.next, LIMITS.next) : '', due: kind === 'alert' ? checkDue(e.due) : '',
       story: line(e.story, LIMITS.story), source: source(e.source), url: keep(checkUrl, e.url), gmail: keep(checkGmail, e.gmail), doc: keep(checkDoc, e.doc), dedupe: str(e.dedupe, DEDUPE_MAX),
       state: ok(e.state, STATES, 'new'), at: e.at, seenAt: e.seenAt || null, actedAt: e.actedAt || null, ackedAt: e.ackedAt || null, note: str(e.note, NOTE_MAX),
       by: e.by === 'ui' ? 'ui' : 'cli', actedBy: e.actedBy === 'ui' || e.actedBy === 'cli' ? e.actedBy : null, revision: Number.isInteger(e.revision) && e.revision > 0 ? e.revision : 1, lastAction: typeof e.lastAction === 'string' ? e.lastAction : null,
@@ -312,6 +322,7 @@ export class InboxStore {
     if (!title) throw fail('An Inbox entry needs a title.', 400, { code: 'no_title' });
     const kind = pick(input.kind, KINDS, 'alert', 'kind');
     const e = { id: shortId(), kind, priority: pick(input.priority, PRIORITIES, 'normal', 'priority'), title, text: str(input.text, textMax(kind)),
+      ask: kind === 'alert' ? line(input.ask, LIMITS.ask) : '', next: kind === 'alert' ? line(input.next, LIMITS.next) : '', due: kind === 'alert' ? checkDue(input.due) : '',
       story: line(input.story, LIMITS.story), source: source(input.source), url: checkUrl(input.url), gmail: checkGmail(input.gmail), doc: checkDoc(input.doc), dedupe: str(input.dedupe, DEDUPE_MAX),
       state: 'new', at: iso(now), seenAt: null, actedAt: null, ackedAt: null, note: '', by: actor === 'ui' ? 'ui' : 'cli', actedBy: null, revision: 1, lastAction: null, sessions: [], items: checkItems(input.items, { strict: true }),
       pushed: input.push !== false, why: line(input.why, WHY_MAX), updates: 0, merged: [], mergedInto: '', news: [], newsN: 0, // 1.105: whether the add asked for a push, and the watcher's reason
@@ -365,17 +376,17 @@ export class InboxStore {
   // earlier text's own EARLIER part is dropped), cut to fit. The entry is unread again and goes to the top, keeping its id, the
   // conversations started from it and their links. A different Gmail thread joins `merged`, so its label comes off.
   update(host, e, now) {
-    const had = { id: '', title: host.title, gmail: host.gmail, url: host.url, at: host.at }, was = { ...had, priority: host.priority, state: host.state };
+    const had = { id: '', title: host.title, gmail: host.gmail, url: host.url, at: host.at }, was = { ...had, priority: host.priority, state: host.state, ask: host.ask, next: host.next, due: host.due };
     if (host.gmail && e.gmail && host.gmail !== e.gmail) host.merged = checkMerged([...host.merged.filter(m => m.gmail !== host.gmail), had]);
     else if (host.url && e.url && host.url !== e.url) host.merged = checkMerged([...host.merged, { ...had, gmail: '' }]); // the old start link still finds this entry
     if (e.gmail) host.merged = host.merged.filter(m => m.gmail !== e.gmail || m.id); // the thread is the entry's own again
     const before = host.text.split(EARLIER)[0].trim(), room = LIMITS.text - e.text.length - EARLIER.length;
     host.text = before && room > 40 ? e.text + EARLIER + (before.length > room ? before.slice(0, room - 1).trimEnd() + '…' : before) : e.text;
     const rank = p => PRIORITIES.length - PRIORITIES.indexOf(p);
-    Object.assign(host, { title: e.title, priority: rank(e.priority) >= rank(host.priority) ? e.priority : host.priority, url: e.url || host.url, gmail: e.gmail || host.gmail,
+    Object.assign(host, { title: e.title, ask: e.ask, next: e.next, due: e.due || host.due, priority: rank(e.priority) >= rank(host.priority) ? e.priority : host.priority, url: e.url || host.url, gmail: e.gmail || host.gmail,
       doc: e.doc || host.doc, dedupe: e.dedupe || host.dedupe, pushed: e.pushed, why: e.why, state: 'new', at: iso(now), by: e.by });
     host.updates += 1; host.revision += 1;
-    if (host.sessions.length) this.addNews(host, { kind: 'update', title: e.title, text: e.text, gmail: e.gmail, url: e.url, priority: e.priority, was }, now); // 1.113.1
+    if (host.sessions.length) this.addNews(host, { kind: 'update', title: e.title, text: e.text, ask: e.ask, next: e.next, due: e.due, gmail: e.gmail, url: e.url, priority: e.priority, was }, now); // 1.113.1
     this.entries = [...this.entries.filter(x => x !== host), host]; // newest last, as an add would be
     this.foldCards(host); this.save();
     return { ...this.view(host), updated: true };
@@ -545,10 +556,10 @@ export class InboxStore {
     } else { // an update leaves as a new entry; the host says what it said before
       const was = x.was || null, earlier = host.text.split(EARLIER)[1];
       briefUrl = x.url || host.url;
-      out = { id: shortId(), kind: 'alert', priority: x.priority || host.priority, title: x.title, text: x.text, story: this.splitStory(host, x.title), source: host.source, url: briefUrl, gmail: x.gmail || host.gmail, doc: '', dedupe: '',
+      out = { id: shortId(), kind: 'alert', priority: x.priority || host.priority, title: x.title, text: x.text, ask: x.ask || '', next: x.next || '', due: x.due || '', story: this.splitStory(host, x.title), source: host.source, url: briefUrl, gmail: x.gmail || host.gmail, doc: '', dedupe: '',
         state: 'opened', at: x.at || at, seenAt: at, actedAt: null, ackedAt: null, note: '', by: host.by, actedBy: who, revision: 0, lastAction: null, sessions: [], items: [], pushed: false, why: '', updates: 0, merged: [], mergedInto: '', news: [], newsN: 0,
         splitFrom: '', fromStory: '', splitAt: null, splitAcked: null };
-      if (earlier) host.text = earlier.trim();
+      if (earlier) { host.text = earlier.trim(); host.ask = was?.ask || ''; host.next = was?.next || ''; host.due = was ? was.due : host.due; } // 1.190: its own summary again, never the other mail's
       if (was) {
         if (was.title) host.title = was.title;
         if (was.priority) host.priority = was.priority;

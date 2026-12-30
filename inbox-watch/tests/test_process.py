@@ -909,6 +909,39 @@ def test_answer_then_resolve_is_archived_by_the_check_that_reads_the_answer():
     with_run_fakes(check)
 
 
+def test_the_judges_ask_and_the_storys_deadline_reach_the_delivery():
+    # 1.190: `ask` is the judge's own summary line. It is kept with the alert as plain text on one line (a citation becomes its
+    # label) and handed to the delivery with the alert's next step and the open story's deadline.
+    assert E.clean_ask("  Pat asks for payment\n of [invoice 42](msg:18f0aa01b2c3d4e5) by Friday. ") == "Pat asks for payment of invoice 42 by Friday."
+    assert E.clean_ask(None) is None and E.clean_ask("   ") is None and E.clean_ask(7) is None
+    assert len(E.clean_ask("x" * 900)) == 400
+    store, pocket = setup()
+    seen = []
+    pocket.send_alert = lambda a, pocket_url=None, held_note=False: seen.append(dict(a)) or "e"
+    saved = {k: getattr(E, k) for k in ("decide", "in_quiet_hours", "group_bundles")}
+
+    def decide(store, archive, gmail, batch, until, related=None):
+        out = []
+        for b in batch:
+            d = notify(b["thread_id"])
+            if b["thread_id"] == A:
+                d.update(E.validate_story_fields({**d, "ask": "Pat asks for payment of [invoice 42](msg:18f0aa01b2c3d4e5) by Friday.", "next_step": "Check whether invoice 42 is paid.",
+                                                  "deadline": "2026-03-27T17:00:00-04:00"}, {f"m-{A}"}))
+            out.append(d)
+        return out
+    try:
+        E.decide, E.in_quiet_hours, E.group_bundles = decide, (lambda *a: False), (lambda bundles, related: [[b] for b in bundles])
+        evaluated, notified, error = E.process(store, FakeArchive(), None, 1, [A, B], int(NOW) + 60, False, fetch_live=False)
+    finally:
+        for k, v in saved.items():
+            setattr(E, k, v)
+    assert (evaluated, notified, error) == (2, 2, None), (evaluated, notified, error)
+    by = {a["issue_key"]: a for a in seen}
+    assert by["story-e5"]["ask"] == "Pat asks for payment of invoice 42 by Friday.", by["story-e5"]
+    assert by["story-e5"]["next_step"] == "Check whether invoice 42 is paid." and by["story-e5"]["due"] == "2026-03-27T17:00:00-04:00", by["story-e5"]
+    assert by["story-e6"]["ask"] is None and by["story-e6"]["due"] is None, by["story-e6"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
