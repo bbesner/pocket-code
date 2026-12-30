@@ -189,6 +189,105 @@ try {
   await sleep(1200);
   assert.equal(await desk.$(STRIP), null, 'still the owner\'s after a reload');
 
+  // 6. Taking over (1.189). A conversation the owner started is read-only to the assistant until the owner switches
+  //    taking over on in Settings. Then the assistant's message there makes it the assistant's on both devices, and
+  //    Take back says it may take over again when asked.
+  const before = prompts().length;
+  const mine = (await owner('/new', { provider: 'claude', cwd: work, model, effort, text: 'My own work', clientMessageId: randomUUID() })).id;
+  await until(async () => prompts().length === before + 1 && !(await owner('/session/' + mine)).active, 'the owner\'s own reply');
+  await owner(`/session/${mine}/pin`, { pinned: true });
+  const carryOn = text => dot('/voice/message', { id: mine, text, clientMessageId: randomUUID(), model, effort });
+  const refused = await carryOn('Carry on from here');
+  assert.deepEqual([refused.status, refused.body.code], [403, 'read_only'], 'off to begin with: ' + JSON.stringify(refused.body));
+  for (const page of [desk, phone2]) {
+    await page.goto(base + '/#/chat/' + encodeURIComponent(mine));
+    await page.reload();
+    await page.waitForSelector('#in, textarea');
+  }
+  await sleep(800);
+  for (const page of [desk, phone2]) assert.equal(await page.$(STRIP), null, 'the owner\'s own conversation has no strip');
+  const SWITCH = '#s-voice-takeover', NOTE = '#s-voice-takeover-note';
+  for (const page of [desk, phone2]) {
+    await page.evaluate(() => settingsSheet({ category: 'agents' }));
+    await page.waitForSelector(SWITCH);
+    assert.equal(await page.$eval(SWITCH, el => el.getAttribute('aria-pressed')), 'false', 'off until the owner turns it on');
+    assert.equal(await page.$eval(NOTE, el => el.textContent), '', 'nothing more to say while it is off: the row says what off means');
+    assert.ok((await text(page, SWITCH)).startsWith('Take over my conversations when I ask'));
+  }
+  const fits = await phone2.evaluate(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return { height: b.height, left: b.left, right: b.right, width: window.innerWidth, page: document.documentElement.scrollWidth }; }, SWITCH);
+  assert.ok(fits.height >= 44 && fits.left >= 0 && fits.right <= fits.width && fits.page <= fits.width + 1, 'the switch fits the phone and is 44px: ' + JSON.stringify(fits));
+  // its note lines up with the section's own words, not with the edge of the sheet
+  const edges = async page => page.evaluate(sel => [document.querySelector(sel).getBoundingClientRect().left, document.querySelector('#s-voice-agents-lead').getBoundingClientRect().left], NOTE);
+  await axe(desk, '#s-voice-agents', 'Settings, taking over off (desktop)');
+  await desk.$eval(SWITCH, el => el.scrollIntoView({ block: 'center' }));
+  await desk.click(SWITCH);
+  await desk.waitForFunction(sel => document.querySelector(sel)?.getAttribute('aria-pressed') === 'true', {}, SWITCH);
+  assert.ok((await text(desk, NOTE)).startsWith('On. Pocket cannot hear what you asked'));
+  assert.equal(await desk.evaluate(sel => document.activeElement === document.querySelector(sel), SWITCH), true, 'focus stays on the switch');
+  assert.equal((await owner('/voice-agents')).takeover, true);
+  await axe(desk, '#s-voice-agents', 'Settings, taking over on (desktop)');
+  // the phone's Settings was opened while it was off: opened again it shows what the desktop saved
+  await phone2.keyboard.press('Escape');
+  await phone2.evaluate(() => settingsSheet({ category: 'agents' }));
+  await phone2.waitForFunction(sel => document.querySelector(sel)?.getAttribute('aria-pressed') === 'true', {}, SWITCH);
+  await axe(phone2, '#s-voice-agents', 'Settings, taking over on (phone)');
+  for (const page of [desk, phone2]) { const [note, lead] = await edges(page); assert.ok(Math.abs(note - lead) <= 1, 'the note lines up with the section text: ' + note + ' / ' + lead); }
+  if (shots) {
+    await sleep(400);
+    await desk.screenshot({ path: path.join(shots, 'voice-takeover-settings-desktop.png') });
+    await phone2.$eval(SWITCH, el => el.scrollIntoView({ block: 'center' })); await sleep(400);
+    await phone2.screenshot({ path: path.join(shots, 'voice-takeover-settings-phone.png') });
+  }
+  if (process.env.POCKET_SCAN === '1') {
+    for (const [page, other, name] of [[desk, phone2, '1440x900'], [phone2, desk, '390x844']]) {
+      // the detector scans the page that is showing: park the other one off the server for the pass
+      await other.goto('about:blank');
+      const det = spawnSync(detector, ['detect', '--cdp', new URL(browser.wsEndpoint()).port, '--target', base, '--no-advisory'], { encoding: 'utf8', timeout: 120_000 });
+      assert.ifError(det.error);
+      console.log('Detector, Settings with the take-over switch at ' + name + ': exit ' + det.status + '\n' + (det.stderr || det.stdout));
+      await other.goto(base + '/#/chat/' + encodeURIComponent(mine));
+      await other.waitForSelector('#in, textarea');
+      await other.evaluate(() => settingsSheet({ category: 'agents' })); await other.waitForSelector(SWITCH); await other.$eval(SWITCH, el => el.scrollIntoView({ block: 'center' })); // as it was: Settings open, so Escape below closes it on both
+    }
+  }
+  for (const page of [desk, phone2]) await page.keyboard.press('Escape');
+  if (process.env.POCKET_SCAN === '1') await sleep(1500); // a page loaded again for the detector's pass is listening before the next step
+
+  const took = await carryOn('Carry on from here');
+  assert.equal(took.status, 202, JSON.stringify(took.body));
+  await until(async () => prompts().length === before + 2 && !(await owner('/session/' + mine)).active, 'the assistant\'s reply in the conversation it took over');
+  for (const [page, name] of [[desk, 'desktop'], [phone2, 'phone']]) {
+    await page.waitForSelector(STRIP, { timeout: 15000 });
+    const strip = await text(page, STRIP);
+    assert.ok(strip.startsWith('Agent · Dot on my phone · took this over and can keep working here'), name + ' strip: ' + strip);
+    assert.ok(strip.endsWith('Take back'), name + ' strip: ' + strip);
+  }
+  assert.equal(await phone2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'the longer strip does not widen the phone page');
+  await desk.waitForFunction((sel, id) => [...document.querySelectorAll(sel)].some(el => el.title.startsWith('Taken over by Dot on my phone')), { timeout: 15000 }, MARK);
+  await axe(desk, '.composer', 'the took-over strip (desktop)');
+  await axe(phone2, '.composer', 'the took-over strip (phone)');
+  if (shots) { await desk.screenshot({ path: path.join(shots, 'voice-takeover-strip-desktop.png') }); await phone2.screenshot({ path: path.join(shots, 'voice-takeover-strip-phone.png') }); }
+  if (process.env.POCKET_SCAN === '1') {
+    await phone2.goto('about:blank');
+    const det = spawnSync(detector, ['detect', '--cdp', new URL(browser.wsEndpoint()).port, '--target', base, '--no-advisory'], { encoding: 'utf8', timeout: 120_000 });
+    assert.ifError(det.error);
+    console.log('Detector, took-over strip at 1440x900: exit ' + det.status + '\n' + (det.stderr || det.stdout));
+    await phone2.goto(base + '/#/chat/' + encodeURIComponent(mine));
+    await phone2.waitForSelector(STRIP, { timeout: 15000 });
+  }
+  // Take back on the desktop: it is the owner's again on both, and the words say the assistant may be asked again.
+  await desk.click(BACK);
+  await desk.waitForFunction(sel => !document.querySelector(sel), {}, STRIP);
+  await desk.waitForFunction(() => /This conversation is yours again\. Dot on my phone only reads it, unless you ask it to take over again\./.test(document.body.innerText), { timeout: 5000 });
+  await phone2.waitForFunction(sel => !document.querySelector(sel), { timeout: 15000 }, STRIP);
+  assert.equal((await owner('/session/' + mine)).voiceAgent ?? null, null);
+  // a message that was already on its way does not undo the tap
+  const tooSoon = await carryOn('One more thing');
+  assert.deepEqual([tooSoon.status, tooSoon.body.code], [403, 'taken_back'], JSON.stringify(tooSoon.body));
+  await sleep(1500);
+  for (const page of [desk, phone2]) assert.equal(await page.$(STRIP), null, 'still the owner\'s');
+  assert.equal(prompts().length, before + 2, 'nothing more reached the agent');
+
   // The detector's phone pass, with the strip showing on a new conversation of the assistant's.
   if (process.env.POCKET_SCAN === '1') {
     const again = await dotStarts('A second conversation');
@@ -201,7 +300,7 @@ try {
   }
 
   assert.deepEqual(errors, [], 'page errors: ' + errors.join('; '));
-  console.log('PASS: voice-agent-live-browser (Agent mark and strip on two devices, owner working without taking back, names, Take back, axe in both themes)');
+  console.log('PASS: voice-agent-live-browser (Agent mark and strip on two devices, owner working without taking back, names, Take back, the take-over switch and strip, axe in both themes)');
 } finally {
   await browser?.close();
   server.kill('SIGKILL');

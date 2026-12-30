@@ -175,11 +175,30 @@ The conversation is marked **Agent · Dot** in the list and on Home, the way a P
 
 While the conversation is the assistant's, the assistant can send the next message there and answer a waiting question. You can work in it too: your own messages, answers and **Stop** do what they always do, and the conversation stays the assistant's.
 
-**Take back** makes it yours, in one tap and for good. The mark and the strip go away, Pocket confirms *This conversation is yours again. Dot can only read it now*, and from then on the assistant can read the conversation but cannot send a message or an answer there. Anything it had waiting to start (a queued message, a retry after a usage limit) never starts. A reply it had already started keeps running and stays visible; **Stop** stops it as usual. A conversation cannot be given back. Ask the assistant to start a new one instead.
+**Take back** makes it yours, in one tap. The mark and the strip go away, Pocket confirms *This conversation is yours again. Dot can only read it now*, and from then on the assistant can read the conversation but cannot send a message or an answer there. Anything it had waiting to start (a queued message, a retry after a usage limit) never starts. A reply it had already started keeps running and stays visible; **Stop** stops it as usual. Unless you have switched on [taking over](#let-a-voice-assistant-take-over-a-conversation), that is for good: a conversation cannot be given back, so ask the assistant to start a new one instead.
 
 Every other conversation is read-only to a voice assistant: one you started, one another assistant started, and one you took back. It can check on them and read them, and it cannot steer them. A conversation an assistant started before this was switched on counts as yours.
 
 A reply the assistant starts is unattended work ([Automation](automation.md#who-started-a-reply)). **Pause all** stops it and holds new ones until you resume, without taking the conversation back. Command, Vault and sharing approvals in the conversation stay yours.
+
+### Let a voice assistant take over a conversation
+
+You often start a conversation yourself and later want your voice assistant to carry on in it, while you are on the phone and nowhere near Pocket. Switch on **Take over my conversations when I ask** once, in [Settings → Agents → Voice assistants](settings.md#agents). It is off to begin with.
+
+With it on, you ask the assistant by voice to carry on in a conversation, and its first message there, or its first answer to a question the conversation is waiting on, makes the conversation the assistant's. There is no step in Pocket. From that moment the conversation is marked **Agent · Dot** in the list and on Home, and its strip says **Agent · Dot · took this over and can keep working here**, with **Take back**. Everything in the section above then holds: the assistant can keep working there, its replies are unattended work, and you can work in it too.
+
+**Take back** ends it at once, as above. With this switch on it is no longer for good: Pocket confirms *This conversation is yours again. Dot only reads it, unless you ask it to take over again*, and the next time you ask, the assistant's next message takes the conversation over again and the mark comes back. For two minutes after Take back nothing can take the conversation over, so a message the assistant had already sent when you tapped does not undo your tap. What the assistant left waiting before you took it back (a queued message, a retry) still never starts.
+
+What it cannot take over:
+
+- A conversation another voice assistant holds now. One assistant at a time: take it back first.
+- A conversation a Pocket agent runs.
+- A conversation outside the folders voice may use, and one whose reply is running (it can answer that reply's question, and it can send a message once the reply has ended).
+
+Two things worth knowing before you switch it on:
+
+- **Pocket cannot hear what you asked.** The assistant decides that you asked it to take a conversation over. That is why the switch is yours and why the mark and **Take back** appear every time. A message that Pocket refuses (Pocket is paused, the daily limit is reached) takes nothing over.
+- **Your browser and your computer stay yours.** A reply the assistant starts cannot use Chrome or Jarvis control that the conversation holds, as before. When a reply *you* started is waiting on a question in a conversation that holds either, the assistant cannot answer it: answer it in Pocket.
 
 ### Close a finished conversation (the Complete card)
 

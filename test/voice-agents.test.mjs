@@ -135,3 +135,128 @@ test('a damaged store reads as empty records, never as somebody else\'s conversa
   assert.equal(v.maySteer('s3', DOT), true);
   assert.equal(v.label(DOT), 'Dot');
 });
+
+// ---------- 1.189: take over ----------
+test('take over: off to begin with, the owner\'s switch, kept over a restart', t => {
+  const file = tmp(t), va = new VoiceAgents(file, { enrolled });
+  assert.equal(va.takeover, false);
+  assert.equal(va.mayTakeOver('s1', DOT), false);
+  assert.equal(va.takeOver('s1', DOT), null);
+  assert.equal(va.record('s1'), null);
+  assert.equal('may_take_over' in va.statusFor('s1', DOT), false, 'off, the assistant is told nothing about it');
+  for (const bad of ['yes', 1, null, undefined]) assert.throws(() => va.setTakeover(bad), { status: 400 });
+  assert.equal(va.setTakeover(true), true);
+  assert.equal(new VoiceAgents(file, { enrolled }).takeover, true);
+  assert.equal(va.setTakeover(false), false);
+  assert.equal(new VoiceAgents(file, { enrolled }).takeover, false);
+  assert.equal('takeover' in JSON.parse(fs.readFileSync(file, 'utf8')), false, 'off is the absence of the switch');
+});
+
+test('take over: only a conversation nobody holds, only by an enrolled assistant, and Take back is not for good', t => {
+  let now = 1000;
+  const list = enrolled(), va = new VoiceAgents(tmp(t), { enrolled: () => list, now: () => now, retakeWaitMs: 0 });
+  va.setTakeover(true);
+  // nobody holds it: the owner's conversation, which has no record
+  assert.equal(va.mayTakeOver('mine', DOT), true);
+  assert.equal(va.mayTakeOver('mine', STRANGER), false);
+  for (const bad of ['', '__proto__', 'constructor', null, 7]) assert.equal(va.mayTakeOver(bad, DOT), false);
+  assert.equal(va.takeOver('mine', STRANGER), null);
+  const took = va.takeOver('mine', DOT);
+  assert.deepEqual(took, { record: { agent: DOT, at: 1000, tookOver: true }, prior: null });
+  assert.deepEqual(va.view('mine'), { agent: DOT, label: 'Dot', since: new Date(1000).toISOString(), tookOver: true });
+  assert.deepEqual(va.statusFor('mine', DOT), { started_by_this_assistant: false, may_continue: true, taken_back: false, took_over: true, may_take_over: false });
+  assert.equal(va.maySteer('mine', DOT), true);
+  assert.equal(va.held(DOT), 1);
+  // one assistant at a time: neither the holder again nor another assistant
+  assert.equal(va.takeOver('mine', DOT), null);
+  assert.equal(va.takeOver('mine', ARI), null);
+  assert.deepEqual(va.statusFor('mine', ARI), { started_by_this_assistant: false, may_continue: false, taken_back: false, may_take_over: false });
+  // a conversation an assistant started is held the same way
+  va.claim('dots', DOT);
+  assert.equal(va.mayTakeOver('dots', ARI), false);
+  assert.deepEqual(va.view('dots'), { agent: DOT, label: 'Dot', since: new Date(1000).toISOString() });
+  // Take back: read-only at once, and free to be taken over again, by this assistant or another
+  now = 2000;
+  assert.equal(va.takeBack('mine').took, true);
+  assert.equal(va.maySteer('mine', DOT), false);
+  assert.equal(va.view('mine'), null);
+  assert.deepEqual(va.statusFor('mine', DOT), { started_by_this_assistant: false, may_continue: false, taken_back: true, taken_back_at: new Date(2000).toISOString(), may_take_over: true });
+  now = 3000;
+  assert.deepEqual(va.takeOver('mine', ARI).record, { agent: ARI, at: 3000, tookOver: true });
+  assert.equal(va.maySteer('mine', DOT), false);
+  assert.equal(va.statusFor('mine', DOT).taken_back, false, 'the first assistant\'s record is gone');
+  // one it started and the owner took back: its own to take over again
+  va.takeBack('dots');
+  assert.equal(va.takeOver('dots', DOT).prior.takenBackAt, 3000);
+  assert.equal(va.statusFor('dots', DOT).started_by_this_assistant, false);
+  // a holder that is no longer enrolled holds nothing
+  list.delete(ARI);
+  assert.equal(va.view('mine'), null);
+  assert.equal(va.mayTakeOver('mine', DOT), true);
+  // switched off: what is held stays held, and nothing more is taken
+  va.setTakeover(false);
+  assert.equal(va.maySteer('dots', DOT), true);
+  assert.equal(va.takeOver('mine', DOT), null);
+});
+
+test('take over: a write that never landed puts the conversation back as it was, unless the owner has taken it back since', t => {
+  let now = 1000;
+  const file = tmp(t), va = new VoiceAgents(file, { enrolled, now: () => now, retakeWaitMs: 0 });
+  va.setTakeover(true);
+  // the owner's conversation: no record again
+  const a = va.takeOver('mine', DOT);
+  assert.equal(va.undoTakeOver('mine', a), true);
+  assert.equal(va.record('mine'), null);
+  assert.equal(va.undoTakeOver('mine', a), false, 'once');
+  assert.equal(va.undoTakeOver('mine', null), false);
+  // one taken back before: that record again
+  va.claim('old', ARI); va.takeBack('old');
+  const before = { ...va.record('old') };
+  const b = va.takeOver('old', DOT);
+  assert.equal(va.undoTakeOver('old', b), true);
+  assert.deepEqual(va.record('old'), before);
+  assert.equal(va.statusFor('old', ARI).taken_back, true);
+  // the owner took it back in between: that stands
+  const c = va.takeOver('mine', DOT);
+  now = 2000; va.takeBack('mine');
+  assert.equal(va.undoTakeOver('mine', c), false);
+  assert.equal(va.record('mine').takenBackAt, 2000);
+  // a later take-over is not undone by an earlier write's failure
+  const d = va.takeOver('mine', ARI);
+  assert.equal(va.undoTakeOver('mine', c), false);
+  assert.equal(va.record('mine'), d.record);
+  assert.deepEqual(new VoiceAgents(file, { enrolled }).record('mine'), { agent: ARI, at: 2000, tookOver: true }, 'saved');
+});
+
+test('take over: for two minutes after Take back nobody takes that conversation over, so a write already on its way cannot', t => {
+  let now = 10_000;
+  const va = new VoiceAgents(tmp(t), { enrolled, now: () => now });
+  va.setTakeover(true);
+  va.takeOver('mine', DOT);
+  now = 20_000; va.takeBack('mine');
+  for (const at of [20_000, 20_001, 139_999]) { now = at; assert.deepEqual([va.mayTakeOver('mine', DOT), va.mayTakeOver('mine', ARI), va.takeOver('mine', DOT)], [false, false, null], String(at)); }
+  assert.equal(va.statusFor('mine', DOT).may_take_over, false);
+  assert.equal(va.refusal('mine', DOT), 'taken_back');
+  now = 140_000;
+  assert.equal(va.statusFor('mine', DOT).may_take_over, true);
+  assert.equal(va.mayTakeOver('mine', ARI), true);
+  assert.ok(va.takeOver('mine', DOT));
+  // a conversation never taken back has no wait, and a bad setting falls back to two minutes
+  assert.equal(va.mayTakeOver('other', DOT), true);
+  assert.equal(new VoiceAgents(null, { enrolled, retakeWaitMs: -5 }).retakeWaitMs, 120_000);
+  assert.equal(new VoiceAgents(null, { enrolled, retakeWaitMs: NaN }).retakeWaitMs, 120_000);
+});
+
+test('take over: a switch that could not be saved is not switched', t => {
+  let fail = false;
+  const va = new VoiceAgents(tmp(t), { enrolled, write: (file, data) => { if (fail) throw new Error('disk full'); fs.writeFileSync(file, JSON.stringify(data)); } });
+  fail = true;
+  assert.throws(() => va.setTakeover(true));
+  assert.equal(va.takeover, false, 'the owner was told it failed, so it is still off');
+  assert.equal(va.mayTakeOver('mine', DOT), false);
+  fail = false;
+  assert.equal(va.setTakeover(true), true);
+  fail = true;
+  assert.throws(() => va.setTakeover(false));
+  assert.equal(va.takeover, true, 'and still on when switching off could not be saved');
+});

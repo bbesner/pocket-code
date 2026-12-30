@@ -977,6 +977,43 @@ which conversations are in reach.
   `GET /api/voice-agents` and `POST /api/voice-agents/:id/label` list and
   rename the enrolled assistants.
 
+**Taking over (1.189).** The owner's switch, off to begin with:
+`POST /api/voice-agents/takeover` with `{ "on": true | false }` (cookie and
+same origin; `GET /api/voice-agents` reports it as `takeover`). It is kept in
+`voice-agents.json` and needs no restart. With it on:
+
+- `POST /api/voice/message` and `/api/voice/answer` from an enrolled
+  connector are admitted into a conversation nobody holds: one with no
+  record (the owner's), one the owner took back, and one whose assistant is
+  no longer enrolled. The write makes the conversation that assistant's
+  (`tookOver` in the record and on the mark the app gets). A conversation
+  another enrolled assistant holds, and one a Pocket agent runs, still answer
+  `403` `read_only`.
+- A write Pocket refuses (`4xx`: paused, a limit, a reply already running, a
+  question that is no longer waiting) takes nothing over: the record is put
+  back as it was. After an error (`5xx`) the conversation stays the
+  assistant's, because a reply may have started.
+- Take back is no longer permanent. For two minutes after it nobody can take
+  that conversation over (`403` `taken_back` to the assistant it was taken
+  from, `read_only` to another, and `may_take_over` is `false`), so a write a
+  bridge had queued before the owner's tap cannot undo it. After that a new
+  request takes it over again; what the assistant left waiting (a queued
+  message, a retry) is still answered `taken_back` and never starts. The
+  take-back answer carries `again: true` and `at`.
+- `GET /api/voice/agent-session` adds `may_take_over` (and `took_over` for a
+  conversation the asking connector took over; `started_by_this_assistant`
+  is then `false`).
+- `/api/voice/answer` answers `409` `owner_device` when the waiting reply was
+  not started by a voice assistant and the conversation holds Chrome or
+  Jarvis control. This holds with the switch off too.
+- Audit lines: `took-over`, `take-over-undone`, `takeover-on`,
+  `takeover-off`.
+
+Update the bridge to a version that tells the assistant about
+`may_take_over` before the owner switches this on; an older bridge tells the
+assistant never to write to a conversation it did not start, so nothing is
+taken over.
+
 Conversations started by voice before the setting was on have no record, so
 they are the owner's and read-only by voice. A connector that reconnects and
 gets a new fingerprint is a new assistant: enroll the new fingerprint; what the

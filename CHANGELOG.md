@@ -3,6 +3,20 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.189.0] — 2026-12-30 · build 339
+
+- **A voice assistant can take over a conversation you started.** Until now an assistant such as Dot could keep working only in a conversation it had started itself; every other conversation was read-only to it. If you started the work in Pocket and later wanted the assistant to carry on while you were on the phone, it could not. Now you ask it by voice, and its next message in that conversation, or its answer to a question the conversation is waiting on, makes the conversation the assistant's. There is no step in Pocket.
+- **Off until you turn it on:** Settings → Agents → Voice assistants → **Take over my conversations when I ask**. One switch, set once, for every enrolled assistant. With it off nothing changes.
+- **Always marked, always yours to take back.** A conversation taken over shows **Agent · Dot** in the list and on Home, and its strip says **Agent · Dot · took this over and can keep working here**, with **Take back**. Take back ends it at once.
+- **Take back is no longer for good when the switch is on.** Ask the assistant again and it takes the conversation over again. For two minutes after Take back nothing can take it over, so a message that was already on its way when you tapped does not undo your tap. What the assistant left waiting (a queued message, a retry) still never starts. With the switch off, Take back is permanent as before.
+- **One assistant at a time.** A conversation another assistant holds stays read-only until you take it back. A conversation a Pocket agent runs cannot be taken over.
+- Worth knowing: Pocket cannot check that you asked. The voice key proves the bridge, not who is speaking, so with the switch on an enrolled assistant can write to any Claude Code or Codex conversation in the voice workspaces. Its replies are still unattended work (the daily limit, plan ceilings and Pause all hold them), it still cannot use Chrome or Jarvis control or answer command, Vault or sharing approvals, and every take-over is in the audit log.
+- **An answer by voice no longer steers a reply that holds your browser or computer.** When a reply you started is waiting on a question and the conversation has Chrome or Jarvis control, an assistant's answer by voice is refused and you answer in Pocket. This applies with the switch off too.
+- Needs: update the voice bridge first (`integrations/voice-bridge`, or your own copy of it). An older bridge tells the assistant never to write to a conversation it did not start, so nothing is taken over until it is updated.
+- For operators: `POST /api/voice-agents/takeover`, `may_take_over` and `took_over` on `GET /api/voice/agent-session`, the `owner_device` refusal, and the audit lines `took-over`, `take-over-undone`, `takeover-on`, `takeover-off` ([operations](docs/operations.md), [security](SECURITY.md)).
+- Migration: none. One new setting, off, kept in `voice-agents.json`.
+- Tests: `test/voice-agents.test.mjs`, `test/voice-agent-routes.test.mjs` and the bridge's `test_pocket_agent_sessions.py`.
+
 ## [1.188.1] — 2026-12-29 · build 338
 
 - **Jarvis control runs without Allow prompts.** On its first real run, Jarvis stopped three times in 26 steps to ask for a click at the computer (replacing a file, deleting a folder, a command it was unsure of). With Jarvis 0.4.19 or later it goes ahead: giving control is your yes, Jarvis says each step as it does it, and **Take back control** (or **Release** in Jarvis) ends it at once. An older Jarvis keeps asking.

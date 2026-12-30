@@ -173,7 +173,7 @@ class AgentSessionWireTest(unittest.TestCase):
         session = started["result"]["id"]
         self.settled(session, 1)
         # Pocket shows it to the owner as the assistant's agent conversation, and tells the assistant it may go on.
-        self.assertEqual(self.owner("/session/" + session)["voiceAgent"], {"label": "Dot"})
+        self.assertEqual(self.owner("/session/" + session)["voiceAgent"]["label"], "Dot")
         block = self.control(session)
         self.assertEqual([block["started_by_this_assistant"], block["may_continue"], block["taken_back"]], [True, True, False])
         self.assertEqual(self.written(self.say(session, "Second task"))["state"], "done")
@@ -208,6 +208,28 @@ class AgentSessionWireTest(unittest.TestCase):
         self.assertEqual(again["state"], "done", again)
         self.settled(again["result"]["id"], 4)
         self.assertTrue(self.control(again["result"]["id"])["may_continue"])
+
+        # Pocket 1.189: the owner switches on taking over. The owner's conversation may now be taken over when asked.
+        self.assertNotIn("may_take_over", self.control(mine))
+        self.assertEqual(self.owner("/voice-agents/takeover", {"on": True})["takeover"], True)
+        block = self.control(mine)
+        self.assertEqual([block["may_continue"], block["may_take_over"]], [False, True])
+        self.assertIn("if the owner asks you", block["message"])
+        took = self.written(self.say(mine, "Carry on from here"))
+        self.assertEqual(took["state"], "done", took)
+        self.settled(mine, 5)
+        self.assertIn("Carry on from here", self.lines("calls.codex")[-1]["text"])
+        mark = self.owner("/session/" + mine)["voiceAgent"]
+        self.assertEqual([mark["label"], mark["tookOver"]], ["Dot", True])
+        block = self.control(mine)
+        self.assertEqual([block["started_by_this_assistant"], block["may_continue"], block["took_over"]], [False, True, True])
+        # Taken back: a write already queued in the bridge does not take it over again.
+        queued = self.say(mine, "One more")
+        self.assertEqual(self.owner(f"/session/{mine}/voice-agent/take-back", {})["again"], True)
+        late = self.written(queued)
+        self.assertEqual([late["state"], late["result"]["code"]], ["rejected", "taken_back"], late)
+        self.assertNotIn("voiceAgent", self.owner("/session/" + mine))
+        self.assertEqual(len(self.lines("calls.codex")), 5, "nothing reached the agent after Take back")
 
     def test_complete_output_reads_whole_replies_and_refuses_alike(self):
         session = str(uuid.uuid4())
@@ -367,6 +389,40 @@ class ActorDispatchTest(unittest.TestCase):
             self.assertIsNone(pocket_agent_sessions.control_block(self.targets, "a" * 64, str(uuid.uuid4())))
             self.assertIsNone(pocket_agent_sessions.control_block(self.targets, "a" * 64, "a title, not an id"))
             self.assertEqual(pocket.call_count, 1, "a title is never sent to Pocket as an id")
+
+    def test_the_control_block_passes_on_what_pocket_says_about_taking_over(self):
+        def block(**told):
+            base = {"id": "x", "started_by_this_assistant": False, "may_continue": False, "taken_back": False}
+            with patch.object(self.targets, "pocket", return_value={**base, **told}):
+                return pocket_agent_sessions.control_block(self.targets, "a" * 64, str(uuid.uuid4()))
+        # an older Pocket, or the owner's switch off: nothing about taking over, read-only as before
+        plain = block()
+        self.assertNotIn("may_take_over", plain)
+        self.assertNotIn("took_over", plain)
+        self.assertIn("you did not start", plain["message"])
+        # the owner lets the assistant take it over when asked
+        free = block(may_take_over=True)
+        self.assertIs(free["may_take_over"], True)
+        self.assertIn("if the owner asks you", free["message"])
+        # another assistant holds it
+        held = block(may_take_over=False)
+        self.assertIs(held["may_take_over"], False)
+        self.assertIn("another assistant", held["message"])
+        # taken over, and its own to continue
+        mine = block(may_continue=True, took_over=True, may_take_over=False)
+        self.assertEqual([mine["may_continue"], mine["took_over"]], [True, True])
+        self.assertIn("took this conversation over", mine["message"])
+        # taken back: again only when the owner asks again
+        back = block(taken_back=True, may_take_over=True)
+        self.assertIn("only if the owner asks", back["message"])
+        self.assertIn("read-only to you from now on", block(taken_back=True)["message"])
+        # just taken back (Pocket refuses for two minutes): read-only for now, and only on a new request after this
+        just = block(taken_back=True, may_take_over=False)
+        self.assertIn("for now", just["message"])
+        self.assertNotIn("from now on", just["message"])
+        # only a boolean from Pocket counts
+        self.assertNotIn("may_take_over", block(may_take_over="true"))
+        self.assertIn("Never take a conversation over on your own initiative", pocket_agent_sessions.INSTRUCTIONS)
 
 
 if __name__ == "__main__":

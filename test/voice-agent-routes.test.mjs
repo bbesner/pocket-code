@@ -88,7 +88,7 @@ test('turned off: a voice write is the owner\'s own, as before; nothing is marke
     assert.ok(await f.until(async () => f.prompts().length === n + 1 && await f.idle(id)));
   }
   assert.equal((await f.status(dots)).status, 404);
-  assert.deepEqual((await f.takeBack(dots)).body, { ok: true, took: false, saved: true, voiceAgent: null });
+  assert.deepEqual((await f.takeBack(dots)).body, { ok: true, took: false, again: false, saved: true, voiceAgent: null });
   assert.equal((await f.call('/me')).body.features.voiceAgents, undefined);
   assert.equal((await f.call('/voice-agents')).body.on, false);
   assert.ok(!fs.existsSync(f.dataFile('voice-agents.json')), 'nothing recorded while off');
@@ -160,7 +160,8 @@ test('Take back: only the signed-in owner, in one step, for good; the mark goes 
   assert.equal(await f.mark(id), 'Dot');
   assert.equal((await f.takeBack('nope')).status, 400);
   const took = await f.takeBack(id);
-  assert.deepEqual(took.body, { ok: true, took: true, label: 'Dot', saved: true, voiceAgent: null });
+  assert.ok(Date.parse(took.body.at) > 0, 'when it was taken back');
+  assert.deepEqual({ ...took.body, at: 0 }, { ok: true, took: true, label: 'Dot', at: 0, again: false, saved: true, voiceAgent: null });
   assert.equal(await f.mark(id), null);
   assert.equal((await f.call(`/session/${id}`)).body.voiceAgent ?? null, null);
   assert.equal((await f.call(`/session/${id}/pending-approvals`)).body.voiceAgent, null);
@@ -169,7 +170,7 @@ test('Take back: only the signed-in owner, in one step, for good; the mark goes 
   assert.deepEqual((await f.say(id, ARI)).body.code, READ_ONLY, 'another assistant learns nothing from it');
   const st = (await f.status(id)).body;
   assert.deepEqual([st.started_by_this_assistant, st.may_continue, st.taken_back, typeof st.taken_back_at], [true, false, true, 'string']);
-  assert.deepEqual((await f.takeBack(id)).body, { ok: true, took: false, label: 'Dot', saved: true, voiceAgent: null }, 'once');
+  assert.deepEqual((await f.takeBack(id)).body, { ok: true, took: false, label: 'Dot', at: took.body.at, again: false, saved: true, voiceAgent: null }, 'once');
   // a restart keeps it, and so does the same start arriving again
   await f.stop(); await f.start();
   assert.deepEqual((await f.say(id)).body.code, TAKEN_BACK);
@@ -283,7 +284,7 @@ test('Claude conversations: the start is the assistant\'s from its first moment,
   assert.ok(await f.until(async () => prompts().length === 1 && await f.idle(id)));
   assert.equal(await f.mark(id), 'Dot');
   const listed = await f.listed(id);
-  assert.deepEqual([listed.voiceAgent, listed.lastOrigin, listed.lastOriginRef], [{ label: 'Dot' }, 'voice', 'Dot'], 'the list row carries the agent mark');
+  assert.deepEqual([listed.voiceAgent.label, listed.voiceAgent.tookOver, listed.lastOrigin, listed.lastOriginRef], ['Dot', undefined, 'voice', 'Dot'], 'the list row carries the agent mark');
   assert.ok(!JSON.stringify(listed).includes(DOT));
   const say = (actor, text) => f.call('/voice/message', { id, text, clientMessageId: randomUUID(), model, effort }, f.as(actor));
   assert.equal((await say(DOT, 'second')).status, 202);
@@ -336,4 +337,154 @@ test('an enrollment that is dropped: the assistant holds nothing, and its conver
   await f.stop(); await f.start();
   assert.equal(await f.mark(id), 'Dot', 'enrolled again, what it started is still its own');
   assert.equal((await f.say(id)).status, 202);
+});
+
+// ---------- 1.189: take over (the owner's switch) ----------
+const takeoverOn = async f => assert.deepEqual((await f.call('/voice-agents/takeover', { on: true })).body, { ok: true, takeover: true });
+const audit = f => f.lines('data/automation-audit.jsonl').filter(l => l.action === 'voice-agent').map(l => l.event);
+
+test('take over is off until the owner switches it on, and only the owner can', async t => {
+  const f = await fixture(t, 18771);
+  const mine = await f.ownerSession();
+  assert.equal((await f.call('/voice-agents')).body.takeover, false);
+  // off: the owner's conversation is read-only by voice, and the assistant is told nothing about taking over
+  const no = await f.say(mine);
+  assert.deepEqual([no.status, no.body.code], [403, READ_ONLY]);
+  assert.deepEqual((await f.status(mine)).body, { id: mine, started_by_this_assistant: false, may_continue: false, taken_back: false });
+  // the bridge key cannot switch it on, and neither can a value that is not on or off
+  assert.equal((await f.call('/voice-agents/takeover', { on: true }, f.as(DOT))).status, 401);
+  assert.equal((await f.call('/voice-agents/takeover', { on: 'yes' })).status, 400);
+  assert.equal((await f.call('/voice-agents')).body.takeover, false);
+  await takeoverOn(f);
+  assert.equal(f.data('voice-agents.json').takeover, true);
+  assert.equal((await f.status(mine)).body.may_take_over, true);
+  // it is kept over a restart, and switching it off makes the owner's conversations read-only again
+  await f.stop(); await f.start();
+  assert.equal((await f.call('/voice-agents')).body.takeover, true);
+  assert.deepEqual((await f.call('/voice-agents/takeover', { on: false })).body, { ok: true, takeover: false });
+  assert.equal((await f.say(mine)).status, 403);
+  assert.equal(await f.mark(mine), null);
+});
+
+test('take over: the assistant\'s first message in the owner\'s conversation makes it its own; Take back ends it; it may be asked again', async t => {
+  const f = await fixture(t, 18772, true, { POCKET_VOICE_RETAKE_WAIT_MS: '0' });
+  const mine = await f.ownerSession(), aris = await f.session(ARI);
+  await takeoverOn(f);
+  assert.deepEqual((await f.status(mine)).body, { id: mine, started_by_this_assistant: false, may_continue: false, taken_back: false, may_take_over: true });
+  let n = f.prompts().length;
+  assert.equal((await f.say(mine, DOT, 'carry on from here')).status, 202);
+  assert.ok(await f.until(async () => f.prompts().length === n + 1 && await f.idle(mine)));
+  assert.match(f.prompts().at(-1).text, /carry on from here/);
+  // marked as the assistant's, and as taken over, on every screen; the reply is the assistant's unattended work
+  const row = await f.row(mine);
+  assert.deepEqual([row.voiceAgent.label, row.voiceAgent.tookOver, row.lastOrigin, row.lastOriginRef], ['Dot', true, 'voice', 'Dot']);
+  assert.ok(Date.parse(row.voiceAgent.since) > 0);
+  assert.equal((await f.call(`/session/${mine}/pending-approvals`)).body.voiceAgent.tookOver, true);
+  assert.ok(!JSON.stringify(row).includes(DOT), 'the fingerprint is not sent to the app');
+  assert.deepEqual((await f.status(mine)).body, { id: mine, started_by_this_assistant: false, may_continue: true, taken_back: false, took_over: true, may_take_over: false });
+  assert.equal((await f.call('/voice-agents')).body.agents.find(a => a.id === DOT).holding, 1);
+  // one assistant at a time: another assistant cannot take what this one holds, or what another started
+  const other = await f.say(mine, ARI), others = await f.say(aris, DOT);
+  assert.deepEqual([other.status, other.body.code, others.status, others.body.code], [403, READ_ONLY, 403, READ_ONLY]);
+  assert.equal((await f.status(mine, ARI)).body.may_take_over, false);
+  assert.deepEqual([await f.mark(mine), await f.mark(aris)], ['Dot', 'Ari']);
+  // nothing is taken where there is no conversation, and nobody who is not enrolled takes anything
+  n = f.prompts().length;
+  for (const r of [await f.say(randomUUID()), await f.say('cx-' + randomUUID()), await f.say('nope'), await f.say('__proto__'), await f.say(mine, STRANGER), await f.say(mine, null)]) assert.ok(r.status >= 400, JSON.stringify(r.body));
+  assert.deepEqual(Object.keys(f.data('voice-agents.json').sessions).sort(), [mine, aris].sort(), 'no record for a conversation that does not exist');
+  // the assistant goes on in it like any conversation of its own
+  assert.equal((await f.say(mine, DOT, 'and then')).status, 202);
+  assert.ok(await f.until(async () => f.prompts().length === n + 1 && await f.idle(mine)));
+  // Take back: the owner's again, and the assistant is told it may take over again when asked
+  const took = await f.takeBack(mine);
+  assert.deepEqual([took.body.took, took.body.again, took.body.label], [true, true, 'Dot']);
+  assert.equal(await f.mark(mine), null);
+  const after = (await f.status(mine)).body;
+  assert.deepEqual([after.may_continue, after.taken_back, after.may_take_over], [false, true, true]);
+  // asked again: its next message takes the conversation over again, and the mark is newer than the take-back
+  n = f.prompts().length;
+  assert.equal((await f.say(mine, DOT, 'pick it up again')).status, 202);
+  assert.ok(await f.until(async () => f.prompts().length === n + 1 && await f.idle(mine)));
+  const again = (await f.row(mine)).voiceAgent;
+  assert.deepEqual([again.label, again.tookOver], ['Dot', true]);
+  assert.ok(Date.parse(again.since) >= Date.parse(took.body.at));
+  // taken back once more, another assistant may be the one asked
+  assert.equal((await f.takeBack(mine)).body.took, true);
+  n = f.prompts().length;
+  assert.equal((await f.say(mine, ARI, 'my turn')).status, 202);
+  assert.ok(await f.until(async () => f.prompts().length === n + 1 && await f.idle(mine)));
+  assert.equal(await f.mark(mine), 'Ari');
+  assert.deepEqual((await f.status(mine)).body.taken_back, false, 'the first assistant has no record there any more');
+  assert.deepEqual(audit(f).filter(e => e === 'took-over').length, 3);
+  // the record survives a restart
+  await f.stop(); await f.start();
+  assert.equal(await f.mark(mine), 'Ari');
+});
+
+test('take over: a write Pocket refuses leaves the conversation the owner\'s', async t => {
+  const f = await fixture(t, 18773);
+  const mine = await f.ownerSession();
+  await takeoverOn(f);
+  // while the owner's own reply runs, a voice message is refused and nothing is taken
+  let n = f.prompts().length;
+  assert.equal((await f.call(`/session/${mine}/message`, { text: '__SLOW__', clientMessageId: randomUUID() })).status, 202);
+  assert.ok(await f.until(async () => f.prompts().length === n + 1));
+  assert.equal((await f.say(mine)).status, 409);
+  assert.equal(await f.mark(mine), null);
+  assert.equal((await f.call(`/session/${mine}/stop`, {})).status < 500, true);
+  assert.ok(await f.until(() => f.idle(mine)));
+  // Pause all holds the assistant's reply: refused, and the take-over is undone
+  assert.equal((await f.call('/pause', {})).status, 200);
+  n = f.prompts().length;
+  assert.equal((await f.say(mine)).status, 409);
+  await sleep(300);
+  assert.deepEqual([f.prompts().length, await f.mark(mine)], [n, null]);
+  assert.equal(f.data('voice-agents.json').sessions[mine], undefined, 'no record is left behind');
+  assert.equal((await f.call('/resume', {})).status, 200);
+  // the daily limit too
+  assert.equal((await f.call('/automation/settings', { group: 'limits', values: { dailyReplies: 1 } })).status, 200);
+  const first = await f.session(DOT); // today's one unattended reply
+  const held = await f.say(mine);
+  assert.deepEqual([held.status, held.body.code], [429, 'daily_limit']);
+  assert.deepEqual([await f.mark(mine), await f.mark(first)], [null, 'Dot']);
+  assert.ok(audit(f).includes('take-over-undone'));
+  assert.equal((await f.status(mine)).body.may_take_over, true, 'it may still be taken over once the limit allows');
+});
+
+test('take over: an answer to a waiting question in the owner\'s conversation takes it over; without the switch it is refused', async t => {
+  const f = await fixture(t, 18774);
+  const owners = await f.asking(null), aris = await f.asking(ARI);
+  const no = await f.answer(owners.id, owners.request, { [owners.q]: ['Blue'] });
+  assert.deepEqual([no.status, no.body.code], [403, READ_ONLY]);
+  await takeoverOn(f);
+  // not a question another assistant's conversation is waiting on
+  assert.deepEqual((await f.answer(aris.id, aris.request, { [aris.q]: ['Blue'] })).body.code, READ_ONLY);
+  // a question that is not the waiting one is refused, and nothing is taken
+  assert.equal((await f.answer(owners.id, randomUUID(), { [owners.q]: ['Blue'] })).status, 409);
+  assert.equal(await f.mark(owners.id), null);
+  const ok = await f.answer(owners.id, owners.request, { [owners.q]: ['Blue'] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.ok(await f.until(() => f.idle(owners.id)));
+  assert.deepEqual([(await f.row(owners.id)).voiceAgent.label, (await f.row(owners.id)).voiceAgent.tookOver], ['Dot', true]);
+  assert.equal(await f.mark(aris.id), 'Ari');
+});
+
+test('take over: what the assistant left waiting never takes a conversation back over after Take back', async t => {
+  const f = await fixture(t, 18775, true, { POCKET_RETRY_BUFFER_MS: '0' });
+  const mine = await f.ownerSession();
+  await takeoverOn(f);
+  let n = f.prompts().length;
+  assert.equal((await f.say(mine, DOT, '__LIMIT__ carry on')).status, 202);
+  assert.ok(await f.until(async () => f.prompts().length === n + 1 && await f.idle(mine)));
+  assert.equal(await f.mark(mine), 'Dot');
+  assert.equal((await f.takeBack(mine)).body.took, true);
+  // a message that was already on its way when the owner tapped (a bridge queues writes) finds it the owner's
+  const late = await f.say(mine, DOT, 'sent before the tap');
+  assert.deepEqual([late.status, late.body.code], [403, TAKEN_BACK]);
+  const lateAri = await f.say(mine, ARI, 'me then');
+  assert.deepEqual([lateAri.status, lateAri.body.code], [403, READ_ONLY]);
+  assert.equal((await f.status(mine)).body.may_take_over, false, 'not again for two minutes after Take back');
+  await sleep(5000);
+  assert.equal(f.prompts().length, n + 1, 'neither the retry it left nor the late message starts');
+  assert.equal(await f.mark(mine), null);
 });
