@@ -1,7 +1,7 @@
 {
-  "version": "1.188.1",
-  "assetV": 338,
+  "version": "1.189.0",
+  "assetV": 339,
   "notes": [
-    "Jarvis control: with Jarvis 0.4.19 or later, a conversation you gave control works without Allow prompts on the computer. Giving control is your yes, Jarvis still refuses passwords, keys and hands-off apps, and Take back control ends it at once."
+    "Voice assistants can take over a conversation you started (off until you turn it on in Settings → Agents → Voice assistants). Ask by voice and the assistant's next message there makes it the assistant's, marked Agent · Name, with Take back. Take back is no longer for good: ask again and it takes over again."
   ]
 }

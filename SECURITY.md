@@ -983,12 +983,40 @@ connector, so the key is as sensitive as before and the bridge is trusted to rep
   Only an assistant's own former conversation is told it was taken back.
 
 **Take back.** Only the signed-in owner can take a conversation back (cookie and same origin; the bridge key and the CLI
-token are refused), with the **Take back** button. It is one synchronous step and is permanent: a record is never given
-back or replaced. The rule is checked when a voice write arrives and again at the last step before the provider receives
+token are refused), with the **Take back** button. It is one synchronous step and, unless the owner has switched on
+taking over (below), permanent: a record is never given back or replaced. The rule is checked when a voice write arrives and again at the last step before the provider receives
 anything, with nothing awaited between that check and the write. So a Take back lands either before the reply exists (it
 never starts) or after (the owner sees the reply and can stop it). The same check holds what the assistant left waiting: a
 queued message, a retry after a usage limit, a reply held over a restart, and a reply the agent would start by itself
 under the assistant's name. The owner's own message, answer or Stop does not change whose conversation it is.
+
+**Taking over (1.189, the owner's switch, off by default).** `POST /api/voice-agents/takeover` takes the owner's cookie
+and same origin only; the bridge key and the CLI token cannot switch it. With it on, a message or an answer from an
+enrolled connector is admitted into a conversation nobody holds (no record, taken back, or held by a connector that is no
+longer enrolled) and makes it that assistant's in one synchronous step at the point the write is admitted, after the
+conversation, its folder and (for an answer) the waiting question have been checked. What this changes and what it keeps:
+
+- *What Pocket cannot check.* Whether the owner asked. The voice key proves the bridge, and anyone who holds it can name
+  any enrolled connector, so with this on that key reaches every Claude Code and Codex conversation in the voice
+  workspaces, not only the ones an assistant started. The owner accepts that by switching it on. Without the switch
+  nothing here changes.
+- *What makes it visible.* Every take-over is recorded (`tookOver`), marked **Agent · Name** on every screen with
+  **Take back**, and audited (`took-over`). Take back is still the owner's alone and still one synchronous step; it is no
+  longer permanent, because a later request may take the conversation over again. For two minutes after Take back no
+  request can, so a write that was already on its way (a bridge queues them) finds the conversation the owner's.
+- *What still never starts.* Work an assistant left behind (a queued message, a retry after a usage limit, a reply held
+  over a restart) is checked against the record as before and cannot take a conversation over: only a request arriving
+  now can. A write that ends in a refusal (`4xx`) puts the record back as it was.
+- *One holder.* A conversation another enrolled assistant holds, and one a Pocket agent runs, cannot be taken over.
+- *Per-reply limits are unchanged.* A reply an assistant starts is marked as its own: it cannot use Chrome or Jarvis
+  control the conversation holds, cannot raise a review conversation to full access, is unattended work, and stops on
+  Pause all. An answer does not start a reply, it steers the one that asked. So `/api/voice/answer` is refused
+  (`409 owner_device`) when the waiting reply was not started by an assistant and the conversation holds Chrome or
+  Jarvis control. That refusal also applies, from 1.189, in a conversation the assistant started. Elsewhere an
+  assistant's answer continues the owner's reply with that reply's permissions, as an answer by voice did before 1.161.
+- *What it can learn.* `may_take_over` is `true` for any id nobody holds, including one that does not exist, and `false`
+  where another enrolled assistant holds it. An enrolled connector can already read every conversation in its
+  workspaces, so this tells it nothing more.
 
 **What an assistant cannot do** in any conversation: answer a command, Vault, sharing or job-key approval, take a
 conversation back, rename itself, or change the unattended limits. A reply it starts is unattended work: it counts

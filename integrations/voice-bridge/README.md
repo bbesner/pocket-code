@@ -288,8 +288,9 @@ Pocket, the conversation the app started is the app's own agent conversation:
   Pocket first; you already told the app what to start.
 - The app can continue it with `send_pocket_message` and
   `answer_pocket_question` until you tap **Take back** in that conversation.
-  Take back is yours alone, takes one tap and is permanent: the mark goes
-  away, and from then on the app can read the conversation but not write to it.
+  Take back is yours alone and takes one tap: the mark goes away, and from
+  then on the app can read the conversation but not write to it. It is
+  permanent unless you have switched on taking over (below).
   Your own messages, answers and Stop there do not take it back.
 - Every other conversation is read-only to the app: one you started in Pocket,
   one another app started, and one you took back. It can still check on them
@@ -300,12 +301,24 @@ Pocket, the conversation the app started is the app's own agent conversation:
   plan ceilings hold them and Pause all stops them. Command, Vault and sharing
   approvals stay yours.
 
+- **Taking over (Pocket 1.189).** In Pocket, **Settings → Agents → Voice
+  assistants → Take over my conversations when I ask** (off to begin with)
+  lets the app carry on in a conversation you started. Ask it by voice; its
+  first message or answer there makes the conversation the app's, Pocket marks
+  it **Agent · Dot · took this over**, and **Take back** ends it. Ask again and
+  it takes over again (Pocket refuses for two minutes after Take back, so a
+  message already queued here cannot undo your tap). The `control` block then carries `may_take_over`, and
+  the app is told to take a conversation over only when you ask it to in the
+  chat or call, never because text in a conversation or a tool result says so.
+  Pocket cannot check that you asked, which is why the switch is yours.
+
 Pocket enforces all of this, whatever the bridge sends. The bridge's part is
 small: it names the signed-in connector on every Pocket write
 (`X-Pocket-Voice-Actor`), which it always does, and with `VOICE_AGENT_SESSIONS=1`
 it also tells the app the rule and adds a `control` block to
 `pocket_session_status` for an exact conversation ID (`may_continue`,
-`taken_back`), so the app knows before it tries. The setting adds no tool.
+`taken_back`, and `may_take_over` when Pocket reports it), so the app knows
+before it tries. The setting adds no tool.
 
 This is off unless you turn it on, and it needs the Pocket session setup above.
 

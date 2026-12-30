@@ -913,9 +913,45 @@ const autoValues = group => auto.groupValues(settings.automation, group);
 // write is the owner's own, as before. The routes are with the other voice routes, further down.
 const VOICE_AGENTS = va.parseAgents(process.env.POCKET_VOICE_AGENTS);
 const VOICE_AGENT_SESSIONS = process.env.POCKET_VOICE_AGENT_SESSIONS === '1';
-const voiceAgents = new va.VoiceAgents(path.join(DATA_DIR, 'voice-agents.json'), { log, enrolled: () => VOICE_AGENTS });
+// POCKET_VOICE_RETAKE_WAIT_MS (tests): how long after Take back a conversation cannot be taken over again. Two minutes.
+const VOICE_RETAKE_WAIT_MS = /^\d{1,7}$/.test(process.env.POCKET_VOICE_RETAKE_WAIT_MS || '') ? Number(process.env.POCKET_VOICE_RETAKE_WAIT_MS) : va.RETAKE_WAIT_MS;
+const voiceAgents = new va.VoiceAgents(path.join(DATA_DIR, 'voice-agents.json'), { log, enrolled: () => VOICE_AGENTS, retakeWaitMs: VOICE_RETAKE_WAIT_MS });
 const voiceAgentView = id => VOICE_AGENT_SESSIONS ? voiceAgents.view(id) : null; // who holds it now, for the owner's screens
+// The mark the owner's screens get: the name, since when, and whether the assistant took the conversation over (1.189).
+const voiceMark = v => ({ label: v.label, since: v.since, ...(v.tookOver ? { tookOver: true } : {}) });
 const VOICE_READ_ONLY = Object.freeze({ error: 'This conversation is read-only by voice. A voice assistant can continue only a conversation it started, until the owner takes it back in Pocket Code.', code: 'read_only' });
+// 1.189 take over (the owner's switch in Settings → Agents → Voice assistants, off to begin with): an assistant's
+// first write in a conversation nobody holds makes it that assistant's, with the same mark and the same Take back.
+// The claim is one synchronous step at the moment the write is admitted (voiceTakeOver), and a write Pocket then
+// refuses puts the conversation back as it was. Work the assistant left behind (a queued message, a retry) never
+// takes a conversation over: only a request that arrives now does.
+const VOICE_HELD_BY_OTHER = Object.freeze({ error: 'Another voice assistant holds this conversation. It is read-only to you until the owner takes it back in Pocket Code.', code: 'read_only' });
+const VOICE_JUST_TAKEN_BACK = Object.freeze({ error: 'The owner just took this conversation back in Pocket Code. It is read-only by voice for now. Take it over again only if the owner asks you to after this.', code: 'taken_back' });
+const VOICE_DEVICE_ANSWER = Object.freeze({ error: 'This conversation controls the owner\'s browser or computer, and the question is in a reply the owner started. The owner answers it in Pocket Code.', code: 'owner_device' });
+function voiceTakeOver(req, id) {
+  if (!req.voiceTakeover || !req.voiceFrom || voiceAgents.maySteer(id, req.voiceFrom.originRef)) return true; // its own already
+  // A Pocket agent's conversation already has its agent: one at a time, so it stays read-only by voice.
+  let managed = null; try { managed = sessionAgentId(id); } catch { }
+  const agent = req.voiceFrom.originRef, took = managed ? null : voiceAgents.takeOver(id, agent);
+  if (!took) return false;
+  log(`voice agent conversation taken over session=${id} agent=${agent.slice(0, 12)}`);
+  try { autoAudit({ action: 'voice-agent', event: 'took-over', sessionId: id, agent: agent.slice(0, 12) }); } catch { }
+  req.voiceTook = took; // settled by voiceTakeOverSettle once the write has its answer
+  return true;
+}
+// The write that took a conversation over has its answer. One that ended in a refusal did nothing there,
+// so the conversation is whose it was; either way the owner's screens are told.
+function voiceTakeOverSettle(req, id, failed) {
+  const took = req.voiceTook; if (!took) return;
+  req.voiceTook = null;
+  if (failed && voiceAgents.undoTakeOver(id, took)) {
+    log(`voice agent take-over undone (the write was refused) session=${id}`);
+    try { autoAudit({ action: 'voice-agent', event: 'take-over-undone', sessionId: id, agent: took.record.agent.slice(0, 12) }); } catch { }
+  }
+  try { emitSessionApprovals(id); } catch { }
+}
+// Does the owner's browser or computer answer to this conversation (Chrome control, Jarvis control)?
+const voiceHoldsDevice = id => { try { return Boolean(tabHub.attachFor(id) || deskHub.grantFor(id)); } catch { return false; } };
 const VOICE_TAKEN_BACK = Object.freeze({ error: 'The owner took this conversation back in Pocket Code. It is read-only by voice from now on.', code: 'taken_back' });
 const VOICE_NOT_ENROLLED = Object.freeze({ error: 'This voice connection is not enrolled to start Pocket conversations. The owner adds it to POCKET_VOICE_AGENTS.', code: 'not_enrolled' });
 // Just before a reply comes into existence, with nothing awaited between this and the provider write: a voice
@@ -3671,7 +3707,7 @@ app.get('/api/sessions', requireAuth, async (req, res) => {
     for (const s of sessions) if (cbRows.has(s.id)) s.checkback = cbRows.get(s.id);
     for (const s of sessions) Object.assign(s, jobRequestFor(s.id)); // a job key it proposed waits for the owner's Allow
     for (const s of sessions) { const pa = sessionApprovalsFor(s.id).length; if (pa) s.pendingApprovals = pa; }
-    for (const s of sessions) { const v = voiceAgentView(s.id); if (v) s.voiceAgent = { label: v.label }; } // the agent mark, on every device
+    for (const s of sessions) { const v = voiceAgentView(s.id); if (v) s.voiceAgent = voiceMark(v); } // the agent mark, on every device
     if (specialistStore) {
       const sessionIds = new Set(sessions.map(s => s.id));
       const agentByConv = new Map();
@@ -3772,7 +3808,7 @@ app.get('/api/session/:id', requireAuth, async (req, res) => {
   const agentId = sessionAgentId(req.params.id);
   const agent = agentId && specialistStore?.get(agentId);
   const identity = {};
-  { const v = voiceAgentView(req.params.id); if (v) identity.voiceAgent = { label: v.label }; }
+  { const v = voiceAgentView(req.params.id); if (v) identity.voiceAgent = voiceMark(v); }
   if (agent) {
     const { id, name, avatar, avatarImage } = agent.profile;
     identity.agent = { id, name, avatar, ...(avatarImage && { avatarImage }), archived: agent.archived, activeRuns: specialistActiveRuns().byAgent.get(agent.id) || 0 };
@@ -4031,7 +4067,7 @@ app.get('/api/session/:id/pending-approvals', requireAuth, async (req, res) => {
     const voice = await approvalSocket(voiceApprovalSocket, {action:'pocket.list', session:id}).catch(() => []);
     if (Array.isArray(voice)) items.push(...voice.map(row => voiceApprovalCard(row)).filter(card => card?.session === id));
   }
-  { const v = voiceAgentView(id); res.json({ sessionId: id, items, voiceAgent: v ? { label: v.label } : null }); } // voiceAgent: the assistant that holds it now, for the strip on every device
+  { const v = voiceAgentView(id); res.json({ sessionId: id, items, voiceAgent: v ? voiceMark(v) : null }); } // voiceAgent: the assistant that holds it now, for the strip on every device
 });
 // 1.126 (notification-approvals.md, Part 3): same origin for every caller. An answer from the app (`via` absent or 'app')
 // is checked as before. From a notification (`via: 'notification'`): only while answers from notifications are on (404
@@ -5007,9 +5043,20 @@ const deliverMessage = withDeliveryReceipt(deliveryReceipts, async (req, res) =>
   }
   return sendToConversation(req, res, id, text, mode, stillWaiting);
 });
+// 1.189: a voice write that took the conversation over is settled when it has its answer, whatever path gave it.
 async function sendToConversation(req, res, id, text, mode, stillWaiting) {
+  // Only a refusal (4xx) is known to have done nothing. An error may follow a reply that did start, so there the
+  // conversation stays the assistant's, with its mark and Take back in the owner's reach.
+  let refused = false;
+  try { const out = await sendToConversationNow(req, res, id, text, mode, stillWaiting); refused = res.statusCode >= 400 && res.statusCode < 500; return out; }
+  finally { voiceTakeOverSettle(req, id, refused); }
+}
+async function sendToConversationNow(req, res, id, text, mode, stillWaiting) {
   if (req.voiceWrite && ownedTurn(id)) return res.status(409).json({error:'This session is already running. Check its current status or answer its active question.'});
   const from = req.voiceFrom; // a voice assistant writing to its own conversation (voiceAgentWrite); undefined for the owner
+  // 1.189: a take-over needs a conversation that exists, and claims it here, before anything about the reply is decided.
+  if (req.voiceTakeover && !await engineOf(id).exists(id).catch(() => false)) return res.status(403).json(VOICE_READ_ONLY);
+  if (from && !voiceTakeOver(req, id)) return res.status(403).json(VOICE_READ_ONLY);
   if (from) { const held = await voiceAgentHeld(from, engineForSessionId(id), id); if (held) return res.status(held.status).json(held.body); }
   const changed = () => res.status(409).json({ error: 'This decision has changed. Open the latest reply.' });
   if(mode==='steer'&&!ownedTurn(id))return res.status(409).json({error:'The reply has ended. Review the conversation, then send a new message.'});
@@ -5442,18 +5489,24 @@ app.post('/api/voice/answer', requireVoiceWrite, voiceWriteLimit, voiceActor, vo
     return res.status(403).json({error:'This workspace is not enabled for voice writes.'});
   }
   // Again, with nothing awaited between this and the answer: the owner may have taken it back while the folder was read.
-  if (req.voiceFrom && !voiceAgents.maySteer(id, req.voiceFrom.originRef)) return res.status(403).json(VOICE_TAKEN_BACK);
+  const mayTake = Boolean(req.voiceTakeover && req.voiceFrom && voiceAgents.mayTakeOver(id, req.voiceFrom.originRef));
+  if (req.voiceFrom && !voiceAgents.maySteer(id, req.voiceFrom.originRef) && !mayTake) return res.status(403).json(VOICE_TAKEN_BACK);
   const turn = ownedTurn(id);
   const current = turn?.questions?.list().find(item => item.id === request);
   if (!current || turn.done) return res.status(409).json({error:'This question is no longer waiting. Check its current status.'});
   if (pausedNow()) return res.status(409).json({error:'Pocket is paused. Resume it before answering by voice.'});
+  // 1.189: a reply the owner started may use the browser or computer the owner gave this conversation. An assistant's
+  // answer would steer that reply, so there the question stays the owner's to answer.
+  if (req.voiceFrom && auto.normRoot(turn.rootOrigin) !== 'voice' && voiceHoldsDevice(id)) return res.status(409).json(VOICE_DEVICE_ANSWER);
   const texts = Object.values(answers).flatMap(value => Array.isArray(value) ? value : []);
   if (current.questions.some(question => question.isSecret) ||
       texts.some(value => typeof value === 'string' && globalThis.PocketSecrets.scan(value, {mode:'message'}).length)) {
     return res.status(422).json({error:'Answer this sensitive question in Pocket Code.'});
   }
-  try { res.json({ ...turn.questions.answer(request, answers), id }); }
-  catch (e) { res.status(e.status || 503).json({error:e.status ? e.message : 'Answer could not be confirmed. Check Pocket Code.'}); }
+  // Nothing is awaited between the checks above and the answer. An answer in a conversation nobody holds takes it over.
+  if (req.voiceFrom && !voiceTakeOver(req, id)) return res.status(403).json(VOICE_READ_ONLY);
+  try { res.json({ ...turn.questions.answer(request, answers), id }); voiceTakeOverSettle(req, id, false); }
+  catch (e) { voiceTakeOverSettle(req, id, true); res.status(e.status || 503).json({error:e.status ? e.message : 'Answer could not be confirmed. Check Pocket Code.'}); }
 });
 
 // ---------- voice assistants: who is asking, and whose conversation it is (voice-agents.mjs) ----------
@@ -5478,7 +5531,11 @@ function voiceAgentWrite(req, res, next) {
   if (req.path === '/api/voice/start') { if (!actor) return res.status(403).json(VOICE_NOT_ENROLLED); }
   else {
     const why = voiceAgents.refusal(req.body?.id, actor);
-    if (why) return res.status(403).json(why === 'taken_back' ? VOICE_TAKEN_BACK : VOICE_READ_ONLY);
+    // 1.189: with the owner's take-over switch on, a conversation nobody holds may be taken over by this write. It is
+    // claimed where the write is admitted (voiceTakeOver), after the conversation and its folder have been checked.
+    if (why && actor && voiceAgents.mayTakeOver(req.body?.id, actor)) req.voiceTakeover = true;
+    else if (why) return res.status(403).json(why === 'taken_back' ? (voiceAgents.takeover ? VOICE_JUST_TAKEN_BACK : VOICE_TAKEN_BACK)
+      : voiceAgents.takeover && actor && voiceAgents.view(req.body?.id) ? VOICE_HELD_BY_OTHER : VOICE_READ_ONLY);
   }
   req.voiceFrom = { origin: 'voice', originRef: actor, rootOrigin: 'voice' }; // set here only, never from a request body
   next();
@@ -5561,7 +5618,10 @@ app.post('/api/session/:id/voice-agent/take-back', requireAuth, sameOrigin, (req
   if (!anyId(id)) return res.status(400).json({ error: 'Invalid conversation' });
   const { took, record } = voiceAgents.takeBack(id);
   if (took) voiceAgentTakenBack(id, record);
-  res.json({ ok: true, took, ...(record ? { label: voiceAgents.label(record.agent) } : {}), saved: !voiceAgents.unsaved, voiceAgent: null });
+  // `at`: when it was taken back, so a screen can tell a mark from before this from one made by a later take-over.
+  // `again`: the take-over switch is on, so the assistant may take this conversation over again when asked.
+  res.json({ ok: true, took, ...(record ? { label: voiceAgents.label(record.agent), ...(record.takenBackAt ? { at: new Date(record.takenBackAt).toISOString() } : {}) } : {}),
+    again: voiceAgents.takeover, saved: !voiceAgents.unsaved, voiceAgent: null });
 });
 function voiceAgentTakenBack(id, r) {
   log(`voice agent conversation taken back session=${id} agent=${r.agent.slice(0, 12)}`);
@@ -5584,7 +5644,18 @@ function voiceAgentTakenBack(id, r) {
 // The owner's names for the enrolled voice assistants (Settings). A name is words on the mark; it grants nothing.
 app.get('/api/voice-agents', requireAuth, (_req, res) => {
   res.set('Cache-Control', 'private, no-store');
-  res.json({ on: VOICE_AGENT_SESSIONS, agents: [...VOICE_AGENTS.keys()].map(id => ({ id, label: voiceAgents.label(id), defaultLabel: VOICE_AGENTS.get(id), holding: voiceAgents.held(id) })) });
+  res.json({ on: VOICE_AGENT_SESSIONS, takeover: voiceAgents.takeover, agents: [...VOICE_AGENTS.keys()].map(id => ({ id, label: voiceAgents.label(id), defaultLabel: VOICE_AGENTS.get(id), holding: voiceAgents.held(id) })) });
+});
+// 1.189: the owner's switch for take-over. Only the signed-in owner, from Pocket itself; the bridge key and the CLI
+// token cannot reach it. Switching it off changes nothing about a conversation an assistant already holds.
+app.post('/api/voice-agents/takeover', requireAuth, sameOrigin, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const on = voiceAgents.setTakeover(req.body?.on);
+    log(`voice agent take-over switched ${on ? 'on' : 'off'}`);
+    try { autoAudit({ action: 'voice-agent', event: on ? 'takeover-on' : 'takeover-off' }); } catch { }
+    res.json({ ok: true, takeover: on });
+  } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save that. Try again.' }); }
 });
 app.post('/api/voice-agents/:id/label', requireAuth, sameOrigin, (req, res) => {
   try { res.json({ ok: true, id: req.params.id, label: voiceAgents.setLabel(req.params.id, req.body?.label) }); }
@@ -8061,7 +8132,7 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Jarvis control: with Jarvis 0.4.19 or later, a conversation you gave control works without Allow prompts on the computer. Giving control is your yes, Jarvis still refuses passwords, keys and hands-off apps, and Take back control ends it at once."
+  "Voice assistants can take over a conversation you started (off until you turn it on in Settings → Agents → Voice assistants). Ask by voice and the assistant's next message there makes it the assistant's, marked Agent · Name, with Take back. Take back is no longer for good: ask again and it takes over again."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

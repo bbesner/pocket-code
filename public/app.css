@@ -459,6 +459,9 @@ mark.fmark.cur { background: var(--clay); color: var(--on-accent); }
 /* Settings → Agents → Voice assistants: a name is prose, so the field reads in the interface face, not the command one */
 .va-names .trusted-add-row input { font: inherit; font-size: 15px; }
 .va-names .trusted-add + .trusted-add { margin-top: 16px; }
+/* the take-over switch's note sits in its slot, so it takes the group's own side margin here (1.189) */
+.va-names #s-voice-takeover-slot { margin-top: 6px; }
+.va-names #s-voice-takeover-slot > .title-note { margin: 0 14px 6px; text-wrap: pretty; }
 @media (max-width: 899px) {
   .sheet.tab-sheet .tab-acts { justify-content: stretch; }
   .sheet.tab-sheet .tab-acts > * { flex: 1 1 auto; }

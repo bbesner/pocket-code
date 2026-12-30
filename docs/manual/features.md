@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.188.1
+checked: 1.189.0
 sources: server.mjs, desk-hub.mjs, public/desk.js, public/app.js, public/workspace.js, public/sw.js, approval-push.mjs, public/automation.js, public/manifest.webmanifest, router.mjs, access.mjs, engines.mjs, codex.mjs, acp.mjs, automation.mjs, checkbacks.mjs, job-keys.mjs, specialist.mjs, chat-assignments.mjs, bridge.mjs, bridge-tabs.mjs, chrome-updates.mjs, vault.mjs, inbox.mjs, inbox-runner.mjs, projects.mjs, project-mode.mjs, documents.mjs, tasks.mjs, coordination.mjs, skills.mjs, approvals.mjs, trusted.mjs, sidechat.mjs, openai-voice.mjs, usage.mjs, self-update.mjs, cli-updates.mjs, antigravity-updates.mjs, scripts/pocket-init.mjs, push-text.mjs, voice-agents.mjs, session-output.mjs
 -->
 # Feature reference
@@ -68,7 +68,7 @@ Details and the per-agent differences are in [Claude Code, Codex, OpenRouter and
 | [Gmail, Calendar and Drive](#gmail-calendar-and-drive) | Agents use Google through their own connectors | Available once connected | Both | **Accounts & sign-in → Connectors** | [google.md](google.md) |
 | [Vault](#vault) | Encrypted credentials agents use by name | Off | Both (fewer settings in Assistant) | **Features → Vault** | [vault.md](vault.md) |
 | [Voice](#voice) | GPT-Live calls and spoken replies (beta) | Off per device | Both | **Voice (beta)** | [voice.md](voice.md) |
-| [Voice assistant conversations](#voice-assistant-conversations) | A conversation your voice assistant starts is its own agent conversation until you take it back; it only reads the rest | Off | Both | Environment variables; names in **Agents → Voice assistants** | [conversation.md](conversation.md#a-conversation-a-voice-assistant-started) |
+| [Voice assistant conversations](#voice-assistant-conversations) | A conversation your voice assistant starts is its own agent conversation until you take it back; it only reads the rest, unless you let it take over the ones you ask about | Off | Both | Environment variables; names in **Agents → Voice assistants** | [conversation.md](conversation.md#a-conversation-a-voice-assistant-started) |
 | [Automatic model choice](#automatic-model-choice) | A small model picks the level of model per request | Off | Assistant only | **Features → Automatic model choice** | [settings.md](settings.md#automatic-model-choice-page) |
 | [Notifications](#notifications-push-email-and-reminders) | Push, chime, icon count, email and hook for reminders | Push off until turned on | Both | **Notifications** | [settings.md](settings.md#notifications) |
 | [Usage](#usage) | Plan usage, what ran without you, limits reached | On | Both | **Usage** | [settings.md](settings.md#usage) |
@@ -412,15 +412,17 @@ A conversation can **ask** for a key (`pocket-jobkey propose`): the request wait
 
 **What it is.** A conversation that a voice assistant connected through a voice bridge starts for you is its own agent conversation. It can keep working there until you take the conversation back, and it can only read every other conversation.
 
-**How it works.** The bridge names the connector that asked on every write. Pocket records which enrolled assistant started which conversation, marks those conversations **Agent · Name**, and admits that assistant's messages and answers only there. The record is checked when the assistant's message arrives and again just before the agent receives it, so a **Take back** lands either before a reply exists or after you can see it. Take back is one tap, permanent, and only yours. The same assistant can also read a conversation's complete replies (`read_pocket_session_output`), which changes nothing in Pocket.
+**How it works.** The bridge names the connector that asked on every write. Pocket records which enrolled assistant started which conversation, marks those conversations **Agent · Name**, and admits that assistant's messages and answers only there. The record is checked when the assistant's message arrives and again just before the agent receives it, so a **Take back** lands either before a reply exists or after you can see it. Take back is one tap and only yours. The same assistant can also read a conversation's complete replies (`read_pocket_session_output`), which changes nothing in Pocket.
 
-**Where to control it.** `POCKET_VOICE_AGENTS` and `POCKET_VOICE_AGENT_SESSIONS=1` on the server; `POCKET_VOICE_SESSION_OUTPUT=1` for complete replies. **Settings → Agents → Voice assistants** names each assistant. **Take back** is in the conversation.
+**Taking over (1.189).** With **Take over my conversations when I ask** switched on in **Settings → Agents → Voice assistants** (off to begin with), you ask the assistant by voice to carry on in a conversation you started, and its first message or answer there makes it the assistant's, with the same mark (**took this over**) and the same **Take back**. Take back is then no longer permanent: ask again and it takes over again (not in the first two minutes after Take back). It never takes a conversation another assistant holds or one a Pocket agent runs.
+
+**Where to control it.** `POCKET_VOICE_AGENTS` and `POCKET_VOICE_AGENT_SESSIONS=1` on the server; `POCKET_VOICE_SESSION_OUTPUT=1` for complete replies. **Settings → Agents → Voice assistants** names each assistant and holds the take-over switch. **Take back** is in the conversation.
 
 **Agents' interface.** None for the agents Pocket runs. The assistant uses the voice bridge's tools ([its README](../../integrations/voice-bridge/README.md)).
 
-**Limits and gotchas.** Claude Code and Pocket-managed Codex conversations. Command, Vault and sharing approvals always stay yours. The assistant's replies count as unattended work, and **Pause all** holds them. A conversation it started before the setting was on is yours. A conversation you took back cannot be given back.
+**Limits and gotchas.** Claude Code and Pocket-managed Codex conversations. Command, Vault and sharing approvals always stay yours. The assistant's replies count as unattended work, and **Pause all** holds them. A conversation it started before the setting was on is yours. A conversation you took back cannot be given back unless taking over is on. With taking over on, Pocket cannot check that you asked: the assistant decides it was asked, so the mark and **Take back** are how you see and end it. A voice answer is refused where a reply you started is waiting in a conversation that holds Chrome or Jarvis control.
 
-**More.** [A conversation a voice assistant started](conversation.md#a-conversation-a-voice-assistant-started), [Operations](../operations.md#voice-assistant-conversations-and-complete-output).
+**More.** [A conversation a voice assistant started](conversation.md#a-conversation-a-voice-assistant-started), [Let a voice assistant take over a conversation](conversation.md#let-a-voice-assistant-take-over-a-conversation), [Operations](../operations.md#voice-assistant-conversations-and-complete-output).
 
 ## Connected services
 

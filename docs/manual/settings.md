@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.188.1
+checked: 1.189.0
 sources: changelog.mjs, context-policy.mjs, automation.mjs, job-keys.mjs, approval-push.mjs, public/automation.js, public/sw.js, cli-updates.mjs, antigravity-updates.mjs, chrome-updates.mjs, public/chrome-updates.js, self-update.mjs, scripts/pocket-self-update.sh, public/cli-updates.js, public/app.js, public/workspace.js, public/theme.js, public/voice.js, public/openai-voice.js, server.mjs, router.mjs, access.mjs, push-text.mjs, voice-agents.mjs, public/voice-agent.js
 -->
 # Settings
@@ -210,6 +210,13 @@ Each one has a field, **Your name for …**, and **Save**. The name shows on the
 started and beside **Take back**, and updates everywhere at once. It is a label: renaming an assistant, or giving two the
 same name, changes nothing about what either may do. Leave it empty to go back to the server's name. The line under the
 field says how many conversations are the assistant's now.
+
+Below the names is one switch, **Take over my conversations when I ask**, off to begin with. On, an assistant you ask by
+voice to carry on in a conversation you started makes that conversation its own with its first message or answer there,
+with the same mark and the same **Take back**
+([Let a voice assistant take over a conversation](conversation.md#let-a-voice-assistant-take-over-a-conversation)). It
+applies to every enrolled assistant and all your devices, and takes effect at once. Switching it off leaves a conversation
+an assistant already holds with that assistant until you take it back.
 
 ### Agents (Developer mode)
 
