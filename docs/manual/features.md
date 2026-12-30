@@ -428,7 +428,7 @@ A conversation can **ask** for a key (`pocket-jobkey propose`): the request wait
 
 ### Inbox Watch
 
-**What it is.** A watcher that reads one Gmail mailbox on a schedule and keeps a list of the mail that is work for you, grouped into stories across threads. It sends **alerts**, a **morning digest** and twice-daily **look-aheads** into Pocket's **Inbox**, where you start a briefed conversation from an item and tell the watcher what you decided.
+**What it is.** A watcher that reads one Gmail mailbox on a schedule and keeps a list of the mail that is work for you, grouped into stories across threads. It sends **alerts**, a **morning digest** and twice-daily **look-aheads** into Pocket's **Inbox**, where each alert says what the mail asks and suggests a next step, and you start a briefed conversation from it (with your own instruction, model and effort, 1.190) and tell the watcher what you decided.
 
 **How it works.** A Python program in `inbox-watch/` (Python 3.11 or newer) that Pocket runs once a minute (`inbox-runner.mjs`; `POCKET_INBOX_RUNNER=0` stops that if you run it yourself). It reads mail through the Gmail connector of Claude Code or Codex, asks a model to judge it, and posts to `inbox.json`. Setup chooses a schedule (a check every 5 minutes, quiet hours 10 PM to 8 AM, digest at 8 AM, look-aheads at 8 AM and 5 PM), a judge model, and an optional first pass that skips routine mail. Which alerts also push to your phone is set separately.
 

@@ -6913,7 +6913,8 @@ app.post('/api/inbox', requireBoardAuth, inboxOn, async (req, res) => {
   const duplicate = entry.duplicate === true;
   let devices = null, mail = false;
   if (!duplicate) {
-    const tap = inboxTapPath(entry), body = firstSentence(entry.text);
+    // 1.190: the push says what the mail asks when the watcher wrote that; the text's first sentence otherwise
+    const tap = inboxTapPath(entry), body = entry.ask ? (entry.ask.length > 200 ? entry.ask.slice(0, 199).trimEnd() + '…' : entry.ask) : firstSentence(entry.text);
     if (b.push !== false) devices = await pushRaw(entry.title, body, { tag: 'inbox:' + entry.id, url: tap, kind: 'alerts' });
     if (b.email === true) {
       if (!emailOn()) mail = 'off';
@@ -8147,7 +8148,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Voice assistants can take over a conversation you started (off until you turn it on in Settings → Agents → Voice assistants). Ask by voice and the assistant's next message there makes it the assistant's, marked Agent · Name, with Take back. Take back is no longer for good: ask again and it takes over again."
+  "Inbox: an alert now says what the mail asks and suggests a next step, on its row and at the top of its sheet, with the deadline when the story has one. The full text is under Full alert.",
+  "Start from the alert: type your instruction, pick the model and effort, and press Start conversation. With an instruction the conversation checks the mail briefly and then acts, so you no longer wait for its report first."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

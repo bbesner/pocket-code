@@ -193,8 +193,8 @@ function inboxRows(){
  return q?src.filter(e=>(e.title+' '+(e.story||'')+' '+(e.text||'')).toLowerCase().includes(q)):src;
 }
 function inboxRowHTML(e){
- const facts=[`<span>${esc(inboxWhen(e.at))}</span>`,e.story?`<span>${esc(e.story.replace(/-/g,' '))}</span>`:'',`<span>${inboxKindWord(e)}${e.priority==='critical'?' · critical':''}</span>`,inboxStateWord(e)?`<span>${inboxStateWord(e)}</span>`:''].filter(Boolean).join('<span aria-hidden="true">·</span>');
- const first=!inboxOpenState(e)&&e.note?e.note:inboxFirst(e.text),sess=inboxSession(e); // a finished entry says why it is finished (the tidy pass writes the reason)
+ const facts=[`<span>${esc(inboxWhen(e.at))}</span>`,e.story?`<span>${esc(e.story.replace(/-/g,' '))}</span>`:'',`<span>${inboxKindWord(e)}${e.priority==='critical'?' · critical':''}</span>`,inboxStateWord(e)?`<span>${inboxStateWord(e)}</span>`:'',inboxDue(e)?`<span class="due-label${inboxDue(e).late?' late':''}">${esc(inboxDue(e).word)}</span>`:''].filter(Boolean).join('<span aria-hidden="true">·</span>');
+ const first=!inboxOpenState(e)&&e.note?e.note:e.ask||inboxFirst(e.text),sess=inboxSession(e); // a finished entry says why it is finished (the tidy pass writes the reason)
  const behind=Boolean(sess&&inboxBehindOf(e,sess)); // 1.135.1: the bubble is green when the conversation is current, clay while it has not had the latest mail
  return `<div class="session-item task-item inbox-item state-${esc(e.state)} kind-${esc(e.kind)}" data-item="${esc(e.id)}">
   <span class="inbox-marks">${inboxOpenState(e)?`<button class="task-check inbox-mark" data-inbox-read="${esc(e.id)}" aria-label="${e.state==='new'?'Mark as read':'Mark as unread'}: ${esc(e.title)}" title="${e.state==='new'?'Unread. Mark as read':'Read. Mark as unread'}">${INBOX_DOT}</button>`:`<span class="task-check inbox-mark" aria-hidden="true">${INBOX_DOT}</span>`}${sess?`<a class="task-check inbox-chat${behind?' behind':''}" href="#/chat/${esc(sess.id)}" aria-label="${behind?'Continue the conversation, new mail':'Open the conversation'}: ${esc(e.title)}" title="${behind?'Continue the conversation. It has not had the new mail':'Open the conversation'}">${IC.chat}</a>`:''}</span>
@@ -263,7 +263,66 @@ async function inboxCheckNow(){
  }
 }
 
-/* ---------- one entry: the sheet with the whole text and the choices ---------- */
+/* ---------- 1.190 (owner request): the entry's sheet says what the mail asks and starts the conversation ----------
+   The sheet leads with the watcher's own short account of the mail (`ask`) and its suggested next step, takes an
+   instruction, and starts the conversation with the agent, model and effort chosen there. Start is the owner's tap, so
+   nothing waits on the New conversation screen. More options still opens that draft, with the instruction and the picks
+   carried over. What is typed and picked stays with the entry (pc-inbox-carry-<start id>) until the conversation starts. */
+const inboxStartId=e=>{const m=e.kind==='alert'&&/^#\/start\/([0-9a-f]{12})$/.exec(inboxTarget(e));return m?m[1]:'';};
+const inboxCarryKey=id=>'pc-inbox-carry-'+id;
+// The story's deadline as the row and the sheet say it. A date alone is that whole day; the sheet adds the time when there is one.
+function inboxDue(e,long){
+ if(!e.due||!inboxOpenState(e))return null;
+ const only=/^(\d{4})-(\d{2})-(\d{2})$/.exec(e.due),d=only?new Date(+only[1],only[2]-1,+only[3],23,59,59):new Date(e.due);
+ if(Number.isNaN(d.getTime()))return null;
+ const t=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),n=Math.round((day(d)-day(t))/86400000),late=d.getTime()<t.getTime();
+ const date=n===0?'today':n===1?'tomorrow':n===-1?'yesterday':d.toLocaleDateString('en-US',long?{weekday:'short',month:'short',day:'numeric'}:{month:'short',day:'numeric'});
+ const time=long&&!only?', '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):'';
+ return {late,word:(n<0?'Was due ':'Due ')+date+time};
+}
+// What the owner typed, as the briefing's last word. The briefing asks for a full opening reply and then waits to be
+// told what is wanted; with an instruction the check stays short and the work starts in the same reply.
+const inboxNoteBlock=note=>{
+ const n=String(note||'').trim();
+ return n?'\n\nMy instruction, typed when I started this conversation:\n'+n+'\n\nI have said what I want, so do not stop after the opening check to ask. Keep that check short, give the email in a few lines instead of the full account, then carry out the instruction in the same reply. Ask first only if it cannot be done without an answer from me. Starting from the Inbox approves nothing by itself: a send, a permission or a live change still needs its usual approval.':'';
+};
+const inboxModelsLoaded=p=>p==='codex'?CODEX_MODELS.length>1:p==='acp'?acpEnabled!==null:p==='antigravity'?Boolean(agyState):claudeModelsLoaded;
+// The agents this server offers, each with its models. OpenRouter lists hundreds: the sheet offers its default, the
+// tested ones and what was used lately, and More options has the rest.
+function inboxModelGroups(pick){
+ const groups=[];
+ for(const p of START_PROVIDERS){
+  const waiting=p===pick.provider&&!inboxModelsLoaded(p); // the picked agent stays until this server has said whether it offers it
+  if(p==='acp'&&!acpEnabled&&!waiting)continue;
+  if(p==='antigravity'&&!(agyState?.enabled&&agyState.signedIn)&&!waiting)continue;
+  let rows=modelsOf(p).filter((m,i)=>i===0||m[0]!=='default'); // a list that could not load ends with a note row under Default's value
+  if(p==='acp'){
+   const keep=new Set([pick.provider==='acp'?pick.model:'',enginePick('acp')?.model,...recentPicks().filter(r=>r.provider==='acp').map(r=>r.model)]);
+   const tested=rows.filter((m,i)=>i===0||keep.has(m[0])||/^Tested/.test(m[2]||''));
+   rows=tested.length<=16?tested:rows.filter((m,i)=>i===0||keep.has(m[0]));
+  }
+  if(p===pick.provider&&pick.model!=='default'&&!rows.some(m=>m[0]===pick.model)&&!inboxModelsLoaded(p))rows=[...rows,[pick.model,pickModelName(p,pick.model),'']]; // a saved pick, until the list arrives
+  groups.push({p,name:p==='claude'?'Claude Code':ENGINE_LABELS[p],rows});
+ }
+ return groups;
+}
+// The effort levels the picked model takes, from the same lists the conversation's own picker uses (they read the toolbar's state).
+function inboxEffortRows(pick){
+ const keep=tb;tb={key:'',provider:pick.provider,prefs:{model:pick.model,effort:pick.effort},attachments:[]};
+ try{return noEffortChip()?[]:effortList().filter(Boolean);}finally{tb=keep;}
+}
+// Where the picks start: as New conversation opens the entry's draft. The link's agent, then New's model and effort,
+// unless that model belongs to another agent, when this agent's own last setup is used.
+function inboxPickStart(startId,s){
+ const key=newSlotKey(startId),slot=readLocal(newStartKeyOf(key),null);
+ const provider=[slot?.provider,s&&s.kind!=='handoff'?s.provider:'',localStorage.getItem('pc-provider'),'claude'].find(p=>START_PROVIDERS.includes(p));
+ const base=localStorage.getItem('pc-prefs-'+key)!==null?getPrefs(key):getPrefs(NEW_BASE),own=enginePick(provider);
+ const fits=base.model==='default'||modelsOf(provider).some(m=>m[0]===base.model);
+ return {provider,model:fits?base.model:own?.model||'default',effort:fits?base.effort||'default':own?.effort||base.effort||'default'};
+}
+const inboxStartInfo=new Map(); // start id -> the link, once read
+
+/* ---------- one entry: the sheet with what it asks, the start and the choices ---------- */
 // 1.105: whether an entry pushed to your devices, and why, from the watcher's push settings; nothing for an entry from before them
 function inboxPushWord(e){
  if(e.kind==='digest')return '';
@@ -273,20 +332,35 @@ function inboxPushWord(e){
 function inboxSheet(id){
  const e=inboxById(id);if(!e)return;
  const scrim=document.createElement('div');scrim.className='scrim';const sh=document.createElement('div');sh.className='sheet task-sheet inbox-sheet';
- const facts=[`<span>${esc(inboxDay(e.at))} ${esc(inboxWhen(e.at))}</span>`,e.story?`<span>${esc(e.story.replace(/-/g,' '))}</span>`:'',`<span>${inboxKindWord(e)}</span>`,e.priority&&e.priority!=='normal'?`<span>${esc(e.priority)}</span>`:'',inboxStateWord(e)?`<span>${inboxStateWord(e)}</span>`:'',inboxPushWord(e)?`<span>${esc(inboxPushWord(e))}</span>`:''].filter(Boolean).join(''); // the sheet's facts stack one per line, as a task's do
+ const due=inboxDue(e,true),alert=e.kind==='alert';
+ const facts=[`<span>${esc(inboxDay(e.at))} ${esc(inboxWhen(e.at))}</span>`,due?`<span class="due-label${due.late?' late':''}">${esc(due.word)}</span>`:'',e.story?`<span>${esc(e.story.replace(/-/g,' '))}</span>`:'',`<span>${inboxKindWord(e)}</span>`,e.priority&&e.priority!=='normal'?`<span>${esc(e.priority)}</span>`:'',inboxStateWord(e)?`<span>${inboxStateWord(e)}</span>`:'',inboxPushWord(e)?`<span>${esc(inboxPushWord(e))}</span>`:''].filter(Boolean).join(alert?'<span aria-hidden="true">·</span>':''); // 1.190: an alert's facts run on one line, as its row's do, so what it asks comes sooner; a digest's still stack
  const target=inboxTarget(e),gone=['dismissed','resolved','not_useful'].includes(e.state),sess=inboxSession(e),n=e.sessions?.length||0;
  const behind=Boolean(sess&&!gone&&inboxBehindOf(e,sess)); // 1.113.1: the conversation has not had the latest mail
- sh.innerHTML=`<h2>${e.kind==='alert'?'Alert':e.kind==='digest'?'Digest':'Look-ahead'}</h2><p class="task-text">${esc(e.title)}</p><div class="task-facts">${facts}</div>
-  ${e.items?.length?`<div class="inbox-items-wrap" data-items>${inboxItemsHTML(e)}</div>`:`<div class="task-summary inbox-body">${inboxText(e.text)}</div>`}
+ const startId=!gone&&!behind?inboxStartId(e):''; // 1.190: this entry starts from the sheet
+ const full=`<div class="task-summary inbox-body">${inboxText(e.text)}</div>`;
+ const said=e.ask?`<p class="inbox-ask">${esc(e.ask)}</p>`:'',next=alert&&e.next?`<p class="inbox-next"><span class="inbox-next-label">Suggested next step</span>${esc(e.next)}</p>`:'';
+ const startBlock=startId?`<div class="inbox-start" id="inbox-start"${sess?' hidden':''}>
+   <label class="voice-field">Your instruction (optional)<textarea data-note data-no-autofocus rows="2" maxlength="4000" placeholder="For example: draft a reply that we will look at it next week"></textarea></label>
+   <p class="title-note">With an instruction it checks the mail briefly, then acts. Without one it reports on the email and waits for you.</p>
+   <div class="inbox-pick"><label class="voice-field">Model<select data-model></select></label><label class="voice-field" data-effort-field>Effort<select data-effort></select></label></div>
+   <div class="inbox-start-acts"><button class="primary" type="button" data-start>${sess?'Start another conversation':'Start conversation'}</button><button class="chip" type="button" data-more title="Open the full draft: workspace, permissions, attachments and every model">More options</button></div>
+   <p class="inbox-start-msg" role="alert" hidden></p>
+  </div>`:'';
+ sh.innerHTML=`<h2>${alert?'Alert':e.kind==='digest'?'Digest':'Look-ahead'}</h2><p class="task-text">${esc(e.title)}</p><div class="task-facts${alert?' inbox-facts':''}">${facts}</div>
+  ${e.items?.length?`<div class="inbox-items-wrap" data-items>${inboxItemsHTML(e)}</div>`:said?said+next:full+next}
+  ${sess?'':startBlock}
   ${sess?`<a class="opt opt-chat${behind?' behind':''}" href="#/chat/${esc(sess.id)}" ${behind?'data-continue':'data-chat'}>${IC.chat}<span>${behind?'Continue the conversation':'Open the conversation'}<span class="sub">${behind?'Brings the new mail into it. ':''}${n>1?`The latest of ${n}, started`:'Started'} ${esc(inboxDay(sess.at))} ${esc(inboxWhen(sess.at))}<span data-size></span></span></span></a>`:''}
-  ${sess&&!gone&&e.kind==='alert'?`<button class="opt" data-handoff>${IC.hand}<span>New conversation, hand-off from the last one<span class="sub">${behind?'The last one writes a briefing with the new mail in it, and a fresh conversation starts from that':'The last one writes a briefing, and a fresh conversation starts from that'}</span></span></button>`:''}
+  ${sess&&!gone&&alert?`<button class="opt" data-handoff>${IC.hand}<span>New conversation, hand-off from the last one<span class="sub">${behind?'The last one writes a briefing with the new mail in it, and a fresh conversation starts from that':'The last one writes a briefing, and a fresh conversation starts from that'}</span></span></button>`:''}
   ${behind?`<button class="opt" data-split>${IC.plus}<span>New conversation, separate subject<span class="sub">The new mail becomes its own Inbox entry with its own conversation, and the watcher keeps the two apart</span></span></button>`
-   :target?`<button class="opt" data-go>${e.doc&&!e.url?IC.doc:IC.plus}<span>${e.doc&&!e.url?'Open in Files':sess?'Start another conversation':'Start a conversation'}<span class="sub">${e.doc&&!e.url?'The full text, kept in Files':sess?'Briefed with this entry only; nothing from the conversation above':'New conversation, already briefed with the story and the evidence; nothing starts until you press Start'}</span></span></button>`:''}
+   :startId&&sess?`<button class="opt" data-another aria-expanded="false" aria-controls="inbox-start">${IC.plus}<span>Start another conversation<span class="sub">Briefed with this entry only; nothing from the conversation above</span></span></button>${startBlock}`
+   :target&&!startId?`<button class="opt" data-go>${e.doc&&!e.url?IC.doc:IC.plus}<span>${e.doc&&!e.url?'Open in Files':sess?'Start another conversation':'Start a conversation'}<span class="sub">${e.doc&&!e.url?'The full text, kept in Files':sess?'Briefed with this entry only; nothing from the conversation above':'New conversation, already briefed with the story and the evidence; nothing starts until you press Start'}</span></span></button>`:''}
+  ${said&&!e.items?.length?`<details class="sa-full inbox-full"><summary>Full alert</summary>${full}</details>`:''}
   ${e.gmail?`<a class="opt" href="${esc(e.gmail)}" target="_blank" rel="noopener">${IC.globe}<span>Open in Gmail</span></a>`:''}
   ${gone?`<button class="opt" data-restore>${IC.swap}<span>Restore<span class="sub">Back to the list; the watcher is told</span></span></button>`:`<button class="opt" data-resolve>${IC.tick}<span>Resolved<span class="sub">This situation is over; the watcher stops following it</span></span></button>
   <button class="opt" data-useless>${IC.bellOff}<span>Not useful<span class="sub">Don’t alert me about this kind of thing; the watcher adds it to your preferences</span></span></button>
   <button class="opt" data-dismiss>${IC.x}<span>Dismiss<span class="sub">${inboxLabelName()?`Off your list and out of ${esc(inboxLabelName())} in Gmail; the watcher learns nothing`:'Off your list; the watcher learns nothing'}</span></span></button>`}`;
  sh.querySelector('[data-go]')?.addEventListener('click',()=>{closeCurrentSheet?.();inboxOpen(id);});
+ if(startId)inboxStartWire(sh,e,startId,Boolean(sess));
  sh.querySelector('[data-chat]')?.addEventListener('click',()=>closeCurrentSheet?.());
  // 1.115 (owner request): the choice is made here, before anything is sent. Continue opens the conversation and brings the mail in;
  // hand-off opens it and asks for the briefing; separate subject takes the mail off this entry.
@@ -317,6 +391,83 @@ function inboxSheet(id){
  mountSheet(scrim,sh);
 }
 
+// 1.190: the sheet's own start. The same request New conversation sends (POST /api/new with the start link's id, a
+// clientMessageId and the request kept in the draft's outbox), so a start that is not confirmed is retried from the
+// entry's draft as any other, and one tap can never start two conversations.
+function inboxStartWire(sh,e,startId,hadSession){
+ const key=newSlotKey(startId),ck=inboxCarryKey(startId),box=sh.querySelector('.inbox-start'),noteEl=box.querySelector('[data-note]'),mSel=box.querySelector('[data-model]'),eSel=box.querySelector('[data-effort]'),eField=box.querySelector('[data-effort-field]'),btn=box.querySelector('[data-start]'),msg=box.querySelector('.inbox-start-msg'),label=btn.textContent;
+ const carry=readLocal(ck,null)||{};
+ let info=inboxStartInfo.get(startId)||null,touched=START_PROVIDERS.includes(carry.provider),busy=false;
+ let pick=touched?{provider:carry.provider,model:carry.model||'default',effort:carry.effort||'default'}:inboxPickStart(startId,info);
+ noteEl.value=typeof carry.note==='string'?carry.note:'';
+ const say=t=>{msg.textContent=t||'';msg.hidden=!t;};
+ const saveCarry=()=>{if(noteEl.value.trim()||touched)writeLocal(ck,{note:noteEl.value,...(touched?pick:{})});else try{localStorage.removeItem(ck);}catch{}};
+ const word=r=>r[0]==='default'?(r[3]&&r[3]!=='Default'?`Default (${r[3]})`:'Default'):r[1];
+ const paint=()=>{
+  const groups=inboxModelGroups(pick),g=groups.find(x=>x.p===pick.provider)||groups[0];
+  if(g.p!==pick.provider)pick={provider:g.p,model:'default',effort:pick.effort}; // the agent is not offered on this server
+  if(!g.rows.some(m=>m[0]===pick.model))pick.model='default'; // a model this agent no longer offers
+  mSel.innerHTML=groups.map(x=>`<optgroup label="${esc(x.name)}">${x.rows.map(m=>`<option value="${esc(x.p+'|'+m[0])}">${esc(word(m))}</option>`).join('')}</optgroup>`).join('');
+  mSel.value=pick.provider+'|'+pick.model;
+  const rows=inboxEffortRows(pick);
+  if(!rows.some(r=>r[0]===pick.effort))pick.effort='default';
+  eField.hidden=!rows.length;box.querySelector('.inbox-pick').classList.toggle('one',!rows.length);
+  eSel.innerHTML=rows.map(r=>`<option value="${esc(r[0])}">${esc(word(r))}</option>`).join('');
+  if(rows.length)eSel.value=pick.effort;
+ };
+ mSel.onchange=()=>{const v=mSel.value,i=v.indexOf('|');pick={provider:v.slice(0,i),model:v.slice(i+1),effort:pick.effort};touched=true;paint();saveCarry();};
+ eSel.onchange=()=>{pick.effort=eSel.value;touched=true;saveCarry();};
+ const grow=()=>{noteEl.style.height='auto';noteEl.style.height=Math.min(noteEl.scrollHeight+2,220)+'px';};
+ noteEl.oninput=()=>{grow();saveCarry();say('');};
+ noteEl.onkeydown=ev=>{if(ev.key==='Enter'&&(ev.metaKey||ev.ctrlKey)){ev.preventDefault();start();}};
+ paint();
+ requestAnimationFrame(()=>{if(noteEl.value&&noteEl.isConnected)grow();}); // a note kept from last time shows in full
+ for(const load of [loadClaudeModels,loadCodexModels,loadAcpModels,loadAgyModels])load().then(()=>{if(sh.isConnected)paint();}).catch(()=>{});
+ // the link names its agent (the watcher's setting); until it is read the picks stand on this device's last one
+ if(!info)api('/start/'+startId,{signal:AbortSignal.timeout(8000)}).then(s=>{inboxStartInfo.set(startId,s);info=s;if(!touched&&sh.isConnected){pick=inboxPickStart(startId,s);paint();}}).catch(()=>{});
+ const another=sh.querySelector('[data-another]');
+ if(another)another.onclick=()=>{box.hidden=false;another.hidden=true;another.setAttribute('aria-expanded','true');grow();noteEl.focus();};
+ const toDraft=note=>{saveCarry();closeCurrentSheet?.();if(note)toast(note);location.hash='#/start/'+startId;};
+ box.querySelector('[data-more]').onclick=()=>toDraft(''); // the instruction goes along, and the picks when they were changed here
+ async function start(){
+  if(busy)return;busy=true;say('');btn.disabled=true;btn.textContent='Starting…';
+  let pending=null;
+  try{
+   if(loadOutbox(key))return toDraft('An earlier start from this entry was not confirmed. Retry or discard it here.');
+   // another device, or a tap a moment ago, may have started it since this list was read
+   let now=null;try{await loadInbox(true);now=inboxById(e.id);}catch{}
+   const other=now&&inboxSession(now);
+   if(other&&!hadSession){closeCurrentSheet?.();toast('A conversation was already started from this entry. Opening it.');location.hash='#/chat/'+other.id;return;}
+   const s=info||await api('/start/'+startId,{signal:AbortSignal.timeout(8000)});
+   inboxStartInfo.set(startId,s);info=s;
+   if(!s.directory)return toDraft('Choose a workspace for this conversation, then start it.');
+   const text=(loadDraft(key)||s.text||'')+inboxNoteBlock(noteEl.value);
+   if(!text.trim())return toDraft('');
+   const kept=loadAttachments(key),files=(kept.length?kept:Array.isArray(s.attachments)?s.attachments:[]).filter(f=>f&&typeof f.path==='string').slice(0,10).map(f=>f.path);
+   const payload=JSON.parse(JSON.stringify({cwd:s.directory,text,provider:pick.provider,approvalMode:nextApprovalMode(getPrefs(localStorage.getItem('pc-prefs-'+key)!==null?key:NEW_BASE)),executionMode:'work',model:pick.model!=='default'?pick.model:undefined,effort:pick.effort!=='default'?pick.effort:undefined,attachments:files.length?files:undefined,start:startId}));
+   pending={payload,clientMessageId:crypto.randomUUID()};
+   saveOutbox(key,pending);
+   const r=await api('/new',{method:'POST',body:JSON.stringify({...payload,clientMessageId:pending.clientMessageId})});
+   setPrefs(r.id,{model:r.modelFallback?'default':payload.model||'default',effort:payload.effort||'default',executionMode:'work',approvalMode:payload.approvalMode});
+   if(!r.modelFallback)rememberPick(payload.provider,payload.model,payload.effort);
+   saveOutbox(key,null);forgetNewSlot(startId);
+   loadInbox(true).then(()=>{paintInboxView();paintRailInbox();paintInboxBadges();}).catch(()=>{});
+   closeCurrentSheet?.();location.hash='#/chat/'+r.id;
+   if(r.modelFallback)modelFellBack(null,r.modelFallback);
+  }catch(err){
+   if(err.message==='login')return;
+   const certain=!pending||err.code==='not_started'||(err.status>=400&&err.status<500&&err.code!=='delivery_uncertain');
+   if(certain&&pending)saveOutbox(key,null);
+   if(err.code==='start_used'&&err.body?.id){forgetNewSlot(startId);closeCurrentSheet?.();location.hash='#/chat/'+err.body.id;return;}
+   if(err.code==='secret_detected')return toDraft('The instruction looks like it has a secret in it. Review it here before starting.');
+   if(err.status===409&&err.body?.paused){say(Automation.refused());return;}
+   if(certain){say('Not started: '+(err.message||'the request was refused')+(/[.!?]$/.test(err.message||'')?'':'.'));return;}
+   toDraft('The start was not confirmed. Retry here checks the same request, so it cannot start twice.'); // the request stays in the draft's outbox
+  }finally{busy=false;if(btn.isConnected){btn.disabled=false;btn.textContent=label;}}
+ }
+ btn.onclick=start;
+}
+
 /* ---------- rail, home, badges ---------- */
 function railInboxHTML(){
  if(!inboxSnap)return '<p class="sheet-help">Loading the inbox…</p>';
@@ -341,7 +492,7 @@ function paintInboxBadges(){
 function inboxWaitingCards(){
  if(!inboxOn())return [];
  if(!inboxSnap){if(!inboxLoading)loadInbox().then(()=>{if(typeof paintAssistantHome==='function')paintAssistantHome();}).catch(()=>{});return [];} // first paint on a fresh page: fetch, then paint again
- return inboxSnap.entries.filter(e=>inboxOpenState(e)&&e.kind==='alert').slice(0,3).map(e=>`<a class="home-card inbox-card" href="#/inbox/${esc(e.id)}" data-inbox-card="${esc(e.id)}"><span class="home-card-title">${esc(e.title)}</span><span class="home-card-what">Inbox Watch · ${esc(inboxFirst(e.text)||'Open to read')}</span></a>`);
+ return inboxSnap.entries.filter(e=>inboxOpenState(e)&&e.kind==='alert').slice(0,3).map(e=>`<a class="home-card inbox-card" href="#/inbox/${esc(e.id)}" data-inbox-card="${esc(e.id)}"><span class="home-card-title">${esc(e.title)}</span><span class="home-card-what">Inbox Watch · ${esc(e.ask||inboxFirst(e.text)||'Open to read')}</span></a>`);
 }
 function inboxTick(){if(!inboxOn()||document.visibilityState!=='visible'||!(inboxView||railView()==='inbox'||document.querySelector('[data-inbox-home],[data-inbox-badge],.assistant-home,.session-item,.open-session')))return;loadInbox(true).then(()=>{paintInboxView();paintRailInbox();paintInboxBadges();if(typeof paintAssistantHome==='function')paintAssistantHome();if(typeof paintOpenSessions==='function')paintOpenSessions();}).catch(()=>{});}
 setInterval(inboxTick,30000);onListsStale(inboxTick);

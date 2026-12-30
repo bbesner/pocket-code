@@ -224,7 +224,7 @@ class PocketPush(Delivery):
     # ---- Pocket 1.69+: the Inbox library
     def _add(self, kind: str, title: str, text: str, *, priority: str = "normal", story: str = "", url: str | None = None,
              gmail: str | None = None, doc: str | None = None, dedupe: str | None = None, items: list[dict] | None = None,
-             push: bool = True, why: str | None = None) -> str:
+             push: bool = True, why: str | None = None, ask: str | None = None, next_step: str | None = None, due: str | None = None) -> str:
         args = ["add", "--title", title[:160], "--file", "-", "--kind", kind, "--priority", priority or "normal", "--source", self.source, "--json"]
         if story:
             args += ["--story", story[:120]]
@@ -242,6 +242,14 @@ class PocketPush(Delivery):
             args.append("--no-push")
         if why:  # 1.105: why it pushed, or why it did not (shown on the entry); an older Pocket ignores it
             args += ["--why", why[:200]]
+        # 1.190: what the mail asks or says (the row's line and the sheet's lead), the suggested next step and the story's
+        # deadline. An older Pocket ignores the three options.
+        if ask:
+            args += ["--ask", ask[:400]]
+        if next_step:
+            args += ["--next", " ".join(next_step.split())[:300]]
+        if due:
+            args += ["--due", due[:40]]
         items_file = None
         if items:  # 1.95: a digest's items go in a file beside the text (stdin carries the text); an older Pocket ignores the option
             items_file = tempfile.NamedTemporaryFile("w", suffix=".json", prefix="pocket-inbox-items-", delete=False)
@@ -382,7 +390,8 @@ class PocketPush(Delivery):
         gmail = GMAIL_THREAD_URL.format(thread_id=alert["thread_id"]) if alert.get("thread_id") else None
         if self.inbox:
             ref = self._add("alert", title, text, priority=alert.get("priority") or "normal", story=alert.get("issue_key") or "",
-                            url=pocket_url, gmail=gmail, dedupe=alert.get("dedupe_key"), push=push, why=why)
+                            url=pocket_url, gmail=gmail, dedupe=alert.get("dedupe_key"), push=push, why=why,
+                            ask=alert.get("ask"), next_step=alert.get("next_step"), due=alert.get("due"))
             if ref:
                 return ref
         if not push:

@@ -6,8 +6,11 @@
 //
 //   pocket-inbox add --title "…" (--text "…" | --file <path|->) [--kind alert|digest|lookahead] [--priority critical|high|normal|low]
 //                    [--story "…"] [--source "…"] [--url </#/start/<id> or a web address>] [--gmail <https://mail.google.com/…>]
-//                    [--doc <Files id>] [--dedupe <key>] [--items <path|->] [--email] [--no-push] [--why "…"] [--json]      prints "<id> push=<devices|off> mail=<yes|no|off|failed>"
+//                    [--doc <Files id>] [--dedupe <key>] [--items <path|->] [--email] [--no-push] [--why "…"]
+//                    [--ask "…"] [--next "…"] [--due <ISO>] [--json]      prints "<id> push=<devices|off> mail=<yes|no|off|failed>"
 //                    --why (1.105): one line on why it pushed, or why it did not, shown on the entry
+//                    --ask, --next, --due (1.190, alerts): what the mail asks or says in a sentence or two (the row's line and the
+//                    sheet's lead), the suggested next step, and the story's deadline
 //                    --items (1.95): a digest's or look-ahead's items as JSON, [{ref, section, title, text, story, gmail, priority}]
 //   pocket-inbox list [--state new|all|dismissed] [--since <ISO>] [--json]                   new ones by default, newest first
 //   pocket-inbox show <id> [--json]
@@ -74,6 +77,9 @@ function card(e) {
   const lines = [line(e)];
   if (e.story) lines.push(`  Story: ${e.story}`);
   lines.push(`  From: ${e.source}`);
+  if (e.ask) lines.push(`  Asks: ${e.ask}`);
+  if (e.next) lines.push(`  Suggested next step: ${e.next}`);
+  if (e.due) lines.push(`  Due: ${when(e.due)}`);
   if (Array.isArray(e.items) && e.items.length) { // 1.95: a digest's items, with the ref `act --item` takes
     const SECTION = { held: 'Held overnight', resolved: 'Came up overnight and already resolved', worth: 'Worth knowing', tidied: 'Taken off your Inbox', listed: 'Already on your list' };
     const ITEM = { alerted: 'added to Inbox', resolved: 'resolved', not_useful: 'not useful' };
@@ -114,7 +120,8 @@ switch (cmd) {
       if (!Array.isArray(items)) die('--items must be a JSON list of items');
     }
     const r = await call('/api/inbox', { title, text: String(text).trim(), kind: opts.kind || undefined, priority: opts.priority || undefined, story: opts.story || '', source: opts.source || undefined,
-      url: opts.url || '', gmail: opts.gmail || '', doc: opts.doc || '', dedupe: opts.dedupe || '', email: Boolean(opts.email), push: !opts.noPush, ...(opts.why ? { why: String(opts.why) } : {}), ...(items ? { items } : {}) });
+      url: opts.url || '', gmail: opts.gmail || '', doc: opts.doc || '', dedupe: opts.dedupe || '', email: Boolean(opts.email), push: !opts.noPush, ...(opts.why ? { why: String(opts.why) } : {}), ...(opts.ask ? { ask: String(opts.ask) } : {}), ...(opts.next ? { next: String(opts.next) } : {}),
+      ...(opts.due ? { due: String(opts.due) } : {}), ...(items ? { items } : {}) });
     out(r, `${r.entry.id} push=${r.push ?? 'off'} mail=${mailWord(r.mail)}${r.duplicate ? ' duplicate' : ''}${r.updated ? ' updated' : ''}`);
     break;
   }

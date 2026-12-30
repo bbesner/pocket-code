@@ -140,6 +140,24 @@ def test_an_ack_names_the_decision_it_read():
     assert calls[-1] == ["ack", "e1@2026-11-23T10:00:00Z", "e2/a1@2026-11-23T10:00:01Z", "e3"], calls[-1]
 
 
+def test_an_alert_carries_its_ask_next_step_and_deadline():
+    # 1.190: Pocket's Inbox row and sheet lead with what the mail asks, then the suggested next step; the story's deadline is a
+    # flag on the row. An alert without them sends none of the three options, so an older entry and an older Pocket are as before.
+    p = D.PocketPush({"root": tempfile.mkdtemp()}, print)
+    p.inbox = True
+    calls = []
+    p._node = lambda script, args, stdin=None: calls.append(args) or type("R", (), {"returncode": 0, "stdout": '{"entry": {"id": "e1"}}', "stderr": ""})()
+    full = {**ALERT, "ask": "Pat asks for payment of invoice 42 ($1,240) by Friday.", "next_step": "Check whether\n invoice 42 is already paid.",
+            "due": "2026-03-27T17:00:00-04:00"}
+    p.send_alert(full, pocket_url=PATH_LINK)
+    a = calls[-1]
+    assert a[a.index("--ask") + 1] == full["ask"], a
+    assert a[a.index("--next") + 1] == "Check whether invoice 42 is already paid.", a
+    assert a[a.index("--due") + 1] == full["due"], a
+    p.send_alert(ALERT, pocket_url=PATH_LINK)
+    assert not {"--ask", "--next", "--due"} & set(calls[-1]), calls[-1]
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     for n, f in tests:

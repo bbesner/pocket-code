@@ -184,6 +184,10 @@ pocket-inbox ack <id@at…>      # after applying them: each id with the `at` fe
 pocket-inbox seen              # a heartbeat when a run posts nothing
 ```
 
+An alert can also carry `--ask "…"` (what the mail asks or says, one or two plain sentences, no
+citations: the row's summary and the sheet's lead), `--next "…"` (the suggested next step) and
+`--due <YYYY-MM-DD or date and time>` (the deadline). All three are optional.
+
 `add` sends a push to the user's devices (`--no-push` to skip it) and, with `--email`, an
 email to the address saved in Settings. A `--dedupe` key already used in the last 24 hours
 adds nothing and says `duplicate`.

@@ -27,7 +27,7 @@ Four capabilities turn it from a chat UI into a daily operations hub:
   for coding agents; Assistant mode is a calm message box (**Pocket Assistant**) for people who use
   Pocket for office work (email, quotes, documents) and never want to see the machinery.
 
-This checkout documents **1.189.0 / build 339**. See the [changelog](CHANGELOG.md) for
+This checkout documents **1.190.0 / build 340**. See the [changelog](CHANGELOG.md) for
 release status and [GitHub Releases](https://github.com/bbesner/pocket-code/releases)
 for published versions. An unreleased changelog entry is a candidate, not a release.
 
@@ -638,7 +638,7 @@ in each feature's [manual](docs/manual/README.md) page; the shipped skills expla
 | `pocket-checkback` | `add --at "+15m"\|"YYYY-MM-DD HH:MM" --note "…"`, `list [--all]`, `cancel <id>`: schedule a later check-back turn in the current conversation, only on the owner's request |
 | `pocket-start` | `add --text "…"\|--file <path\|-> [--handoff] [--dir <path>] [--provider claude\|codex\|acp\|antigravity] [--title "…"] [--ttl-days N]`, `show <id>`: create a briefed start link (`/#/start/<id>`) that waits for the owner to press Start |
 | `pocket-notify` | `--title "…" --body "…" [--url /#/start/<id> or another Pocket path] [--tag <key>] [--email]`: a push to every device that wants alerts, and an email to the notification address with `--email`; pair it with `pocket-start` so the alert opens a briefed New session |
-| `pocket-inbox` | `add --title "…" (--text "…" \| --file -) [--kind alert\|digest\|lookahead] [--priority] [--story] [--url] [--gmail] [--doc] [--dedupe] [--email]`: an Inbox entry plus the push; `list [--state new\|all\|dismissed]`, `show <id>`, `act <id> open\|dismiss\|resolve\|not_useful\|restore`, `merge`, `split`, `watch`, `watch set`, `watch reset`, `check` |
+| `pocket-inbox` | `add --title "…" (--text "…" \| --file -) [--kind alert\|digest\|lookahead] [--priority] [--story] [--url] [--gmail] [--doc] [--dedupe] [--email] [--ask] [--next] [--due]`: an Inbox entry plus the push; `list [--state new\|all\|dismissed]`, `show <id>`, `act <id> open\|dismiss\|resolve\|not_useful\|restore`, `merge`, `split`, `watch`, `watch set`, `watch reset`, `check` |
 | `pocket-vault` | `run --env VAR=name[.field] [--cwd] [--timeout] -- <command…>`, `wait <request id>`, `put <name> --kind api_key\|token\|login\|credentials\|note (--from-env VAR\|--from-file path\|--stdin)`, `request <name> --kind login --for "…"`, `list`, `show <name>`, `history`. Never prints a value; exits 4 while a request waits for you and 5 when it is refused |
 | `pocket-jobkey` | `propose --name <name> --instruction-file <path\|-> [--workspace] [--engine claude\|codex\|openrouter] [--model] [--effort] [--access ask\|full] [--per-hour n\|off] [--per-day n\|off] [--at-once n] [--may-add-instructions] [--no-push] [--wait <s>] [--json]`, `wait <request id>`, `status <request id>`: an agent asks for a job key and the owner allows it in Settings → Features → Job keys. Only from a reply the owner started. Exits 6 while it waits and 7 when it is denied or expires; on Allow it prints the key file's path, never the key |
 | `pocket-run` | `--key-file <file> [--data-file <path> \| --data -] [--id <run id>] [--instructions-file <path>] [--conversation <id>] [--wait <s>] [--json]`, `--run <run id>`: a script on the server starts a reply with a job key. It takes a job key, not the command token. Exits 0 done, 3 needs you, 4 still working, 5 refused, 1 anything else |

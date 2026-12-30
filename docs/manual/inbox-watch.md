@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.181.1
+checked: 1.190.0
 sources: inbox.mjs, inbox-runner.mjs, public/inbox.js, scripts/pocket-inbox.mjs, skills/pocket-inbox/SKILL.md, inbox-watch/
 -->
 # Inbox Watch
@@ -94,7 +94,7 @@ watcher and does not stop Pocket. `POCKET_INBOX_RUNNER=0` in Pocket's environmen
 
 | Kind | When | What it holds |
 |---|---|---|
-| **Alert** | at a check, when a thread belongs on your list (see [What goes on the list](#what-goes-on-the-list)) | A title, a short text citing the emails it rests on, the story it belongs to, a priority, **Start a conversation** and **Open in Gmail** |
+| **Alert** | at a check, when a thread belongs on your list (see [What goes on the list](#what-goes-on-the-list)) | A title, what the mail asks in a sentence or two, a suggested next step, the deadline when the story has one, a short text citing the emails it rests on, the story it belongs to, a priority, **Start a conversation** and **Open in Gmail** |
 | **Digest** | once a day at the digest hour, outside quiet hours, when there is something to say | Alerts held overnight, ones that resolved overnight, *Worth knowing* lines, entries the tidy pass took off, and how many threads were ignored. Each line is an item of its own in Pocket, with its own choices (see [A digest's items](#a-digests-items)) |
 | **Look-ahead** | once in each look-ahead window (from the hour you set, for 4 hours), outside quiet hours | What is due or at risk in the next few days, from open stories and dated mail. Sent only when something needs you |
 
@@ -143,6 +143,10 @@ merge. An entry that asks for something different stays, and the agent mentions 
 first reply says what the email says (who wrote, what they ask or tell you, the key lines quoted), then in a few lines
 what the check added (other mail, merged entries, or that it found nothing new), then where things stand and the
 suggested next step.
+
+**With your instruction, it acts in the same reply (1.190).** When you typed an instruction in the entry's sheet, the
+agent still makes the check, but keeps the account of the email to a few lines and then does what you asked without
+stopping to ask first. It asks only when the instruction cannot be carried out without your answer.
 
 **A conversation you already started catches up (1.113, reworked in 1.115).** When more mail arrives on a story whose
 entry you already started a conversation from, that conversation is behind, and Pocket says so wherever you would meet
@@ -197,7 +201,7 @@ overnight.*, and the rest fold into the digest. A held alert whose story was res
 
 An alert can also push to devices that have **Settings → Notifications → Inbox alerts** on. Which alerts push
 is your choice (see [Push notifications](#push-notifications)); by default every one does. The push shows the title and
-the first sentence; tapping it opens the briefed conversation, or the entry when there is none. An open entry says
+what the mail asks (the first sentence of the text when the alert has no summary); tapping it opens the briefed conversation, or the entry when there is none. An open entry says
 whether it pushed and why (*Pushed: the site has been dark since 7:10 p.m.*, *On your list without a push*).
 
 #### Push notifications
@@ -231,17 +235,43 @@ mode up to three open alerts also wait on the home screen as **Waiting for you**
 - The chips filter the list. **Open** (the default) is everything still on your list, read or not. **Unread** is
   only the new ones. **Done** holds what is resolved, not useful or dismissed, each row showing why.
 - **Search titles and stories** narrows the list by title, story or text.
-- Each row shows the title, the first sentence, the time, the story and the kind. The **dot** beside the title is
+- Each row shows the title, a summary, the time, the story and the kind. On an alert the summary is what the mail
+  asks or says, written by the watcher in a sentence or two (1.190); an alert from before 1.190, and a digest or
+  look-ahead, show the first sentence of the text. When the story has a deadline an open alert says **Due** with the day,
+  in red once it is past (**Was due** from the next day). The **dot** beside the title is
   filled while unread; tap it to mark the entry read or unread. A **speech bubble badge** under it opens the
   conversation you started from that entry in one tap, without the sheet. The badge is green when that conversation
   is up to date, and clay while it has not had the entry's latest mail.
 - Tap the row, or **…**, to open the entry's sheet. Opening it marks it read.
 
-The entry's sheet shows the whole text, with each citation a link to that email in Gmail, and these choices:
+An alert's sheet leads with what the mail asks, then the **Suggested next step**, then the start (1.190). The whole
+text, with each citation a link to that email in Gmail, is under **Full alert**. An alert from before 1.190 has no
+summary, so its sheet shows the whole text as before. A digest's or look-ahead's sheet shows its text.
+
+**Start the conversation from the sheet** (alerts, 1.190):
+
+- **Your instruction (optional)**: what you want done, in your own words (*draft a reply that we will look at it next
+  week*). It is added to the briefing. With an instruction, the conversation keeps its opening check of the mail
+  short and then does what you asked in the same reply, so you no longer wait for its report before telling it.
+  Without one it reports on the email and waits for you, as before. An instruction approves nothing by itself: a
+  send, a permission or a live change still asks as usual.
+- **Model** and **Effort**: the model list is grouped by agent (Claude Code, Codex, and OpenRouter or Antigravity when
+  they are set up), so picking a model picks its agent. Effort lists what that model offers and is hidden for a model
+  without one. The sheet opens on the model and effort a new conversation would use. What you pick applies to this
+  start only, stays with the entry until you start it, and is added to Recent.
+- **Start conversation** starts it and opens it. Nothing starts until you press it. A second tap sends nothing more.
+  Ctrl+Enter (⌘+Enter on a Mac) in the instruction box does the same.
+- **More options** opens the full new-conversation draft instead, with your instruction and picks carried over, for
+  an attachment, another workspace or a different permission mode.
+- If the server does not confirm the start, the request waits in the draft with **Retry**, which checks the same
+  request and cannot start a second conversation. An instruction that looks like a password or key is held in the
+  draft the same way.
+- The briefing link lasts 7 days. On an entry that already has a conversation, the sheet leads with **Open the
+  conversation** and the start is behind **Start another conversation**.
+
+The sheet's other choices:
 
 - **Open the conversation**: the conversation started from this entry (the latest, when there are several).
-- **Start a conversation** (or **Start another conversation**): a new conversation already briefed with the story,
-  the evidence and the Gmail links. Nothing starts until you press Start. The briefing link lasts 7 days.
 - **Open in Files**: a digest's full text.
 - **Open in Gmail**: the thread.
 - **Resolved**, **Not useful**, **Dismiss**, or **Restore** on a finished entry (see below). After one of these the
@@ -597,7 +627,7 @@ The watcher can use a long-term memory index of your past sessions and notes, co
 - **First pass.** When on and keyed, the newest message of each eligible thread (sender, recipients, subject, labels
   and the first 3,000 characters of the body) and your rules go to OpenRouter and the chosen classifier.
 - **On the server.** The archive, the stories and the log stay in `inbox-watch-data/`. Pushes carry the title and
-  first sentence. With `email = true` under `[[delivery]]`, entries are also mailed to your notification
+  the alert's summary, or its first sentence. With `email = true` under `[[delivery]]`, entries are also mailed to your notification
   address.
 - Email content is treated as data, never as instructions to the judge.
 
@@ -651,8 +681,13 @@ pocket-inbox check                         # Check now
 - **Posting** is for jobs on the server, not conversations, unless the user asks for such a job:
   `pocket-inbox add --title "…" --text "…" | --file <path|-> [--kind alert|digest|lookahead]
   [--priority critical|high|normal|low] [--story "…"] [--source "…"] [--url /#/start/<id>] [--gmail <https://mail.google.com/…>]
-  [--doc <Files id>] [--dedupe <key>] [--email] [--no-push] [--why "…"]`. It pushes to the user's devices unless `--no-push`;
-  `--why` is one line shown on the entry about why it pushed or not;
+  [--doc <Files id>] [--dedupe <key>] [--email] [--no-push] [--why "…"] [--ask "…"] [--next "…"] [--due <date>]`.
+  It pushes to the user's devices unless `--no-push`;
+  `--why` is one line shown on the entry about why it pushed or not. For an alert (1.190), `--ask` is what the mail
+  asks or says in one or two plain sentences (up to 400 characters, no citations): it is the row's summary, the
+  sheet's lead and the push text. `--next` is the suggested next step (up to 300 characters) and `--due` the
+  deadline, as `YYYY-MM-DD` or a full date and time; one that cannot be read is left out. All three are optional,
+  and an alert without `--ask` shows as it did before;
   `--email` also mails the notification address. A `--dedupe` key used in the last 24 hours adds nothing and prints
   `duplicate`. An alert with a `--story` that already has an open alert entry from the same source updates that entry
   and prints `updated` (1.113). A job posting regularly should send `pocket-inbox seen` when it has nothing to post.

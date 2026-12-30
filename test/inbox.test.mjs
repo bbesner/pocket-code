@@ -18,7 +18,7 @@ const DAY=86400000,GMAIL='https://mail.google.com/mail/u/0/#all/19a2b3c4d5e6f708
 const freshInbox=()=>{let clock=Date.parse('2026-11-07T13:00:00Z');return {s:new InboxStore(path.join(tmp(),'inbox.json'),{now:()=>clock+=1000})};};
 
 test('InboxStore: the contract, normalizing input, limits and the instructions line',()=>{
-  assert.deepEqual(LIMITS,{entries:500,text:2000,digestText:12000,title:160,story:120,source:60,items:200,itemText:1200,ref:40,keepDays:60,dismissedDays:30});
+  assert.deepEqual(LIMITS,{entries:500,text:2000,digestText:12000,ask:400,next:300,title:160,story:120,source:60,items:200,itemText:1200,ref:40,keepDays:60,dismissedDays:30});
   assert.deepEqual(KINDS,['alert','digest','lookahead']);assert.deepEqual(PRIORITIES,['critical','high','normal','low']);
   assert.deepEqual(STATES,['new','opened','dismissed','resolved','not_useful']);assert.deepEqual(ACTIONS,['open','unread','dismiss','resolve','not_useful','restore']);
   const dir=tmp(),file=path.join(dir,'inbox.json');const clock=Date.parse('2026-10-19T12:00:00Z');
@@ -455,6 +455,11 @@ test('HTTP: Inbox is off until Settings turns it on; token and cookie, tunnel re
   out=await cli(['show',cid]);assert.match(out.stdout,/Story: Birchwood billing/);assert.match(out.stdout,/Their AP asks for the W-9 AP\./);assert.match(out.stdout,/Gmail: https:\/\/mail\.google\.com/);
   out=await cli(['act',cid,'resolve','--note','Sent the W-9']);assert.equal(out.code,0,out.stderr);assert.match(out.stdout,/resolved/);assert.match(out.stdout,/Note: Sent the W-9/);
   out=await cli(['show',quiet.body.entry.id,'--json']);assert.equal(JSON.parse(out.stdout).state,'dismissed','show finds a dismissed entry too');
+  // 1.190: what the mail asks, the suggested next step and the deadline, from the CLI
+  out=await cli(['add','--title','Reef quote','--text','Lee approved the quote.','--ask','Lee approved the quote and asks for a date.','--next','Reply with two dates.','--due','2027-01-08T17:00:00-05:00','--no-push']);assert.equal(out.code,0,out.stderr);
+  const rid=out.stdout.split(' ')[0];out=await cli(['show',rid]);
+  assert.match(out.stdout,/^  Asks: Lee approved the quote and asks for a date\.$/m);assert.match(out.stdout,/^  Suggested next step: Reply with two dates\.$/m);assert.match(out.stdout,/^  Due: .+$/m);
+  out=await cli(['show',rid,'--json']);assert.deepEqual([JSON.parse(out.stdout).ask,JSON.parse(out.stdout).next,JSON.parse(out.stdout).due],['Lee approved the quote and asks for a date.','Reply with two dates.','2027-01-08T22:00:00Z']);
   // 1.113: add on an open story says "updated"; merge from the CLI
   out=await cli(['add','--title','Pier cameras','--text','Two cameras down.','--story','pier']);const pid=out.stdout.split(' ')[0];
   out=await cli(['add','--title','Pier cameras still down','--text','Still down.','--story','pier']);assert.match(out.stdout,new RegExp(`^${pid} .* updated$`,'m'));
@@ -528,7 +533,7 @@ test('HTTP: Inbox is off until Settings turns it on; token and cookie, tunnel re
   assert.equal((await call('/new',{cwd:repo,text:'No link',provider:'claude',start:'../x',clientMessageId:randomUUID()})).status,202,'a bad start id is ignored');
   await stop();await start();bearer={'content-type':'application/json',authorization:'Bearer '+tokenOf()};
   r=await call('/inbox',{title:'No address',text:'x',email:true},bearer);assert.equal(r.status,200);assert.equal(r.body.mail,'off');
-  assert.equal((await call('/inbox?state=all')).body.entries.length,3,'kept across a restart');
+  assert.equal((await call('/inbox?state=all')).body.entries.length,4,'kept across a restart');
   out=await cli(['add','--title','Via CLI','--text','t','--email','--no-push','--json']);assert.equal(out.code,0,out.stderr);const j=JSON.parse(out.stdout);assert.equal(j.mail,'off');assert.equal(j.push,null);
   // Off again: the routes and the CLI say so.
   assert.equal((await call('/settings',{inbox:false})).body.inbox,false);
@@ -740,6 +745,38 @@ test('1.115: a handed-off conversation gives its place on the entry to the one t
   assert.equal(s.newsFor('sess-eeee-5555')[0].story,true);
   s.linkHandoff('sess-eeee-5555','sess-ffff-6666');
   assert.equal(s.newsFor('sess-ffff-6666')[0].story,true);assert.deepEqual(s.newsFor('sess-eeee-5555'),[]);
+});
+
+test('1.190: an alert carries what the mail asks, the suggested next step and the deadline',()=>{
+  const {s}=freshInbox(),G=t=>'https://mail.google.com/mail/u/0/#all/'+t;
+  const a=s.add({title:'Coral Bay: quote approval',text:'Dana approved the quote and asks for an install date [Dana](msg:19e0000000000001).',
+    ask:'  Dana approved the camera quote\nand asks when the install can start. ',next:' Reply with two install dates. ',due:'2027-01-08',story:'coral-quote',url:'/#/start/eeeeeeeeeee1',gmail:G('19e0000000000001')});
+  assert.deepEqual([a.ask,a.next,a.due],['Dana approved the camera quote and asks when the install can start.','Reply with two install dates.','2027-01-08'],'one line each, and a date alone stays a date');
+  assert.equal(s.add({title:'Timed',due:'2027-01-08T17:00:00-05:00'}).due,'2027-01-08T22:00:00Z','a date with a time is kept as an instant');
+  for(const bad of ['next Friday','',null,42,{}])assert.equal(s.add({title:'No date',due:bad}).due,'','an unreadable deadline is left out, the alert still arrives');
+  const long=s.add({title:'Long',ask:'a'.repeat(900),next:'n'.repeat(900)});
+  assert.deepEqual([long.ask.length,long.next.length],[LIMITS.ask,LIMITS.next]);
+  const plain=s.add({title:'Old style',text:'First sentence. Second.'});
+  assert.deepEqual([plain.ask,plain.next,plain.due],['','',''],'an alert without them is as it was');
+  const d=s.add({title:'Morning digest',kind:'digest',ask:'x',next:'y',due:'2027-01-08'});
+  assert.deepEqual([d.ask,d.next,d.due],['','',''],'only an alert has them');
+  // they survive a restart
+  const again=new InboxStore(s.file).get(a.id);
+  assert.deepEqual([again.ask,again.next,again.due],[a.ask,a.next,a.due]);
+  // a later alert on the story replaces the summary and the next step; a deadline stays until a new one comes
+  s.linkStart('eeeeeeeeeee1','sess-eeee-1111');
+  let u=s.add({title:'Coral Bay: install date',text:'Dana needs the date by Friday.',ask:'Dana needs the install date by Friday.',next:'Send the date.',story:'coral-quote',url:'/#/start/eeeeeeeeeee1',gmail:G('19e0000000000001')});
+  assert.deepEqual([u.id,u.updated,u.ask,u.next,u.due],[a.id,true,'Dana needs the install date by Friday.','Send the date.','2027-01-08']);
+  u=s.add({title:'Coral Bay: date moved',text:'Now due Monday.',story:'coral-quote',url:'/#/start/eeeeeeeeeee1',gmail:G('19e0000000000001'),due:'2027-01-11'});
+  assert.deepEqual([u.ask,u.next,u.due],['','','2027-01-11'],'an update without a summary never shows the older mail\'s summary over the new text');
+  // a separate subject leaves with its own summary, and the entry says what it said before
+  s.add({title:'Coral Bay: gate camera quote',text:'Dana asks for a second quote.',ask:'Dana asks for a quote on a gate camera.',next:'Price a gate camera.',due:'2027-02-01',story:'coral-quote',url:'/#/start/eeeeeeeeeee2',gmail:G('19e0000000000002')});
+  assert.deepEqual([s.get(a.id).ask,s.get(a.id).due],['Dana asks for a quote on a gate camera.','2027-02-01']);
+  const r=s.split({id:a.id},{actor:'ui'}),host=s.get(a.id),off=s.get(r.entry.id);
+  assert.deepEqual([off.title,off.ask,off.next,off.due],['Coral Bay: gate camera quote','Dana asks for a quote on a gate camera.','Price a gate camera.','2027-02-01']);
+  assert.deepEqual([host.title,host.ask,host.next,host.due],['Coral Bay: date moved','','','2027-01-11'],'the entry is back to its own');
+  const kept=new InboxStore(s.file);
+  assert.deepEqual([kept.get(off.id).ask,kept.get(a.id).due],[off.ask,'2027-01-11']);
 });
 
 test('1.115: a separate subject — the newest mail leaves the entry as its own, the watcher is told, and it is never merged back',()=>{
