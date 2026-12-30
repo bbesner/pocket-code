@@ -928,11 +928,13 @@ const VOICE_READ_ONLY = Object.freeze({ error: 'This conversation is read-only b
 const VOICE_HELD_BY_OTHER = Object.freeze({ error: 'Another voice assistant holds this conversation. It is read-only to you until the owner takes it back in Pocket Code.', code: 'read_only' });
 const VOICE_JUST_TAKEN_BACK = Object.freeze({ error: 'The owner just took this conversation back in Pocket Code. It is read-only by voice for now. Take it over again only if the owner asks you to after this.', code: 'taken_back' });
 const VOICE_DEVICE_ANSWER = Object.freeze({ error: 'This conversation controls the owner\'s browser or computer, and the question is in a reply the owner started. The owner answers it in Pocket Code.', code: 'owner_device' });
+// Is this a Pocket agent's conversation? Its mark counts while Agents is switched off too (sessionAgentId answers
+// nothing then), and a check that fails reads as yes: nothing is taken over on a guess.
+function voiceAgentManaged(id) { try { return Boolean(sessionAgentId(id) || smeta[id]?.specialist); } catch { return true; } }
 function voiceTakeOver(req, id) {
   if (!req.voiceTakeover || !req.voiceFrom || voiceAgents.maySteer(id, req.voiceFrom.originRef)) return true; // its own already
   // A Pocket agent's conversation already has its agent: one at a time, so it stays read-only by voice.
-  let managed = null; try { managed = sessionAgentId(id); } catch { }
-  const agent = req.voiceFrom.originRef, took = managed ? null : voiceAgents.takeOver(id, agent);
+  const agent = req.voiceFrom.originRef, took = voiceAgentManaged(id) ? null : voiceAgents.takeOver(id, agent);
   if (!took) return false;
   log(`voice agent conversation taken over session=${id} agent=${agent.slice(0, 12)}`);
   try { autoAudit({ action: 'voice-agent', event: 'took-over', sessionId: id, agent: agent.slice(0, 12) }); } catch { }
@@ -944,7 +946,11 @@ function voiceTakeOver(req, id) {
 function voiceTakeOverSettle(req, id, failed) {
   const took = req.voiceTook; if (!took) return;
   req.voiceTook = null;
-  if (failed && voiceAgents.undoTakeOver(id, took)) {
+  // Two of the assistant's writes can arrive together: the second passes on the first one's claim and may be the one
+  // whose reply starts. A refusal of the first then leaves the conversation the assistant's, with its mark and Take back.
+  let live = null; try { live = ownedTurn(id); } catch { }
+  const working = Boolean(live) && !live.finalized && !live.done && auto.normRoot(live.rootOrigin) === 'voice';
+  if (failed && !working && voiceAgents.undoTakeOver(id, took)) {
     log(`voice agent take-over undone (the write was refused) session=${id}`);
     try { autoAudit({ action: 'voice-agent', event: 'take-over-undone', sessionId: id, agent: took.record.agent.slice(0, 12) }); } catch { }
   }
@@ -5051,8 +5057,12 @@ async function sendToConversation(req, res, id, text, mode, stillWaiting) {
   try { const out = await sendToConversationNow(req, res, id, text, mode, stillWaiting); refused = res.statusCode >= 400 && res.statusCode < 500; return out; }
   finally { voiceTakeOverSettle(req, id, refused); }
 }
+// A message by voice starts a reply; it never goes into one that is running, nor into its queue. Checked on the way in
+// and again in each engine's branch below, because a reply (the owner's own, say) can begin while the request is being
+// checked: the assistant's words must not become part of the owner's reply, which may hold the owner's browser.
+const VOICE_RUNNING = Object.freeze({error:'This session is already running. Check its current status or answer its active question.'});
 async function sendToConversationNow(req, res, id, text, mode, stillWaiting) {
-  if (req.voiceWrite && ownedTurn(id)) return res.status(409).json({error:'This session is already running. Check its current status or answer its active question.'});
+  if (req.voiceWrite && ownedTurn(id)) return res.status(409).json(VOICE_RUNNING);
   const from = req.voiceFrom; // a voice assistant writing to its own conversation (voiceAgentWrite); undefined for the owner
   // 1.189: a take-over needs a conversation that exists, and claims it here, before anything about the reply is decided.
   if (req.voiceTakeover && !await engineOf(id).exists(id).catch(() => false)) return res.status(403).json(VOICE_READ_ONLY);
@@ -5073,6 +5083,7 @@ async function sendToConversationNow(req, res, id, text, mode, stillWaiting) {
     // the parent-matched path above may add speech to a running sidebar.
     if (running && req.body.voiceSidebar===true)
       return res.status(409).json({error:'Pocket Assistant is already working. Check the current reply.'});
+    if (running && req.voiceWrite) return res.status(409).json(VOICE_RUNNING);
     if (running) {
       const opts = turnOpts(req.body);
       try { if (mode !== 'queue' && await codex.steerCodexTurn(tid, promptText(text, opts.attachments))) {
@@ -5099,6 +5110,7 @@ async function sendToConversationNow(req, res, id, text, mode, stillWaiting) {
   if (isAcpId(id)) {
     if (!acpOn(id)) return res.status(400).json({ error: acpOffError(id) });
     const running = acp.ownedAcpTurn(id), rt = acpRuntime(id);
+    if (running && req.voiceWrite) return res.status(409).json(VOICE_RUNNING);
     if (running) {
       const opts = turnOpts(req.body);
       // Antigravity takes a message during a reply (a second prompt goes into it); OpenCode has no mid-reply input.
@@ -5135,6 +5147,7 @@ async function sendToConversationNow(req, res, id, text, mode, stillWaiting) {
   if (mode !== 'queue' && running?.runner && !running.finalized) drainRunnerLog(running.runner);
   if (running?.finalized) { await running.finalizeDone; running = turns.get(id); } // a turn that is just ending: send as the next turn, not a steer
   if (!running && busyElsewhere(id)) return res.status(409).json({ error: 'This conversation is being used in another app right now (code-server or a terminal). Send again once that reply has finished.' });
+  if (running && req.voiceWrite) return res.status(409).json(VOICE_RUNNING);
   if (running) {
     const opts = turnOpts(req.body);
     // steer first: inject into the running turn (model sees it at the next boundary);
@@ -5506,7 +5519,7 @@ app.post('/api/voice/answer', requireVoiceWrite, voiceWriteLimit, voiceActor, vo
   // Nothing is awaited between the checks above and the answer. An answer in a conversation nobody holds takes it over.
   if (req.voiceFrom && !voiceTakeOver(req, id)) return res.status(403).json(VOICE_READ_ONLY);
   try { res.json({ ...turn.questions.answer(request, answers), id }); voiceTakeOverSettle(req, id, false); }
-  catch (e) { voiceTakeOverSettle(req, id, true); res.status(e.status || 503).json({error:e.status ? e.message : 'Answer could not be confirmed. Check Pocket Code.'}); }
+  catch (e) { voiceTakeOverSettle(req, id, e.status >= 400 && e.status < 500); res.status(e.status || 503).json({error:e.status ? e.message : 'Answer could not be confirmed. Check Pocket Code.'}); }
 });
 
 // ---------- voice assistants: who is asking, and whose conversation it is (voice-agents.mjs) ----------
@@ -5561,7 +5574,9 @@ const voiceReadLimit = rateLimit({ windowMs: 60_000, limit: 120, keyGenerator: (
 app.get('/api/voice/agent-session', requireVoiceWrite, voiceReadLimit, voiceActor, (req, res) => {
   const id = String(req.query.id || '');
   if (!VOICE_AGENT_SESSIONS || !voiceAgents.isEnrolled(req.voiceActor) || !anyId(id)) return res.status(404).json(UNAVAILABLE);
-  res.json({ id, ...voiceAgents.statusFor(id, req.voiceActor) });
+  const told = voiceAgents.statusFor(id, req.voiceActor);
+  if (told.may_take_over === true && voiceAgentManaged(id)) told.may_take_over = false; // a Pocket agent runs it
+  res.json({ id, ...told });
 });
 
 // ---------- complete output of one conversation, for an enrolled connector (session-output.mjs) ----------

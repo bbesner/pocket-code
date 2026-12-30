@@ -1008,6 +1008,9 @@ conversation, its folder and (for an answer) the waiting question have been chec
   over a restart) is checked against the record as before and cannot take a conversation over: only a request arriving
   now can. A write that ends in a refusal (`4xx`) puts the record back as it was.
 - *One holder.* A conversation another enrolled assistant holds, and one a Pocket agent runs, cannot be taken over.
+- *Never into a running reply.* A message by voice starts a reply or is refused (`409`). It is never steered into a
+  reply that is running, nor added to its queue, and that is checked again after the awaits in the send path, so the
+  owner's own reply that began a moment earlier (and may hold Chrome or Jarvis control) never receives an assistant's words.
 - *Per-reply limits are unchanged.* A reply an assistant starts is marked as its own: it cannot use Chrome or Jarvis
   control the conversation holds, cannot raise a review conversation to full access, is unattended work, and stops on
   Pause all. An answer does not start a reply, it steers the one that asked. So `/api/voice/answer` is refused

@@ -246,3 +246,17 @@ test('take over: for two minutes after Take back nobody takes that conversation 
   assert.equal(new VoiceAgents(null, { enrolled, retakeWaitMs: -5 }).retakeWaitMs, 120_000);
   assert.equal(new VoiceAgents(null, { enrolled, retakeWaitMs: NaN }).retakeWaitMs, 120_000);
 });
+
+test('take over: a switch that could not be saved is not switched', t => {
+  let fail = false;
+  const va = new VoiceAgents(tmp(t), { enrolled, write: (file, data) => { if (fail) throw new Error('disk full'); fs.writeFileSync(file, JSON.stringify(data)); } });
+  fail = true;
+  assert.throws(() => va.setTakeover(true));
+  assert.equal(va.takeover, false, 'the owner was told it failed, so it is still off');
+  assert.equal(va.mayTakeOver('mine', DOT), false);
+  fail = false;
+  assert.equal(va.setTakeover(true), true);
+  fail = true;
+  assert.throws(() => va.setTakeover(false));
+  assert.equal(va.takeover, true, 'and still on when switching off could not be saved');
+});

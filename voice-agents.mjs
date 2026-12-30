@@ -127,8 +127,9 @@ export class VoiceAgents {
   // ---- take over: the owner's switch, and the assistant's first write in a conversation it did not start.
   setTakeover(on) {
     if (typeof on !== 'boolean') throw fail(400, 'invalid_request', 'Choose on or off.');
+    const was = this.takeover;
     this.takeover = on;
-    this.save();
+    try { this.save(); } catch (e) { this.takeover = was; throw e; } // not saved is not switched: the owner is told it failed
     return this.takeover;
   }
   // May this assistant make this conversation its own now? Only with the switch on, and only a conversation nobody
