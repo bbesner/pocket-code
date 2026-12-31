@@ -2315,8 +2315,10 @@ function sessionRowHTML(s) {
     : state.kind === 'input' && state.card?.question ? state.card.question : complete && state.summary ? state.summary : `Updated ${rel(s.mtimeMs)}`; // 1.111: the agent's outcome line, until you have seen it
   const pos = openSessions.findIndex(tab=>tab.id===s.id);
   const metaCwd = s.cwd && s.cwd !== sessionsHome && !(s.agent && projName(s.cwd) === s.agent.id) ? projName(s.cwd) : '';
-  return `<div class="session-item ${s.id === chatId ? 'cur' : ''} ${s.pinned ? 'pinned' : ''}${s.agent || voiceAgentOf(s) ? ' agent-session' : ''}" data-item="${esc(s.id)}">
-    <button class="row" data-id="${esc(s.id)}">
+  // 1.191: the row of every conversation on screen is marked: `cur` is the main one, `beside` one in a split pane (split.js).
+  const onMain = s.id === chatId, beside = !onMain && typeof besideIds === 'function' && besideIds().includes(s.id);
+  return `<div class="session-item ${onMain ? 'cur' : beside ? 'beside' : ''} ${s.pinned ? 'pinned' : ''}${s.agent || voiceAgentOf(s) ? ' agent-session' : ''}" data-item="${esc(s.id)}">
+    <button class="row" data-id="${esc(s.id)}"${onMain ? ' aria-current="page"' : beside ? ' aria-current="true"' : ''}>
       <span class="body"><span class="title">${pos<0?'':tabNumberHTML(orderedOpenSessions().findIndex(t=>t.id===s.id)+1)}${esc(s.title)}</span>
       ${s.agent ? `<span class="session-agent" title="Managed by agent ${esc(s.agent.name)}">${IC.agents}<span>Agent · ${esc(s.agent.name)}</span></span>` : voiceAgentOf(s) ? `<span class="session-agent" title="${esc(VoiceAgent.how(s))}">${IC.agents}<span>Agent · ${esc(voiceAgentOf(s))}</span></span>` : ''}
       ${project ? `<span class="session-project" title="Project: ${esc(project.name)}">${IC.railProjects}<span>Project · ${esc(project.name)}</span></span>` : ''}

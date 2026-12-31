@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.190.0
+checked: 1.191.0
 sources: desk-hub.mjs, public/desk.js, scripts/pocket-jarvis.mjs, skills/pocket-jarvis/SKILL.md, server.mjs
 -->
 # Jarvis control
