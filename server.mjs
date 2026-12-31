@@ -8148,8 +8148,8 @@ app.get('/api/antigravity/models', requireAuth, async (req, res) => {
 // What changed in the current asset version — shown under "What's new" in the settings
 // sheet. Replace (don't append) on each release; the ledger keeps the history.
 const RELEASE_NOTES = [
-  "Inbox: an alert now says what the mail asks and suggests a next step, on its row and at the top of its sheet, with the deadline when the story has one. The full text is under Full alert.",
-  "Start from the alert: type your instruction, pick the model and effort, and press Start conversation. With an instruction the conversation checks the mail briefly and then acts, so you no longer wait for its report first."
+  "The conversation on screen is easier to spot: its row in the sidebar and its tab carry a bar in your highlight colour.",
+  "In split view every conversation showing is marked on its row and its tab, not only the main one. A pane hidden for lack of room is not marked until it returns."
 ];
 
 // version/about info, computed once at boot. assetV comes from index.html, so the

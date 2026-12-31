@@ -3,6 +3,13 @@
 Every version that reached a server is listed here, newest first, with its frontend asset
 build. Each has a matching [GitHub release](https://github.com/bbesner/pocket-code/releases).
 
+## [1.191.0] — 2026-12-31 · build 341
+
+- **See which conversations are on screen.** On a computer, the sidebar row of the conversation you have open carries a bar in your highlight colour at its left edge, over the lighter background it already had. Its tab carries the same bar underneath. Before, the lighter background was the only sign, and it was easy to miss.
+- **Split view is marked too.** Every conversation showing in a pane gets the bar on its sidebar row, and on its tab when it has one. Until now only the main conversation was marked, so a conversation open beside it looked like one that was not open at all. In the tab strip the lighter tab is the main conversation, and a bar alone means the conversation is open in a pane.
+- The marks follow what you do: opening or closing a pane, moving a pane to another conversation, swapping a pane with the main conversation. A pane that is hidden because the window is too narrow is not marked until it returns.
+- Worth knowing: the bar never moves, so the pulsing dot still means a reply is running, and the words and colours for running, waiting on you and finished are unchanged. The open file or project in the sidebar's Files and Projects lists gets the same bar. Screen readers are told which rows and tabs are on screen.
+
 ## [1.190.0] — 2026-12-30 · build 340
 
 - **An Inbox alert says what the mail asks.** The row under each alert's title used to be the first sentence of the alert text, which often repeated the subject. The watcher now writes one or two plain sentences on what the mail asks or says, and that is the row's line, the top of the alert's sheet and the push text.

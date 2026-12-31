@@ -13,6 +13,25 @@ const paneSrc=(key,id)=>'/?pane='+key+(id?tabHref(id):'#/new');
 const sessionTitle=id=>!id?'New conversation':isViewId(id)?(typeof viewTitle==='function'?viewTitle(id):'Projects'):allSessions.find(s=>s.id===id)?.title||openSessions.find(s=>s.id===id)?.title||'Conversation';
 const railSpace=()=>{const rail=document.querySelector('aside.rail');if(!rail)return 0;const grip=document.getElementById('grip');return Math.round(rail.getBoundingClientRect().width+(grip?.getBoundingClientRect().width||0));};
 const dockSpace=()=>Math.round(document.querySelector('.workspace-dock')?.getBoundingClientRect().width||0);
+// 1.191: what the split panes show right now, for the on-screen mark on its list row and tab. A pane hidden for lack of
+// room, or one still on New conversation, shows nothing to mark.
+function besideIds(){
+ if(PANE||innerWidth<900)return [];
+ return splitPanes.filter(p=>{const section=p.id&&document.getElementById('pane-'+p.key);return section&&!section.hidden;}).map(p=>p.id);
+}
+// Bring the marks in line without redrawing the list: its rows are toggled in place, and the tab strip repaints only
+// when its key changed.
+function markOnScreen(){
+ if(PANE)return;
+ const ids=besideIds();
+ for(const button of document.querySelectorAll('.session-item > button.row[data-id]')){
+  const row=button.parentElement,on=!row.classList.contains('cur')&&ids.includes(button.dataset.id);
+  if(row.classList.contains('beside')===on)continue;
+  row.classList.toggle('beside',on);
+  if(on)button.setAttribute('aria-current','true');else if(!row.classList.contains('cur'))button.removeAttribute('aria-current');
+ }
+ if(typeof paintOpenSessions==='function')paintOpenSessions();
+}
 function splitHasRoom(){return innerWidth>=900 && innerWidth-railSpace()-dockSpace()>=(splitPanes.length+2)*SPLIT_MIN+(splitPanes.length+1)*SPLIT_GRIP;}
 // A deep link's query is for the first navigation only, never persisted as part of a pane id.
 function paintSplit(openingKey,query=''){
@@ -82,6 +101,7 @@ function sizeMainForSplit(){
   splitRailObserver?.disconnect();observedSplitRail=railElement;
   if(railElement){splitRailObserver=new ResizeObserver(sizeMainForSplit);splitRailObserver.observe(railElement);}
  }
+ markOnScreen(); // 1.191: a pane opened, closed, hidden or shown changes which rows and tabs are on screen
 }
 function bindPaneGrip(grip,section){
  const setWidth=w=>{
@@ -241,7 +261,7 @@ if(PANE){
   const frame=[...document.querySelectorAll('#panes iframe')].find(f=>f.contentWindow===e.source);
   const section=frame?.closest('.split-pane'),p=section&&splitPanes.find(x=>x.key===section.dataset.key);if(!p)return;
   const {pocketPane:type,id,title}=e.data;
-  if(type==='route'&&typeof id==='string'&&validPane({key:p.key,id})){p.id=id;saveSplit();frame.title='Conversation beside: '+(typeof title==='string'?title:sessionTitle(id));}
+  if(type==='route'&&typeof id==='string'&&validPane({key:p.key,id})){p.id=id;saveSplit();frame.title='Conversation beside: '+(typeof title==='string'?title:sessionTitle(id));markOnScreen();}
   if(type==='close')closePaneFromX(p);
   // 1.111: the Complete card tapped inside a pane. The pane did the closing (reviewed, process released); here its
   // pane and tab go, and Undo puts the conversation back beside the main one.
@@ -253,7 +273,7 @@ if(PANE){
   if(type==='beside'&&typeof id==='string'&&validPane({key:p.key,id}))openBeside(id,p.key,e.data.query);
   if(type==='main'&&p.id){
    const mainId=chatId||currentView();location.hash=tabHref(p.id);
-   if(mainId&&mainId!==p.id){p.id=mainId;saveSplit();frame.title='Conversation beside: '+sessionTitle(mainId);frame.contentWindow.location.hash=tabHref(mainId);}else closePane(p.key);
+   if(mainId&&mainId!==p.id){p.id=mainId;saveSplit();frame.title='Conversation beside: '+sessionTitle(mainId);frame.contentWindow.location.hash=tabHref(mainId);markOnScreen();}else closePane(p.key);
   }
  });
  addEventListener('resize',()=>{clearTimeout(window.splitResizeT);window.splitResizeT=setTimeout(sizeMainForSplit,100);});

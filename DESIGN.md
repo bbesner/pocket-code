@@ -8,6 +8,28 @@ terminal green-on-black. Chat reads like a document. The machine's activity (too
 visibly *machinery*: small monospace ledger lines, dim, truthful. One living element: the
 clay ember that breathes while Claude works.
 
+## On screen: the rail row and the tab (1.191, colleague request)
+
+Pinned Operate refinement (design-studio → impeccable): variance 2, motion 1, density unchanged; existing tokens only.
+Read: someone with many conversations, some in split panes, looks at the rail to see which ones are in front of them.
+The `--raised` background alone was easy to miss, and a conversation in a pane had no mark at all.
+
+- **One mark, the clay bar**, the same idea as the rail switch's bar for the main area's view (1.76.2). A rail row that
+  is on screen keeps `--raised` and gains a 3px `--clay` bar at its leading edge, inset 8px top and bottom, with the
+  outer corners square and the inner ones 2px. A tab that is on screen gains a 2px `--clay` bar under its title, inset
+  10px. No new colour, and the bar follows the owner's highlight colour.
+- **Main and pane read the same in the rail** (`.cur`, `.beside`): both are on screen. In the tab strip the raised tab
+  is the main area's and a bar alone is a pane's, because a tab click changes the main area only.
+- **Still.** The ember is the only thing that moves and means a reply is running; the bar has no animation or
+  transition, and state keeps its own words and colours.
+- **Why a bar, not a tint.** The bar touches no text, so every title, state and pinned colour keeps the contrast it
+  already had on `--raised`, in both themes and with a custom highlight colour. A clay-tinted row would have to be
+  re-checked against each of them.
+- **Detector note.** impeccable flags the bar as `side-tab` (a coloured stripe on one side of a card). Waived here: it
+  is the current-item indicator of a navigation list, shown on at most four rows, not an accent on content cards.
+- `aria-current="page"` on the main row and tab, `aria-current="true"` on a pane's; a pane's tab adds **Open beside**
+  to its hover text. `forced-colors` draws the bar in `Highlight`.
+
 ## Pocket sessions and Reminders in Tasks (1.186)
 
 Pinned Operate refinement (design-studio → impeccable): VARIANCE 3, MOTION 2, DENSITY 5; existing tokens and components,

@@ -88,7 +88,7 @@ export const liveParts = (n = LIVE_PARTS) => deal(liveScripts(), measured.live, 
 // a stage cannot be added there without a place here. Each stage also runs alone on the starting fixture (its
 // POCKET_*_ONLY switch), which is what lets the parts run them on separate runners.
 export const APP_STAGES = ['links', 'main', 'model-selection', 'ui-regressions:1', 'ui-regressions:2', 'ui-regressions:3', 'ui-test-fixes', 'side-chat', 'handoff',
-  'inbox-start', 'inbox-news', 'complete', 'decision-scroll', 'question-cards', 'explain', 'slash', 'conditional-lists', 'open-fast', 'board-history', 'cli-updates', 'cleanup',
+  'inbox-start', 'inbox-news', 'complete', 'on-screen', 'decision-scroll', 'question-cards', 'explain', 'slash', 'conditional-lists', 'open-fast', 'board-history', 'cli-updates', 'cleanup',
   'themes', 'project-mode', 'coordination', 'automation', 'check-backs', 'job-keys'];
 // test/ui-regressions.mjs is the longest stage by far, so its checks run as three slices. A slice begins at the check
 // named here and runs to the next one; ui-regressions.mjs fails unless it meets each name once, in this order.

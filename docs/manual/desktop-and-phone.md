@@ -1,5 +1,5 @@
 <!-- manual
-checked: 1.190.0
+checked: 1.191.0
 sources: public/split.js, public/workspace.js, public/tips.js, public/sidechat.js, docs/session-focus.md, public/sw.js, approval-push.mjs
 -->
 # Desktop and phone
@@ -57,6 +57,22 @@ can a conversation a [start link](sessions.md#start-links) opened that you have 
 A tab carries the conversation's current name, so a new conversation's tab takes its name as soon as the
 list has it. Tabs for Pocket Agent conversations (and agent views) carry the agent icon and a subtle dashed frame so you can tell background agent tabs apart from the conversations you are driving yourself.
 
+### What is on screen (1.191)
+
+The rail and the tab strip mark what you are looking at:
+
+| Where | Mark |
+|---|---|
+| Rail row of the main conversation | A lighter background and a bar in the highlight colour at its left edge |
+| Rail row of a conversation open in a split pane | The same background and bar |
+| Tab of the main area | A lighter tab with the bar underneath |
+| Tab of something open in a split pane | The bar underneath, without the lighter background; hovering it adds **Open beside** |
+
+The bar never moves, so it cannot be taken for the breathing ember, which means a reply is running. The open file
+and the open project in the rail's **Files** and **Projects** lists carry the same bar. A pane that is hidden for lack
+of room is not marked until it returns, and a pane still on **New conversation** has nothing to mark. Screen readers
+hear the main conversation's row and tab as the current page and a pane's as current.
+
 To move a tab, drag it along the strip; a clay bar shows where it will land, and the strip scrolls when you
 reach either end. On a touch screen, hold the tab a moment, then drag. From the keyboard, press Alt Shift [
 or Alt Shift ] on a tab. Pinned tabs stay ahead of the others: moving one changes the pinned order, in the
@@ -89,6 +105,8 @@ opens another conversation next to the one you are reading.
 - Up to four conversations show at once, the main one included. Only one unstarted New conversation
   pane can wait at a time.
 - Each pane is a complete Pocket window: its own conversation, message box, draft, stream and dialogs.
+- The rail marks every conversation that is showing, the main one and each pane's, so you can tell
+  which rows are on screen (see [What is on screen](#what-is-on-screen-1191)).
 - In a pane's header, the swap button (**Make this the main conversation. The two swap places.**)
   exchanges it with the main conversation, and the X (**Close this pane. The conversation keeps
   running.**) closes the view.
